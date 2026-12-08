@@ -250,11 +250,27 @@ Adding a schedule name changes no step, no step's parameters and no type a step 
 
 Two mechanisms together, because each covers what the other does not.
 
-- **Low operating system priority.** The child process that works a panel out calls
-  `os.nice(19)` before it starts. The scheduler then gives it CPU only when nothing else
-  wants it, so the job takes all the spare capacity on an idle machine and yields within
-  milliseconds once a request arrives. Windows has no `os.nice`, so there the job runs at
-  its normal priority and the pause below is the only pacing it has.
+- **Low operating system priority, on a thread of the job's own.** Each part runs on a
+  thread it creates, and on Linux that thread lowers its own priority to 19 before it
+  starts. The scheduler then gives it CPU only when nothing else wants it, so the job
+  takes the spare capacity on an idle machine and yields within milliseconds once a
+  request arrives.
+
+  **The part must not run on a pool thread.** A thread that lowers its priority cannot
+  raise it again without privilege, so a pooled thread would go on serving user requests
+  at the lowest priority for the rest of the process's life. The part therefore owns its
+  thread, and the priority dies with it.
+
+  **Only Linux narrows this to one thread.** Linux counts a thread as a task, so
+  `os.setpriority(os.PRIO_PROCESS, 0, 19)` moves the calling thread alone. On macOS and
+  the BSDs the same call moves the whole process, which would slow every request the API
+  serves, so the job does not make it there. Windows has no `os.nice`. On both, the pause
+  below is the pacing, and that is the desktop app's case rather than the release image's.
+
+  Rejected: a child process, as the export and the measures backfill use. Those are routed
+  through a `LocalProcess…` in `tz_ps_runner` that owns the spawn, the pipe and the cancel
+  watch. A value query needs none of that: it is a warehouse read, not a solve. Adding one
+  would be about 200 lines of process plumbing to buy the same pacing a thread gives.
 - **A pause after each panel, sized from the panel.** The part sleeps for
   `compute.tidy_up_pause_multiple` times the seconds the panel took. At the default of 1.0
   the job never takes more than half of one core, whatever the priority does. This bounds
@@ -320,9 +336,14 @@ callers, `GitJsonNetworkWarehouse` and `_read_catalogs`, and both keep their one
 
 The second job name of decision 6, `write-missing-series-aggregates`, writes it. One part is
 one version: it extracts that version's partitions into a scratch directory, runs
-`write_stored_aggregates` over them in a child process, and writes the blob and the ref. The
-child process is why this cannot run in the API process: grouping every value of a version
-can outgrow the memory limit, and `write_stored_aggregates` is best effort by contract.
+`write_stored_aggregates` over them, and writes the blob and the ref.
+
+It runs on the job's own thread, as the answers part does, and under the warehouse's
+DuckDB memory cap rather than the solve's. Grouping every value of a version can outgrow
+that cap, and `write_stored_aggregates` is best effort by contract: it logs, discards what
+the statement left behind, and answers False. So a version too large for the cap is
+recorded as tried and the job moves on, which is the behaviour decision 8 already needs.
+No child process is required for that, only the contract the writer already keeps.
 
 This part works on the current version of each network, for the same reason decision 3
 gives: the Map opens on the current version.
@@ -422,8 +443,9 @@ nothing there. Its Map read needs measuring before anyone designs one.
 
 Not measured. Estimates:
 
-- `PanelQuery`'s three fields, the contract, the digest, and the frontend writing and
-  sending them: about 200 to 300 lines.
+- `PanelQuery`'s three fields, the two pydantic classes moving down, the contract, the
+  digest, the stored codec, and the frontend writing and sending them: about 350 to 450
+  lines.
 - The answer store across the three backends, with the contract suite: about 450 to 650
   lines.
 - The tidy-up job, its pacing and the composition root's join: about 250 to 350 lines.
