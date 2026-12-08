@@ -65,6 +65,7 @@ from tz_ps_conductor.capabilities import (
     build_network_files,
     build_network_history,
     build_run_measures,
+    build_workflow_runs,
 )
 from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_conductor.durability import (
@@ -116,6 +117,8 @@ _read_limits: ReadLimits | None = None
 _read_budget: ReadBudget | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
+_workflow_engine: WorkflowRuns | None = None
+_workflow_engine_discovered = False
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_conductor.frameworks"
@@ -180,13 +183,25 @@ def _register_installed_frameworks() -> None:
         )
 
 
+def find_workflow_engine() -> WorkflowRuns | None:
+    """The one engine of this process, so the runner and the capability cannot answer
+    differently, and a package that fails to load is reported once rather than on each read.
+    ``None`` when no package announces one."""
+    global _workflow_engine, _workflow_engine_discovered
+    with _lock:
+        if not _workflow_engine_discovered:
+            _workflow_engine = discover_workflow_runs(get_workflow_run_store(), get_object_store())
+            _workflow_engine_discovered = True
+        return _workflow_engine
+
+
 def discover_workflow_runs(
     workflow_run_store: WorkflowRunStore, object_store: ObjectStore
 ) -> WorkflowRuns | None:
     """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
     import it. The entry point names a callable that takes the two stores and answers the
     engine. ``None`` when no package announces one, or when it fails to load; a run that
-    reaches a runtime with none then fails."""
+    reaches a runtime with none waits and never runs."""
     found = sorted(
         importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
         key=lambda entry_point: entry_point.name,
@@ -293,11 +308,15 @@ def get_warehouse() -> Warehouse:
 
 
 def stop_persistence() -> None:
-    global _persistence
+    global _persistence, _workflow_engine, _workflow_engine_discovered
     with _lock:
         if _persistence is not None:
             _persistence.stop()
         _persistence = None
+        # The engine holds the workflow run store this persistence built, so a kept engine
+        # would read through a store that has stopped.
+        _workflow_engine = None
+        _workflow_engine_discovered = False
 
 
 def start_root_lock() -> None:
@@ -417,6 +436,7 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
     global _parsed_networks, _planned_reads, _read_limits, _read_budget
+    global _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
             stop_runner()
@@ -434,6 +454,8 @@ def clear_dependencies() -> None:
                 _planned_reads = None
                 _read_limits = None
                 _read_budget = None
+                _workflow_engine = None
+                _workflow_engine_discovered = False
 
 
 def build_logging_config() -> LoggingConfig:
@@ -537,7 +559,7 @@ def _build_durable_runner_dependencies(
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
         export_store=get_export_store(),
         export_space=get_export_space(),
-        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
+        workflow_runs=find_workflow_engine(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
@@ -647,8 +669,13 @@ def build_capabilities(
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
+        workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
         mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port, mcp_failure),
     )
+
+
+def _has_a_workflow_engine() -> bool:
+    return find_workflow_engine() is not None
 
 
 def _read_raw_sections() -> dict[str, object]:

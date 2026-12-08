@@ -726,6 +726,7 @@ test("a server that keeps no run measures says why, and reads none", async () =>
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
