@@ -8,6 +8,7 @@ from tz_ps_expressions._checks import (
     build_derived_shape,
     calculate_hours,
     find_declared,
+    find_derived_hours,
     is_measure,
     is_one_name,
     iterate_built_in_expansions,
@@ -38,9 +39,6 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
 from tz_ps_expressions.evaluation import (
-    OBJECTIVE_WEIGHTING,
-    PRICE,
-    SOLVED_SUFFIX,
     FigureAnswer,
     ValueSource,
     calculate_derived_value,
@@ -87,9 +85,6 @@ from tz_ps_expressions.version_values import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "OBJECTIVE_WEIGHTING",
-    "PRICE",
-    "SOLVED_SUFFIX",
     "list_run_level_built_ins",
     "is_measure",
     "iterate_built_in_expansions",
@@ -134,6 +129,7 @@ __all__ = [
     "calculate_figure",
     "calculate_hours",
     "find_attribute_facts",
+    "find_derived_hours",
     "find_solved_attribute",
     "find_stored_figure",
     "has_a_measure_read",

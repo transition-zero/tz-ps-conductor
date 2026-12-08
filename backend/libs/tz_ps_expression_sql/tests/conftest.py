@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -46,7 +46,7 @@ OBJECTIVE = 4321.5
 
 FACTS = {
     "Generator.p": AttributeFacts(AttributeKind.VARIABLE, True),
-    "Generator.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
+    "Generator.p_nom": AttributeFacts(AttributeKind.VARIABLE, False, solved_name="p_nom_opt"),
     "Generator.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
     "Generator.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
     "Generator.efficiency": AttributeFacts(AttributeKind.INPUT, False),
@@ -54,7 +54,7 @@ FACTS = {
     "Generator.carrier": AttributeFacts(AttributeKind.INPUT, False, "Carrier"),
     "Carrier.co2_emissions": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.bus": AttributeFacts(AttributeKind.INPUT, False, "Bus"),
-    "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True),
+    "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True, is_money=True),
     "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
 }
 
@@ -291,7 +291,7 @@ class BothPaths:
         cells = calculate_derived_value(
             parse_derived_value(text),
             self.source,
-            FRAMEWORK,
+            self.source.framework,
             allows_empty_alignment=self.is_filtered,
         )
         is_held = bool(cells.is_held[0, 0])
@@ -385,6 +385,45 @@ def _validate_same_answer_without_an_energy_weighting(
     connection: duckdb.DuckDBPyConnection,
 ) -> Callable[[str], None]:
     return BothPaths(_NamelessEnergySource(), connection).validate_same_answer
+
+
+class _OtherMoneyFramework(PyPSAFramework):
+    def __init__(self, money_weighting_name: str | None) -> None:
+        self._money_weighting_name = money_weighting_name
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return self._money_weighting_name
+
+
+class _OtherMoneySource(ConformanceSource):
+    """A framework that counts money by a weighting it names ``money``, or by none, and
+    whose one price is ``Generator.p_max_pu``."""
+
+    def __init__(self, money_weighting_name: str | None) -> None:
+        self._framework = _OtherMoneyFramework(money_weighting_name)
+
+    @property
+    def framework(self) -> Framework:
+        return self._framework
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        facts = super().find_attribute(component_type, attribute)
+        if facts is None:
+            return None
+        return replace(facts, is_money=(component_type, attribute) == ("Generator", "p_max_pu"))
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "money":
+            return np.array([2.0, 5.0, 1.0, 1.0])
+        return super().build_snapshot_weighting(name)
+
+
+@pytest.fixture(name="validate_same_answer_of_other_money", params=["money", None])
+def _validate_same_answer_of_other_money(
+    request: pytest.FixtureRequest, connection: duckdb.DuckDBPyConnection
+) -> Callable[[str], None]:
+    return BothPaths(_OtherMoneySource(request.param), connection).validate_same_answer
 
 
 class _UnweightedSource(ConformanceSource):

@@ -6792,6 +6792,10 @@ msgstr "No time column, so values were read in timestep order."
 msgid "No timestep needs filling."
 msgstr "No timestep needs filling."
 
+#: src/features/visualisation/customise.tsx
+msgid "No unit"
+msgstr "No unit"
+
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
@@ -10243,6 +10247,7 @@ msgstr "unit"
 
 #: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Unit"
 msgstr "Unit"
 

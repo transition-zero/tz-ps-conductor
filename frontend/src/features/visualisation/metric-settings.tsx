@@ -126,7 +126,7 @@ export function MetricSettings({
 				onApply={
 					readOnly
 						? undefined
-						: (expression, name) => {
+						: (expression, name, unit) => {
 								setWriting(false);
 								const [only, ...more] = typesRead(expression);
 								const moved =
@@ -134,7 +134,7 @@ export function MetricSettings({
 									more.length === 0 &&
 									only !== formula.component_type;
 								setFormula({
-									value: writtenFormula(expression, name),
+									value: writtenFormula(expression, name, unit),
 									...(moved && { component_type: only, filter: null }),
 								});
 							}

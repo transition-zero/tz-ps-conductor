@@ -44,6 +44,8 @@ _COMPARISONS = frozenset(
 )
 _NEGATIONS = frozenset({FilterOperator.NOT_EQUAL, FilterOperator.NOT_IN})
 _MEMBERSHIPS = frozenset({FilterOperator.IN, FilterOperator.NOT_IN})
+_PRICE = ("Bus", "marginal_price")
+_SOLVED_SUFFIX = "_opt"
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,13 @@ def _find_target(parameter_type: ParameterType | None) -> str | None:
     ):
         return None
     return references.component_types[0]
+
+
+def _find_solved_name(declared: ComponentType, variable: ParameterType) -> str | None:
+    if variable.kind is not AttributeKind.VARIABLE:
+        return None
+    solved = declared.find_parameter_type(variable.name + _SOLVED_SUFFIX)
+    return None if solved is None or solved.kind is not AttributeKind.RESULT else solved.name
 
 
 class NetworkLookup:
@@ -100,10 +109,14 @@ class NetworkLookup:
         if declared is not None:
             attribute = build_filter_attributes(declared).get(attribute, attribute)
         found = None if declared is None else declared.find_parameter_type(attribute)
-        if found is None:
+        if declared is None or found is None:
             return None
         return AttributeFacts(
-            found.kind, found.series_support is not SeriesSupport.NONE, _find_target(found)
+            found.kind,
+            found.series_support is not SeriesSupport.NONE,
+            _find_target(found),
+            is_money=(declared.name, found.name) == _PRICE,
+            solved_name=_find_solved_name(declared, found),
         )
 
     def has_network(self) -> bool:

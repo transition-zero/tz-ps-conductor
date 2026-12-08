@@ -169,10 +169,11 @@ export function TableSettings({
 				network={network}
 				initial={writing === "new" ? "" : writing.expression}
 				initialName={writing === "new" ? "" : givenName(writing)}
+				initialUnit={writing === "new" ? "" : (writing.unit ?? "")}
 				refusal={refusal}
-				onApply={(expression, name) => {
+				onApply={(expression, name, unit) => {
 					setWriting(null);
-					const formula = writtenFormula(expression, name);
+					const formula = writtenFormula(expression, name, unit);
 					if (writing === "new") add(formula);
 					else replace(writing, formula);
 				}}

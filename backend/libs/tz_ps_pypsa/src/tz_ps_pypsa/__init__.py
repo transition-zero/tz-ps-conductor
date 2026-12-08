@@ -21,6 +21,7 @@ from tz_ps_models.parameter import ParameterType
 from tz_ps_pypsa._constants import (
     ENERGY_WEIGHTING_NAME,
     FRAMEWORK_NAME,
+    MONEY_WEIGHTING_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
@@ -69,6 +70,10 @@ class PyPSAFramework(Framework):
     @property
     def energy_weighting_name(self) -> str | None:
         return ENERGY_WEIGHTING_NAME
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return MONEY_WEIGHTING_NAME
 
     @property
     def location_key(self) -> str:

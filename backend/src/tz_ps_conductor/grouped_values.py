@@ -1,7 +1,7 @@
 """A formula's cells grouped by keys, combined across the components of each group inside
 each time step, then reduced over time as the expression language's ``sum`` and ``mean``
-reduce it. Only ``Cells.values`` is reduced: the start-up and shut-down costs ``Cells.once``
-carries for a mean of ``opex`` are left out."""
+reduce it. ``Cells.once`` is not read, so a mean divides a once charge by the
+weighting, like the rest of the value."""
 
 from __future__ import annotations
 

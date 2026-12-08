@@ -140,6 +140,13 @@ class AttributeFacts:
     is_over_time: bool
     references: str | None = None
     """The one component type the attribute's value names, which a step follows."""
+    is_money: bool = False
+    """Weighted over time as money is, as a price is, rather than as energy."""
+    solved_name: str | None = None
+    """The result that holds a variable's solved value, where the variable does not hold
+    it itself. The type must declare it, with the variable's own ``is_over_time``, which
+    the check and the cell limit read. A solved version takes ``is_money`` from the
+    result."""
 
 
 @dataclass(frozen=True)
@@ -155,6 +162,8 @@ class MatchCount:
 class Weighting:
     name: str | None
     values: FloatGrid
+    is_money: bool = False
+    """The name cannot say it: a framework may name no weighting for money."""
 
 
 @dataclass(frozen=True)

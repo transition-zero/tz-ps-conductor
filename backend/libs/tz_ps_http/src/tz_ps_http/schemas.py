@@ -416,6 +416,8 @@ class ConstraintCheck(BaseModel):
 class CheckedDerivedValue(BaseModel):
     name: str
     problems: list[ConstraintCheckProblem]
+    unit: str | None
+    """The unit a values query of the expression answers; null where none can be worked out."""
 
 
 class DerivedValueCheck(BaseModel):
