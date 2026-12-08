@@ -35,7 +35,13 @@ def step[F: Callable[..., object]](
     description: str | None = None,
 ) -> Callable[[F], F]:
     """The step that a generated module calls takes ``id=`` beside the function's own
-    arguments, and runs in the workflow run. A call with no ``id`` is a plain call."""
+    arguments, and runs in the workflow run. A call with no ``id`` is a plain call.
+
+    An async step runs its own blocking work through ``run_in_a_thread``, and starts no
+    thread of its own. A stop of this process cannot end a thread, so it waits for the
+    threads that ``run_in_a_thread`` counts and keeps the run's beat while one of them runs.
+    A thread the step starts by any other means is not counted: the stop reports the run as
+    stopped, and the next process replays the step while that thread still runs here."""
 
     def build_step(function: F) -> F:
         _validate_function(function)
