@@ -19,7 +19,13 @@ from typing import Any, Final
 import httpx
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import StorageConfig, WarehouseDependencies, build_persistence
+from tz_ps_datawarehouse import (
+    DurableRunStore,
+    Persistence,
+    StorageConfig,
+    WarehouseDependencies,
+    build_persistence,
+)
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_models import StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import (
@@ -148,21 +154,45 @@ def _count_versions(client: httpx.Client) -> int:
     return len(answered.json()["items"])
 
 
-def _read_the_stopped_run(
-    storage: Mapping[str, object], run_id: str
-) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
-    """Reads the storage with no server running. The connections close again, because a
+@contextmanager
+def _opened_storage(storage: Mapping[str, object]) -> Iterator[Persistence]:
+    """Opens the storage with no server running. The connections close again, because a
     PostgreSQL warehouse opens a pool and a loop thread that nothing else here ends."""
     settings = StorageConfig.model_validate(dict(storage))
     persistence = build_persistence(
         WarehouseDependencies(storage=settings, object_store=build_object_store(settings))
     )
     try:
+        yield persistence
+    finally:
+        persistence.stop()
+
+
+def _read_the_stopped_run(
+    storage: Mapping[str, object], run_id: str
+) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
+    with _opened_storage(storage) as persistence:
         store = persistence.workflow_run_store
         steps = {step.step_key: step.status for step in store.list_steps(run_id)}
         return store.get(run_id).status, steps
-    finally:
-        persistence.stop()
+
+
+def _count_the_jobs_of_the_earlier_passes(
+    storage: Mapping[str, object], run_id: str
+) -> dict[int, int]:
+    with _opened_storage(storage) as persistence:
+        store = persistence.run_store
+        return {
+            number: len(store.list_jobs(_find_the_network_run(store, run_id, number)))
+            for number in _EARLIER_PASSES
+        }
+
+
+def _find_the_network_run(store: DurableRunStore, run_id: str, pass_number: int) -> str:
+    key = f"workflow:{run_id}:{_build_solve_key(pass_number)}"
+    found = store.find_run_by_idempotency_key(key)
+    assert found is not None, key
+    return found.run_id
 
 
 def _count_runs(client: httpx.Client) -> int:
@@ -218,3 +248,8 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
         # key `workflow:<run id>:<step key>`, so it gets the first run again.
         assert _count_runs(client) == len(solves)
         assert _count_versions(client) == versions_before + 1
+
+    # A replayed solve keeps its network run and adds a job to it, so the count of runs above
+    # cannot show that no earlier pass solved again; one job for each of them shows it.
+    jobs = _count_the_jobs_of_the_earlier_passes(storage, run_id)
+    assert jobs == dict.fromkeys(_EARLIER_PASSES, 1), jobs

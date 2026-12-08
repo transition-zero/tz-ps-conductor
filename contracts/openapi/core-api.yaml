@@ -947,7 +947,8 @@ components:
             `storage-keeps-no-measures`: the storage the server runs on has
             nowhere to keep a run's measures yet.
             `workflow-engine-not-installed`: no installed package announces a
-            workflow engine, so a workflow run that starts on this server fails.
+            workflow engine, or the one that does failed to load, so a workflow
+            run that starts on this server waits and never runs.
         detail:
           type: string
           description: >-

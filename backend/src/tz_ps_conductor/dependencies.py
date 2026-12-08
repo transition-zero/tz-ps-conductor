@@ -194,7 +194,7 @@ def discover_workflow_runs(
     """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
     import it. The entry point names a callable that takes the two stores and answers the
     engine. ``None`` when no package announces one, or when it fails to load; a run that
-    reaches a runtime with none then fails."""
+    reaches a runtime with none waits and never runs."""
     found = sorted(
         importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
         key=lambda entry_point: entry_point.name,
