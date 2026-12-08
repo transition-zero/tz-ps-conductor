@@ -181,7 +181,7 @@ export function blankChart(): ChartCard {
 	return {
 		kind: "chart",
 		id: crypto.randomUUID(),
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		preset: null,
 		result: false,
@@ -221,12 +221,12 @@ export function newCard(
 				trend: false,
 			};
 		case "markdown":
-			return { kind, id, cols: 6, rows: 7, markdown: "" };
+			return { kind, id, cols: 12, rows: 7, markdown: "" };
 		case "table":
 			return {
 				kind,
 				id,
-				cols: 6,
+				cols: 12,
 				rows: 7,
 				title: null,
 				component_type: "",

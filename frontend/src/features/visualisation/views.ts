@@ -638,7 +638,7 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 		if (aggregate !== "sum" && !TABLE_AGGREGATES(aggregate)) return undefined;
 		return {
 			kind: "table",
-			cols: 6,
+			cols: 12,
 			rows: 7,
 			title: null,
 			component_type: query.component_type ?? "",
@@ -676,7 +676,7 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 	if (!CHART_AGGREGATES(aggregate)) return undefined;
 	return {
 		kind: "chart",
-		cols: overTime ? 12 : 6,
+		cols: 12,
 		rows: overTime ? 9 : 7,
 		preset: preset.id,
 		result: look?.result ?? false,
