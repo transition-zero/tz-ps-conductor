@@ -693,10 +693,10 @@ def test_serve_records_its_url_while_it_runs_and_removes_it_when_it_stops(
     served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
     url = _read_listening_url(served)
     record = root / "state" / "served-url.json"
-    assert json.loads(record.read_text(encoding="utf-8")) == {
-        "url": url,
-        "pid": served.process.pid,
-    }
+    written = json.loads(record.read_text(encoding="utf-8"))
+    assert written["url"] == url
+    # A venv's python.exe on Windows is a launcher, and the server is its child.
+    assert served.process.pid in {written["pid"], psutil.Process(written["pid"]).ppid()}
     assert served.process.stdin is not None
 
     # Act

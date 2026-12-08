@@ -228,7 +228,7 @@ module = ["fsspec.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
-# psutil ships no py.typed marker; only test code imports it.
+# psutil ships no py.typed marker, so its exports type as Any.
 [[tool.mypy.overrides]]
 module = ["psutil.*"]
 ignore_missing_imports = true
