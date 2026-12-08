@@ -241,12 +241,14 @@ def test_each_attempt_of_the_benchmark_writes_a_verdict_of_its_own() -> None:
     assert "github.run_attempt" in held["env"]["VERDICT_ARTIFACT"]
 
 
-def test_only_the_nightly_replaces_the_timing_history() -> None:
+def test_only_a_real_nightly_replaces_the_timing_history() -> None:
     """Every run of the benchmark uploads the history under one name, and the next night
-    reads the newest of that name. A run started by hand would take a slot of the thirty and
-    pull the week's median towards today."""
+    reads the newest of that name. A run started by hand, or a dry run, would take a slot of
+    the thirty the release gate reads its medians over."""
     # Arrange
-    steps = _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
+    held = _load_workflow("formula-query-benchmark.yml")
+    steps = held["jobs"]["benchmark"]["steps"]
+    dispatch = held[True]["workflow_dispatch"] or {}
 
     # Act
     uploads = [
@@ -260,25 +262,28 @@ def test_only_the_nightly_replaces_the_timing_history() -> None:
     assert uploads, _list_benchmark_step_names()
     for step in uploads:
         assert "inputs.write_history" in str(step["if"]), step["name"]
-    assert _load_jobs("nightly-release.yml")["formula-query-benchmark"]["with"]["write_history"]
+    assert "write_history" not in (dispatch.get("inputs") or {})
+    asked = _load_jobs("nightly-release.yml")["formula-query-benchmark"]["with"]["write_history"]
+    assert "inputs.dry_run" in asked and "refs/heads/main" in asked, asked
 
 
-def test_the_release_leg_measures_a_tag_again_when_the_machine_changed() -> None:
-    """The comparison reads a timing of another machine as no reference. The leg measures a
-    tag once, so a replaced runner would leave the release comparison with no reference of
-    any kind until the next release tag."""
+def test_the_release_leg_measures_a_tag_again_when_its_subject_changed() -> None:
+    """The comparison reads a timing of another machine, or over another network, as no
+    reference. The leg measures a tag once, so either change would leave the release
+    comparison with no reference of any kind until the next release tag."""
     # Arrange
     steps = _load_jobs("formula-query-release-reference.yml")["measure-the-release-tag"]["steps"]
+    asked = _load_jobs("nightly-release.yml")["formula-query-release-reference"]["with"]
 
     # Act
     (decide,) = [step for step in steps if step.get("id") == "decide"]
 
     # Assert
-    assert _load_jobs("nightly-release.yml")["formula-query-release-reference"]["with"][
-        "runner"
-    ] == ("${{ needs.formula-query-benchmark.outputs.runner }}")
+    assert asked["runner"] == "${{ needs.formula-query-benchmark.outputs.runner }}"
+    assert asked["shape"] == "${{ needs.formula-query-benchmark.outputs.shape }}"
     assert decide["env"]["MACHINE"] == "${{ inputs.runner }}"
-    assert ".runner" in decide["run"]
+    assert decide["env"]["NETWORK"] == "${{ inputs.shape }}"
+    assert ".runner" in decide["run"] and ".shape" in decide["run"]
 
 
 def test_the_formula_query_benchmark_has_no_schedule_of_its_own() -> None:

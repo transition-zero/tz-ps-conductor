@@ -205,9 +205,10 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/formula-query-benchmark.yml
-    # The nightly is the one run that may replace the thirty-entry window.
+    # A real nightly from main is the one run that may replace the thirty-entry window.
+    # A dry run measures and compares, as the tracking issue leg reports nothing on one.
     with:
-      write_history: true
+      write_history: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
 
   # The reference the benchmark compares against, measured once for each release tag.
   # Nothing waits on it: it takes the one self-hosted Mac for up to five hours to measure a
@@ -221,10 +222,11 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/formula-query-release-reference.yml
-    # A timing taken on another machine is no reference, so the leg measures the tag again
-    # when tonight's machine key differs from the one the stored timing carries.
+    # A timing taken on another machine, or over another network, is no reference, so the
+    # leg measures the tag again when either differs from what the stored timing carries.
     with:
       runner: ${{ needs.formula-query-benchmark.outputs.runner }}
+      shape: ${{ needs.formula-query-benchmark.outputs.shape }}
 
   # Only a read at least ten times slower than its reference stops the night. A benchmark
   # that could not run at all answers no verdict, and this passes: the leg is reported by

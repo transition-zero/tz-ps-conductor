@@ -346,6 +346,43 @@ def test_a_reading_the_reference_refused_and_this_run_answered_is_reported_as_ne
     assert counts["fail"] == 0
 
 
+def test_a_release_refusal_from_another_network_says_nothing_about_this_run(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """The network decides whether a read is refused at all, because the cell limit counts
+    the cells of the network. A refusal taken over another network would otherwise read as a
+    read that became possible tonight."""
+    # Arrange
+    refused = deepcopy(measured)
+    case = _get_case(refused, _ENGINE_CASE)
+    case["first"]["outcome"] = "QueryTooLargeError"
+    for reading in case["repeats"]:
+        reading["outcome"] = "QueryTooLargeError"
+    tag_timings = tmp_path / "tag-timings.json"
+    tag_timings.write_text(json.dumps(refused))
+    release = tmp_path / "release.json"
+    _run_script(
+        "compare_value_query_timings.py",
+        ["--current", str(tag_timings), "--write-release", str(release), "--tag", "v9.9.9"],
+    )
+    held = json.loads(release.read_text())
+    held["shape"] = "snapshots=8760/Generator=26803"
+    release.write_text(json.dumps(held))
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--release", str(release)],
+    )
+
+    # Assert
+    counts = _read_counts(completed.stdout)
+    assert counts["newly answered"] == 0, completed.stdout
+    assert counts["fail"] == 0, completed.stdout
+
+
 def test_a_release_reference_is_written_with_its_tag_and_read_back(
     measured: dict[str, Any], tmp_path: Path
 ) -> None:

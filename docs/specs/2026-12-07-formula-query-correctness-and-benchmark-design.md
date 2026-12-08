@@ -301,6 +301,18 @@ timing exists on a comparable runner, it warns and does not fail.
 - The benchmark reports DuckDB's metrics as DuckDB gives them. No alert reads them.
 - The large-model correctness run stays out, as #3135 asks. The elec-scale network is for
   timing only, and no expected answer is calculated over it.
+- The gate reads what each case declares it covers, and does not check that declaration
+  against the formula. An author who rewrites `sum(-Generator.p_max_pu)` as
+  `sum(0 - Generator.p_max_pu)` keeps the expected answer and leaves `covers` naming the
+  leading minus, so the gate still reports that atom as covered when no case sends it. The
+  check is a walk over the parsed formula that collects the atoms it holds, compared with
+  what the case declares, which is about 50 to 70 lines in the catalogue with its own gate
+  test.
+- A tag is measured again when the machine or the network changed, and not when a case's
+  request changed. That case then has no release reference until the next release tag, where
+  its week and month references recover after one night. Measuring a tag again costs the one
+  self-hosted Mac up to five hours, and an edit to any case's request would trigger it, so
+  the cost is paid for every edit rather than for every tag.
 - Four measure cases time a read over no components, and the owner has not yet ruled on
   the fixture change that would fill them. The generated network holds buses, carriers,
   generators and loads, and its made-up results hold generator dispatch and reactive
@@ -778,3 +790,21 @@ shared tracing backend those two keys would sit beside every other library's own
 `is_shape_answerable_in_storage` answers whether the request's shape admits the compiled
 path, and the formula is the other half, which `find_unsupported_part` answers. Under the
 shorter name a caller could read it as the whole test.
+
+**Only a real nightly from main replaces the thirty-entry window.** A dry run of the
+nightly, from any branch, passed the same input as a real one, and the benchmark's own
+dispatch offered the input to a person. Either would take a slot of the thirty the release
+gate reads its medians over. The nightly now passes `write_history` only when it is not a
+dry run and it runs from main, which is the condition the tracking issue leg already takes,
+and the benchmark's dispatch declares no such input at all.
+
+**The release leg measures a tag again when the network changed, as well as the machine.**
+The comparison reads a timing over another network as no reference, so a fixture given
+another shape would have left the release comparison with no reference of any kind until the
+next release tag. The benchmark reports the network it measured over beside the machine key,
+and the leg compares both against the stored timing.
+
+**A refusal the release reference carries is read only where the network matches.** The
+network decides whether a read is refused at all, because the cell limit counts the cells of
+the network. Read across a shape change, a refusal of the bigger network would have made
+tonight's answer look like a read that became possible tonight.

@@ -33,17 +33,17 @@ on:
         default: false
     outputs:
       runner:
-        # The release leg measures a tag again when the machine changed, because a timing
-        # of another machine is no reference. A benchmark that failed answers an empty
-        # string, and the release leg then leaves the tag as measured.
+        # The release leg measures a tag again when the machine or the network changed,
+        # because a timing of either is no reference. A benchmark that failed answers an
+        # empty string, and the release leg then leaves the tag as measured.
         description: The machine key tonight's timings are comparable within.
         value: ${{ jobs.benchmark.outputs.runner }}
+      shape:
+        description: The network tonight's timings were taken over.
+        value: ${{ jobs.benchmark.outputs.shape }}
+  # A run started by hand measures and compares, and writes no history: it takes no input,
+  # so a human cannot take a slot of the thirty the release gate reads medians over.
   workflow_dispatch:
-    inputs:
-      write_history:
-        description: Whether this run may replace the thirty-entry timing history.
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -73,6 +73,7 @@ jobs:
     timeout-minutes: 300
     outputs:
       runner: ${{ steps.runner.outputs.runner }}
+      shape: ${{ steps.runner.outputs.shape }}
     permissions:
       contents: read
       # Reads the artifacts of earlier runs.
@@ -182,13 +183,16 @@ jobs:
           --report "$RUNNER_TEMP/report.md"
           --write-verdict "$RUNNER_TEMP/verdict.txt"
           --write-runner "$RUNNER_TEMP/runner.txt"
+          --write-shape "$RUNNER_TEMP/shape.txt"
 
-      - name: Name the machine tonight's timings compare within
+      - name: Name what tonight's timings compare within
         id: runner
         if: always()
         run: |
           held=$(cat "$RUNNER_TEMP/runner.txt" 2>/dev/null || true)
           echo "runner=$held" >>"$GITHUB_OUTPUT"
+          held=$(cat "$RUNNER_TEMP/shape.txt" 2>/dev/null || true)
+          echo "shape=$held" >>"$GITHUB_OUTPUT"
 
       # The caller reads this to decide whether tonight's release goes out, so it is
       # written whatever the comparison decided. An absent artifact is a benchmark that

@@ -119,7 +119,7 @@ class Reference:
     """How to calculate a case's expected answer without the planner or the engine."""
 
     cell: CellReference
-    components: tuple[str, ...]
+    components: Sequence[str]
     """The rows the formula reads, in the fixture's order."""
     hours: int | None = 0
     """How many times the value counts the hours each timestep stands for, as production's

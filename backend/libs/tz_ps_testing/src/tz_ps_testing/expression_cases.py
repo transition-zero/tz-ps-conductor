@@ -7,7 +7,7 @@ one by hand.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from tz_ps_models import Aggregate, OverTime
@@ -117,17 +117,17 @@ def list_generator_names_by_capital_cost(
     above: float | None = None,
     at_most: float | None = None,
     below: float | None = None,
-) -> tuple[str, ...]:
+) -> list[str]:
     """A bound for each comparator a filter case uses, so no case states an exclusive
     bound by nudging the limit past the nearest declared cost."""
-    return tuple(
+    return [
         held.name
         for held in SMALL_INPUTS_GENERATORS
         if (at_least is None or held.capital_cost >= at_least)
         and (above is None or held.capital_cost > above)
         and (at_most is None or held.capital_cost <= at_most)
         and (below is None or held.capital_cost < below)
-    )
+    ]
 
 
 CARRIER_OF = {held.name: held.carrier for held in SMALL_INPUTS_GENERATORS}
@@ -218,7 +218,7 @@ def _calculate_counted_cell(name: str, step: int) -> float | None:
     return 1.0 if held is not None and held > 0.4 else None
 
 
-def _build_availability_of(names: tuple[str, ...]) -> CellReference:
+def _build_availability_of(names: Sequence[str]) -> CellReference:
     def read(name: str, step: int) -> float | None:
         return read_availability(name, step) if name in names else None
 

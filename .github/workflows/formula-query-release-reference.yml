@@ -21,6 +21,10 @@ on:
         description: The machine key tonight's benchmark measured under.
         type: string
         default: ""
+      shape:
+        description: The network tonight's benchmark measured over.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
@@ -101,11 +105,15 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
           MACHINE: ${{ inputs.runner }}
+          NETWORK: ${{ inputs.shape }}
         run: |
           stored=../references/release/release.json
           held=$(jq --raw-output '.tag // ""' "$stored" 2>/dev/null || true)
           measured=$(jq --raw-output '.runner // ""' "$stored" 2>/dev/null || true)
-          if [ "$held" = "$TAG" ] && { [ -z "$MACHINE" ] || [ "$measured" = "$MACHINE" ]; }; then
+          over=$(jq --raw-output '.shape // ""' "$stored" 2>/dev/null || true)
+          if [ "$held" = "$TAG" ] &&
+            { [ -z "$MACHINE" ] || [ "$measured" = "$MACHINE" ]; } &&
+            { [ -z "$NETWORK" ] || [ "$over" = "$NETWORK" ]; }; then
             echo "measure=" >> "$GITHUB_OUTPUT"
           else
             echo "measure=yes" >> "$GITHUB_OUTPUT"

@@ -18,8 +18,9 @@ read at least ten times slower than a measured reference, which is what stops a 
 The exit code is 1 for that, for a reading the reference timed and this run refused, and
 for a run that answered no case, each of which fails the benchmark leg and releases anyway.
 
-``--write-runner`` takes the machine key the run compares within, which the release leg
-reads to decide whether a tag it already measured was measured on this machine.
+``--write-runner`` and ``--write-shape`` take the machine key and the network the run
+compares within, which the release leg reads to decide whether a tag it already measured
+was measured on this machine and over this network.
 """
 
 from __future__ import annotations
@@ -324,6 +325,7 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--tag", default="", help="the release tag the run was measured on")
     parser.add_argument("--run-id", default="", help="the workflow run that measured this run")
     parser.add_argument("--write-runner", default=None, help="where to write the machine key")
+    parser.add_argument("--write-shape", default=None, help="where to write the network's shape")
     return parser.parse_args(argv)
 
 
@@ -487,7 +489,7 @@ def _holds_refusal(entries: Sequence[Entry], case_id: str, reading: str) -> bool
 
 
 def _holds_release_refusal(entry: Entry, release: Entry | None, case_id: str, reading: str) -> bool:
-    if release is None or release.runner != entry.runner:
+    if release is None or not _is_one_subject(release, entry):
         return False
     if not _is_one_workload(entry, release, case_id):
         return False
@@ -502,6 +504,8 @@ def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[
         )
     if arguments.write_runner:
         Path(arguments.write_runner).write_text(entry.runner)
+    if arguments.write_shape:
+        Path(arguments.write_shape).write_text(entry.shape)
     if arguments.write_release:
         # A reference holding no timing is not a reference, and writing one would make the
         # nightly take the tag as measured and never measure it again.
