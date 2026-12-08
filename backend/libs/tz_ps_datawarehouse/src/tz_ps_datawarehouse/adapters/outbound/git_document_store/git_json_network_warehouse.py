@@ -86,7 +86,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _document_references
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
-    build_document_with_components,
+    build_document_of_a_components_change,
     build_parent_holdings,
     build_replaced_series,
     holds_changes,
@@ -1544,7 +1544,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         components = write_request.components
         if components is not None:
             validate_components_change(write_request.key, components, build_parent_holdings(parent))
-            return build_document_with_components(parent, components)
+            return build_document_of_a_components_change(parent, components, content)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):

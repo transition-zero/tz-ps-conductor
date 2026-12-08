@@ -167,8 +167,8 @@ def _register_installed_frameworks() -> None:
             "no framework packages found under %r: stored networks will load with "
             "every component degraded to a generic one and no value kind checked, "
             "and any series written afterwards will be refused as not "
-            "series-capable. Install a framework package; the 'pypsa' extra "
-            "installs the default one.",
+            "series-capable. Install the package of each framework "
+            "your networks use.",
             FRAMEWORK_ENTRY_POINT_GROUP,
         )
 

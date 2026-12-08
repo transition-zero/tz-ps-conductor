@@ -10,7 +10,6 @@ import type {
 import { type ReactNode, useId } from "react";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
 import { CustomStatisticActions } from "@/features/statistics/custom-statistic-actions";
 import { cellText, isNotSolved } from "@/features/statistics/derived-values";
 import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
@@ -48,13 +47,7 @@ export function CustomStatisticsSummary({
 				/>
 			);
 	let body: ReactNode;
-	if (saved.length === 0)
-		body = (
-			<p className="text-foreground-secondary text-sm">
-				{t`No custom statistics`}
-			</p>
-		);
-	else if (!solved)
+	if (!solved)
 		body = (
 			<List>
 				{saved.map((statistic) => (
@@ -77,18 +70,9 @@ export function CustomStatisticsSummary({
 		);
 	return (
 		<section aria-labelledby={headingId} className="flex flex-col gap-2">
-			<div className="flex min-h-8 items-center justify-between gap-2">
-				<h3 id={headingId} className="font-semibold text-sm">
-					{t`Custom statistics`}
-				</h3>
-				{edits && (
-					<AddCustomStatistic
-						project={network.project}
-						name={network.name}
-						place="card"
-					/>
-				)}
-			</div>
+			<h3 id={headingId} className="font-semibold text-sm">
+				{t`Custom statistics`}
+			</h3>
 			{body}
 		</section>
 	);

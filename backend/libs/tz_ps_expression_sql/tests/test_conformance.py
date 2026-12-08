@@ -171,6 +171,23 @@ def test_a_value_over_time_keeps_its_own_weighting(
     validate_same_answer_without_an_energy_weighting(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "mean(revenue(Generator))",
+        "mean(Generator.p_max_pu)",
+        "mean(Generator.p_max_pu * supply(Generator))",
+        "mean(supply(Generator) * Generator.p_max_pu)",
+        "mean(Generator.p_max_pu > 0.5)",
+        "mean(where(Generator.p_max_pu > 0.5, Generator.p))",
+    ],
+)
+def test_a_mean_of_money_reads_the_weighting_the_framework_names(
+    text: str, validate_same_answer_of_other_money: Callable[[str], None]
+) -> None:
+    validate_same_answer_of_other_money(text)
+
+
 def test_a_mean_over_cells_that_weigh_nothing_holds_nothing(
     validate_same_answer_at_zero_weight: Callable[[str], None],
 ) -> None:

@@ -754,10 +754,10 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: |
             What the version answered holds that a solve may not expect.
-            `part-year-investment`, located at `snapshot_weightings.objective`: the
-            objective weighting sums to less than a year's 8760 hours while a
-            component holds an `overnight_cost`, so a solve charges that cost for
-            those hours only.
+            `part-year-investment`, located at `snapshot_weightings.<name>`, the
+            weighting that counts money: it sums to less than a year's 8760 hours
+            while a component holds an investment cost that the framework charges
+            for those hours only.
 
     NetworkSeriesWrite:
       type: object
@@ -2644,12 +2644,17 @@ components:
 
     CheckedDerivedValue:
       type: object
-      required: [name, problems]
+      required: [name, problems, unit]
       properties:
         name: {type: string}
         problems:
           type: array
           items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        unit:
+          type: [string, 'null']
+          description: |
+            The unit a values query of the expression answers; null where none can be
+            worked out.
 
     ConstraintCheckProblem:
       type: object
@@ -2795,11 +2800,10 @@ components:
         offset: {type: integer}
 
     ExtendedFloat:
-      description: A numeric field that can also carry an unbounded or unset sentinel. A plain
-        JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
-        an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
-        convention for these fields) -- null is reserved for genuinely absent fields elsewhere
-        in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+      description: >-
+        A number that may be infinite or NaN. A finite value is a JSON number, and
+        any other is the string "Infinity", "-Infinity" or "NaN". What such a
+        value means, such as no limit or unset, depends on the field.
       oneOf:
       - type: number
       - type: string
@@ -3021,11 +3025,10 @@ components:
             write created, changed or renamed, and those that name a
             component the write deleted. One an earlier version already held
             is not listed again.
-            A component the write created or changed that sets a capacity or a
-            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
-            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
-            as `negative-capacity`, located at the attribute. The value is saved
-            as sent.
+            A component the write created or changed that sets below zero an
+            attribute its framework declares as a capacity, or a bound on one, is
+            listed as `negative-capacity`, located at the attribute. The value is
+            saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -3683,12 +3686,12 @@ components:
 
     MethodPrecondition:
       type: string
-      enum: [has_results, fixed_capacities, no_cyclic_storage]
       description: >-
-        What a version must hold for a method to run on it. `has_results`: the
-        version holds the results of a run, or a run against it wrote some.
-        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
-        is cyclic.
+        What a version must hold for a method to run on it, a fixed slug to match on.
+        `has_results`: the version holds the results of a run, or a run against it wrote
+        some. Each framework may declare others, such as Calliope's `fixed_capacities`,
+        where no capacity is left free, and `no_cyclic_storage`, where no storage is
+        cyclic.
 
     NetworkMethodPage:
       type: object
@@ -4167,11 +4170,12 @@ components:
     RunWarningType:
       type: string
       description: >-
-        What a warning is about, which a client matches on. `pf-not-converged`: some
-        timesteps of a power flow did not converge, which `detail` names, and the version
-        the run wrote names every one in its metadata under `pf_not_converged`.
-      enum:
-        - pf-not-converged
+        What a warning is about, a fixed slug to match on, which the run's framework
+        declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not
+        converge, which `detail` names, and the version the run wrote names every one in
+        its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest
+        error of a sub-network at a timestep where that sub-network converged, and is
+        absent when there is none or it is not a finite number.
 
     FailureReason:
       type: string
@@ -4219,10 +4223,11 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
-            attempt restarted after a recovery, or how many lines the cap dropped.
+            What wrote the line. `solver` is the solver's own output. `conductor` marks a
+            line Conductor wrote itself: that the attempt restarted after a recovery, or
+            how many lines the cap dropped. Any other is the library that wrote the line,
+            as the framework's solver names it, such as `pypsa` or `linopy`.
         text: {type: string}
 
     RunLogAttempt:
@@ -5368,9 +5373,9 @@ components:
         unit:
           type: string
           description: >-
-            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
-            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
-            no units. The server never converts the values.
+            The unit the run's framework declares for the measure, such as `MWh`,
+            or the quantity, such as `energy`, where the framework fixes no units.
+            The server never converts the values.
         dimensions:
           type: array
           items:
@@ -6782,8 +6787,9 @@ paths:
       description: |
         Checks each derived value sent against the network's current version, as a
         save would, and answers, per derived value, its errors and warnings with
-        their positions. A save refuses a derived value holding an error and keeps
-        one holding only warnings. Nothing is written.
+        their positions, and the unit a values query of it would answer. A save
+        refuses a derived value holding an error and keeps one holding only
+        warnings. Nothing is written.
       requestBody:
         required: true
         content:
@@ -9285,10 +9291,10 @@ paths:
             `<component_type>.<name>.<attribute>`, and `detail` gives the number
             of problems. A value kind the framework contradicts, a wrong value
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
-            one strong entity-tag is refused here too. A piecewise curve must
-            not start above 0; one along a fraction of a capacity must
-            also reach 1, and that capacity must be a fixed positive
-            number.
+            one strong entity-tag is refused here too. A piecewise curve along a
+            fraction of a capacity needs that capacity to be a positive number.
+            On PyPSA, that capacity must also be fixed and the curve must reach 1,
+            and no curve may start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9665,9 +9671,9 @@ paths:
       summary: List the options a run of a network on this framework may choose.
       description: |
         In the order the framework declares them. A run chooses among them in
-        `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
-        offers only what this deployment can solve with.
+        `solve_params` (create_run); an option left out takes its `default`. Some
+        frameworks narrow a choice that depends on the machine, such as the solver,
+        to what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
@@ -9974,10 +9980,12 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). An objective weighting of
-            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
-            `errors` entry for each such snapshot, up to 20, located as
-            `objective[<index>]` from 0 and naming the snapshot's label.
+            param, located as `body.solve_params.<name>`). Where the framework
+            refuses it, for a method that has an objective, a 0 at any snapshot in
+            the weighting that counts money is
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each
+            such snapshot, up to 20, located as `<weighting>[<index>]` from 0 and
+            naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

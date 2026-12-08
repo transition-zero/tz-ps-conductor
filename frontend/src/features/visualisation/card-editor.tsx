@@ -2,8 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
-import { RunControls } from "@/features/runs/run-controls";
-import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -16,8 +14,6 @@ import {
 const PANEL_WIDTH = 416;
 
 export interface CardEditorProps {
-	project: string;
-	name: string;
 	dashboardName: string;
 	/** The card's title, after its type where it has one. */
 	heading: string;
@@ -41,8 +37,6 @@ export interface CardEditorProps {
  * window. The dashboard stays mounted below it, so closing returns to where it was.
  */
 export function CardEditor({
-	project,
-	name,
 	dashboardName,
 	heading,
 	saveState,
@@ -54,7 +48,6 @@ export function CardEditor({
 	adding,
 }: CardEditorProps) {
 	const { t } = useLingui();
-	const readOnly = useReadOnlyVersion();
 	useEffect(() => {
 		// A popup over the editor takes its own Escape first.
 		const onEscape = (event: KeyboardEvent) => {
@@ -106,7 +99,6 @@ export function CardEditor({
 						{saveState}
 					</span>
 				)}
-				{!readOnly && <RunControls project={project} name={name} />}
 				{panelHidden && onShowPanel && (
 					<Button variant="outline" onClick={onShowPanel}>
 						<SlidersHorizontal />

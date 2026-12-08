@@ -552,7 +552,7 @@ beforeEach(() => {
 			}),
 		),
 		getCheckNetworkDerivedValuesMockHandler({
-			derived_values: [{ name: "formula", problems: [] }],
+			derived_values: [{ name: "formula", problems: [], unit: null }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -1063,13 +1063,13 @@ test("a card sends the request its settings describe, and prints its caption and
 	// Assert
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 	);
 	expect(sent("Generator.p_nom").map(({ body }) => body)).toContainEqual({
 		expression: "Generator.p_nom",
 		group_by: ["bus", "carrier"],
 		aggregate: "sum",
-		limits: { bus: { count: GROUPS_KEPT[6] } },
+		limits: { bus: { count: GROUPS_KEPT[12] } },
 		split_by_sign: true,
 	});
 	expect(
@@ -2210,7 +2210,7 @@ test("a new Markdown card is typed into in place, with no settings panel, and Ad
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "markdown",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		markdown: "# Capacity and prices\n\nBuilt in **2030**",
 	});
@@ -2658,6 +2658,32 @@ test("a metric's formula over another component drops the filter its old compone
 	await pastSavePause();
 	expect(savedCard("capacity")).toMatchObject({
 		source: { component_type: "Line", filter: null },
+	});
+});
+
+test("a unit given to a metric's written formula is saved with it", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom / 1000",
+	);
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"GW",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		source: {
+			value: { expression: "Generator.p_nom / 1000", unit: "GW" },
+		},
 	});
 });
 
@@ -3642,9 +3668,9 @@ test("Remove says which card went, and Undo puts it back in its place with its i
 				rows,
 			]),
 		).toEqual([
-			["installed-capacity", 6, 7],
+			["installed-capacity", 12, 7],
 			["kept", 4, 9],
-			["capital-cost", 6, 7],
+			["capital-cost", 12, 7],
 		]),
 	);
 	await waitFor(() =>
@@ -4501,7 +4527,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 	);
 
 	// Act
@@ -4518,7 +4544,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	);
 	expect(lines).toEqual(
 		expect.arrayContaining([
-			"Generators · Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+			"Generators · Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 			"Largest 1 of 13 by carrier",
 		]),
 	);
@@ -6272,6 +6298,7 @@ test("a formula written again under another name is not added twice", async () =
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await tableEditor();
 	await userEvent.click(
@@ -6376,6 +6403,39 @@ test("a written formula's column opens again in Edit formula, and the edit repla
 			},
 		],
 	});
+});
+
+test("a unit given to a written formula's column is saved with it, and Edit formula shows it again", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Unit" }),
+		"currency",
+	);
+
+	// Act
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [{}, {}, { ...RATIO, unit: "currency" }],
+	});
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	expect(await screen.findByRole("textbox", { name: "Unit" })).toHaveValue(
+		"currency",
+	);
 });
 
 test("Edit formula refuses a formula another column already has, and keeps Apply off", async () => {
@@ -6786,7 +6846,7 @@ test("a new table is written on Add once it has a column, sorted by its first fo
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "table",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		title: null,
 		component_type: "Generator",

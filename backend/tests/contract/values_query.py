@@ -433,16 +433,18 @@ def test_a_formula_with_no_keys_answers_what_the_language_sums_and_averages(
 
 
 @pytest.mark.parametrize(
-    "body",
+    ("body", "unit"),
     [
-        pytest.param({"group_by": ["carrier"]}, id="by-carrier"),
-        pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
-        pytest.param({"group_by": ["component"], "over_time": "mean"}, id="by-component-mean"),
-        pytest.param({"group_by": ["control"]}, id="by-a-key-with-a-default"),
+        pytest.param({"group_by": ["carrier"]}, "MWh", id="by-carrier"),
+        pytest.param({"group_by": ["time", "carrier"]}, "MWh", id="by-time-and-carrier"),
+        pytest.param(
+            {"group_by": ["component"], "over_time": "mean"}, None, id="by-component-mean"
+        ),
+        pytest.param({"group_by": ["control"]}, "MWh", id="by-a-key-with-a-default"),
     ],
 )
 def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
-    client: TestClient, solved: str, body: dict[str, Any]
+    client: TestClient, solved: str, body: dict[str, Any], unit: str | None
 ) -> None:
     # Act
     measure = _answer(client, {"expression": "supply(Generator)", **body})
@@ -451,7 +453,7 @@ def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
     # Assert
     assert measure["keys"] == engine["keys"]
     assert measure["time"] == engine["time"]
-    assert measure["unit"] == "MWh"
+    assert measure["unit"] == unit
     assert _series(measure) == [
         (groups, pytest.approx(values)) for groups, values in _series(engine)
     ]
@@ -471,6 +473,27 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     # Assert
     assert measure.status_code == 200, measure.text
     _assert_problem(engine, 422, "query-too-large")
+
+
+@pytest.mark.parametrize(("location_key", "other_key"), [("bus", "carrier"), ("carrier", "bus")])
+def test_a_plain_measure_grouped_by_the_framework_s_location_key_goes_to_the_engine(
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    location_key: str,
+    other_key: str,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(PyPSAFramework, "location_key", location_key)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
+
+    # Act
+    by_location = _query(client, {"expression": "supply(Generator)", "group_by": [location_key]})
+    by_other = _query(client, {"expression": "supply(Generator)", "group_by": [other_key]})
+
+    # Assert
+    _assert_problem(by_location, 422, "query-too-large")
+    assert by_other.status_code == 200, by_other.text
 
 
 def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
@@ -1157,6 +1180,92 @@ def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches
     assert answer["unit"] == "kV"
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "sum(Generator.capital_cost)",
+        "mean(Generator.capital_cost)",
+        "min(Generator.capital_cost)",
+        "max(abs(-Generator.capital_cost))",
+    ],
+)
+def test_a_function_that_keeps_its_argument_s_unit_answers_that_unit(
+    inputs: TestClient, expression: str
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": expression})
+
+    # Assert
+    assert answer["unit"] == "currency/MW"
+
+
+def test_a_sum_over_components_keeps_the_unit_of_a_series(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "sum(Generator.p_max_pu, over=components)"})
+
+    # Assert
+    assert answer["unit"] == "per unit"
+
+
+@pytest.mark.parametrize(
+    ("expression", "unit"),
+    [
+        ("sum(Generator.capital_cost)", "currency/MW"),
+        ("sum(supply(Generator))", "MWh"),
+        ("sum(Generator.p_max_pu)", None),
+        ("mean(Generator.p_max_pu)", "per unit"),
+        ("mean(supply(Generator))", None),
+        ("mean(Generator.p_max_pu > 0.5)", None),
+        ("count(Generator.p_max_pu > 0.5)", None),
+        ("Generator.p_max_pu * 2", None),
+        ("sum(Generator.", None),
+    ],
+)
+def test_the_check_answers_the_unit_a_values_query_would(
+    inputs: TestClient, expression: str, unit: str | None
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": expression}]}
+
+    # Act
+    response = post(inputs, f"{network_url()}/derived-values:check", body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    (checked,) = response.json()["derived_values"]
+    assert checked["unit"] == unit
+
+
+def test_a_reduction_over_time_answers_a_unit_only_where_it_keeps_one(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    formulas = ["sum(Generator.p)", "mean(Generator.p)", "sum(supply(Generator))"]
+    formulas.append("mean(supply(Generator))")
+    reduced = [("Generator.p", "sum"), ("Generator.p", "mean")]
+    reduced += [("supply(Generator)", "sum"), ("supply(Generator)", "mean")]
+
+    # Act
+    units = {text: _answer(client, {"expression": text})["unit"] for text in formulas} | {
+        f"{text} over_time={over_time}": _answer(
+            client, {"expression": text, "over_time": over_time}
+        )["unit"]
+        for text, over_time in reduced
+    }
+
+    # Assert
+    assert units == {
+        "sum(Generator.p)": None,
+        "mean(Generator.p)": "MW",
+        "sum(supply(Generator))": "MWh",
+        "mean(supply(Generator))": None,
+        "Generator.p over_time=sum": None,
+        "Generator.p over_time=mean": "MW",
+        "supply(Generator) over_time=sum": "MWh",
+        "supply(Generator) over_time=mean": None,
+    }
+
+
 @pytest.mark.calliope
 def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_reads_it(
     client: TestClient,
@@ -1185,6 +1294,31 @@ def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_r
     # Assert
     assert engine["keys"][0]["values"] == ["per_cap"]
     assert measure["keys"] == engine["keys"]
+
+
+@pytest.mark.calliope
+def test_a_lookup_a_calliope_tech_leaves_unset_groups_under_null_and_not_its_default(
+    client: TestClient,
+) -> None:
+    # Arrange
+    import tz_ps_calliope  # noqa: F401, PLC0415
+
+    network = Network(name=NETWORK, framework="calliope")
+    network.timesteps = list(_CALLIOPE_TIMESTEPS)
+    network.add_component("Node", "region1")
+    network.add_component("Node", "region2")
+    network.add_component(
+        "Tech", "ac", base_tech="transmission", link_from="region1", link_to="region2"
+    )
+    Project.create(PROJECT).save_network(network, title="inputs")
+    _publish_supply("calliope", _CALLIOPE_TIMESTEPS, "Tech", "ac", "region1")
+
+    # Act
+    answer = _answer(client, {"expression": "supply(Tech)", "group_by": ["source_unit"]})
+
+    # Assert
+    assert answer["keys"][0]["values"] == [None]
+    assert [series["values"] for series in answer["series"]] == [[3.0]]
 
 
 _CALLIOPE_TIMESTEPS = ("2020-01-01T00:00:00", "2020-01-01T01:00:00")
@@ -2172,6 +2306,38 @@ def _page(*conditions: tuple[str, str, Sequence[str | None]]) -> list[dict[str, 
     return [
         {"key": key, "operator": operator, "values": values} for key, operator, values in conditions
     ]
+
+
+_PRODUCT = "sum(Generator.p_nom * Generator.marginal_cost)"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            {"expression": _PRODUCT, "filter": _filter(("carrier", "in", ["coal"]))}, id="filter"
+        ),
+        pytest.param(
+            {"expression": _PRODUCT, "page_conditions": _page(("carrier", "in", ["coal"]))},
+            id="page",
+        ),
+        pytest.param(
+            {
+                "expression": 'sum(Generator[carrier = "wind"].p_nom * Generator.marginal_cost)',
+                "filter": _filter(("carrier", "in", ["gas"])),
+            },
+            id="selection",
+        ),
+    ],
+)
+def test_a_sum_of_a_product_narrowed_until_its_sides_share_no_component_answers_no_unit(
+    filtered_network: TestClient, body: Mapping[str, Any]
+) -> None:
+    # Act
+    answer = _answer(filtered_network, body)
+
+    # Assert
+    assert answer["unit"] is None
 
 
 def test_a_page_condition_and_a_filter_that_matches_any_keep_what_meets_both(

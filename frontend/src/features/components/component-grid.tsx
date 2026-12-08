@@ -6,6 +6,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	type ComponentProps,
 	createContext,
 	type ReactNode,
 	type Ref,
@@ -76,8 +77,8 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { cssColour } from "@/features/networks/utils";
 import {
-	type SeriesCardContext,
 	SeriesHoverCard,
+	type SeriesHoverCardContext,
 } from "@/features/series/series-hover-card";
 import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
@@ -158,7 +159,7 @@ export interface ComponentGridProps
 	// The server check's problems with a row's expression, drawn on its cell.
 	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
-	seriesCard?: SeriesCardContext;
+	seriesCard?: SeriesHoverCardContext;
 	// Offers "Add series" on an empty cell of a field that takes one.
 	onAddSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// Whether a series cell's chip opens it; false keeps the chip as text.
@@ -350,7 +351,7 @@ const SeriesOpensContext = createContext<
 	((row: DraftRow, field: FieldDescription) => boolean) | undefined
 >(undefined);
 
-const SeriesCardSource = createContext<SeriesCardContext | undefined>(
+const SeriesCardSource = createContext<SeriesHoverCardContext | undefined>(
 	undefined,
 );
 
@@ -362,7 +363,7 @@ const chipLook = (draft: boolean) =>
 			: "border-border-strong bg-card text-foreground-secondary",
 	);
 
-function SeriesChipFace({
+export function SeriesChipFace({
 	text,
 	short,
 	draft,
@@ -379,6 +380,46 @@ function SeriesChipFace({
 				{short}
 			</span>
 		</span>
+	);
+}
+
+// Spreads the rest so the hover card's trigger can render it.
+export function SeriesChipButton({
+	label,
+	short,
+	draft,
+	open,
+	onOpen,
+	onClick,
+	...rest
+}: {
+	label: string;
+	short: string;
+	draft: boolean;
+	open?: boolean;
+	onOpen: () => void;
+} & Omit<ComponentProps<"button">, "children">) {
+	return (
+		<button
+			{...rest}
+			type="button"
+			aria-label={label}
+			aria-expanded={open}
+			onClick={(event) => {
+				onClick?.(event);
+				event.stopPropagation();
+				onOpen();
+			}}
+			className={cn(
+				chipLook(draft),
+				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
+				open && "bg-accent text-foreground",
+			)}
+		>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{short}</span>
+		</button>
 	);
 }
 
@@ -406,24 +447,13 @@ function SeriesChip({
 		return <SeriesChipFace text={text} short={short} draft={draft} />;
 	const open = opened?.row === row.key && opened.field === field.name;
 	const chip = (
-		<button
-			type="button"
-			aria-label={text}
-			aria-expanded={open}
-			onClick={(event) => {
-				event.stopPropagation();
-				onOpen();
-			}}
-			className={cn(
-				chipLook(draft),
-				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
-				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
-				open && "bg-accent text-foreground",
-			)}
-		>
-			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{short}</span>
-		</button>
+		<SeriesChipButton
+			label={text}
+			short={short}
+			draft={draft}
+			open={open}
+			onOpen={onOpen}
+		/>
 	);
 	return card === undefined ? (
 		chip

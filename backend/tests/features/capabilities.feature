@@ -134,4 +134,4 @@ Feature: What this server can do
     When the capabilities are read
     Then the API answers 200
     And network files are not available, because "configured"
-    And the network files detail is "This server reads and writes no network files. Install a file package, such as the one the 'pypsa' extra installs."
+    And the network files detail is "This server reads and writes no network files. Install a file package for the framework you use."

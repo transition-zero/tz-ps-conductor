@@ -10,8 +10,6 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from tz_ps_expressions import (
-    OBJECTIVE_WEIGHTING,
-    PRICE,
     Call,
     Comparator,
     Comparison,
@@ -159,10 +157,18 @@ class AggregatePlan:
 
 
 @dataclass(frozen=True)
+class _Weighting:
+    name: str | None
+    """None counts 1 at every timestep."""
+    is_money: bool
+
+
+@dataclass(frozen=True)
 class _Built:
     sql: str
     hours: int | None
-    weighting: str | None
+    weighting: _Weighting | None
+    """None where the value has no time dimension."""
     has_time: bool
     aliases: frozenset[str] = frozenset()
     conditions: tuple[str, ...] = ()
@@ -226,7 +232,10 @@ def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
         given=tuple(walk.given),
         divisors=tuple(walk.divisors),
         weighting=tuple(
-            float(number) for number in facts.build_snapshot_weighting(built.weighting)
+            float(number)
+            for number in facts.build_snapshot_weighting(
+                None if built.weighting is None else built.weighting.name
+            )
         ),
         hours=built.hours,
     )
@@ -382,10 +391,7 @@ class _Walk:
         return _Built(
             chosen.sql,
             condition.hours if chosen.hours is None else chosen.hours,
-            # A value that varies over time carries a weighting of its own, even where that
-            # weighting has no name and counts 1 at every timestep, so only a value with no
-            # time dimension takes the condition's.
-            chosen.weighting if chosen.has_time else condition.weighting,
+            condition.weighting if chosen.weighting is None else chosen.weighting,
             has_time=chosen.has_time or condition.has_time,
             aliases=condition.aliases | chosen.aliases,
             conditions=_build_joined_conditions(held, chosen.conditions),
@@ -408,8 +414,8 @@ class _Walk:
         )
         if not measure.is_over_time:
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
-        name = OBJECTIVE_WEIGHTING if measure.is_money else self._read_energy_weighting()
-        return _Built(alias, _ENERGY_HOURS, name, has_time=True, aliases=frozenset({alias}))
+        weighting = self._build_weighting(is_money=measure.is_money)
+        return _Built(alias, _ENERGY_HOURS, weighting, has_time=True, aliases=frozenset({alias}))
 
     def _build_quantity(self, node: Quantity) -> _Built:
         names = tuple(self.facts.list_matches(node))
@@ -441,9 +447,9 @@ class _Walk:
                 fallback=fallback,
             )
         )
-        name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
+        weighting = self._build_weighting(is_money=facts.is_money)
         return _Built(
-            alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias, fallback})
+            alias, _POWER_HOURS, weighting, has_time=True, aliases=frozenset({alias, fallback})
         )
 
     def _read_targets(self, node: Quantity, names: Sequence[str]) -> tuple[str, list[str | None]]:
@@ -480,8 +486,10 @@ class _Walk:
         self.given.append(leaf)
         return leaf.alias
 
-    def _read_energy_weighting(self) -> str | None:
-        return self.facts.energy_weighting_name
+    def _build_weighting(self, *, is_money: bool) -> _Weighting:
+        facts = self.facts
+        name = facts.framework.money_weighting_name if is_money else facts.energy_weighting_name
+        return _Weighting(name, is_money)
 
     def _encode_number(self, node: Number, value: float) -> str:
         if not math.isfinite(value):
@@ -521,11 +529,12 @@ def _build_joined_conditions(*parts: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(held for part in parts for held in part))
 
 
-def _build_combined_weighting(left: str | None, right: str | None) -> str | None:
-    """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
-    does. The engine applies this rule to its weighting objects; a plan carries the name,
-    because a weighting a framework does not declare counts 1 at every timestep."""
-    if left is None or right == OBJECTIVE_WEIGHTING:
+def _build_combined_weighting(
+    left: _Weighting | None, right: _Weighting | None
+) -> _Weighting | None:
+    """The engine's rule: a value that reads a price keeps the price's weighting, as a
+    measure of revenue does."""
+    if left is None or (right is not None and right.is_money):
         return right
     return left
 

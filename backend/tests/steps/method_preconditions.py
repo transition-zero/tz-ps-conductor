@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import Framework, MethodPrecondition, RunMethod
+from tz_ps_models import HAS_RESULTS, Framework, RunMethod
 
 from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
@@ -20,7 +20,7 @@ def _(monkeypatch: pytest.MonkeyPatch, framework: str, method: str) -> None:
         name=method,
         label=method.title(),
         description="Starts from the results of the version it runs on.",
-        preconditions=(MethodPrecondition.HAS_RESULTS,),
+        preconditions=(HAS_RESULTS,),
         options=declared[0].options,
     )
     monkeypatch.setattr(
