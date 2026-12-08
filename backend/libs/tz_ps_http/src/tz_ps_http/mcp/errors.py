@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
+
+from tz_ps_models import ComponentType
 
 
 class McpError(Exception):
@@ -80,6 +83,27 @@ class ConstraintHasNoCellsError(McpError):
         super().__init__(
             f"constraint {name!r} holds no row for each cell; get_results_summary answers "
             "its one value, slack and dual"
+        )
+
+
+class ConstraintNotFoundError(McpError):
+    def __init__(self, name: str, held: Sequence[str]) -> None:
+        super().__init__(
+            f"this version holds no constraint {name!r}; it holds "
+            f"{', '.join(held) or 'no constraint'}"
+        )
+
+
+class NotAnOutputError(McpError):
+    def __init__(self, declared: ComponentType, attribute: str) -> None:
+        outputs = sorted(
+            parameter_type.name
+            for parameter_type in declared.parameter_types
+            if parameter_type.is_output_field
+        )
+        super().__init__(
+            f"{attribute!r} is not an output of {declared.name}; its outputs are "
+            f"{', '.join(outputs) or 'none'}"
         )
 
 

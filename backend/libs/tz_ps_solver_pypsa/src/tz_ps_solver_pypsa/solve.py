@@ -27,6 +27,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
     build_constraint_metadata,
     build_global_constraint_metadata,
     compile_constraints,
+    has_duals,
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._limits_as_bounds import update_limits_as_bounds
@@ -113,6 +114,7 @@ def solve_handover(
             **build_global_constraint_metadata(read.network),
         },
         objective_constant=float(read.network.objective_constant or 0.0),
+        has_duals=has_duals(read.network.model),
     )
     constraint_values = (
         build_constraint_values(read.network, added)
