@@ -200,8 +200,9 @@ def _build_constant(attribute: str, value: float) -> dict[str, Any]:
 class _FixingSolver:
     """``fix`` writes two changed inputs, and an output as a series and as a constant, which
     the version must not take; any other method writes results beside a changed ``p_nom``,
-    and records a fix for each option of ``_FIXED_BY_OPTION`` ticked. Its topology names no
-    framework, as a solver's need not."""
+    and records a fix for each option of ``_FIXED_BY_OPTION`` ticked; ``plan`` records its
+    capacities fixed whatever it is told. Its topology names no framework, as a solver's
+    need not."""
 
     framework = _FRAMEWORK
 
@@ -223,6 +224,8 @@ class _FixingSolver:
                 for option, fixed in _FIXED_BY_OPTION.items()
                 if request.params.get(option, declared.get(option))
             }
+            if request.method == "plan":
+                recorded[build_fix_applied_key("fix_capacities")] = "capacities"
             if request.params.get("record_unticked"):
                 recorded[build_fix_applied_key("fix_dispatch")] = "dispatch"
             return write_solved_handover(
@@ -544,5 +547,22 @@ def test_a_fix_ticked_by_default_writes_its_changed_inputs_and_names_its_fix(
     )
     assert (_values_of(_read_output_version(runner, run_id))["p_nom"], version.title) == (
         (80.0,),
+        expected,
+    )
+
+
+def test_a_fix_left_unticked_over_its_default_takes_no_input_and_names_no_fix(
+    runner: Runner, warehouse_kind: WarehouseKind
+) -> None:
+    # Act
+    run_id = _run(runner, _store(), "plan", {"fix_capacities": False})
+
+    # Assert
+    run = runner.get_run(run_id)
+    assert run.output_version_id is not None
+    version = get_warehouse().networks.get_record(KEY, version_id=run.output_version_id).version
+    expected = "" if warehouse_kind is WarehouseKind.NON_VERSIONED else "Plan run of v1"
+    assert (_values_of(_read_output_version(runner, run_id))["p_nom"], version.title) == (
+        (50.0,),
         expected,
     )
