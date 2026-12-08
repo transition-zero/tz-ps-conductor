@@ -10129,6 +10129,10 @@ msgstr "transport not configured"
 msgid "Transport not configured"
 msgstr "Transport not configured"
 
+#: src/features/visualisation/customise.tsx
+msgid "Treemap"
+msgstr "Treemap"
+
 #: src/features/visualisation/metric-card.tsx
 msgid "Trend over time"
 msgstr "Trend over time"
