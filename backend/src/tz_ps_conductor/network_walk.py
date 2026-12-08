@@ -7,12 +7,18 @@ import logging
 from collections.abc import Iterator
 
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
-from tz_ps_models import NetworkKey, NetworkStatus, VersionId
+from tz_ps_models import NetworkKey, NetworkRecord, NetworkStatus, VersionId
 
 logger = logging.getLogger(__name__)
 
 
 def iterate_network_keys(projects: ProjectWarehouse) -> Iterator[NetworkKey]:
+    for record in iterate_current_network_records(projects):
+        yield record.key
+
+
+def iterate_current_network_records(projects: ProjectWarehouse) -> Iterator[NetworkRecord]:
+    """Each network of each project, as its record at its current version."""
     for project in _list_project_names(projects):
         # A project the pass listed can be gone before it reads that project's networks,
         # and one missing project must not cost the pass the rest.
@@ -21,8 +27,7 @@ def iterate_network_keys(projects: ProjectWarehouse) -> Iterator[NetworkKey]:
         except Exception:
             logger.warning("could not list the networks of project %r", project, exc_info=True)
             continue
-        for summary in held:
-            yield summary.key
+        yield from held
 
 
 def list_version_ids(networks: NetworkWarehouse, key: NetworkKey) -> list[VersionId]:
