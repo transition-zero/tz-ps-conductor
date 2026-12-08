@@ -49,8 +49,7 @@ class AggregateOutOfMemoryError(RuntimeError):
     """One compiled formula needed more memory than this warehouse's DuckDB cap allows.
 
     A formula whose two values both vary over time joins them on the component and the
-    timestep, and that join is what runs out at a small cap. The caller answers such a
-    formula another way rather than failing the request.
+    timestep, and that join is what runs out at a small cap.
     """
 
 
