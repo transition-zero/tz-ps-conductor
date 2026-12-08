@@ -15,6 +15,7 @@ import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	MAP_FONT_BOLD,
+	MAPLIBRE_MIN_ZOOM,
 	MAX_ZOOM,
 	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
@@ -289,6 +290,81 @@ test("the map opens on the light basemap fitted to the network, no closer than z
 		FIT_MAX_ZOOM,
 	);
 	expect(FIT_MAX_ZOOM).toBe(8);
+});
+
+test("the map stops the zoom out where one world fills the pane", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const pane = await screen.findByTestId("map");
+	Object.defineProperty(pane, "clientWidth", {
+		value: 2048,
+		configurable: true,
+	});
+	mapDouble.camera.zoom = 0;
+
+	// Act
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenLastCalledWith(2);
+	expect(mapDouble.camera.zoom).toBe(2);
+	expect(mapDouble.props?.renderWorldCopies).not.toBe(false);
+});
+
+test("a narrower pane lets the user zoom out one level further", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const pane = await screen.findByTestId("map");
+	const resizePaneTo = (width: number) => {
+		Object.defineProperty(pane, "clientWidth", {
+			value: width,
+			configurable: true,
+		});
+		act(() => {
+			fireMapEvent("onResize", {});
+		});
+	};
+	resizePaneTo(2048);
+
+	// Act
+	resizePaneTo(1024);
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenLastCalledWith(1);
+});
+
+test("the map caps the zoom out as soon as it attaches", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(2048);
+	serveMap(AURELIA);
+	mapDouble.camera.zoom = 0;
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(2);
+	expect(mapDouble.camera.zoom).toBe(2);
+});
+
+test("a pane of no width caps the zoom out at the lowest zoom MapLibre takes", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(MAPLIBRE_MIN_ZOOM);
 });
 
 test("in dark mode the map opens on the dark basemap", async () => {

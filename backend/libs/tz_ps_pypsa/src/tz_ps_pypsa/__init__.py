@@ -9,6 +9,8 @@ from tz_ps_models import (
     ComponentType,
     ConstraintVocabulary,
     Figure,
+    FrameworkGuide,
+    GroupLook,
     Measure,
     NetworkModel,
     RunMethod,
@@ -29,6 +31,7 @@ from tz_ps_pypsa._constants import (
 )
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.figures import FIGURES
+from tz_ps_pypsa.guide import build_pypsa_guide
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
@@ -68,6 +71,14 @@ class PyPSAFramework(Framework):
         return VIEW_PRESETS
 
     @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        return {"carrier": GroupLook("Carrier", "color", "nice_name")}
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        return build_pypsa_guide(self.version)
+
+    @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
 
@@ -95,6 +106,10 @@ class PyPSAFramework(Framework):
     @property
     def has_curve_start_rule(self) -> bool:
         return True
+
+    @property
+    def location_key(self) -> str:
+        return "bus"
 
     @property
     def supports_constraints(self) -> bool:

@@ -72,7 +72,7 @@ Feature: Running a network file import
     Then the import reads "failed" for network "iberia" of "acme" from file "multi-period.nc"
     And the import failed as "invalid-network-values" with no load failure
     And the import's one problem names no place in the file
-    And every problem says "which is several labels rather than one timestep" and then how to write the time axis
+    And every problem says "which is several labels rather than one timestep" and then that flattening drops the investment periods, which Conductor does not yet solve
     And project "acme" holds no network "iberia"
 
   Scenario: A file holding a refused required value fails and lists each refused value

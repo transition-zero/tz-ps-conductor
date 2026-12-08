@@ -191,6 +191,14 @@ class UnknownExportFormatError(ConductorError):
         self.framework = framework
 
 
+class NoResultsFormatError(ConductorError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(
+            f"this server has no file format that holds the results of a {framework} network"
+        )
+        self.framework = framework
+
+
 class ExportNotSucceededError(ConductorError):
     def __init__(self, export_id: str, status: str) -> None:
         super().__init__(f"export {export_id!r} is {status}, so it has no file")

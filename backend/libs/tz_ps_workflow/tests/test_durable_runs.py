@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import logging
 import pickle
 import time
 import types
@@ -24,7 +25,7 @@ from tz_ps_models import (
     WorkflowRunStatus,
     hash_workflow_code,
 )
-from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
+from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError, WorkflowRunStoppedError
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
     LoopBody,
@@ -35,16 +36,20 @@ from tz_ps_workflow import (
     StoredModuleNotFoundError,
     Var,
     Workflow,
+    WorkflowRun,
     get_workflow_run,
 )
 from tz_ps_workflow._durable_runs import WorkflowEngine
+from tz_ps_workflow._engine import stop_runs_in_this_process
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._run_ends import build_run_end
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import write_module_text
+from tz_ps_workflow._stored_runs import StoredRun
 
 from tz_ps_conductor.dependencies import (
     get_object_store,
+    get_persistence,
     get_runner,
     get_workflow_run_store,
     stop_runner,
@@ -53,6 +58,7 @@ from tz_ps_conductor.dependencies import (
 _WAIT_SECONDS = 30.0
 
 _COUNTED_STEPS = """\
+import asyncio
 import threading
 import time
 from pathlib import Path
@@ -101,6 +107,16 @@ def wait_for_release(value: float, path: str) -> float:
     while not Path(path + ".released").exists() and time.monotonic() < deadline:
         time.sleep(0.01)
     _count(path, "wait_for_release")
+    return value
+
+
+@step(name="counted.wait_on_the_loop_for_release", version=1)
+async def wait_on_the_loop_for_release(value: float, path: str) -> float:
+    Path(path + ".started").touch()
+    deadline = time.monotonic() + 30.0
+    while not Path(path + ".released").exists() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    _count(path, "wait_on_the_loop_for_release")
     return value
 
 
@@ -714,3 +730,171 @@ def test_a_run_whose_first_read_fails_ends_in_this_process_with_the_error_of_the
     assert ended.done()
     with pytest.raises(RuntimeError, match="database is locked"):
         ended.result()
+
+
+def test_a_clean_stop_leaves_no_beat() -> None:
+    """Decision 5 of #1439: a deploy does not hold a run for the take-over limit."""
+    # Arrange
+    get_runner()
+    heartbeats = get_persistence().heartbeat_store
+    assert heartbeats.list_live_executor_ids(since=0.0) != []
+
+    # Act
+    stop_runner()
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+
+
+def test_a_run_that_starts_after_a_stop_and_a_start_runs_in_this_process(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """A stop refuses every run that reaches the engine after it, so the start of the runtime
+    that a deploy makes in the same process must let runs in again."""
+    # Arrange
+    get_runner()
+    stop_runner()
+
+    # Act
+    get_runner()
+    run = _build_counted(counted).run(
+        project=RUN_PROJECT, start=1.0, path=str(tmp_path / "calls.txt")
+    )
+
+    # Assert
+    ended = get_finished_run(run, seconds=_WAIT_SECONDS)
+    assert ended.get_status().status is WorkflowRunStatus.SUCCEEDED, ended.list_step_statuses()
+
+
+def test_a_stop_that_cannot_remove_its_beat_still_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The next process then waits the take-over limit, which is what a crash costs."""
+    # Arrange
+    get_runner()
+    heartbeats = get_persistence().heartbeat_store
+    refused: list[str] = []
+
+    def refuse(executor_id: str) -> None:
+        refused.append(executor_id)
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(heartbeats, "discard_beat", refuse)
+
+    # Act
+    stop_runner()
+
+    # Assert
+    assert len(refused) == 1
+    left_behind = heartbeats.list_live_executor_ids(since=0.0)
+    assert left_behind != []
+    # The stop ran to its end, so the next start launches DBOS under a new executor id.
+    get_runner()
+    assert set(heartbeats.list_live_executor_ids(since=0.0)) > set(left_behind)
+
+
+def _run_the_held_step(held_step: Callable[..., object], calls: Path) -> WorkflowRun:
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("wait", held_step, Var("start"), path=Var("path"))
+    run = workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls))
+    _wait_until(Path(f"{calls}.started").exists)
+    return run
+
+
+def test_a_clean_stop_of_a_run_that_waits_on_the_loop_leaves_no_beat(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """The stop cancels the wait of the step, so no work of the run outlives this process and
+    the next one continues the run without waiting the take-over limit."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    run = _run_the_held_step(counted.wait_on_the_loop_for_release, calls)
+    heartbeats = get_persistence().heartbeat_store
+
+    # Act
+    stop_runner()
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+    assert not get_workflow_run_store().get(run.run_id).status.is_terminal
+
+
+def test_a_clean_stop_keeps_its_beat_while_a_step_runs_in_a_thread(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """A cancel does not end a step that runs in a thread, so this process keeps its beat and
+    the next one waits the take-over limit, as it does after a crash."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    run = _run_the_held_step(counted.wait_for_release, calls)
+    heartbeats = get_persistence().heartbeat_store
+
+    # Act
+    stop_runner()
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) != []
+    assert not get_workflow_run_store().get(run.run_id).status.is_terminal
+    # The run holds the engine until its thread ends, so the wait below is what keeps it out
+    # of the stop of the next test.
+    assert stop_runs_in_this_process(0.0) == [run.run_id]
+    # Frees the step's thread, which the stop left running.
+    Path(f"{calls}.released").touch()
+    assert stop_runs_in_this_process(_WAIT_SECONDS) == []
+
+
+def test_a_start_fault_of_a_run_the_stop_marked_records_no_end(
+    counted: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fault of the start obeys the stop's no-end rule too: a record of FAILED is terminal,
+    and the next process leaves a run that has ended as it is."""
+    # Arrange
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("add", counted.add_one, Var("start"), path=Var("path"))
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
+    engine = WorkflowEngine(get_workflow_run_store(), get_object_store())
+
+    def stop_the_runs_then_fail(record: WorkflowRunRecord, object_store: object) -> StoredRun:
+        stop_runs_in_this_process(0.0)
+        raise RuntimeError("the stored code could not be read")
+
+    monkeypatch.setattr("tz_ps_workflow._durable_runs.load_stored_run", stop_the_runs_then_fail)
+
+    # Act
+    with pytest.raises(WorkflowRunStoppedError):
+        engine.run(run_id, InProcessStepRecorder())
+
+    # Assert
+    assert not get_workflow_run_store().get(run_id).status.is_terminal
+
+
+def test_a_run_whose_step_ends_after_the_stop_records_no_end(
+    counted: types.ModuleType, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A cancel does not end the step's thread, so the step comes back after the stop. Its
+    next write of the run is refused there, so the run records no end and no outcome for that
+    step, and another process continues it. The recorder here still works, as DBOS's does
+    not, so only the engine's own guard keeps the run resumable."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("wait", counted.wait_for_release, Var("start"), path=Var("path"))
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0, "path": str(calls)}, _store_code(text))
+    engine = WorkflowEngine(get_workflow_run_store(), get_object_store())
+
+    # Act
+    with ThreadPoolExecutor() as pool, caplog.at_level(logging.WARNING, logger="tz_ps_workflow"):
+        running = pool.submit(engine.run, run_id, InProcessStepRecorder())
+        _wait_until(Path(f"{calls}.started").exists)
+        stopped = stop_runs_in_this_process(0.1)
+        Path(f"{calls}.released").touch()
+        with pytest.raises(WorkflowRunStoppedError):
+            running.result(timeout=_WAIT_SECONDS)
+
+    # Assert
+    assert stopped == [run_id]
+    assert "stopped with this process" in caplog.text
+    assert not get_workflow_run_store().get(run_id).status.is_terminal
+    assert list_step_keys_and_statuses(get_workflow_run(run_id)) == [("wait", StepStatus.RUNNING)]

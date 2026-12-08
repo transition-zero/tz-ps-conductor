@@ -19,6 +19,8 @@ from tz_ps_models.errors import (
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
+from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
@@ -336,6 +338,12 @@ class Framework(Protocol):
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
     @property
+    def location_key(self) -> str | None:
+        """The key that reads where each of a run's values is (the ``bus`` column of
+        ``RUN_VALUES_COLUMNS``), or None where the solver writes no place."""
+        return None
+
+    @property
     def measures(self) -> tuple[Measure, ...]:
         """What a solve of this framework's networks computes and stores per component. Its
         solver must compute each one."""
@@ -362,6 +370,18 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        """By group key, where its values have a colour and a label of their own."""
+        return {}
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        """Each note is a plain sentence true of this framework at the version it pins, and
+        ``docs_url`` the docs of that version, never of a newer one. A note describes the
+        framework's own models; it never names a Conductor screen, tool or limitation."""
+        return FrameworkGuide()
 
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)

@@ -88,6 +88,10 @@ Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
 - **A warehouse's object and ref writes go through the `GitWriter` its `CachedReads`
   holds,** passed as `writer=` like the reader; `warehouse_settings.in_process_writes` is
   its off switch (owner, 2026-12-04; `docs/specs/2026-12-04-long-lived-git-writes-design.md`).
+- **A long-lived read catalog belongs to the adapter that reads through it** (owner,
+  2026-12-07; `docs/specs/2026-12-07-read-catalog-design.md`). The adapter creates it on a
+  read, keeps a named number of them at most, keys each by files that never change, and
+  stops every one in its own `stop`.
 - **A network save commits outside the record lock.** `_write_version` takes the lock only
   around the ref transaction and the mirror publish, because a solve's publish may be
   committing a year of hourly results. A workflow save commits under the record lock, where
@@ -99,11 +103,12 @@ Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
   outside the cache's lock, so two readers that miss the same entry at once each parse, and
   the first to finish is the one that is held.
 - **What a reader of a held document owns, and what it must not change, is
-  `_read_document_at_commit`'s docstring and `_git._SharedMapping`'s.** Read both before
-  changing either: a reader owns the top level and each list in it, and a list inside a
-  component body is the cache's own. `GitSettings.parsed_document_bytes` bounds what is
-  held, counted in the JSON a held document was parsed from; a parsed document costs about
-  three times that in memory.
+  `_git.build_unshared_document`'s docstring and `_git._SharedMapping`'s.** Read both
+  before changing either: a reader owns the top level and each list in it, and a list
+  inside a component body is the cache's own. `GitSettings.parsed_document_bytes` bounds
+  what is held, counted in the JSON a held document was parsed from; a parsed document
+  costs about three times that in memory. It bounds the commit documents and the kept
+  mirror records (`MirrorRecordCache`) each on its own, so a warehouse can hold twice it.
 - **A write that holds a record's payload passes it on rather than parsing the record
   again** (`StoredNetwork.parse_created_at`, `_write_document_onto_held_partitions`). The
   mirror and the non-versioned replacement path each paid a second parse of the whole
