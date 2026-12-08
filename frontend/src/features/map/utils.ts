@@ -1,4 +1,4 @@
-import { TABLE_PX } from "@/features/map/constants";
+import { TABLE_PX, WORLD_PX } from "@/features/map/constants";
 import type { MapKeys, MapSection } from "@/features/map/draft-map";
 
 /**
@@ -12,6 +12,16 @@ export function settleTable(px: number) {
 	return px < TABLE_PX.close
 		? { split: false, height: TABLE_PX.default }
 		: { height: Math.round(px) };
+}
+
+/**
+ * The smallest zoom at which one world still fills a map `width` pixels wide, so no
+ * space is left beside it.
+ * @example
+ * worldFitZoom(1440); // 1.49
+ */
+export function worldFitZoom(width: number) {
+	return Math.max(0, Math.log2(width / WORLD_PX));
 }
 
 export function fitPadding(width: number, height: number) {

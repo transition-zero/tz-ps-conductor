@@ -91,6 +91,8 @@ export const BASEMAP_FALLBACK = {
 };
 
 export const FIT_MAX_ZOOM = 8;
+// The width in pixels of one world at zoom 0, which every vector basemap tile uses.
+export const WORLD_PX = 512;
 export const FLY_DURATION_MS = 450;
 export const MAX_ZOOM = 14;
 

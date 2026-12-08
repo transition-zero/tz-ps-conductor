@@ -11,7 +11,7 @@ import {
 } from "@vis.gl/react-maplibre";
 import type { FitBoundsOptions } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type RefObject, useCallback, useMemo } from "react";
+import { type RefObject, useCallback, useMemo, useState } from "react";
 import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
@@ -24,6 +24,7 @@ import type { drawZoom } from "@/features/map/draw-zoom";
 import { INTERACTIVE } from "@/features/map/map-hits";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import type { MapHover } from "@/features/map/map-tooltip";
+import { worldFitZoom } from "@/features/map/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 
 const mapLib = import("maplibre-gl").then((lib) => {
@@ -113,12 +114,18 @@ export function MapCanvas({
 	const dark = useDarkMode();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
 	const ink = useMemo(readInk, [dark]);
+	const [minZoom, setMinZoom] = useState(0);
+	const holdOneWorld = useCallback(() => {
+		const width = map.current?.getContainer().clientWidth;
+		if (width !== undefined) setMinZoom(worldFitZoom(width));
+	}, [map]);
 	const attach = useCallback(
 		(ref: MapRef | null) => {
 			map.current = ref;
 			if (ref === null) return;
 			const instance = ref.getMap();
 			onZoom(Math.round(instance.getZoom()));
+			holdOneWorld();
 			instance.keyboard.disableRotation();
 			instance.touchZoomRotate.disableRotation();
 			const controls = instance
@@ -138,7 +145,7 @@ export function MapCanvas({
 				controls?.removeEventListener("contextmenu", keepBrowserMenu);
 			};
 		},
-		[map, onZoom],
+		[map, onZoom, holdOneWorld],
 	);
 	return (
 		<MapLibre
@@ -178,6 +185,7 @@ export function MapCanvas({
 					return fitOptions();
 				},
 			}}
+			minZoom={minZoom}
 			maxZoom={MAX_ZOOM}
 			maxPitch={0}
 			dragRotate={false}
@@ -192,7 +200,10 @@ export function MapCanvas({
 			onZoom={(event) => onZoom(Math.round(event.viewState.zoom))}
 			onLoad={onLoad}
 			onError={onError}
-			onResize={onResize}
+			onResize={() => {
+				holdOneWorld();
+				onResize?.();
+			}}
 		>
 			<AttributionControl position={attribution} compact />
 			<MapLayers drawn={drawn} ink={ink} hovered={live} />

@@ -291,6 +291,26 @@ test("the map opens on the light basemap fitted to the network, no closer than z
 	expect(FIT_MAX_ZOOM).toBe(8);
 });
 
+test("the map stops the zoom out where one world fills the pane", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const pane = await screen.findByTestId("map");
+	Object.defineProperty(pane, "clientWidth", {
+		value: 2048,
+		configurable: true,
+	});
+
+	// Act
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+
+	// Assert
+	expect(mapDouble.props?.minZoom).toBe(2);
+	expect(mapDouble.props?.renderWorldCopies).toBeUndefined();
+});
+
 test("in dark mode the map opens on the dark basemap", async () => {
 	// Arrange
 	localStorage.setItem("vite-ui-theme", "dark");
