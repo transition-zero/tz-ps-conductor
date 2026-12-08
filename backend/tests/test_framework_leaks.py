@@ -87,14 +87,8 @@ _ALLOWED: dict[str, dict[str, str]] = {
         "generators for PyPSA": _HELP
     },
     f"{_HTTP}/routes.py": {
-        "such as PyPSA's `solver`": _HELP,
         "buses.x": _HELP,
         "links.bus": _HELP,
-    },
-    f"{_HTTP}/mcp/server.py": {
-        "a PyPSA Generator's Bus or a Calliope TechNode's": _HELP,
-        "Conductor does not yet solve PyPSA multi-investment-period": "a limit, named as PyPSA's",
-        "LineType": _LEAK,
     },
     f"{_HTTP}/mcp/chart_tools.py": {
         "carrier": _LEAK,
@@ -102,7 +96,6 @@ _ALLOWED: dict[str, dict[str, str]] = {
         "Generator.p_nom": _LEAK,
         "StorageUnit.p_nom * StorageUnit.max_hours": _LEAK,
     },
-    f"{_HTTP}/mcp/edit_tools.py": {"LineType": _LEAK},
     f"{_HTTP}/mcp/export_tools.py": {"pypsa-netcdf": _LEAK, "a PyPSA NetCDF file": _LEAK},
     "libs/tz_ps_expressions/src/tz_ps_expressions/_checks.py": {"_opt": _LEAK},
 }
@@ -133,22 +126,22 @@ def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
     return set(_NAME.findall(text)) | set(_PART.findall(text))
 
 
-def _is_mcp_tool(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef]:
+def _is_served_by_mcp(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef]:
     return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and any(
         isinstance(decorator, ast.Call)
         and isinstance(decorator.func, ast.Attribute)
-        and decorator.func.attr == "tool"
+        and decorator.func.attr in ("tool", "prompt", "resource")
         for decorator in node.decorator_list
     )
 
 
 def _find_in_code(tree: ast.AST, allowed: dict[str, str]) -> Iterator[tuple[int, str]]:
-    """A docstring may name a framework as an example, except an MCP tool's, which the server
-    sends to the agent as the tool's description."""
+    """A docstring may name a framework as an example, except one that the MCP server sends to
+    the agent as a description."""
     docstrings = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
-    for tool in filter(_is_mcp_tool, ast.walk(tree)):
-        if isinstance(tool.body[0], ast.Expr):
-            docstrings.discard(id(tool.body[0].value))
+    for served in filter(_is_served_by_mcp, ast.walk(tree)):
+        if isinstance(served.body[0], ast.Expr):
+            docstrings.discard(id(served.body[0].value))
     for node in ast.walk(tree):
         found: set[str] = set()
         if isinstance(node, ast.Constant):
@@ -243,6 +236,8 @@ def test_every_exception_is_still_needed(
         ('message = "Expected a capital_cost field"', ["capital_cost"]),
         ('message = "Unknown parameter p_nominal"', []),
         ('@server.tool()\ndef build():\n    """As PyPSA does."""', ["PyPSA"]),
+        ('@server.prompt()\ndef build():\n    """As PyPSA does."""', ["PyPSA"]),
+        ('@server.resource("a://b")\ndef build():\n    """As PyPSA does."""', ["PyPSA"]),
         ("flow_index = is_extendable", []),
         ("def build() -> Generator[str]: ...", []),
     ],
