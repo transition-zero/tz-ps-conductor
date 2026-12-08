@@ -86,16 +86,26 @@ function RunCardOptions({
 	const { t, i18n } = useLingui();
 	const method = useRunMethod(run, project, name);
 	const valueLabel = useOptionValueLabel();
-	const { fixed, pending } = useAppliedFixes(run, method, project, name);
+	const { fixed, unapplied, pending } = useAppliedFixes(
+		run,
+		method,
+		project,
+		name,
+	);
 	const solver = method?.options.find((option) => option.name === "solver");
 	const solverValue = run.solve_params.solver ?? solver?.default;
 	const namesSolver = solver !== undefined && solverValue != null;
 	const named = fixed.map(({ option }) => option);
-	const chosen = Object.entries(run.solve_params).filter(
-		([key]) =>
-			(!namesSolver || key !== "solver") &&
-			!named.some((option) => option.name === key),
-	);
+	const chosen = [
+		...Object.entries(run.solve_params).filter(
+			([key]) =>
+				(!namesSolver || key !== "solver") &&
+				!named.some((option) => option.name === key),
+		),
+		...unapplied
+			.filter((option) => !(option.name in run.solve_params))
+			.map((option) => [option.name, true] as const),
+	];
 	const kinds = andList(fixed.map(({ noun }) => noun));
 	return (
 		<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">

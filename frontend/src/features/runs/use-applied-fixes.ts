@@ -16,8 +16,9 @@ function fixNoun(recorded: unknown) {
 
 /**
  * The fixes a run ticked and applied, each with the noun the solver recorded for it,
- * read from the version the run wrote: a tick that changed nothing is not among them.
- * `pending` holds while that record is read; a read that failed names no fix.
+ * read from the version the run wrote, and those it ticked that changed nothing
+ * (`unapplied`). `pending` holds while that record is read; a read that failed names no
+ * fix.
  */
 export function useAppliedFixes(
 	run: Run,
@@ -38,5 +39,8 @@ export function useAppliedFixes(
 		const noun = fixNoun(metadata?.[`${FIX_APPLIED}${option.name}`]);
 		return noun === undefined ? [] : [{ option, noun }];
 	});
-	return { fixed, pending: read.isLoading };
+	const unapplied = ticked.filter(
+		(option) => !fixed.some((each) => each.option === option),
+	);
+	return { fixed, unapplied, pending: read.isLoading };
 }
