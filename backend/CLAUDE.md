@@ -35,8 +35,8 @@ A rule that only a change inside one package can break lives in that package's
 stays here.
 
 - `libs/tz_ps_datawarehouse/CLAUDE.md`: root exports, a folder per database kind, the
-  wrappers, the locks and their order, git, the JSON mirror, PostgreSQL rows, guarded SQL
-  writes, the log `seq`.
+  wrappers, the locks and their order, the figures a write carries, git, the JSON mirror,
+  PostgreSQL rows, guarded SQL writes, the log `seq`.
 - `libs/tz_ps_runner/CLAUDE.md`: the solve process's pipe and parent watch, the worker's
   record read, no handover for a failed solve, `memory_limit` on a Mac.
 - `libs/tz_ps_http/CLAUDE.md`: problem documents and `build_problem_responses`.
@@ -1129,6 +1129,9 @@ above and stand as they are.
 - **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
   raising. The name says the fallback, so no caller is surprised. Do not read it as
   licence for a second `get_` that answers `None`.
+- **`GroupPlan.get_group_or_zero` keeps `get_` for the same reason.** A series the plan
+  does not name goes in group 0, which the name says, and `find_group` beside it is the
+  one that answers `None`.
 - **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
   `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
   read it as licence for a second noun-named call.

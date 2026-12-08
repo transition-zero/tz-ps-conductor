@@ -20,6 +20,7 @@ from tz_ps_expression_sql import (
 )
 from tz_ps_expressions import (
     MAX_EXPRESSION_CELLS,
+    REFUSALS,
     Expression,
     FigureRow,
     OtherRows,
@@ -31,11 +32,10 @@ from tz_ps_expressions import (
     build_figure_key,
     build_version_values,
     calculate_cell_count,
-    find_stored_figure,
     has_a_measure_read,
     has_a_series_read,
-    list_framework_figures,
     list_measure_reads,
+    list_outstanding_figures,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -64,10 +64,10 @@ _TIMESTEPS = "timesteps"
 
 
 def _build_refusals() -> tuple[type[BaseException], ...]:
-    """What a figure no write can answer raises: the engine's own refusals and a value the
-    source does not hold are ValueError and RuntimeError, and a measure read that outgrows
-    its memory limit is DuckDB's. Each one answers the same on the next pass, so the entry
-    is stored as worked out and holds no value. A refusal never fails the write.
+    """What a figure no write can answer raises: a declaration no pass can read raises
+    ``REFUSALS``, and a measure read that outgrows its memory limit raises DuckDB's. Each
+    one answers the same on the next pass, so the entry is stored as worked out and holds
+    no value. A refusal never fails the write.
 
     DuckDB is imported here, not at module level: building a warehouse must load no driver,
     which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds. An `except`
@@ -78,8 +78,8 @@ def _build_refusals() -> tuple[type[BaseException], ...]:
     try:
         import duckdb
     except ModuleNotFoundError:
-        return (ValueError, RuntimeError)
-    return (ValueError, RuntimeError, duckdb.OutOfMemoryException)
+        return REFUSALS
+    return (*REFUSALS, duckdb.OutOfMemoryException)
 
 
 def _build_read_failures() -> tuple[type[BaseException], ...]:
@@ -181,8 +181,11 @@ def build_figure_metadata(
     none stores "not worked out" for the filling job to answer.
     """
     framework = str(document.get(_FRAMEWORK_NAME) or "")
-    wanted = list_framework_figures(framework)
-    if not wanted:
+    # Read before the values, because building those parses the whole document.
+    outstanding = list_outstanding_figures(
+        document.get(_METADATA) or {}, framework, fills_results=fills_results
+    )
+    if not outstanding:
         return {}
     values = _find_version_values(document, read_series, read_run_values, fills_results, network)
     if values is None:
@@ -193,9 +196,7 @@ def build_figure_metadata(
             build_figure_key(figure.name): StoredFigure(
                 None, 0, figure.hash_definition()
             ).serialize()
-            for figure in wanted
-            if fills_results or not figure.is_result_figure
-            if not _holds_figure(document, figure)
+            for figure in outstanding
         }
     sources = _FigureSources(
         document,
@@ -208,31 +209,10 @@ def build_figure_metadata(
     counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
     built: dict[str, str] = {}
-    for figure in wanted:
-        if figure.is_result_figure and not fills_results:
-            continue
-        if _holds_figure(document, figure):
-            # Decision 24 of #2801: the document this write stores already answers the
-            # figure under the same hash, so nothing is worked out and nothing replaces it.
-            continue
+    for figure in outstanding:
         stored = _calculate_figure_entry(figure, sources, steps, counts, limits)
         built[build_figure_key(figure.name)] = stored.serialize()
     return built
-
-
-def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
-    """Whether the document already answers the figure, so this write keeps its entry.
-
-    A marker left by a write that could not read the figure's inputs is not an answer: a
-    write that can read them works it out instead of carrying the marker forward.
-    """
-    held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
-    if not isinstance(held, str):
-        return False
-    stored = find_stored_figure(held, is_grouped=figure.is_grouped)
-    if stored is None or stored.is_fillable:
-        return False
-    return stored.definition_hash == figure.hash_definition()
 
 
 def _read_no_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArray]:
