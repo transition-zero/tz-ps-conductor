@@ -179,12 +179,26 @@ def test_two_frameworks_that_need_one_extra_are_refused(workspace: Path) -> None
         gen.main([])
 
 
-def test_a_glob_over_packages_is_no_deleted_package(workspace: Path) -> None:
+def test_a_logging_library_that_shared_code_depends_on_is_not_banned(workspace: Path) -> None:
+    _add_framework(workspace)
+    path = workspace / "libs" / "tz_ps_solver_third" / "pyproject.toml"
+    with path.open("a", encoding="utf-8") as file:
+        file.write('files = "fsspec.asyn"\n')
+
+    gen.main([])
+
+    _, contracts = _read(workspace)
+    assert "fsspec" not in contracts[_SHARED]["forbidden_modules"]
+    assert "thirdlib" in contracts[_SHARED]["forbidden_modules"]
+
+
+@pytest.mark.parametrize("pattern", ["tz_ps_solver_*", "tz_ps_solver_[a-z]*"])
+def test_a_glob_over_packages_is_no_deleted_package(workspace: Path, pattern: str) -> None:
     path = workspace / "pyproject.toml"
     table = "[tool.ruff.lint.per-file-ignores]\n"
     text = path.read_text("utf-8")
     assert table in text
-    globbed = text.replace(table, f'{table}"libs/tz_ps_solver_*/tests/**" = ["B"]\n')
+    globbed = text.replace(table, f'{table}"libs/{pattern}/tests/**" = ["B"]\n')
     path.write_text(globbed, encoding="utf-8")
 
     assert gen.main(["--check"]) == 0
@@ -207,6 +221,7 @@ def test_an_extra_that_another_package_holds_is_refused(workspace: Path) -> None
         ("\nmypy_path = [", "\nmypy_path  = ["),
         ("\n[tool.uv.sources]\n", "\n[tool.uv.sources] # a\n"),
         ("\nmypy_path = [", "\nmypy_path = [ # a"),
+        ("\n[tool.mypy]\n", '\n[tool.other]\ntext = """\n[tool.mypy]\n"""\n\n[tool.mypy]\n'),
     ],
 )
 def test_a_list_it_cannot_edit_is_refused_and_nothing_is_written(

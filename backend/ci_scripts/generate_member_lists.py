@@ -2,11 +2,13 @@
 
 A framework is ``tz_ps_<slug>``, ``tz_ps_files_<slug>`` and ``tz_ps_solver_<slug>``, each found
 by the entry point it declares. Add them under ``libs/``, run this, then ``uv lock`` and
-``make release-manifest``. The import contracts ban a framework's runtime only where one of its
-packages names the runtime's logger under ``tz_ps_conductor.library_loggers``, and they ban
-every library named there.
+``make release-manifest``. The slug is no word that shared code uses, because
+``tests/test_framework_leaks.py`` bans it there. The import contracts ban each library whose
+logger a framework names under ``tz_ps_conductor.library_loggers``, unless a shared package
+depends on it.
 
-What stays by hand: the layer of any other member, and for a framework, its extra in
+What stays by hand: the layer of any other member, a framework's helper package in
+``_NOT_SHARED``, and for a framework, its extra in
 ``tz_ps_http``, how ``scripts/serve.sh`` installs it, its version pins and their Dependabot
 rules, a CI shard if its runtime is too heavy for the others, and what
 ``tests/test_release_manifest.py`` pins: its entry points, or its packages in ``_NOT_RELEASED``.
@@ -69,6 +71,8 @@ def read_workspace(backend: Path) -> Workspace:
     members: set[str] = set()
     plugins: dict[str, set[str]] = {group: set() for group in _PREFIXES}
     runtimes: set[str] = set()
+    root = tomllib.loads((backend / "pyproject.toml").read_text("utf-8"))["project"]
+    shared_requirements = list(root["dependencies"])
     for path in sorted(backend.glob("libs/*/pyproject.toml")):
         package = path.parent.name
         members.add(package)
@@ -76,6 +80,10 @@ def read_workspace(backend: Path) -> Workspace:
         declared = project.get("entry-points", {})
         group = next((group for group in _PREFIXES if declared.get(group)), None)
         if group is None:
+            if package not in _NOT_SHARED:
+                shared_requirements += project.get("dependencies", [])
+                for extra in project.get("optional-dependencies", {}).values():
+                    shared_requirements += extra
             continue
         if not package.startswith(_PREFIXES[group]):
             raise ValueError(f"{path}: declares {group}, so name it {_PREFIXES[group]}<framework>")
@@ -94,7 +102,11 @@ def read_workspace(backend: Path) -> Workspace:
             package = _PREFIXES[group] + framework.removeprefix("tz_ps_")
             if package in members - plugins[group]:
                 raise ValueError(f"{package} declares no {group} entry point")
-    return Workspace(members, plugins, runtimes)
+    shared = {
+        re.split(r"[^A-Za-z0-9._-]", requirement, maxsplit=1)[0].replace("-", "_").lower()
+        for requirement in shared_requirements
+    }
+    return Workspace(members, plugins, runtimes - shared)
 
 
 def _build_layers(workspace: Workspace, layers: list[str]) -> list[str]:
@@ -263,7 +275,7 @@ def _list_deleted(workspace: Workspace, held: object, at: str = "") -> list[str]
             return [found for value in held for found in _list_deleted(workspace, value, at)]
         case str():
             known = workspace.members | {_ROOT, "tz_ps_conductor_backend"}
-            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]+\b(?!\*)", held)
+            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]+\b(?![*?\[])", held)
             return [f"{at}: {name}" for name in names if name.replace("-", "_") not in known]
     return []
 

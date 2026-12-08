@@ -26,7 +26,14 @@ def _read_shared_contract() -> dict[str, Any]:
 _CONTRACT = _read_shared_contract()
 
 _NAME = re.compile(
-    "|".join(sorted({module.rsplit("_", 1)[-1] for module in _CONTRACT["forbidden_modules"]})),
+    "|".join(
+        sorted(
+            {
+                re.sub(r"^tz_ps_(files_|solver_)?", "", module)
+                for module in _CONTRACT["forbidden_modules"]
+            }
+        )
+    ),
     re.IGNORECASE,
 )
 
