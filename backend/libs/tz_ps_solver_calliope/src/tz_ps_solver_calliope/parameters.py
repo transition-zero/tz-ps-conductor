@@ -51,6 +51,12 @@ def validate_run_parameters(params: Mapping[str, object], method: str) -> RunPar
             detail=f"backend {backend!r} is not allowed; accepted: {', '.join(ACCEPTED_BACKENDS)}",
         )
     _validate_solver_options(params.get(SOLVER_OPTIONS, {}))
+    fixes_capacities = params.get(FIX_OPTIMAL_CAPACITIES)
+    if fixes_capacities is not None and not isinstance(fixes_capacities, bool):
+        raise SolveError(
+            FailureReason.SOLVER_ERROR,
+            detail=f"run parameter {FIX_OPTIMAL_CAPACITIES!r} must be true or false",
+        )
     operate = {key: value for key, value in params.items() if key in _BUILD_OPERATE}
     if WINDOW in accepted:
         _validate_horizon(operate)
@@ -58,7 +64,7 @@ def validate_run_parameters(params: Mapping[str, object], method: str) -> RunPar
         backend=backend,
         operate=operate,
         solve={key: value for key, value in params.items() if key not in _NOT_SOLVE},
-        fixes_capacities=params.get(FIX_OPTIMAL_CAPACITIES) is True,
+        fixes_capacities=fixes_capacities is True,
     )
 
 

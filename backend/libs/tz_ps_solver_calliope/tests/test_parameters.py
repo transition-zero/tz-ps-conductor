@@ -114,3 +114,16 @@ def test_operate_refuses_the_capacities_fix_as_an_unknown_run_parameter() -> Non
 
     # Assert
     assert "'fix_optimal_capacities'" in str(raised.value)
+
+
+@pytest.mark.parametrize("tick", ["true", 1])
+def test_a_capacities_fix_that_is_not_true_or_false_is_refused_naming_it(tick: object) -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"fix_optimal_capacities": tick}, "plan")
+
+    # Assert
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert "'fix_optimal_capacities'" in str(raised.value)

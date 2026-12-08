@@ -41,7 +41,6 @@ class SharedInputs:
     """The constant inputs held on the Global and on each Node, which apply to every tech
     beneath them."""
 
-    global_name: str | None = None
     at_global: tuple[HeldInput, ...] = ()
     at_nodes: Mapping[str, tuple[HeldInput, ...]] = field(default_factory=dict)
 
@@ -68,6 +67,19 @@ class CapacityHolder:
     """A TechNode's node; a transmission Tech's is the ``nodes`` label of each value."""
     shared: SharedInputs = field(default_factory=SharedInputs)
 
+    @property
+    def nodes(self) -> tuple[str, ...]:
+        if self.node is not None:
+            return (self.node,)
+        return tuple(str(self.tech.metadata.get(link)) for link in _LINKS)
+
+    def list_contexts(self) -> list[_Labels]:
+        """The labels a value is read at for each node the holder stands at: none for a
+        TechNode, and each end for a transmission Tech, whose Nodes may hold it."""
+        if self.node is not None:
+            return [{}]
+        return [{"nodes": node} for node in self.nodes]
+
     def find_value(self, family: str, labels: _Labels) -> Any:
         """The value a held spelling of ``family`` gives at ``labels``, a spelling naming
         fewer dimensions applying to every label of the rest."""
@@ -79,10 +91,9 @@ class CapacityHolder:
         found = self.find_value(family, labels)
         return _read_default(family) if found is None else found
 
-    @property
-    def has_storage(self) -> bool:
+    def has_storage(self, labels: _Labels) -> bool:
         return self.tech.metadata.get("base_tech") == "storage" or bool(
-            self.read_value("include_storage", {})
+            self.read_value("include_storage", labels)
         )
 
 
@@ -119,17 +130,16 @@ def list_capacity_holders(model: NetworkModel) -> list[CapacityHolder]:
 
 
 def _build_shared_inputs(model: NetworkModel) -> SharedInputs:
-    named = next(
+    global_component = next(
         (
-            held
-            for held in model.components
-            if held.component_type == GLOBAL and held.name == GLOBAL_NAME
+            component
+            for component in model.components
+            if component.component_type == GLOBAL and component.name == GLOBAL_NAME
         ),
         None,
     )
     return SharedInputs(
-        global_name=None if named is None else named.name,
-        at_global=() if named is None else _list_held_inputs(model, named),
+        at_global=() if global_component is None else _list_held_inputs(model, global_component),
         at_nodes={
             node.name: _list_held_inputs(model, node)
             for node in model.components
@@ -174,8 +184,9 @@ def is_every_capacity_fixed(model: NetworkModel) -> bool:
 
 def has_cyclic_storage(model: NetworkModel) -> bool:
     return any(
-        holder.has_storage and bool(holder.read_value("cyclic_storage", {}))
+        holder.has_storage(labels) and bool(holder.read_value("cyclic_storage", labels))
         for holder in list_capacity_holders(model)
+        for labels in holder.list_contexts()
     )
 
 
@@ -184,8 +195,8 @@ def _iterate_cells(holder: CapacityHolder, family: str) -> Iterator[_Labels]:
     variable's ``where`` reads."""
     if family == "flow_cap":
         yield from _iterate_flow_cells(holder)
-    elif _is_decided(holder, family):
-        yield {}
+        return
+    yield from (labels for labels in holder.list_contexts() if _is_decided(holder, family, labels))
 
 
 def _iterate_flow_cells(holder: CapacityHolder) -> Iterator[_Labels]:
@@ -193,21 +204,22 @@ def _iterate_flow_cells(holder: CapacityHolder) -> Iterator[_Labels]:
     if not is_transmission(holder.tech):
         yield from ({"carriers": carrier} for carrier in carriers)
         return
-    nodes = [str(holder.tech.metadata.get(link)) for link in _LINKS]
-    yield from ({"carriers": carrier, "nodes": node} for carrier in carriers for node in nodes)
+    yield from (
+        {"carriers": carrier, "nodes": node} for carrier in carriers for node in holder.nodes
+    )
 
 
-def _is_decided(holder: CapacityHolder, family: str) -> bool:
+def _is_decided(holder: CapacityHolder, family: str, labels: _Labels) -> bool:
     base_tech = holder.tech.metadata.get("base_tech")
     if family == "storage_cap":
-        return holder.has_storage
+        return holder.has_storage(labels)
     if family == "source_cap":
         return base_tech == "supply"
     if family == "area_use":
-        units = (holder.read_value("sink_unit", {}), holder.read_value("source_unit", {}))
-        held = any(holder.find_value(name, {}) is not None for name in _AREA_INPUTS)
+        units = (holder.read_value("sink_unit", labels), holder.read_value("source_unit", labels))
+        held = any(holder.find_value(name, labels) is not None for name in _AREA_INPUTS)
         return held or _PER_AREA in units
-    return bool(holder.read_value("cap_method", {}) == "integer")
+    return bool(holder.read_value("cap_method", labels) == "integer")
 
 
 def _read_default(family: str) -> Any:

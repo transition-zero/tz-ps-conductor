@@ -486,9 +486,9 @@ def test_a_ticked_plan_that_cannot_name_a_bound_keeps_its_results_fixes_none_and
     assert "'turbine'" in warning.detail
 
 
-def _build_node_bound_network() -> Network:
-    """Each Node holds flow_cap_max, and every capacity costs, so the plan builds the gas
-    plant, the line and the demand each at the demand's 1000."""
+def _build_node_bound_network(**node: float) -> Network:
+    """Each Node holds flow_cap_max and ``node``, and every capacity costs, so the plan
+    builds the gas plant, the line and the demand each at the demand's 1000."""
     network = Network(name="baseline", framework=tz_ps_calliope.FRAMEWORK_NAME)
     network.timesteps = _TIMESTEPS[:4]
     invested = {
@@ -498,8 +498,8 @@ def _build_node_bound_network() -> Network:
     }
     components: tuple[dict[str, Any], ...] = (
         {"component_type": "Global", "name": "global"},
-        {"component_type": "Node", "name": "region1", "flow_cap_max": 5000.0},
-        {"component_type": "Node", "name": "region2", "flow_cap_max": 5000.0},
+        {"component_type": "Node", "name": "region1", "flow_cap_max": 5000.0, **node},
+        {"component_type": "Node", "name": "region2", "flow_cap_max": 5000.0, **node},
         {
             "component_type": "Tech",
             "name": "ccgt",
@@ -552,4 +552,17 @@ def test_a_ticked_plan_fixes_a_bound_its_nodes_hold_on_the_nodes_and_operate_run
         assert _read(planned, "Node", node, "flow_cap_max") == pytest.approx(1000.0)
     assert _read(planned, "TechNode", "ccgt@region1", "flow_cap_max") is None
     run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+    assert isinstance(run.objective, float)
+
+
+def test_operate_runs_once_a_ticked_plan_fixes_an_area_its_line_s_end_nodes_bound() -> None:
+    # Arrange
+    network = _save(_build_node_bound_network(area_use_max=50.0))
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Act
+    run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+
+    # Assert
+    assert _read(planned, "Tech", "ac", "area_use[nodes=region1]") is not None
     assert isinstance(run.objective, float)

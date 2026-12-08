@@ -25,6 +25,7 @@ from tz_ps_calliope.capacities import (
     list_capacity_holders,
 )
 from tz_ps_calliope.component_types import GLOBAL, NODE
+from tz_ps_calliope.rules import GLOBAL_NAME
 from tz_ps_models import FailureReason, NetworkModel, Parameter, ValueKind
 from tz_ps_ports import SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
@@ -43,9 +44,13 @@ _NODES: Final = "nodes"
 """A Tech input may not name it, so a bound on a transmission Tech holds its optima apart
 by its other dimensions alone."""
 
-_UNIT_FAMILIES: Final = ("purchased_units", "flow_cap_per_unit", "storage_cap_per_unit")
+_PER_UNIT_FAMILIES: Final = ("flow_cap_per_unit", "storage_cap_per_unit")
 """Calliope's integer units scale a capacity's bounds by the units bought, and refuse a
 bound beside a capacity per unit."""
+
+_TOLERANCE: Final = 1e-6
+"""Relative. An interior point solve without crossover leaves the two ends of one line, and
+other optima that are equal, apart by rounding."""
 
 _Labels = tuple[tuple[str, str], ...]
 _Optima = dict[str, list[tuple[_Labels, float]]]
@@ -68,7 +73,7 @@ class _Bound:
 
     @property
     def is_held(self) -> bool:
-        return isinstance(self.held, int | float) and float(self.held) == self.value
+        return isinstance(self.held, int | float) and _is_same(float(self.held), self.value)
 
 
 def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
@@ -155,26 +160,15 @@ def _read_optima(
 
 def _validate_continuous(holder: CapacityHolder, optima: _Optima) -> None:
     shared = holder.shared
-    nodes = {holder.node} if holder.node is not None else _list_labelled_nodes(optima)
-    at_nodes = (shared.at_nodes.get(node, ()) for node in sorted(nodes))
+    at_nodes = (shared.at_nodes.get(node, ()) for node in holder.nodes)
     levels = (*holder.levels, *at_nodes, shared.at_global)
     if optima.get("purchased_units") or any(
-        held.family in _UNIT_FAMILIES for level in levels for held in level
+        held.family in _PER_UNIT_FAMILIES for level in levels for held in level
     ):
         raise UnfixableCapacitiesError(
             f"tech {holder.tech.name!r} buys its capacity in integer units, which a minimum "
             "and a maximum cannot fix"
         )
-
-
-def _list_labelled_nodes(optima: _Optima) -> set[str]:
-    return {
-        label
-        for values in optima.values()
-        for labels, _ in values
-        for dimension, label in labels
-        if dimension == _NODES
-    }
 
 
 def _iterate_family_bounds(
@@ -216,7 +210,7 @@ def _iterate_global_bounds(
         ) from None
     for labels, value in projected.items():
         held = find_held_value((shared.at_global,), name, dict(labels))
-        yield _Bound(GLOBAL, str(shared.global_name), name, labels, value, held)
+        yield _Bound(GLOBAL, GLOBAL_NAME, name, labels, value, held)
 
 
 def _iterate_node_bounds(
@@ -224,14 +218,6 @@ def _iterate_node_bounds(
     shared: SharedInputs,
     optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]],
 ) -> Iterator[_Bound]:
-    dimensions = next(
-        (
-            spelt
-            for inputs in shared.at_nodes.values()
-            if (spelt := _find_spelt_dimensions(inputs, name)) is not None
-        ),
-        frozenset(),
-    )
     by_node: defaultdict[str, list[tuple[_Labels, float]]] = defaultdict(list)
     for holder, values in optima:
         for labels, value in values:
@@ -239,14 +225,17 @@ def _iterate_node_bounds(
             node = held.pop(_NODES, holder.node)
             by_node[str(node)].append((tuple(sorted(held.items())), value))
     for node, values in sorted(by_node.items()):
-        try:
-            projected = _build_projection(values, dimensions)
-        except ValueError:
+        spelt = _find_spelt_dimensions(shared.at_nodes.get(node, ()), name)
+        candidates = [spelt] if spelt is not None else _list_candidates([values])
+        dimensions = next(
+            (candidate for candidate in candidates if _is_enough(candidate, [values])), None
+        )
+        if dimensions is None:
             raise UnfixableCapacitiesError(
                 f"{name} is held on the Node {node!r}, where one value cannot hold the optimal "
                 "capacity of every tech there; hold it on each Tech first"
-            ) from None
-        for labels, value in projected.items():
+            )
+        for labels, value in _build_projection(values, dimensions).items():
             held = find_held_value((shared.at_nodes.get(node, ()),), name, dict(labels))
             yield _Bound(NODE, node, name, labels, value, held)
 
@@ -310,14 +299,15 @@ def _get_bound_dimensions(
     chosen = next((candidate for candidate in candidates if _is_enough(candidate, optima)), None)
     if chosen is not None:
         return chosen
-    if named is None:
+    if not any(_is_enough(candidate, optima) for candidate in _list_candidates(optima)):
         raise UnfixableCapacitiesError(
-            f"tech {tech!r} has optimal capacities that no spelling of {name} it may hold can "
-            "tell apart"
+            f"tech {tech!r} has optimal capacities that differ between its two ends, which no "
+            f"spelling of {name} it may hold can tell apart"
         )
     raise UnfixableCapacitiesError(
-        f"tech {tech!r} names {name} by {_build_dimension_phrase(named)}, which cannot hold "
-        "its optimal capacities apart; name it by the dimensions they differ in first"
+        f"tech {tech!r} names {name} by {_build_dimension_phrase(named or frozenset())}, which "
+        "cannot hold its optimal capacities apart; name it by the dimensions they differ in "
+        "first"
     )
 
 
@@ -352,17 +342,24 @@ def _is_enough(
 def _build_projection(
     values: Sequence[tuple[_Labels, float]], dimensions: frozenset[str]
 ) -> Mapping[_Labels, float]:
-    """Raises ValueError when two values fall on one label of ``dimensions`` and differ, or
-    a value names none of them."""
+    """The largest of the values that fall on each label of ``dimensions``, so the bound
+    holds every one. Raises ValueError when two of them differ by more than rounding, or a
+    value names none of ``dimensions``."""
     projected: dict[_Labels, float] = {}
     for labels, value in values:
         held = dict(labels)
         if not dimensions <= held.keys():
             raise ValueError(f"{labels} names none of {sorted(dimensions)}")
         key = tuple((dimension, held[dimension]) for dimension in sorted(dimensions))
-        if projected.setdefault(key, value) != value:
-            raise ValueError(f"{key} holds {projected[key]} and {value}")
+        first = projected.setdefault(key, value)
+        if not _is_same(first, value):
+            raise ValueError(f"{key} holds {first} and {value}")
+        projected[key] = max(first, value)
     return projected
+
+
+def _is_same(first: float, second: float) -> bool:
+    return math.isclose(first, second, rel_tol=_TOLERANCE)
 
 
 def _build_dimension_phrase(dimensions: frozenset[str]) -> str:

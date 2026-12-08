@@ -430,11 +430,8 @@ def test_a_fix_is_refused_for_a_tech_that_buys_its_capacity_in_integer_units(
     assert "integer units" in str(raised.value)
 
 
-def test_a_fix_is_refused_when_a_transmission_tech_s_optima_differ_by_node(
-    build_solve_request: Any,
-) -> None:
-    # Arrange
-    model = _build_solved_network(
+def _build_solved_line(region1: float, region2: float, **ac: Any) -> NetworkModel:
+    return _build_solved_network(
         [
             {"component_type": "Global", "name": "global"},
             {"component_type": "Node", "name": "region1"},
@@ -447,14 +444,22 @@ def test_a_fix_is_refused_when_a_transmission_tech_s_optima_differ_by_node(
                 "carrier_out[carriers=power]": True,
                 "link_from": "region1",
                 "link_to": "region2",
+                **ac,
             },
         ],
         [
-            _constant("Tech", "ac", "flow_cap[carriers=power,nodes=region1]", 0.0),
-            _constant("Tech", "ac", "flow_cap[carriers=power,nodes=region2]", 10.0),
+            _constant("Tech", "ac", "flow_cap[carriers=power,nodes=region1]", region1),
+            _constant("Tech", "ac", "flow_cap[carriers=power,nodes=region2]", region2),
         ],
     )
-    request = build_solve_request(model, method=FIX_CAPACITIES)
+
+
+@pytest.mark.parametrize("ac", [{}, {"flow_cap_max": 500.0}], ids=["unnamed", "named"])
+def test_a_fix_is_refused_when_a_transmission_tech_s_ends_differ_without_naming_nodes(
+    build_solve_request: Any, ac: dict[str, Any]
+) -> None:
+    # Arrange
+    request = build_solve_request(_build_solved_line(0.0, 10.0, **ac), method=FIX_CAPACITIES)
     solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
 
     # Act
@@ -463,52 +468,126 @@ def test_a_fix_is_refused_when_a_transmission_tech_s_optima_differ_by_node(
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
-    assert "'ac'" in str(raised.value)
+    assert "tech 'ac' has optimal capacities that differ between its two ends" in str(raised.value)
+    assert "dimensions they differ in" not in str(raised.value)
+
+
+def test_a_fix_bounds_the_ends_of_a_line_that_differ_by_rounding_alone_at_the_larger(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    request = build_solve_request(
+        _build_solved_line(1000.0, 1000.0000000003), method=FIX_CAPACITIES
+    )
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    assert _list_bounds(_read_topology(written)) == {
+        ("Tech", "ac", "flow_cap_min"): 1000.0000000003,
+        ("Tech", "ac", "flow_cap_max"): 1000.0000000003,
+    }
+
+
+def _build_two_node_conversion(region2: dict[str, Any]) -> NetworkModel:
+    """region1 holds a scalar flow_cap_max over a gas plant; at region2 a boiler's gas and
+    heat capacities differ."""
+    return _build_solved_network(
+        [
+            {"component_type": "Global", "name": "global"},
+            {"component_type": "Node", "name": "region1", "flow_cap_max": 500.0},
+            {"component_type": "Node", "name": "region2", **region2},
+            {
+                "component_type": "Tech",
+                "name": "ccgt",
+                "base_tech": "supply",
+                "carrier_out[carriers=gas]": True,
+            },
+            {
+                "component_type": "Tech",
+                "name": "boiler",
+                "base_tech": "conversion",
+                "carrier_in[carriers=gas]": True,
+                "carrier_out[carriers=heat]": True,
+            },
+            {
+                "component_type": "TechNode",
+                "name": "ccgt@region1",
+                "tech": "ccgt",
+                "node": "region1",
+            },
+            {
+                "component_type": "TechNode",
+                "name": "boiler@region2",
+                "tech": "boiler",
+                "node": "region2",
+            },
+        ],
+        [
+            _constant("TechNode", "ccgt@region1", "flow_cap[carriers=gas]", 20.0),
+            _constant("TechNode", "boiler@region2", "flow_cap[carriers=gas]", 20.0),
+            _constant("TechNode", "boiler@region2", "flow_cap[carriers=heat]", 10.0),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "region2",
+    [
+        {"flow_cap_max[carriers=gas]": 500.0, "flow_cap_max[carriers=heat]": 500.0},
+        {},
+    ],
+    ids=["spelt-by-carrier", "held-on-one-node-only"],
+)
+def test_a_fix_spells_a_node_bound_as_that_node_holds_it_or_by_its_own_optima(
+    build_solve_request: Any, region2: dict[str, Any]
+) -> None:
+    # Arrange
+    request = build_solve_request(_build_two_node_conversion(region2), method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    maxima = {
+        key: value
+        for key, value in _list_bounds(_read_topology(written)).items()
+        if key[0] == "Node"
+    }
+    assert maxima == {
+        ("Node", "region1", "flow_cap_max"): 20.0,
+        ("Node", "region2", "flow_cap_max[carriers=gas]"): 20.0,
+        ("Node", "region2", "flow_cap_max[carriers=heat]"): 10.0,
+    }
+
+
+def test_a_ticked_plan_whose_maximum_already_holds_the_optimum_writes_the_minimum_alone(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_tiny_plan(ccgt={"flow_cap_max": 20.0}, demand=[10.0, 20.0])
+    request = build_solve_request(model, {FIX_CAPACITIES: True})
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    document = _read_topology(written)
+    bounds = _list_bounds(document)
+    assert bounds[("TechNode", "ccgt@region1", "flow_cap_min")] == pytest.approx(20.0)
+    assert ("TechNode", "ccgt@region1", "flow_cap_max") not in bounds
+    assert document["metadata"][build_fix_applied_key(FIX_CAPACITIES)] == "capacities"
 
 
 def test_a_ticked_plan_fixes_a_capacity_below_the_zero_threshold_at_its_solved_value(
     build_solve_request: Any,
 ) -> None:
     # Arrange
-    model = NetworkModel.model_validate(
-        {
-            "name": "tiny",
-            "framework_name": "calliope",
-            "timesteps": ["2005-01-01 00:00", "2005-01-01 01:00"],
-            "components": [
-                {"component_type": "Global", "name": "global"},
-                {"component_type": "Node", "name": "region1"},
-                {
-                    "component_type": "Tech",
-                    "name": "ccgt",
-                    "base_tech": "supply",
-                    "carrier_out[carriers=power]": True,
-                    "lifetime": 25.0,
-                    "cost_flow_cap[costs=monetary]": 1.0,
-                    "cost_interest_rate[costs=monetary]": 0.1,
-                },
-                {
-                    "component_type": "Tech",
-                    "name": "demand_power",
-                    "base_tech": "demand",
-                    "carrier_in[carriers=power]": True,
-                },
-                {
-                    "component_type": "TechNode",
-                    "name": "ccgt@region1",
-                    "tech": "ccgt",
-                    "node": "region1",
-                },
-                {
-                    "component_type": "TechNode",
-                    "name": "demand_power@region1",
-                    "tech": "demand_power",
-                    "node": "region1",
-                    "sink_use_equals": [1e-4, 2e-4],
-                },
-            ],
-        }
-    )
+    model = _build_tiny_plan(demand=[1e-4, 2e-4])
     request = build_solve_request(model, {FIX_CAPACITIES: True, "zero_threshold": 1e-3})
     solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
 
@@ -558,3 +637,47 @@ def test_a_capacity_per_unit_held_on_another_node_leaves_a_tech_fixable(
         ("TechNode", "ccgt@region1", "flow_cap_min"): 20.0,
         ("TechNode", "ccgt@region1", "flow_cap_max"): 20.0,
     }
+
+
+def _build_tiny_plan(*, demand: list[float], ccgt: dict[str, Any] | None = None) -> NetworkModel:
+    """A gas plant whose capacity costs, serving one demand at one node."""
+    return NetworkModel.model_validate(
+        {
+            "name": "tiny",
+            "framework_name": "calliope",
+            "timesteps": ["2005-01-01 00:00", "2005-01-01 01:00"],
+            "components": [
+                {"component_type": "Global", "name": "global"},
+                {"component_type": "Node", "name": "region1"},
+                {
+                    "component_type": "Tech",
+                    "name": "ccgt",
+                    "base_tech": "supply",
+                    "carrier_out[carriers=power]": True,
+                    "lifetime": 25.0,
+                    "cost_flow_cap[costs=monetary]": 1.0,
+                    "cost_interest_rate[costs=monetary]": 0.1,
+                },
+                {
+                    "component_type": "Tech",
+                    "name": "demand_power",
+                    "base_tech": "demand",
+                    "carrier_in[carriers=power]": True,
+                },
+                {
+                    "component_type": "TechNode",
+                    "name": "ccgt@region1",
+                    "tech": "ccgt",
+                    "node": "region1",
+                    **(ccgt or {}),
+                },
+                {
+                    "component_type": "TechNode",
+                    "name": "demand_power@region1",
+                    "tech": "demand_power",
+                    "node": "region1",
+                    "sink_use_equals": demand,
+                },
+            ],
+        }
+    )

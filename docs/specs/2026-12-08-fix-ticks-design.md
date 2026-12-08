@@ -126,13 +126,14 @@ This reverses "Each method is its own run" in
     leaving out a bound the version already holds at the optimum, so a plan on fixed
     capacities records no fix;
   - each bound written at the level the network holds it: on the Global or a Node when
-    one value there holds every optimum beneath it;
+    one value there holds every optimum beneath it, each Node spelt as it holds the bound,
+    or by its own optima where it holds none;
+  - optima equal but for a solver's rounding counted as one, bounded at the largest;
   - a capacity it cannot bound becomes the warning, with no bound written: a bound held on
     the Global or a Node that one value cannot hold, a transmission tech whose optima
     differ by node (a Tech input may not name `nodes`), and a tech bought in integer units,
     whose bounds Calliope scales by the units bought;
-  - the new option kept out of `Model.solve` (`parameters.py:50-61`);
-  - a bound it cannot name becomes a warning (decision 14).
+  - the new option kept out of `Model.solve` (`parameters.py:50-61`).
 - `tz_ps_http` and `contracts/`:
   - `writes_inputs` and `is_offered` in the schemas;
   - `warnings` on `NetworkMethod`;
