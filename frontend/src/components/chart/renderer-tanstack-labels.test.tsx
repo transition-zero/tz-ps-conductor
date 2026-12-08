@@ -39,6 +39,7 @@ function stubCanvas() {
 	};
 	const context = {
 		font: "",
+		globalAlpha: 1,
 		get fillStyle() {
 			return fill;
 		},
@@ -49,7 +50,8 @@ function stubCanvas() {
 			pixel = [0, 0, 0];
 		},
 		fillRect() {
-			const [r = 0, g = 0, b = 0, alpha = 1] = parse(fill) ?? [];
+			const [r = 0, g = 0, b = 0, own = 1] = parse(fill) ?? [];
+			const alpha = own * this.globalAlpha;
 			pixel = pixel.map(
 				(channel, index) =>
 					channel * (1 - alpha) + ([r, g, b][index] ?? 0) * alpha,
@@ -125,6 +127,17 @@ test("a translucent tile's label is chosen against the backdrop the chart sits o
 	expect(label("60%")?.style.color).toBe("rgb(255, 255, 255)");
 });
 
+test("a tile coloured like the canvas's first sentinel still gets a white label", () => {
+	// Arrange
+	stubCanvas();
+
+	// Act
+	renderTreemap([{ ...SOLAR, colour: "#010203" }, COAL]);
+
+	// Assert
+	expect(label("60%")?.style.color).toBe("rgb(255, 255, 255)");
+});
+
 test("a label takes the foreground colour where the canvas cannot read its tile's colour", () => {
 	// Arrange
 	stubCanvas();
@@ -155,7 +168,7 @@ test("a translucent tile's label picks its colour again when the theme changes",
 	);
 });
 
-test("while one tile is hovered, another's label fades with its tile and keeps its colour", () => {
+test("while one tile is hovered, another's label stays opaque and is chosen against its dimmed tile", () => {
 	// Arrange
 	stubCanvas();
 	stubPlotRect(600, 280);
@@ -173,9 +186,8 @@ test("while one tile is hovered, another's label fades with its tile and keeps i
 	});
 
 	// Assert
-	expect(label("40%")?.style.color).toBe("rgb(255, 255, 255)");
-	expect(label("40%")?.style.opacity).toBe("0.35");
-	expect(label("60%")?.style.opacity).toBe("");
+	expect(label("40%")?.style.color).toBe("rgb(0, 0, 0)");
+	expect(label("40%")?.style.opacity).toBe("");
 });
 
 test.each([

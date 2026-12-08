@@ -58,8 +58,9 @@ const TILE_FONT = 12;
 const TILE_LEADING = 4 / 3;
 // jsdom has no canvas to measure with: there a character is taken as 0.6em.
 const TILE_CHAR = 0.6;
-// Read back unchanged when a canvas refuses the colour assigned after it.
-const UNREAD = "#010203";
+// A canvas keeps its last fill style when it refuses one. Two, because a valid colour
+// can equal one of them but not both.
+const UNREAD = ["#010203", "#040506"];
 export const CROSSHAIR_TYPES = new Set<ChartType>([
 	"line",
 	"area",
@@ -581,8 +582,13 @@ function TreemapLabels({
 					top: tile.y + TILE_PADDING,
 					maxWidth: room,
 					maxHeight: height,
-					color: backdrop && readableOn(resolve(entry.colour), backdrop),
-					opacity: hovered && hovered !== entry ? DIMMED_OPACITY : undefined,
+					color:
+						backdrop &&
+						readableOn(
+							resolve(entry.colour),
+							backdrop,
+							hovered && hovered !== entry ? DIMMED_OPACITY : 1,
+						),
 				}}
 			>
 				{entry.label &&
@@ -627,18 +633,26 @@ function textWidth(text: string, font: string, size: number) {
 	return context.measureText(text).width;
 }
 
-// Black on a tile, as painted over its backdrop, lighter than luminance 0.179, white on a
+// Black on a tile, as painted over its backdrop at its opacity, lighter than luminance 0.179, white on a
 // darker one: there the two contrasts meet, so every tile keeps at least 4.58:1.
-function readableOn(colour: string, backdrop: string) {
+function readableOn(colour: string, backdrop: string, opacity: number) {
 	const context = canvasContext();
 	if (!context) return undefined;
 	context.clearRect(0, 0, 1, 1);
-	for (const fill of [backdrop, colour]) {
-		context.fillStyle = UNREAD;
-		context.fillStyle = fill;
-		if (context.fillStyle === UNREAD) return undefined;
+	for (const [fill, alpha] of [
+		[backdrop, 1],
+		[colour, opacity],
+	] as const) {
+		const painted = UNREAD.some((sentinel) => {
+			context.fillStyle = sentinel;
+			context.fillStyle = fill;
+			return context.fillStyle !== sentinel;
+		});
+		if (!painted) return undefined;
+		context.globalAlpha = alpha;
 		context.fillRect(0, 0, 1, 1);
 	}
+	context.globalAlpha = 1;
 	const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
 	const linear = (channel: number) => {
 		const value = channel / 255;
