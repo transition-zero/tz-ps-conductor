@@ -1131,6 +1131,28 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def write_query_answers(
+        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        """Store each of ``answers`` on version ``version_id``. A key is a digest from
+        ``hash_value_query`` and its value the text ``serialize_grouped_values_for_storage``
+        answers. A digest the version already holds takes the new text in place of the old.
+
+        The version keeps its id and everything else it holds.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        """The text stored under ``digest``, as ``write_query_answers`` received it and
+        not parsed. None means the version holds no answer under that digest. It creates
+        and changes no record.
+        """
+        ...
+
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -1442,6 +1464,14 @@ class AsyncNetworkWarehouse(Protocol):
     async def write_figures(
         self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None: ...
+
+    async def write_query_answers(
+        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+    ) -> None: ...
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None: ...
 
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId

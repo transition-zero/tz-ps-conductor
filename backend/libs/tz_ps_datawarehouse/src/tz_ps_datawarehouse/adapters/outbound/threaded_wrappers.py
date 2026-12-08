@@ -341,6 +341,16 @@ class ThreadedNetworkWarehouse:
     ) -> None:
         await to_thread(self._networks.write_figures, key, figures, version_id=version_id)
 
+    async def write_query_answers(
+        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        await to_thread(self._networks.write_query_answers, key, answers, version_id=version_id)
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        return await to_thread(self._networks.find_query_answer, key, digest, version_id=version_id)
+
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
