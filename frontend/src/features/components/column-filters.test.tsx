@@ -1089,9 +1089,11 @@ describe("a reveal", () => {
 		expect(filterIn(router)).toEqual({ carrier: { not: ["coal"] } });
 	});
 
-	test("of a row just added clears the filter that hides it", async () => {
+	test("of a row just added clears the filter that hides it, in one step Back undoes", async () => {
 		// Arrange
-		await open(withFilter({ carrier: { notKind: ["empty"] } }));
+		const { router } = await open(
+			withFilter({ carrier: { notKind: ["empty"] } }),
+		);
 		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
 
 		// Act
@@ -1104,6 +1106,15 @@ describe("a reveal", () => {
 			expect(document.activeElement).toHaveTextContent("New generator 1"),
 		);
 		expect(shownNames()).toHaveLength(6);
+		expect(router.history.location.search).toBe("");
+		expect(router.history.location.state.__TSR_index).toBe(1);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		expect(filterIn(router)).toEqual({ carrier: { notKind: ["empty"] } });
 	});
 });
 

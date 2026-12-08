@@ -181,7 +181,7 @@ export function useColumnFilters({
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
 		remove: without,
-		clear: (replace = false) => change(() => NO_FILTERS, replace),
+		clear: () => change(() => NO_FILTERS),
 		dropUnknown: () =>
 			change(
 				(all) =>

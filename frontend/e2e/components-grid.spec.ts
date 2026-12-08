@@ -384,3 +384,42 @@ test("a reference's list hides with its editor and keeps what was typed", async 
 	await expect(list.getByRole("option", { name: "north" })).toBeVisible();
 	await expect(input).toHaveValue("nor");
 });
+
+for (const width of [1440, 1024, 768, 390]) {
+	test(`at ${width}px wide, beside Changed and Only, a column filter's ✕ and Clear all take a click`, async ({
+		page,
+		request,
+	}) => {
+		// Arrange
+		const base = await networkWith(request, 0, 4);
+		const filter = {
+			name: { not: ["generator 01"] },
+			bus: { not: ["south"] },
+			carrier: { not: ["coal"] },
+		};
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto(
+			`${base}/components/generators?changed=true&only=generator%2002&filter=${encodeURIComponent(JSON.stringify(filter))}`,
+		);
+		const hide = page.getByRole("button", { name: "Hide components list" });
+		const chips = page
+			.getByRole("list", { name: "Column filters" })
+			.getByRole("listitem");
+		await expect(chips).toHaveCount(3);
+		if (await hide.isVisible()) await hide.click();
+
+		// Act
+		await page
+			.getByRole("button", { name: "Remove the carrier filter" })
+			.click();
+
+		// Assert
+		await expect(chips).toHaveCount(2);
+
+		// Act
+		await page.getByRole("button", { name: "Clear all", exact: true }).click();
+
+		// Assert
+		await expect(chips).toHaveCount(0);
+	});
+}
