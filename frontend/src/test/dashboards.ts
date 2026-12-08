@@ -436,7 +436,7 @@ export const METRIC_PRESETS: readonly {
 		"total-optimal-capacity",
 		"Optimal capacity",
 		"Generator",
-		"sum(optimal_capacity(Generator))",
+		"sum(Generator.p_nom_opt)",
 		"calculated:total-optimal-capacity",
 		"MW",
 	],

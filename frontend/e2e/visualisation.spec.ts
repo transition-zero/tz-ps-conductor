@@ -221,7 +221,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		);
 		await expect(
 			page.getByRole("figure", { name: "Total system capacity" }),
-		).toContainText(/\d/);
+		).toContainText("950");
 		const generation = card(page, "dispatch");
 		await generation.scrollIntoViewIfNeeded();
 		await expect(

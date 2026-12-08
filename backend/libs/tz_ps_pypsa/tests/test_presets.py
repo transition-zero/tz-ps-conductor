@@ -167,7 +167,7 @@ _PRESETS = [
         "total-optimal-capacity",
         "Optimal capacity",
         "Generator",
-        "sum(optimal_capacity(Generator))",
+        "sum(Generator.p_nom_opt)",
         [],
         "sum",
     ),
