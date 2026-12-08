@@ -64,6 +64,7 @@ export function MapCardCanvas({
 	tooltip,
 	onMerging,
 	onNoWebGL,
+	cooperative,
 }: {
 	network: Network;
 	results: MapResults | undefined;
@@ -72,6 +73,8 @@ export function MapCardCanvas({
 	tooltip: (hover: MapCardHover) => ReactNode;
 	onMerging: (merging: boolean) => void;
 	onNoWebGL: () => void;
+	/** On a dashboard, where the page must scroll past the map. */
+	cooperative: boolean;
 }) {
 	const map = useRef<MapRef | null>(null);
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -197,6 +200,7 @@ export function MapCardCanvas({
 				}}
 				attribution="bottom-right"
 				results={results ?? NO_RESULTS}
+				cooperative={cooperative}
 			/>
 			<MapControlsZoom
 				inspecting={false}

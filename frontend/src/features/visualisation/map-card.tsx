@@ -587,6 +587,7 @@ export function MapCard({
 								tooltip={tooltip}
 								onMerging={setMerging}
 								onNoWebGL={() => setNoWebGL(true)}
+								cooperative={onEdit !== undefined}
 							/>
 						</div>
 					</Suspense>
