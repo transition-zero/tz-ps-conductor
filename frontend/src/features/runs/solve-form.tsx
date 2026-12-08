@@ -7,8 +7,8 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type {
-	MethodWarning,
 	Network,
+	NetworkMethodPage,
 	Run,
 	RunCreate,
 	RunCreateSolveParams,
@@ -106,6 +106,9 @@ export interface Post {
 	};
 	// Whether the save before the POST that first sent `key` made a version.
 	savedFirst?: boolean;
+	// What the methods read answered of the version a save made, whose warnings are shown
+	// once, when a run on that version is confirmed.
+	judged?: NetworkMethodPage;
 }
 
 // What the Solve page would post, with the definition of the method it read; the dialog
@@ -397,6 +400,14 @@ function OptionsForm({
 			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
 				track("run_ended", runEndProperties(run));
 		}
+		const { judged } = post;
+		if (judged !== undefined && judged.version_id === run.network?.version_id) {
+			post.judged = undefined;
+			const warnings =
+				judged.items.find((each) => each.name === run.method)?.warnings ?? [];
+			for (const warning of warnings)
+				toast.add({ title: warning.detail, type: "warning" });
+		}
 		(saveFirst?.onSolved ?? onStarted)();
 	};
 
@@ -552,16 +563,18 @@ function OptionsForm({
 		let solving = versionId;
 		let nothingSaved = true;
 		let listed: Run[] | undefined;
-		// Shown once the run is submitted, as the draft was not judged before the save.
-		let savedWarnings: MethodWarning[] = [];
 		if (saveFirst !== undefined) {
 			const result = await saveFirst.save();
 			if (result === undefined) return;
 			const saved = result.version;
 			solving = saved;
 			nothingSaved = !result.saved;
-			// What the method can run on is judged again on the version just saved.
+			// What the method can run on is judged again on the version just saved. A read
+			// still answering for the version before the save would be taken up instead.
 			try {
+				await queryClient.cancelQueries({
+					queryKey: getListNetworkMethodsQueryKey(project, name),
+				});
 				const judged = await queryClient.fetchQuery({
 					...getListNetworkMethodsQueryOptions(project, name),
 					staleTime: 0,
@@ -575,8 +588,7 @@ function OptionsForm({
 					});
 					return;
 				}
-				if (judged.version_id === saved)
-					savedWarnings = verdict?.warnings ?? [];
+				if (judged.version_id === saved) post.judged = judged;
 			} catch {}
 		} else {
 			try {
@@ -585,11 +597,6 @@ function OptionsForm({
 				);
 			} catch {}
 		}
-		const submitted = async (run: Run) => {
-			await started(run);
-			for (const warning of savedWarnings)
-				toast.add({ title: warning.detail, type: "warning" });
-		};
 		// The run a POST left unanswered may have started is claimed before anything
 		// else, the repeat check included, since that run may have since succeeded.
 		if (post.unconfirmed === true && post.versionId !== undefined) {
@@ -597,7 +604,7 @@ function OptionsForm({
 			if (lost) {
 				post.key = crypto.randomUUID();
 				post.unconfirmed = false;
-				await submitted(lost);
+				await started(lost);
 				return;
 			}
 			// Only the same version may be sent again under the same key. Otherwise it is
@@ -673,7 +680,7 @@ function OptionsForm({
 			}
 			post.key = crypto.randomUUID();
 			post.unconfirmed = false;
-			await submitted(run);
+			await started(run);
 		} catch (error) {
 			for (const { queryKey } of [
 				latestRunQueryOptions(project, name),
@@ -699,7 +706,7 @@ function OptionsForm({
 					if (unconfirmed) {
 						const run = await runOn(solving);
 						if (run) {
-							await submitted(run);
+							await started(run);
 							return;
 						}
 						post.key = crypto.randomUUID();
@@ -726,7 +733,7 @@ function OptionsForm({
 					post.key = crypto.randomUUID();
 					post.unconfirmed = false;
 					if (run) {
-						await submitted(run);
+						await started(run);
 						return;
 					}
 					confirmed = run === null;

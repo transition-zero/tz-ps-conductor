@@ -210,13 +210,11 @@ class Framework(Protocol):
         framework does not check is not met, so a method declaring it is refused."""
         return False
 
-    def list_method_warnings(
-        self, method: RunMethod, model: NetworkModel
-    ) -> tuple[MethodWarning, ...]:
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
         """What a run of ``method`` on ``model`` may not do as a user expects, though it can
         run. ``model`` is loaded without its series values, so an implementer must read
         none."""
-        return ()
+        return []
 
     def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
         """What a run that succeeded reports about its results, read from the metadata its

@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import HAS_RESULTS, Framework, RunMethod
 
-from tests.steps.api_client import components_url, get, network_url, post
+from tests.steps.api_client import (
+    JSON_MEDIA_TYPE,
+    add_components,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    patch_bytes,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 
@@ -103,3 +114,36 @@ def _(lifecycle_context: LifecycleContext, name: str, warning: str) -> None:
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     method = _find_network_method(lifecycle_context, name)
     assert method["warnings"] == [], method
+
+
+_LONG_SERIES_TIMESTEPS = 600
+
+
+@given(
+    parsers.parse(
+        'project "{project}" holds network "{network}" whose generator holds a long p_set series'
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(
+        client,
+        project,
+        network,
+        timesteps=[f"t{index}" for index in range(_LONG_SERIES_TIMESTEPS)],
+    )
+    bodies = (
+        {"component_type": "Bus", "name": "zone_1"},
+        {"component_type": "Generator", "name": "gas", "bus": "zone_1", "p_nom": 100.0},
+    )
+    for response in add_components(client, bodies, project, network):
+        assert response.status_code == 201, response.text
+    series = {"generators": {"p_set": {"gas": [25.0] * _LONG_SERIES_TIMESTEPS}}}
+    response = patch_bytes(
+        client,
+        f"{network_url(project, network)}/series",
+        json.dumps(series).encode("utf-8"),
+        JSON_MEDIA_TYPE,
+    )
+    assert response.status_code == 200, response.text

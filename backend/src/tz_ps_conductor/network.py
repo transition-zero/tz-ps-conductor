@@ -51,6 +51,7 @@ from tz_ps_models import (
     MethodAvailability,
     MethodNotApplicableError,
     MethodPrecondition,
+    MethodWarning,
     NetworkExport,
     NetworkFileWarning,
     NetworkModel,
@@ -516,8 +517,8 @@ class Network:
         framework = get_framework_or_fallback(self.framework_name)
         met: dict[MethodPrecondition, bool] = {}
         return [
-            self._build_method_availability(framework, method, met).model_copy(
-                update={"warnings": framework.list_method_warnings(method, self._model)}
+            self._build_method_availability(
+                framework, method, met, framework.list_method_warnings(method, self._model)
             )
             for method in framework.methods
         ]
@@ -1522,13 +1523,16 @@ class Network:
         framework: Framework,
         method: RunMethod,
         met: dict[MethodPrecondition, bool],
+        warnings: Sequence[MethodWarning] = (),
     ) -> MethodAvailability:
         for precondition in method.preconditions:
             if precondition not in met:
                 met[precondition] = self._is_precondition_met(framework, precondition)
             if not met[precondition]:
-                return MethodAvailability(method=method.name, reason=precondition)
-        return MethodAvailability(method=method.name)
+                return MethodAvailability(
+                    method=method.name, reason=precondition, warnings=tuple(warnings)
+                )
+        return MethodAvailability(method=method.name, warnings=tuple(warnings))
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
         if precondition.name == HAS_RESULTS.name:

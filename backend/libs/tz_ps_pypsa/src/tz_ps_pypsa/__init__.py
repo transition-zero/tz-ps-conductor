@@ -73,9 +73,7 @@ class PyPSAFramework(Framework):
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
 
-    def list_method_warnings(
-        self, method: RunMethod, model: NetworkModel
-    ) -> tuple[MethodWarning, ...]:
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
         return list_method_warnings(method, model)
 
     def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:

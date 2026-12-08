@@ -112,19 +112,3 @@ def test_power_flow_does_not_warn_for_a_held_set_point() -> None:
 
     # Assert
     assert types == []
-
-
-def test_the_warning_says_set_points_are_kept() -> None:
-    # Arrange
-    framework = PyPSAFramework()
-    model = _build_network(
-        {"component_type": "Generator", "name": "gas", "bus": "zone", "p_set": 25.0}
-    )
-
-    # Act
-    warnings = framework.list_method_warnings(framework.get_method("optimize"), model)
-
-    # Assert
-    assert [warning.detail for warning in warnings] == [
-        "This version holds dispatch set points (p_set), and an optimise keeps them."
-    ]

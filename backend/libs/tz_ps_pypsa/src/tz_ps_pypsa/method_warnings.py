@@ -17,10 +17,10 @@ DISPATCH_FIXED: Final = MethodWarning(
 _SET_POINT_HOLDERS: Final = ("Generator", "StorageUnit", "Store", "Link", "Process")
 
 
-def list_method_warnings(method: RunMethod, model: NetworkModel) -> tuple[MethodWarning, ...]:
+def list_method_warnings(method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
     if method.name == OPTIMIZE and _holds_a_set_point(model):
-        return (DISPATCH_FIXED,)
-    return ()
+        return [DISPATCH_FIXED]
+    return []
 
 
 def _holds_a_set_point(model: NetworkModel) -> bool:

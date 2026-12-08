@@ -1110,76 +1110,172 @@ test("a method the base version cannot run is saved and solved when the saved ve
 	expect(solves[0]?.ifMatch).toBe('"v8"');
 });
 
+const SET_POINTS =
+	"This version holds dispatch set points (p_set), and an optimise keeps them.";
+
+// The methods read of each version, which warns of set points on v8 alone; `available`
+// says whether v8 can run Optimise.
+function judgesSetPointsOnV8(available = true, held?: Promise<void>) {
+	server.use(
+		getListNetworkMethodsMockHandler(async () => {
+			const at = current;
+			if (at === "v7" && held !== undefined) await held;
+			return {
+				version_id: at,
+				items: [
+					{
+						name: "optimize",
+						is_available: at !== "v8" || available,
+						reason: null,
+						detail: "This method can run on this version.",
+						warnings:
+							at === "v8"
+								? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+								: [],
+					},
+				],
+			};
+		}),
+	);
+}
+
+function optimiseOn(version: string) {
+	return getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: version },
+	}) as Run;
+}
+
+function runStarts() {
+	server.use(
+		getCreateRunMockHandler(async ({ request }) => {
+			solves.push({
+				body: null,
+				ifMatch: request.headers.get("If-Match"),
+			});
+			return optimiseOn(current);
+		}),
+	);
+}
+
+const setPointNotice = () => screen.queryByRole("dialog", { name: SET_POINTS });
+
 test("a Save and solve whose saved version holds set points says so once the run is submitted", async () => {
 	// Arrange
-	const setPoints =
-		"This version holds dispatch set points (p_set), and an optimise keeps them.";
 	saves();
-	server.use(
-		getListNetworkMethodsMockHandler(() => ({
-			version_id: current,
-			items: [
-				{
-					name: "optimize",
-					is_available: true,
-					reason: null,
-					detail: "This method can run on this version.",
-					warnings:
-						current === "v8"
-							? [{ type: "dispatch_fixed", detail: setPoints }]
-							: [],
-				},
-			],
-		})),
-	);
+	judgesSetPointsOnV8();
+	runStarts();
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save and solve" }),
-	);
-	await dialog.findByRole("combobox", { name: "Solver" });
+	const dialog = await openSaveAndSolve();
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	expect(await screen.findByRole("dialog", { name: setPoints })).toBeVisible();
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
 	expect(solves).toHaveLength(1);
 });
 
 test("a Save and solve the saved version cannot run shows no set point notice", async () => {
 	// Arrange
-	const setPoints =
-		"This version holds dispatch set points (p_set), and an optimise keeps them.";
 	saves();
+	judgesSetPointsOnV8(false);
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("This method can run on this version."),
+	).toBeVisible();
+	expect(solves).toEqual([]);
+	expect(setPointNotice()).toBeNull();
+});
+
+test("a Save and solve whose answer was lost says the saved version holds set points once it claims the run that started", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	let started: Run | undefined;
 	server.use(
-		getListNetworkMethodsMockHandler(() => ({
-			version_id: current,
-			items: [
-				{
-					name: "optimize",
-					is_available: current !== "v8",
-					reason: null,
-					detail: "This version has no buses.",
-					warnings: [{ type: "dispatch_fixed", detail: setPoints }],
-				},
-			],
-		})),
+		getCreateRunMockHandler(() => {
+			started = optimiseOn("v8");
+			throw HttpResponse.error();
+		}),
+		getListRunsMockHandler(() => {
+			const items = started === undefined ? [] : [started];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
+	);
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
+});
+
+test("a Save and solve says the saved version holds set points although a read of the version it was on is still answering", async () => {
+	// Arrange
+	saves();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	judgesSetPointsOnV8(true, held);
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve sent with the server's default method, as the solve options could not be read, says the saved version holds set points", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
 	);
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save and solve" }),
 	);
-	await dialog.findByRole("combobox", { name: "Solver" });
+	await dialog.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	expect(await dialog.findByText("This version has no buses.")).toBeVisible();
-	expect(solves).toEqual([]);
-	expect(screen.queryByRole("dialog", { name: setPoints })).toBeNull();
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
 });
 
 test("Go to cell clears the filter that hides its row", async () => {
