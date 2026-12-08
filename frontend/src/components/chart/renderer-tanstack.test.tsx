@@ -378,7 +378,7 @@ test("a column chart whose names would overlap turns every one 45° rather than 
 		"Hydropower",
 		"Offshore Wind",
 		"Geothermal",
-		"Run of Ri…ropower",
+		"Run of Ri…dropower",
 		"Biomass",
 		"Open Cycle Gas",
 	]);
@@ -480,13 +480,16 @@ test("a short column chart cuts its turned labels to keep 40% of its height", ()
 	const labels = categoryLabels(container);
 	expect(labels).toHaveLength(INSTALLED.length);
 	expect(labels[1]?.textContent).toContain("…");
-	expect(180 - zeroLine(container)).toBeLessThanOrEqual(0.4 * 180);
+	// Labels are cut by Figtree's widths, but jsdom has no canvas, so the library sizes
+	// the strip by its estimate, a few percent wider on these names.
+	expect(180 - zeroLine(container)).toBeLessThanOrEqual(0.4 * 180 * 1.05);
 });
 
 test("a turned first label is cut to the room left of its bar", () => {
 	// Arrange
-	// A W is 0.9em by the library's estimate, and the ellipsis 1em.
-	const wide = "W".repeat(30);
+	// A Q paints 0.78em in Figtree, past the library's 0.64em estimate; the ellipsis is
+	// taken as 1em.
+	const wide = "Q".repeat(40);
 
 	// Act
 	const { container } = renderPanel({
@@ -500,10 +503,49 @@ test("a turned first label is cut to the room left of its bar", () => {
 	const first = categoryLabels(container)[0];
 	const text = first?.textContent ?? "";
 	expect(text).toContain("…");
-	const width = ((text.length - 1) * 0.9 + 1) * 10;
+	const width = ((text.length - 1) * 0.78 + 1) * 10;
 	expect(
 		Number(first?.getAttribute("x")) - width * Math.SQRT1_2,
 	).toBeGreaterThanOrEqual(0);
+});
+
+test("a turned label of wide capitals is cut to 110px in Figtree", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed([
+			...INSTALLED.slice(0, 5),
+			"Q".repeat(40),
+			...INSTALLED.slice(5),
+		]),
+	});
+
+	// Assert
+	const text = categoryLabels(container)[5]?.textContent ?? "";
+	expect(text).toContain("…");
+	expect(((text.length - 1) * 0.78 + 1) * 11).toBeLessThanOrEqual(110);
+});
+
+test("names the library's estimate fits level but Figtree paints too wide are turned", () => {
+	// Arrange
+	// A 1 is 0.28em by the estimate and 0.42em in Figtree.
+	const names = Array.from({ length: 12 }, () => "1".repeat(9));
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 600,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels).toHaveLength(names.length);
+	for (const label of labels)
+		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
 });
 
 test("a column chart over 120 groups spreads its labels evenly up to the last", () => {

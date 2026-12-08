@@ -30,7 +30,9 @@ import {
 	formatWindow,
 	HEIGHT,
 	openingWindow,
+	type PlotRect,
 	sameWindow,
+	slantedLabelRoom,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -678,6 +680,11 @@ export function ChartCard({
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, rows, fullHeight - FULL_CHROME);
 	const stripHidden = inGrid && overTime && settings.rows < ZOOM_STRIP_ROWS;
+	// A facet's turned labels are in its panel, which the content holds already.
+	const turnable =
+		(settings.type === "column" || settings.type === "stacked-column") &&
+		positions?.kind === "groups" &&
+		!chart?.props.facets;
 	const fits = inGrid && !chart?.props.facets;
 	useLayoutEffect(() => {
 		if (!fits || body === null || content === null) return;
@@ -703,8 +710,16 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
+			const width = content.querySelector<HTMLElement>(
+				'[data-slot="chart-panel"]',
+			)?.dataset.width;
+			const labelRoom =
+				turnable && positions?.kind === "groups"
+					? slantedLabelRoom(positions.names, Number(width ?? 0))
+					: 0;
 			// The card's border, top and bottom.
-			const wanted = header.current.offsetHeight + chrome + PREFERRED_PLOT + 2;
+			const wanted =
+				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
 			return Math.max(
 				rowsFor(wanted, SMALLEST_CHART.rows),
 				overTime ? ZOOM_STRIP_ROWS : 0,
@@ -712,8 +727,14 @@ export function ChartCard({
 		};
 	});
 	const drew = useRef(false);
+	const [plotted, setPlotted] = useState(false);
+	const notePlot = useCallback((plot: PlotRect) => {
+		if (plot.width > 0) setPlotted(true);
+	}, []);
 	useEffect(() => {
 		if (!chart || drew.current) return;
+		// Fit height reads turned labels at the width the panel draws at.
+		if (turnable && !plotted) return;
 		drew.current = true;
 		onFirstDraw?.();
 	});
@@ -995,6 +1016,7 @@ export function ChartCard({
 								type={settings.type}
 								title={title}
 								{...chart.props}
+								onPlot={notePlot}
 								height={height}
 								maxHeight={inGrid ? plot : undefined}
 								period={overTime ? period : undefined}
