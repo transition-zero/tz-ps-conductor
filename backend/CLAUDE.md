@@ -202,6 +202,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
   point,** and nothing imports it by name. A kind of warehouse does the same under
   `tz_ps_datawarehouse.warehouses`.
+- **A framework's guide note (`Framework.guide`) describes that framework's own models,
+  and never names a Conductor screen, tool or limitation.** What Conductor cannot do is
+  said by Conductor's own code, such as a refusal or a `MethodPrecondition`'s
+  `unmet_detail`. `test_mcp_reference.py` fails on a note that names a tool, a prompt or
+  Conductor.
 - **The demo project a start-up writes lives in a package the `pypsa` extra of
   `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
   entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
@@ -220,7 +225,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   are then generic `ComponentModel`s. A load also keeps a component of an undeclared type,
   or one holding an undeclared attribute, as a generic `ComponentModel` with
   `UndeclaredComponentWarning`; building one is refused. A test that needs a framework
-  name no package owns uses the `register_stub_framework` fixture in `tests/conftest.py`.
+  name no package owns uses the `register_stub_framework` fixture of `tz_ps_testing`.
 - **Every registry read discovers first.** `tz_ps_models` loads no entry points, so
   importing `tz_ps_conductor.dependencies` installs discovery through
   `Framework.set_discovery`. The first registry read in a process therefore configures

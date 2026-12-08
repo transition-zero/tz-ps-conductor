@@ -19,6 +19,7 @@ from tz_ps_models.errors import (
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
+from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
@@ -366,6 +367,13 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        """Each note is a plain sentence true of this framework at the version it pins, and
+        ``docs_url`` the docs of that version, never of a newer one. A note describes the
+        framework's own models; it never names a Conductor screen, tool or limitation."""
+        return FrameworkGuide()
 
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)

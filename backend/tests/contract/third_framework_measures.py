@@ -41,8 +41,8 @@ from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_solver_support import write_run_values
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.stub_framework import StubFramework
 
-from tests.conftest import StubFramework
 from tests.steps.api_client import (
     add_components,
     build_client_on,
