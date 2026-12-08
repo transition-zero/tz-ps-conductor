@@ -335,12 +335,14 @@ RUN_LEVEL_FORMULAS = [
     "sum(Generator.p / (objective() - objective()))",
     "mean(where(objective() > 0 or 1 > 0, 7, 3))",
     "mean(where(1 > 0 and objective() > 0, 7, 3))",
+    "mean(where(Generator.p_nom - Generator.p_nom != objective(), 7, 3))",
+    "mean(where(Generator.p_nom - Generator.p_nom > objective(), 7, 3))",
 ]
 """A version that holds no objective answers each of these with no cell held, so a sum
 answers 0 and every other reduction answers nothing. The fifth divides by a number the
 version does not hold, which neither path refuses, because no cell is taken. In the last
-two, a condition that reads the missing objective is a gap whatever its other side
-answers."""
+four, a condition that reads the missing objective is a gap whatever its other side
+answers, a NaN included."""
 
 
 @pytest.mark.parametrize("text", RUN_LEVEL_FORMULAS)

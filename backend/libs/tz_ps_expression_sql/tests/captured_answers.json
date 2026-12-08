@@ -2321,6 +2321,14 @@
    "is_held": false,
    "value": null
   },
+  "mean(where(Generator.p_nom - Generator.p_nom != objective(), 7, 3))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(Generator.p_nom - Generator.p_nom > objective(), 7, 3))": {
+   "is_held": false,
+   "value": null
+  },
   "mean(where(objective() > 0 or 1 > 0, 7, 3))": {
    "is_held": false,
    "value": null

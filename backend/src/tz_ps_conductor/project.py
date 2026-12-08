@@ -2249,7 +2249,7 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
-    parsed_networks: ParsedNetworks
+    parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
     planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
     read_limits: ReadLimits = field(default_factory=ReadLimits)
 

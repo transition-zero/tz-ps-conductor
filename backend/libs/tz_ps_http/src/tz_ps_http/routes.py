@@ -258,7 +258,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
-from tz_ps_http.grouped_values_json import write_grouped_values_json
+from tz_ps_http.grouped_values_json import serialize_grouped_values
 from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
@@ -1150,7 +1150,7 @@ async def query_network_values(
     if grouped is None:
         return Response(status_code=CLIENT_CLOSED_REQUEST)
     written = Response(
-        await anyio.to_thread.run_sync(write_grouped_values_json, grouped),
+        await anyio.to_thread.run_sync(serialize_grouped_values, grouped),
         media_type="application/json",
     )
     _set_etag(written, grouped.version_id)

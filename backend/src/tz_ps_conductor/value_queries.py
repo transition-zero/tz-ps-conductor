@@ -147,13 +147,13 @@ def read_value_plan(
     )
     numbers = sum(_calculate_formula_numbers(formula) for formula in formulas)
     limits.validate_read_size(numbers)
-    return PlannedValues(source, query, formulas, limits.calculate_reservation_bytes(numbers))
+    return PlannedValues(
+        stored.record, values, query, formulas, limits.calculate_reservation_bytes(numbers)
+    )
 
 
 def read_grouped_values(planned: PlannedValues, read_aggregate: ReadAggregate) -> GroupedValues:
-    answers = [
-        _read_formula(planned.source, formula, read_aggregate) for formula in planned.formulas
-    ]
+    answers = [_read_formula(planned, formula, read_aggregate) for formula in planned.formulas]
     if not planned.query.expressions:
         return answers[0]
     keys, laid_out = build_shared_groups(
@@ -221,16 +221,13 @@ class _PlannedFormula(NamedTuple):
 
 class PlannedValues(NamedTuple):
     """A value query planned against one version, and the bytes its read holds while it
-    runs."""
+    runs. It holds no stored document, because a query waits for its bytes holding it."""
 
-    source: _Source
+    record: NetworkRecord
+    values: VersionValues
     query: ValueQuery
     formulas: tuple[_PlannedFormula, ...]
     reservation_bytes: int
-
-    @property
-    def record(self) -> NetworkRecord:
-        return self.source.stored.record
 
 
 def _list_formula_queries(query: ValueQuery) -> list[tuple[int | None, ValueQuery]]:
@@ -287,19 +284,18 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
 
 
 def _read_formula(
-    source: _Source, formula: _PlannedFormula, read_aggregate: ReadAggregate
+    planned: PlannedValues, formula: _PlannedFormula, read_aggregate: ReadAggregate
 ) -> GroupedValues:
     with _locate_formula(formula.position):
         if formula.planned is None:
-            return _read_filter_count(source.stored, source.values, formula.query)
-        return _read_planned(source.stored.record, formula.planned, read_aggregate)
+            return _read_filter_count(planned.record, planned.values, formula.query)
+        return _read_planned(planned.record, formula.planned, read_aggregate)
 
 
 def _read_filter_count(
-    stored: NetworkDocument, values: VersionValues, query: ValueQuery
+    record: NetworkRecord, values: VersionValues, query: ValueQuery
 ) -> GroupedValues:
     assert query.filter is not None, "a count of a filter reads the filter's keys"
-    record = stored.record
     framework = record.framework_name
     kept = _read_kept_names(query.filter, values, framework)
     component_type = query.filter.component_type
@@ -597,6 +593,9 @@ class _GroupedRead(NamedTuple):
     plan: AggregatePlan
     key_values: dict[str, tuple[str | None, ...]]
     component_types: tuple[str, ...]
+    group_types: tuple[str, ...] = ()
+    """For a count, the component type of each group: a count groups each type apart, so
+    it names only the types it counted."""
 
 
 def _find_grouped_plan(
@@ -627,6 +626,9 @@ def _find_grouped_plan(
     if not names:
         _validate_keys_of_references(expression, values, query, framework)
     rows = _build_key_rows(keys, names, component_types, values, framework)
+    is_count = query.aggregate is Aggregate.COUNT
+    if is_count:
+        rows = [(*row, kind) for row, kind in zip(rows, component_types, strict=True)]
     combinations = list(dict.fromkeys(rows))
     index = {combination: position for position, combination in enumerate(combinations)}
     reduced = _find_statement_reduction(plan, query)
@@ -646,6 +648,7 @@ def _find_grouped_plan(
             for position, key in enumerate(keys)
         },
         tuple(sorted(set(component_types))),
+        tuple(str(combination[-1]) for combination in combinations) if is_count else (),
     )
 
 
@@ -989,7 +992,7 @@ def _read_counted_plan(
     """
     answered = _read_answered(found, query, read_aggregate)
     counted = answered.is_held.any(axis=1)
-    types = found.component_types if counted.any() else ()
+    types = tuple(sorted({found.group_types[row] for row in np.flatnonzero(counted)}))
     summed = replace(query, aggregate=Aggregate.SUM)
     if not found.key_values:
         return _build_unkeyed_count(answered, summed), types, False

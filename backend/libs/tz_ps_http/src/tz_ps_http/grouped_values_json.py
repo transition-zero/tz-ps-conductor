@@ -23,7 +23,7 @@ _SERIES_SLOT = b'"series":[]'
 _NULL = b"null"
 
 
-def write_grouped_values_json(grouped: GroupedValues) -> bytes:
+def serialize_grouped_values(grouped: GroupedValues) -> bytes:
     """``schemas.GroupedValues`` writes every field but the series, and each empty series
     list it writes is then filled in order: the answer's own, then each column's."""
     bare = replace(

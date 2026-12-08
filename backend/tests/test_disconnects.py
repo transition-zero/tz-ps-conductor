@@ -27,7 +27,9 @@ class _Client:
         self._portal.call(self._gone.set)
 
     async def _receive(self) -> Message:
-        await self._gone.wait()
+        # A message that is ready returns with no await, as a server's own receive does.
+        if not self._gone.is_set():
+            await self._gone.wait()
         return {"type": "http.disconnect"}
 
 
@@ -69,6 +71,26 @@ def test_a_read_whose_client_leaves_while_it_waits_leaves_the_queue_and_never_ru
     # Assert
     assert answer is None
     assert waiting_after == 0
+    assert not abandoned.has_run
+
+
+def test_a_read_whose_client_left_before_it_asked_never_runs() -> None:
+    """The client leaves while the route plans, before the watch starts."""
+    # Arrange
+    budget = ReadBudget(100)
+    abandoned = _HeldRead()
+    abandoned.release.set()
+
+    # Act
+    with start_blocking_portal() as portal:
+        client = _Client(portal)
+        client.disconnect()
+        answer = portal.call(
+            run_until_disconnected, client.build_request(), lambda: budget.run_read(60, abandoned)
+        )
+
+    # Assert
+    assert answer is None
     assert not abandoned.has_run
 
 

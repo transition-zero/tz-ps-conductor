@@ -4,6 +4,7 @@ import asyncio
 import threading
 from collections.abc import Awaitable
 from concurrent.futures import Future
+from functools import partial
 
 import anyio
 import pytest
@@ -141,30 +142,45 @@ def test_a_cancelled_read_that_waits_lets_the_reads_behind_it_start() -> None:
     assert was_held_running
 
 
+def _run_named(started: list[str], name: str) -> str:
+    started.append(name)
+    return name
+
+
+class _CancelledOnGrant(ReadBudget):
+    """Cancels ``waiter`` in the step that frees bytes for it, before it can resume."""
+
+    waiter: asyncio.Task[str] | None = None
+
+    def _remove_reservation(self, size_bytes: int) -> None:
+        super()._remove_reservation(size_bytes)
+        if self.waiter is not None:
+            self.waiter.cancel()
+            self.waiter = None
+
+
 def test_a_read_cancelled_as_its_bytes_are_granted_gives_them_back() -> None:
-    async def run_scenario() -> str:
-        budget = ReadBudget(100)
+    async def run_scenario() -> tuple[str, list[str]]:
+        budget = _CancelledOnGrant(100)
         held = _HeldRead()
-
-        async def run_first_then_cancel_larger() -> None:
-            await budget.run_read(60, held)
-            larger.cancel()
-
-        first = asyncio.create_task(run_first_then_cancel_larger())
-        larger = asyncio.create_task(budget.run_read(50, lambda: "larger"))
+        started: list[str] = []
+        first = asyncio.create_task(budget.run_read(60, held))
+        larger = asyncio.create_task(budget.run_read(50, partial(_run_named, started, "larger")))
         await anyio.to_thread.run_sync(wait_until, lambda: budget.waiting_reads == 1)
+        budget.waiter = larger
         held.release.set()
         await first
         with pytest.raises(asyncio.CancelledError):
             await larger
-        async with asyncio.timeout(TIMEOUT_SECONDS):
-            return await budget.run_read(100, lambda: "whole")
+        with anyio.fail_after(TIMEOUT_SECONDS):
+            return await budget.run_read(100, lambda: "whole"), started
 
     # Act
-    answer = asyncio.run(run_scenario())
+    answer, started = asyncio.run(run_scenario())
 
     # Assert
     assert answer == "whole"
+    assert started == []
 
 
 def test_a_read_cancelled_through_anyio_keeps_its_bytes_until_its_thread_ends() -> None:

@@ -1865,11 +1865,14 @@ def _build_counted(node: Expression, sql: str) -> str:
 def _build_compared(comparator: Comparator, left: str, right: str) -> str:
     """The engine compares with numpy, which answers false for every comparison that reads
     a NaN, and true only for `not equal`. DuckDB orders a NaN above every number, so it
-    answers true for `>` and `>=`, and holds two NaNs equal."""
+    answers true for `>` and `>=`, and holds two NaNs equal. A gap on either side is a gap,
+    which the NaN tests alone would turn into true or false."""
     if comparator is Comparator.NOT_EQUAL:
-        return f"(isnan({left}) OR isnan({right}) OR {left} <> {right})"
-    held = f"NOT isnan({left}) AND NOT isnan({right})"
-    return f"({held} AND {left} {_COMPARATORS[comparator]} {right})"
+        compared = f"isnan({left}) OR isnan({right}) OR {left} <> {right}"
+    else:
+        held = f"NOT isnan({left}) AND NOT isnan({right})"
+        compared = f"{held} AND {left} {_COMPARATORS[comparator]} {right}"
+    return f"(CASE WHEN {left} IS NULL OR {right} IS NULL THEN NULL ELSE {compared} END)"
 
 
 def _build_logical_joiner(operator: LogicalOperator) -> str:

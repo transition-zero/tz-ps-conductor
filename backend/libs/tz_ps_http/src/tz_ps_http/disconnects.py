@@ -12,6 +12,9 @@ CLIENT_CLOSED_REQUEST = 499
 async def run_until_disconnected[T](request: Request, work: Callable[[], Awaitable[T]]) -> T | None:
     """The answer of ``work``, or None where the client disconnects first, which cancels it.
     Call it once the request's body is read, since it reads what the client sends next."""
+    # The watch starts only once the work yields, after a free budget has started the read.
+    if await request.is_disconnected():
+        return None
     answer: T | None = None
     failure: Exception | None = None
     async with anyio.create_task_group() as watch:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import gc
 import json
 import shutil
 import threading
+import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -29,6 +31,7 @@ from tz_ps_models import (
     Aggregate,
     BuiltIn,
     FilterCondition,
+    NetworkDocument,
     NetworkKey,
     NumberRow,
     ObjectKey,
@@ -2071,6 +2074,17 @@ def test_a_measure_with_no_selection_names_the_types_that_hold_it(
 
     # Assert
     assert answer["component_types"] == ["Generator", "Link", "Load", "Store"]
+
+
+def test_a_count_names_only_the_types_of_the_components_it_counts(
+    client: TestClient, solved: str
+) -> None:
+    """Every load supplies nothing, so the count holds no load."""
+    # Act
+    answer = _answer(client, {"expression": "where(supply() > 0, supply())", "aggregate": "count"})
+
+    # Assert
+    assert answer["component_types"] == ["Generator", "Link", "Store"]
 
 
 def test_a_formula_neither_a_power_nor_an_energy_over_time_is_refused(
@@ -4628,6 +4642,34 @@ def test_a_read_of_more_numbers_takes_more_of_the_read_budget(
     # Assert
     assert running_while_waiting == 1
     assert statuses == [200, 200]
+
+
+def test_a_planned_value_query_holds_no_stored_document(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A query waits for room in the read budget holding its plan, and nothing bounds how
+    many wait."""
+    # Arrange
+    networks = get_warehouse().networks
+    read = type(networks).get_document
+    documents: list[weakref.ref[NetworkDocument]] = []
+
+    def record(self: Any, key: NetworkKey, **options: Any) -> NetworkDocument:
+        document = read(self, key, **options)
+        documents.append(weakref.ref(document))
+        return document
+
+    monkeypatch.setattr(type(networks), "get_document", record)
+    query = ValueQuery(expression="Generator.p_nom", group_by=("carrier",))
+
+    # Act
+    planned = Project.get(PROJECT).read_value_plan(NETWORK, query)
+    gc.collect()
+
+    # Assert
+    assert planned.reservation_bytes > 0
+    assert documents
+    assert [document() for document in documents] == [None] * len(documents)
 
 
 def test_a_value_query_whose_client_has_gone_runs_no_read(
