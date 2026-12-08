@@ -54,6 +54,6 @@
  */
 
 /**
- * A number that may be infinite or NaN. A finite value is a JSON number, and any other is the string "Infinity", "-Infinity" or "NaN". On a component's field an infinity means no limit and "NaN" means unset; null is kept for fields that are absent.
+ * A number that may be infinite or NaN. A finite value is a JSON number, and any other is the string "Infinity", "-Infinity" or "NaN". A limit that holds an infinity is no limit, and a field that defaults to "NaN" is unset while it holds it; null is kept for fields that are absent.
  */
 export type ExtendedFloat = number | 'Infinity' | '-Infinity' | 'NaN';

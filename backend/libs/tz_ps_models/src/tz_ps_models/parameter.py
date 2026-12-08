@@ -91,8 +91,7 @@ class ValueType(StrEnum):
 
 
 class ParameterGroup(StrEnum):
-    """The section a client lists an attribute under, declared in column order.
-    Shared by every framework, as ``TypeGlyph`` is."""
+    """The section a client lists an attribute under, declared in column order."""
 
     BASICS = "basics"
     ELECTRICAL = "electrical"

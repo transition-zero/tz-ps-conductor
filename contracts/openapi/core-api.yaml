@@ -2797,9 +2797,9 @@ components:
     ExtendedFloat:
       description: >-
         A number that may be infinite or NaN. A finite value is a JSON number, and
-        any other is the string "Infinity", "-Infinity" or "NaN". On a component's
-        field an infinity means no limit and "NaN" means unset; null is kept for
-        fields that are absent.
+        any other is the string "Infinity", "-Infinity" or "NaN". A limit that
+        holds an infinity is no limit, and a field that defaults to "NaN" is unset
+        while it holds it; null is kept for fields that are absent.
       oneOf:
       - type: number
       - type: string
@@ -9665,8 +9665,8 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the solver,
-        offers only what this deployment can solve with.
+        that depends on the machine, such as the solver, offers only what
+        this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
@@ -9975,8 +9975,8 @@ paths:
             offers (`invalid-solve-params`, with one `errors` entry per refused
             param, located as `body.solve_params.<name>`). On PyPSA, for a method that has
             an objective, an objective weighting of 0 at any snapshot is
-            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each such snapshot, up to 20, located as
-            `objective[<index>]` from 0 and naming the snapshot's label.
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry
+            for each such snapshot, up to 20, located as `objective[<index>]` from 0 and naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
