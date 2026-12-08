@@ -37,6 +37,7 @@ from tz_ps_models import (
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    NumberRow,
     ObjectKey,
     OverTime,
     ParameterGroup,
@@ -937,6 +938,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    workflow_runs: Capability
     mcp_server: Capability
 
 
@@ -1653,6 +1655,8 @@ class GroupedSeries(BaseModel):
     @field_validator("values", "negative", mode="before")
     @classmethod
     def _encode_non_finite(cls, values: object) -> object:
+        if isinstance(values, NumberRow):
+            values = values.list_numbers()
         if not isinstance(values, list | tuple):
             return values
         return [normalise_extended_float(value) for value in values]

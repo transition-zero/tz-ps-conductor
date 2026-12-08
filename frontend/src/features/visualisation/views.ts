@@ -45,6 +45,7 @@ const CHART_TYPES = oneOf<ChartCard["type"]>([
 	"stacked-area",
 	"stacked-line",
 	"pie",
+	"treemap",
 ]);
 const RESOLUTIONS = oneOf<ChartCard["resolution"]>([
 	"as-modelled",
@@ -677,7 +678,7 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 	return {
 		kind: "chart",
 		cols: 12,
-		rows: overTime ? 9 : 7,
+		rows: overTime ? 10 : 8,
 		preset: preset.id,
 		result: look?.result ?? false,
 		component_type: query.component_type ?? "",

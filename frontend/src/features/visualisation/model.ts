@@ -40,7 +40,8 @@ export interface ChartCard extends Placed {
 		| "area"
 		| "stacked-area"
 		| "stacked-line"
-		| "pie";
+		| "pie"
+		| "treemap";
 	x_limit: "largest" | "all";
 	filter: ValueFilter | null;
 }

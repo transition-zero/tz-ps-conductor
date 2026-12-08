@@ -83,10 +83,16 @@ const PYPSA_METHODS = [
 	method("optimize", "Optimise", [
 		option("solver", "Solver", "string", PYPSA, {
 			default: "highs",
-			allowed_values: ["highs", "gurobi"],
+			allowed_values: [
+				{ value: "highs", label: "HiGHS" },
+				{ value: "gurobi", label: "Gurobi" },
+			],
 		}),
 		option("algorithm", "Algorithm", "string", HIGHS, {
-			allowed_values: ["simplex", "ipm"],
+			allowed_values: [
+				{ value: "simplex", label: "Simplex" },
+				{ value: "ipm", label: "Interior point (ipm)" },
+			],
 			applies_when: WITH_HIGHS,
 		}),
 		option("threads", "Threads", "integer", HIGHS, {
@@ -112,7 +118,7 @@ const CALLIOPE_METHODS = [
 	method("plan", "Plan", [
 		option("backend", "Backend", "string", CALLIOPE, {
 			default: "pyomo",
-			allowed_values: ["pyomo", "gurobi"],
+			allowed_values: [{ value: "pyomo" }, { value: "gurobi" }],
 		}),
 		option("zero_threshold", "Zero threshold", "number", CALLIOPE),
 		option("postprocessing_active", "Postprocessing", "boolean", CALLIOPE, {
@@ -701,6 +707,46 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(sent).toHaveLength(1);
 	expect(sent[0]?.ifMatch).toBe('"id6"');
 	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
+});
+
+test("the Save and solve summary names the solver the server named", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: optimise.options.map((each) =>
+						each.name === "solver"
+							? {
+									...each,
+									allowed_values: [
+										{ value: "highs", label: "TZ-HiGHS" },
+										{ value: "gurobi", label: "Gurobi" },
+									],
+								}
+							: each,
+					),
+				},
+				...others,
+			],
+		}),
+	);
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+	const summary = within(
+		within(shown).getByRole("group", { name: "Solve options" }),
+	);
+	expect(summary.getByText("TZ-HiGHS")).toBeVisible();
 });
 
 test("the dialog summarises and sends the request the page built, although the methods it reads have changed since", async () => {

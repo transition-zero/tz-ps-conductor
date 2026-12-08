@@ -8,8 +8,8 @@ import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
 from tz_ps_models import NetworkDocument, NetworkKey, PartYearInvestment
 from tz_ps_models.errors import PartYearInvestmentWarning
+from tz_ps_testing.stub_framework import StubFramework
 
-from tests.conftest import StubFramework
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
 

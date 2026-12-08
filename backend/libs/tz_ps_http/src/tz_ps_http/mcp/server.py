@@ -57,6 +57,8 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
 from tz_ps_http.mcp.paths import validate_path_in_folder
+from tz_ps_http.mcp.prompts import add_prompts
+from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
@@ -84,12 +86,12 @@ MAX_SERIES_SUMMARY_PAGE = 500
 whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _FOLLOW_UP = (
-    "The network has no components. Set its timesteps, then add components, a bus "
-    "before any load, generator or line that names it."
+    "The network has no components. Set its timesteps, then add components, each "
+    "one in the same batch as, or before, any that requires it."
 )
 _FOLLOW_UP_READY = (
-    "The network has no components. Add components, a bus "
-    "before any load, generator or line that names it."
+    "The network has no components. Add components, each one in the same batch "
+    "as, or before, any that requires it."
 )
 _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportStatus.CANCELLED})
 
@@ -207,6 +209,9 @@ class ImportState(TypedDict):
     version_id: str | None
     failure_reason: str | None
     detail: str | None
+    problems: list[dict[str, object]]
+    warnings: list[dict[str, object]]
+    dropped_warnings: int
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
@@ -594,7 +599,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         wait_seconds: Annotated[float, Field(allow_inf_nan=False)] = 30.0,
     ) -> ImportState:
         """Read an import's state, waiting up to ``wait_seconds`` (at most 50) for it to
-        end. Call again with the same id while ``status`` is queued or running."""
+        end. Call again with the same id while ``status`` is queued or running. An ended
+        import answers the problems that refused it and the warnings for what it left out."""
         imports = _build_network_imports()
         current = await read_until_ended(
             lambda: imports.get(import_id),
@@ -610,6 +616,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     add_run_tools(server, cap)
     add_result_tools(server, cap)
     add_export_tools(server, settings.export_folder)
+    add_reference_resources(server)
+    add_prompts(server, settings.import_folder)
     return server
 
 
@@ -619,6 +627,12 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
+        "component-types: its fields, units, defaults and references, for the framework "
+        "version this server runs. The methods and constraint-vocabulary resources there "
+        "say what solve_network and update_constraints accept. Before you edit, import or "
+        f"explain a network, read {FRAMEWORKS_URI}/<framework>/guide for that network's "
+        "framework: its notes hold what is true only of that framework. "
         "A listing answers one page: pass its next_offset back as offset until it is null. "
         "When you show a listing to the user, name at most ten rows, say how many there "
         "are from total, and offer the rest. Name every row when the user asks for all, "
@@ -656,10 +670,17 @@ def _build_instructions(settings: McpSettings) -> str:
         "chart as a file, and none gives a link to a chart in Conductor's UI; the "
         "Visualisation tab of that UI exports a chart the user makes there. "
         f"export_results then get_export writes a solved version into {settings.export_folder}. "
-        "If you change incompatible timesteps to import a model, tell the user what changed "
-        "and what they can no longer model or solve. For investment periods, say what "
-        "structure was lost and that Conductor does not yet solve PyPSA "
-        "multi-investment-period models. "
+        "When an import is refused, tell the user each problem get_import answers. When a "
+        "change to the file would let it import, offer the change and say what the network "
+        "could then not model or solve, and write no file until the user answers. After an "
+        "import, tell the user each warning. create_network and set_timesteps leave each "
+        "snapshot weighting at 1, whatever the step: when you make a time axis other than "
+        "hourly, tell the user what the framework guide says that does, and what they must "
+        "set before a solve. "
+        "A field whose reference is also_catalogue may name one of the framework's "
+        "standard types of the referenced type instead of a component; "
+        f"{FRAMEWORKS_URI}/<framework>/component-types/<type>/standard-types lists them "
+        "for that type, and no component table does. "
         f"{_build_advanced_types_note()}"
     )
 
@@ -677,12 +698,9 @@ def _build_advanced_types_note() -> str:
     return (
         "Conductor's UI lists a network's component types by default, except those under "
         f"Show advanced types. Under Show advanced types: {'; '.join(by_framework)}. A field "
-        "belongs where the type holding it is listed: a line's `type` is an edit under "
-        "Line, while a LineType's own values, or a new LineType, are an edit under "
-        "Show advanced types. A line `type` naming no LineType the network holds is one of the "
-        "framework's standard types, which no table lists. When the user's words could "
-        "mean a field the UI lists by default or one under Show advanced types, such as "
-        '"change the line type", ask the user which they mean before you write.'
+        "belongs where the type holding it is listed. When the user's words could mean a "
+        "field the UI lists by default or one under Show advanced types, ask the user which "
+        "they mean before you write."
     )
 
 
@@ -838,4 +856,11 @@ def _build_import_state(current: NetworkImport) -> ImportState:
         if outcome is None or outcome.failure_reason is None
         else str(outcome.failure_reason),
         "detail": None if outcome is None else outcome.detail,
+        "problems": []
+        if outcome is None
+        else [problem.model_dump(mode="json") for problem in outcome.problems],
+        "warnings": []
+        if outcome is None
+        else [warning.model_dump(mode="json") for warning in outcome.warnings],
+        "dropped_warnings": 0 if outcome is None else outcome.dropped_warnings,
     }

@@ -65,9 +65,17 @@ const METHODS = [
 		options: [
 			option("solver", "string", {
 				default: "highs",
-				allowed_values: ["highs", "gurobi"],
+				allowed_values: [
+					{ value: "highs", label: "HiGHS" },
+					{ value: "gurobi", label: "Gurobi" },
+				],
 			}),
-			option("algorithm", "string", { allowed_values: ["simplex", "ipm"] }),
+			option("algorithm", "string", {
+				allowed_values: [
+					{ value: "simplex", label: "Simplex" },
+					{ value: "ipm", label: "Interior point (ipm)" },
+				],
+			}),
 			option("threads", "integer"),
 		],
 	},
@@ -139,6 +147,7 @@ beforeEach(() => {
 				network_history: capability,
 				run_measures: capability,
 				network_files: { ...capability, formats: [] },
+				workflow_runs: { is_available: true, reason: "configured", detail: "" },
 				mcp_server: capability,
 			});
 		}),
@@ -222,6 +231,62 @@ test("a succeeded run's header names its status, its id, its method, its solver 
 		"href",
 		"/projects/gb/networks/zonal/versions/id5/components",
 	);
+});
+
+test("a run's header shows the name the server gives the solver it ran on", async () => {
+	// Arrange
+	listed = [run("succeeded", { output_version_id: "id5" })];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: METHODS.map((method) =>
+				method.name === "optimize"
+					? {
+							...method,
+							options: [
+								option("solver", "string", {
+									default: "highs",
+									allowed_values: [{ value: "highs", label: "TZ-HiGHS" }],
+								}),
+							],
+						}
+					: method,
+			) as RunMethod[],
+		}),
+	);
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(optionsLine(card)).toBe("Optimise·TZ-HiGHS·Solve options: Defaults");
+});
+
+test("a Calliope run's header names the backend the server named", async () => {
+	// Arrange
+	listed = [run("succeeded", { output_version_id: "id5" })];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: METHODS.map((method) =>
+				method.name === "optimize"
+					? {
+							...method,
+							options: [
+								option("backend", "string", {
+									default: "highs",
+									allowed_values: [{ value: "highs", label: "TZ-HiGHS" }],
+								}),
+							],
+						}
+					: method,
+			) as RunMethod[],
+		}),
+	);
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(optionsLine(card)).toBe("Optimise·TZ-HiGHS·Solve options: Defaults");
 });
 
 test("a succeeded run that wrote no version offers no View results", async () => {

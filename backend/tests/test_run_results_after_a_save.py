@@ -16,7 +16,6 @@ from tz_ps_models import (
 
 from tests.support.waits import wait_until
 from tz_ps_conductor.dependencies import (
-    get_evaluation_lock,
     get_runner,
     get_series_staging_space,
     get_warehouse,
@@ -27,9 +26,7 @@ from tz_ps_conductor.project import Project
 
 @pytest.fixture
 def project(unversioned: None) -> Project:
-    return Project.build_factory(
-        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-    ).create("acme")
+    return Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
 
 
 def _solve_a_network(name: str) -> str:
