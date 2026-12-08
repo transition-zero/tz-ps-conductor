@@ -31,6 +31,7 @@ import {
 	minMaxSize,
 } from "react-grid-layout/core";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { PageHeader } from "@/components/page-header";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -181,7 +182,7 @@ export function VisualisationTab({
 			// The editor covers the dashboard, which stays mounted so its scroll is kept.
 			inert={covered}
 			aria-hidden={covered || undefined}
-			className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28"
+			className="flex w-full flex-col pb-28"
 		>
 			<VisualisationTabDashboards
 				network={network}
@@ -279,7 +280,7 @@ function VisualisationTabDashboards({
 	]);
 	if (dashboards === undefined || shown === undefined)
 		return (
-			<>
+			<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8">
 				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
 				{children}
 				{error && dashboards === undefined ? (
@@ -293,7 +294,7 @@ function VisualisationTabDashboards({
 						<Skeleton className="h-96 w-full rounded-xl bg-foreground/8" />
 					</div>
 				)}
-			</>
+			</div>
 		);
 	return (
 		<>
@@ -693,49 +694,57 @@ function VisualisationTabCharts({
 	);
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
-			<div ref={setTitleRow} className="flex flex-wrap items-center gap-2">
-				<div className="me-auto flex min-w-0 items-center gap-2 text-2xl">
-					<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
-					<span aria-hidden className="shrink-0 text-muted-foreground">
-						/
-					</span>
-					<VisualisationTabTitle name={dashboard.name} onRename={onRename} />
-				</div>
-				<PageFilter
-					network={network}
-					page={pageFilter}
-					filterable={filterable}
-					descriptions={[...descriptions, ...referenced].flatMap(({ data }) =>
-						data ? [data] : [],
-					)}
-					carriers={looks}
-					onChange={({ filter, window }) =>
-						void navigate({
-							to: ".",
-							search: (held: Record<string, unknown>) => ({
-								...held,
-								filter: filter?.length ? filter : undefined,
-								window,
-							}),
-							replace: true,
-							resetScroll: false,
-						})
-					}
-				/>
-				{cards.length > 0 && (
-					<VisualisationTabArrange
-						arranging={arranging}
-						onToggle={() => {
-							setHeld(undefined);
-							setArranging((on) => !on);
-						}}
+			{/* On a network's pages only the top bar stays put; the tab row scrolls away. */}
+			<PageHeader className="top-12">
+				<div
+					ref={setTitleRow}
+					className="flex flex-1 flex-wrap items-center gap-2"
+				>
+					<div className="me-auto flex min-w-0 items-center gap-2 text-2xl transition-all duration-200 group-data-[scrolled=true]/page-header:text-xl motion-reduce:transition-none">
+						<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
+						<span aria-hidden className="shrink-0 text-muted-foreground">
+							/
+						</span>
+						<VisualisationTabTitle name={dashboard.name} onRename={onRename} />
+					</div>
+					<PageFilter
+						network={network}
+						page={pageFilter}
+						filterable={filterable}
+						descriptions={[...descriptions, ...referenced].flatMap(
+							({ data }) => (data ? [data] : []),
+						)}
+						carriers={looks}
+						onChange={({ filter, window }) =>
+							void navigate({
+								to: ".",
+								search: (held: Record<string, unknown>) => ({
+									...held,
+									filter: filter?.length ? filter : undefined,
+									window,
+								}),
+								replace: true,
+								resetScroll: false,
+							})
+						}
 					/>
-				)}
-				<AddCardMenu triggerRef={addRef} kinds={KINDS} onPick={add} />
+					{cards.length > 0 && (
+						<VisualisationTabArrange
+							arranging={arranging}
+							onToggle={() => {
+								setHeld(undefined);
+								setArranging((on) => !on);
+							}}
+						/>
+					)}
+					<AddCardMenu triggerRef={addRef} kinds={KINDS} onPick={add} />
+				</div>
+			</PageHeader>
+			<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4">
+				{children}
+				{notice}
+				{body}
 			</div>
-			{children}
-			{notice}
-			{body}
 		</PageFilterContext>
 	);
 	if (cards.length === 0 && adding === undefined)

@@ -18,6 +18,10 @@ the packing, and only the cards in a dragged card's path move.
   shift it. The button turns into Done while it is on. It starts off on every visit and
   is shown once the dashboard has a card. A card's ⋯ menu still changes its width and
   height either way.
+- **Toolbar.** The dashboard's title row, with the page filter, Edit layout and Add card,
+  is the shared sticky page header. On a network's pages only the top bar stays put, so
+  the header pins directly under it, which keeps Done in reach while cards are moved far
+  down the page.
 - **Swapping.** react-grid-layout's vertical packing pushes a card that is dropped onto
   down, so two cards side by side stack instead of trading places.
   `swappingCompactor` (`layout.ts`) rebuilds the layout from the drag's start instead. A
