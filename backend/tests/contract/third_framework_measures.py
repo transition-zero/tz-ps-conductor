@@ -3,13 +3,16 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
 import pytest
 import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
+import yaml
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     StorageConfig,
@@ -20,20 +23,26 @@ from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     BuiltIn,
     ComponentType,
+    LogLine,
     Measure,
+    MethodPrecondition,
     NetworkKey,
     NetworkModel,
     RunInput,
+    RunMethod,
     RunTarget,
     RunValueKind,
+    RunWarning,
 )
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, ExpressionProblem, Reference
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_solver_support import write_run_values
+from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.stub_framework import StubFramework
 
-from tests.conftest import StubFramework
 from tests.steps.api_client import (
     add_components,
     build_client_on,
@@ -52,8 +61,12 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 
+_CONTRACT = yaml.safe_load(
+    (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
+)
 _STAND_IN = "stand-in"
 _TIMESTEPS = ("t0", "t1")
+_IS_SUNNY = MethodPrecondition(name="is_sunny", unmet_detail="Wait for the sun.")
 _SUNSHINE = Measure(
     name="sunshine_hours",
     description="The hours of sunshine each generator saw over the horizon.",
@@ -163,6 +176,14 @@ class _StandInFramework(StubFramework):
     def money_unit(self) -> str:
         return "credits"
 
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        shine = RunMethod(name="shine", label="Shine", description="", preconditions=(_IS_SUNNY,))
+        return (*super().methods, shine)
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return (RunWarning(type="cloud-cover", detail=f"{metadata['cloudy']} were cloudy."),)
+
     def find_value_lookup(self, network: NetworkModel | None) -> _StandInLookup:
         return _StandInLookup(network)
 
@@ -204,7 +225,10 @@ class _WritingSolver:
         return True
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        handover = write_solved_handover(request.output_handover, timesteps=_TIMESTEPS)
+        request.log.write([LogLine(at=datetime.now(UTC), source="sunlib", text="solved")])
+        handover = write_solved_handover(
+            request.output_handover, timesteps=_TIMESTEPS, metadata={"cloudy": "t0 and t1"}
+        )
         frame = pd.DataFrame(
             [
                 (RunValueKind.MEASURE.value, name, kind, component, None, step, value)
@@ -289,6 +313,11 @@ def client(
 def _expect_ok(response: Any) -> Any:
     assert response.is_success, f"{response.request.url} answered {response.text}"
     return response
+
+
+def _validate(schema: str, body: Any) -> None:
+    rooted = {"$ref": f"#/components/schemas/{schema}", "components": _CONTRACT["components"]}
+    Draft202012Validator(rooted).validate(body)
 
 
 def _solve(
@@ -461,6 +490,35 @@ def test_a_measure_of_a_type_that_does_not_inherit_groups_as_the_framework_answe
 
     # Assert
     assert zones == ["north"]
+
+
+def test_a_third_framework_run_reports_a_warning_and_a_log_source_of_its_own(
+    client: TestClient, stand_in_run: str
+) -> None:
+    # Act
+    run = _expect_ok(get(client, f"/api/runs/{stand_in_run}")).json()
+    log = _expect_ok(get(client, f"/api/runs/{stand_in_run}/log")).json()
+
+    # Assert
+    assert run["warnings"] == [{"type": "cloud-cover", "detail": "t0 and t1 were cloudy."}]
+    assert [(line["source"], line["text"]) for line in log["lines"]] == [("sunlib", "solved")]
+    _validate("Run", run)
+    _validate("RunLogPage", log)
+
+
+def test_a_third_framework_method_names_a_precondition_of_its_own(
+    client: TestClient, stand_in_run: str
+) -> None:
+    # Act
+    body = _expect_ok(get(client, f"{network_url(network='stand-in-net')}/methods")).json()
+
+    # Assert
+    shine = _find(body["items"], "shine")
+    assert (shine["reason"], shine["detail"]) == ("is_sunny", "Wait for the sun.")
+    _validate("NetworkMethodPage", body)
+    declared = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/methods")).json()
+    assert _find(declared["items"], "shine")["preconditions"] == ["is_sunny"]
+    _validate("RunMethodPage", declared)
 
 
 def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(

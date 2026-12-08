@@ -52,7 +52,11 @@ UNNAMED_ROW_FILE = "unnamed-row.nc"
 NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
 INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_PROBLEM_REMEDY = "Correct the value in the file, then import it again."
-TIME_AXIS_REMEDY = "Write the file's time axis as one flat list of timesteps, then import it again."
+INVESTMENT_PERIODS_REMEDY = (
+    "Write them as one flat list of timesteps, which drops the investment periods, then "
+    "import the file again. Conductor does not yet solve PyPSA models with more than one "
+    "investment period."
+)
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -733,13 +737,18 @@ def _(lifecycle_context: LifecycleContext, locations: str) -> None:
     assert [build_location(problem) for problem in problems] == locations.split(", "), problems
 
 
-@then(parsers.parse('every problem says "{diagnosis}" and then how to write the time axis'))
+@then(
+    parsers.parse(
+        'every problem says "{diagnosis}" and then that flattening drops the investment '
+        "periods, which Conductor does not yet solve"
+    )
+)
 def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
     problems = _body(lifecycle_context)["problems"]
     assert problems, problems
     for problem in problems:
         assert diagnosis in problem["message"], problem
-        assert problem["message"].endswith(TIME_AXIS_REMEDY), problem
+        assert problem["message"].endswith(INVESTMENT_PERIODS_REMEDY), problem
 
 
 @then(parsers.parse('every problem says "{diagnosis}" and then what to do next'))
