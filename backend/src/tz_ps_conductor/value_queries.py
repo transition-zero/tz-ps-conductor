@@ -291,7 +291,6 @@ def is_answerable_in_storage(query: ValueQuery) -> bool:
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
-    """The plan that answers this request in storage, or None where the engine answers it."""
     if not is_answerable_in_storage(query):
         return None
     plan = build_aggregate_plan(expression, values)

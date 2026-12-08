@@ -57,10 +57,13 @@ jobs:
       # release.yml calls none of them a release. Excluding the hyphen forms is what keeps
       # this reference still: a nightly tag would move it every night and a release
       # candidate every few days, and a reference that moves catches no creep.
+      # Sorted by version, not by git describe, which picks one of two release tags on one
+      # commit by an order of its own and can answer the older of them.
       - name: Read the last release tag
         id: tag
         run: |
-          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' || true)
+          tag=$(git tag --list 'v[0-9]*' --merged HEAD --sort=-version:refname |
+            awk '!/-/ {print; exit}')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Find the timing of the last release tag

@@ -1,4 +1,6 @@
-"""The names of the spans a formula query's phases are timed under.
+"""The names of the spans a formula query's phases are timed under. Two of the three wrap
+code another read reaches as well, so a deployment with a tracer provider opens them
+outside a formula query too.
 
 A caller that reads them, such as the benchmark of #3136, matches on these names, so each
 one is a contract: renaming it leaves that caller with no timing for the phase.

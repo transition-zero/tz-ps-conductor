@@ -420,6 +420,106 @@ def test_a_run_that_answered_nothing_writes_no_release_reference(
     assert not release.exists()
 
 
+def test_a_rerun_replaces_its_own_entry_and_does_not_compare_with_it(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """The history a re-run reads is the one its own earlier attempt uploaded, and that
+    attempt holds the reading the re-run exists to replace. Comparing with it would clear a
+    tenfold regression, because the earlier reading would raise the median it is measured
+    against."""
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    history = _build_history_from(measured, tmp_path)
+    attempt = json.loads(history.read_text())
+    for entry in attempt["entries"]:
+        entry["run_id"] = "99"
+    attempt["entries"] = [_build_slower_entry(entry, 10.0) for entry in attempt["entries"]]
+    history.write_text(json.dumps(attempt))
+    written = tmp_path / "next-history.json"
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        [
+            "--current",
+            str(current),
+            "--run-id",
+            "99",
+            "--history",
+            str(history),
+            "--write-history",
+            str(written),
+        ],
+    )
+
+    # Assert
+    counts = _read_counts(completed.stdout)
+    assert counts["no reference"] > 0, completed.stdout
+    assert counts["ok"] == 0, completed.stdout
+    assert [entry["run_id"] for entry in json.loads(written.read_text())["entries"]] == ["99"]
+
+
+def test_a_case_whose_formula_changed_is_not_compared_with_the_formula_it_replaced(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A case id is the name of a workload, not of a timing. An edited formula that reads
+    ten times as much is not a regression, and must not stop a release."""
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    history = _build_history_from(measured, tmp_path)
+    held = json.loads(history.read_text())
+    held["entries"] = [_build_slower_entry(entry, 10.0) for entry in held["entries"]]
+    for entry in held["entries"]:
+        entry["expressions"] = {case_id: "sum(Generator.p_nom)" for case_id in entry["seconds"]}
+    history.write_text(json.dumps(held))
+    verdict = tmp_path / "verdict.txt"
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        [
+            "--current",
+            str(current),
+            "--history",
+            str(history),
+            "--write-verdict",
+            str(verdict),
+        ],
+    )
+
+    # Assert
+    counts = _read_counts(completed.stdout)
+    assert completed.returncode == 0, completed.stdout
+    assert counts["fail"] == 0, completed.stdout
+    assert verdict.read_text().strip() == "no"
+
+
+def test_the_benchmark_refuses_a_case_id_no_case_carries(tmp_path: Path) -> None:
+    """A misspelt id measured nothing and exited 0, so the run looked like a benchmark
+    that answered no case. The root is never read: the refusal comes first."""
+    # Arrange / Act
+    completed = _run_script_allowing_a_failure(
+        "measure_value_queries.py",
+        ["--root", str(tmp_path / "unread"), "--only", "scalar-mean-avilability"],
+    )
+
+    # Assert
+    assert completed.returncode == 2, completed.stdout
+    assert "scalar-mean-avilability" in completed.stderr
+
+
+def _build_slower_entry(entry: dict[str, Any], ratio: float) -> dict[str, Any]:
+    """One entry of the history whose every reading is ``ratio`` times faster than this
+    run, so a comparison that reads it answers that ratio."""
+    held = deepcopy(entry)
+    for case in held["seconds"].values():
+        for reading, seconds in case.items():
+            case[reading] = seconds / ratio
+    return held
+
+
 def _build_faster_history(held: dict[str, Any], ratio: float) -> dict[str, Any]:
     """Every reference faster by ``ratio``, so each comparison reads that ratio."""
     for entry in held["entries"]:

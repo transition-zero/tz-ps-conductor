@@ -11,6 +11,7 @@ from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.expression_cases import (
     MEASURE_COMPONENT_TYPES,
     RUN_LEVEL_ROW,
+    SMALL_INPUTS_EMISSIONS,
     SMALL_INPUTS_GENERATORS,
     SMALL_SOLVED_GENERATORS,
 )
@@ -144,3 +145,19 @@ def test_a_reference_names_only_components_its_fixture_declares() -> None:
         unknown = set(case.reference.components) - declared[case.fixture]
 
         assert not unknown, f"{case.case_id} names {sorted(unknown)}"
+
+
+def test_each_generator_declares_three_different_static_numbers() -> None:
+    """A fixture that writes one number into ``capital_cost``, ``marginal_cost`` and
+    ``p_nom`` answers the same number for all three, so a read of the wrong attribute
+    passes every cost case."""
+    for held in SMALL_INPUTS_GENERATORS:
+        numbers = (held.capital_cost, held.marginal_cost, held.p_nom)
+
+        assert len(set(numbers)) == len(numbers), f"{held.name} declares {numbers}"
+
+
+def test_each_carrier_declares_its_own_emissions() -> None:
+    """The case that follows a generator's reference to its carrier reads one row of this
+    table, so two carriers holding one number cannot be told apart."""
+    assert len(set(SMALL_INPUTS_EMISSIONS.values())) == len(SMALL_INPUTS_EMISSIONS)

@@ -18,21 +18,26 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_expression_sql import UnsupportedPart, find_unsupported_part
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
+    RUN_VALUES_COLUMNS,
     TIME_KEY,
     NetworkKey,
     ObjectKey,
+    Parameter,
     RunAttempt,
     RunValueKind,
     SeriesIdentity,
+    ValueKind,
 )
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import PyPSAFramework
+from tz_ps_solver_support import write_run_values
 from tz_ps_testing.expression_cases import (
     CARRIER_OF,
     SMALL_INPUTS_EMISSIONS,
@@ -55,6 +60,7 @@ from tz_ps_testing.expression_reference import (
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
+from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.steps.api_client import (
     NETWORK,
@@ -106,9 +112,9 @@ def small_inputs(in_process_client: TestClient) -> TestClient:
             "name": held.name,
             "carrier": held.carrier,
             "bus": held.bus,
-            "marginal_cost": held.cost,
-            "p_nom": held.cost,
-            "capital_cost": held.cost,
+            "marginal_cost": held.marginal_cost,
+            "p_nom": held.p_nom,
+            "capital_cost": held.capital_cost,
         }
         for held in SMALL_INPUTS_GENERATORS
     )
@@ -162,11 +168,6 @@ def _write_weightings(client: TestClient, weights: Sequence[float]) -> None:
 def _write_declared_results() -> None:
     """The outputs and the measure rows a solve would have written, authored straight
     through the warehouse so no solver runs and every number stays declared."""
-    import pandas as pd
-    from tz_ps_models import RUN_VALUES_COLUMNS
-    from tz_ps_solver_support import write_run_values
-    from tz_ps_testing.solved_handover import write_solved_handover
-
     key = NetworkKey(project=PROJECT, name=NETWORK)
     networks = get_warehouse().networks
     handover = NetworkHandover(
@@ -220,8 +221,6 @@ def _write_declared_results() -> None:
 def _build_optimal_capacity(component_name: str, value: float) -> dict[str, Any]:
     """``p_nom_opt`` as the one static a solve writes. Only an output of the framework
     reaches the stored version, so an input written here would be dropped."""
-    from tz_ps_models import Parameter, ValueKind
-
     held = Parameter(attribute="p_nom_opt", values=(value,), value_kind=ValueKind.CONSTANT)
     return {
         "component_type": "Generator",
@@ -297,7 +296,7 @@ def _list_expected_starts(case: ExpressionCase) -> list[int] | None:
     window = _build_window(case)
     if window.bucket_starts is not None:
         return list(window.bucket_starts)
-    return list(window.list_steps(_count_steps(case)))
+    return list(window.build_step_range(_count_steps(case)))
 
 
 def _build_window(case: ExpressionCase) -> Window:
@@ -313,14 +312,14 @@ def _read_answer(answer: Mapping[str, Any]) -> dict[tuple[str | None, ...], list
         return {(): list(series[0]["values"])}
     labels = keys[0]["values"]
     if answer["time"] is not None and answer["time"]["starts"] is not None:
-        grouped = [(labels[held["groups"][0]],) for held in series if held["groups"]]
-        assert len(set(grouped)) == len(grouped), f"two series carry one group: {grouped}"
-        return {
-            label: list(held["values"])
-            for label, held in zip(
-                grouped, [held for held in series if held["groups"]], strict=True
+        for held in series:
+            assert len(held["groups"]) == len(keys), (
+                f"a series names {len(held['groups'])} groups and the answer carries "
+                f"{len(keys)} keys"
             )
-        }
+        grouped = [(labels[held["groups"][0]],) for held in series]
+        assert len(set(grouped)) == len(grouped), f"two series carry one group: {grouped}"
+        return {label: list(held["values"]) for label, held in zip(grouped, series, strict=True)}
     assert len(series) == 1, f"an answer with no time axis carries {len(series)} series"
     values = series[0]["values"]
     assert len(values) == len(labels), f"{len(values)} values carry {len(labels)} labels"

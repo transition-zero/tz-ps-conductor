@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import PurePosixPath
 from typing import Any
 
 import yaml
@@ -238,6 +239,72 @@ def test_the_formula_query_benchmark_has_no_schedule_of_its_own() -> None:
     # Assert
     assert "schedule" not in held[True], held[True]
     assert "workflow_call" in held[True]
+
+
+def _list_benchmark_step_names() -> list[str]:
+    return [
+        str(step.get("name", step.get("uses", "")))
+        for step in _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
+    ]
+
+
+def _find_benchmark_step(holds: str) -> int:
+    """Where one step of the benchmark job sits, by a phrase of its own run or name."""
+    steps = _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
+    found = [
+        at
+        for at, step in enumerate(steps)
+        if holds in str(step.get("run", "")) or holds in str(step.get("name", ""))
+    ]
+    assert len(found) == 1, f"{len(found)} steps hold {holds}: {_list_benchmark_step_names()}"
+    return found[0]
+
+
+def test_the_benchmark_writes_a_verdict_before_it_can_fail() -> None:
+    """A re-run keeps the earlier attempt's artifacts, so an attempt that fails before the
+    comparison must still upload a verdict of its own. The gate reads the artifact, not the
+    job's outcome, and would otherwise read the earlier attempt's verdict as tonight's."""
+    # Arrange
+    steps = _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
+    (uploaded,) = [
+        str(step["with"]["path"])
+        for step in steps
+        if step.get("with", {}).get("name") == "${{ env.VERDICT_ARTIFACT }}"
+    ]
+
+    # Act
+    written = _find_benchmark_step("Hold a verdict")
+
+    # Assert
+    assert written < _find_benchmark_step("build_benchmark_root.sh")
+    assert PurePosixPath(uploaded).name in str(steps[written]["run"])
+
+
+def test_the_benchmark_holds_the_timing_window_before_it_measures() -> None:
+    """The window reaches the next night only as an artifact this run uploads again. A copy
+    taken after the measurement is never made on a night that cannot measure, and the
+    window then expires 90 days after the last night that could."""
+    # Act
+    held = _find_benchmark_step("Hold the window")
+
+    # Assert
+    assert held < _find_benchmark_step("build_benchmark_root.sh")
+    assert held < _find_benchmark_step("measure_value_queries.py")
+
+
+def test_the_benchmark_names_its_run_to_the_comparison() -> None:
+    """Without the run id the comparison cannot tell a re-run's own earlier attempt from
+    last night, and it would compare with the reading the re-run replaces."""
+    # Act
+    steps = _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
+
+    # Assert
+    (compare,) = [
+        str(step["run"])
+        for step in steps
+        if "compare_value_query_timings.py" in str(step.get("run", ""))
+    ]
+    assert "--run-id" in compare
 
 
 def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:

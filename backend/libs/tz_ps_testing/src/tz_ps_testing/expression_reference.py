@@ -36,14 +36,14 @@ class Window:
     limit: int | None = None
     bucket_starts: tuple[int, ...] | None = None
 
-    def list_steps(self, count: int) -> range:
+    def build_step_range(self, count: int) -> range:
         stop = count if self.limit is None else self.offset + self.limit
         return range(self.offset, stop)
 
     def list_buckets(self, count: int, *, by_time: bool) -> list[range]:
         """One bucket for the whole window, or, where ``time`` is a group key, one for each
         of ``bucket_starts`` and otherwise one for each snapshot."""
-        steps = self.list_steps(count)
+        steps = self.build_step_range(count)
         if self.bucket_starts is not None:
             starts = [*self.bucket_starts, steps.stop]
             return [range(starts[at], starts[at + 1]) for at in range(len(self.bucket_starts))]
@@ -107,7 +107,7 @@ def calculate_series(
         return [_calculate_across_components(grid, 0, reduction.across_components)]
     combined = {
         step: _calculate_across_components(grid, step, reduction.across_components)
-        for step in window.list_steps(len(grid[0]) if grid else 0)
+        for step in window.build_step_range(len(grid[0]) if grid else 0)
     }
     return [
         _calculate_over_time(combined, bucket, weights, reduction)

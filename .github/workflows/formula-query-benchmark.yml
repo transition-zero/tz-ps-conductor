@@ -56,6 +56,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The caller reads the verdict artifact, and a re-run keeps the earlier attempt's
+      # artifacts. Without this, an attempt that fails before the comparison leaves the
+      # earlier attempt's verdict in place, and the gate reads it as tonight's.
+      - name: Hold a verdict that stops no release
+        run: echo no >"$RUNNER_TEMP/verdict.txt"
+
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -75,16 +81,6 @@ jobs:
         run: >-
           uv sync --locked --all-packages --all-groups --no-group registry
           --no-group calliope-registry --all-extras --no-install-package calliope
-
-      - name: Build the elec-scale network, unless the last run's is still current
-        id: root
-        run: ci_scripts/build_benchmark_root.sh "$ROOTS"
-
-      - name: Time every catalogue case
-        run: >-
-          uv run --no-sync python ci_scripts/measure_value_queries.py
-          --root "${{ steps.root.outputs.root }}"
-          --json "$RUNNER_TEMP/timings.json"
 
       # The newest unexpired one from this branch, else from the default branch. The step
       # mutation-tests.yml uses, which carries state with no cache entry and no push.
@@ -106,8 +102,10 @@ jobs:
           path: references/history
 
       # The history reaches the next night as an artifact that expires 90 days after the
-      # run that uploaded it, and only the comparison writes a new one. Without this copy,
-      # 90 nights that cannot measure lose the whole window rather than one entry.
+      # run that uploaded it, and only the comparison writes a new one. This copy, and the
+      # download above it, run before the build and the measurement for that reason: a
+      # night that cannot measure re-uploads the window and loses one entry, where a copy
+      # taken after the measurement would lose the window itself.
       - name: Hold the window the comparison may not reach
         if: steps.history.outputs.run-id != ''
         run: cp ../references/history/history.json "$RUNNER_TEMP/history.json"
@@ -129,6 +127,16 @@ jobs:
           github-token: ${{ github.token }}
           path: references/release
 
+      - name: Build the elec-scale network, unless the last run's is still current
+        id: root
+        run: ci_scripts/build_benchmark_root.sh "$ROOTS"
+
+      - name: Time every catalogue case
+        run: >-
+          uv run --no-sync python ci_scripts/measure_value_queries.py
+          --root "${{ steps.root.outputs.root }}"
+          --json "$RUNNER_TEMP/timings.json"
+
       # The script writes the verdict before it exits, so a failing comparison still
       # answers the caller. The verdict holds yes for a tenfold regression alone: a run
       # that proves nothing fails this leg and releases anyway.
@@ -136,6 +144,7 @@ jobs:
         run: >-
           uv run --no-sync python ci_scripts/compare_value_query_timings.py
           --current "$RUNNER_TEMP/timings.json"
+          --run-id "${{ github.run_id }}"
           --history ../references/history/history.json
           --release ../references/release/release.json
           --write-history "$RUNNER_TEMP/history.json"

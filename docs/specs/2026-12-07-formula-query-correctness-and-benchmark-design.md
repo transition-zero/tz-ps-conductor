@@ -301,6 +301,15 @@ timing exists on a comparable runner, it warns and does not fail.
 - The benchmark reports DuckDB's metrics as DuckDB gives them. No alert reads them.
 - The large-model correctness run stays out, as #3135 asks. The elec-scale network is for
   timing only, and no expected answer is calculated over it.
+- Four measure cases time a read over no components, and the owner has not yet ruled on
+  the fixture change that would fill them. The generated network holds buses, carriers,
+  generators and loads, and its made-up results hold generator dispatch and reactive
+  power. `optimal_energy_capacity` and `installed_energy_capacity` read a `StorageUnit`,
+  `congestion_rent` reads a `Line`, and `load_weighted_price` reads a bus price, so each of
+  the four answers 0.0 over an empty read and times nothing. Filling them means adding
+  storage units, lines and bus prices to the generated network and to its results, which is
+  about 150 to 250 lines in `build_elec_scale_fixture.py` and changes the published shape
+  the owner ruled on.
 
 ## What the build changed
 
@@ -667,3 +676,37 @@ count DuckDB chose, the parquet files, row groups and bytes the root holds, and 
 the git extraction span reports for each read. Reading the metrics of the warehouse's own
 connection needs a seam in the warehouse, which is about 40 lines there and is its own
 ticket.
+
+**The verdict is written before the benchmark measures anything, and the window is held
+before it too.** A re-run keeps the earlier attempt's artifacts, and an upload of a fixed
+name replaces one only when it has a file to upload. An attempt that failed before the
+comparison therefore left the earlier attempt's verdict in place, which the release gate
+read as tonight's. The job now writes a verdict of `no` as its first step. The history
+download and the copy that re-uploads the window moved above the build and the measurement
+for the same reason: a copy taken after the measurement is never made on a night that
+cannot measure, and the window then expires 90 days after the last night that could.
+
+**A re-run replaces its own entry in the history and does not compare with it.** The
+lookup that finds an earlier run's artifact finds the one this run's earlier attempt
+uploaded, so a re-run compared itself with the reading it exists to replace and left two
+entries of one night in the window. An entry now carries the workflow run that measured it,
+and the comparison drops an entry of the run it is comparing.
+
+**A case whose formula changed is not compared with the formula it replaced.** A case id
+names a workload, and an edit to that workload under the same id read as a slowdown, which
+could stop a release. An entry now carries the formula each case read, and a reference that
+holds another formula for a case is no reference for it.
+
+**The repeat count joins the key a timing is only comparable within,** because the repeat
+time is a median of the repeat reads and a run of five repeats compares a different
+statistic against a reference of one.
+
+**The small inputs fixture declares three different static numbers for each generator.**
+`capital_cost`, `marginal_cost` and `p_nom` all took one declared number, so a read of the
+wrong one answered the right number and every cost case passed. Each carrier also holds its
+own emissions value, where four of the five held zero. Two gate tests fail when either set
+holds a repeat.
+
+**The last release tag is read by version order, not by `git describe`.** Two release tags
+on one commit made `git describe` answer the older of them, and the reference then named a
+tag that was not the last one.

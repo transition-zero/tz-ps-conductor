@@ -5,7 +5,9 @@ Usage: ``uv run python ci_scripts/compare_value_query_timings.py --current timin
 [--history history.json] [--release release.json] [--write-history PATH]
 [--write-release PATH] [--report PATH] [--write-verdict PATH]``
 
-``--current`` is what ``measure_value_queries.py`` wrote. ``--history`` is the artifact of
+``--run-id`` is the workflow run that measured ``--current``, so a re-run replaces its own
+earlier attempt in the history rather than comparing with it. ``--current`` is what
+``measure_value_queries.py`` wrote. ``--history`` is the artifact of
 the last nightly and ``--release`` the artifact of the last release tag. A reference file
 that is absent is not a failure. ``--report`` takes the Markdown report, which is also
 printed. The design is
@@ -55,6 +57,13 @@ class Entry:
     revision: str
     runner: str
     seconds: dict[str, dict[str, float]]
+    expressions: dict[str, str] = field(default_factory=dict)
+    """The formula each case read. A case whose formula changes under the same id is a
+    different workload, so an entry that holds another formula for it is no reference: the
+    change would otherwise read as a regression and could stop a release."""
+    run_id: str = ""
+    """The workflow run that measured this entry. A re-run of one night must neither
+    compare with its own earlier attempt nor leave two entries in the window."""
     refused: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """For each case, the readings that ran and were refused, which carry no time. They are
     kept apart from the readings that did not run at all, so a reading that stops being
@@ -65,12 +74,16 @@ class Entry:
 
     @classmethod
     def build_from_run(cls, run: dict[str, Any]) -> Entry:
-        measured = {case["case_id"]: _read_case_readings(case) for case in run.get("cases", [])}
+        cases = run.get("cases", [])
+        measured = {case["case_id"]: _read_case_readings(case) for case in cases}
         return cls(
             recorded_at=run.get("recorded_at", ""),
             revision=run.get("revision", "unknown"),
             runner=build_runner_name(run),
             seconds={case_id: held.seconds for case_id, held in measured.items() if held.seconds},
+            expressions={
+                case["case_id"]: case["expression"] for case in cases if case.get("expression")
+            },
             refused={case_id: held.refused for case_id, held in measured.items() if held.refused},
         )
 
@@ -81,6 +94,8 @@ class Entry:
             revision=held.get("revision", "unknown"),
             runner=held.get("runner", "unknown"),
             seconds=held.get("seconds", {}),
+            expressions=held.get("expressions", {}),
+            run_id=held.get("run_id", ""),
             refused={
                 case_id: tuple(readings) for case_id, readings in held.get("refused", {}).items()
             },
@@ -93,6 +108,8 @@ class Entry:
             "revision": self.revision,
             "runner": self.runner,
             "seconds": self.seconds,
+            "expressions": self.expressions,
+            "run_id": self.run_id,
             "refused": {case_id: list(readings) for case_id, readings in self.refused.items()},
             "tag": self.tag,
         }
@@ -171,6 +188,9 @@ def build_runner_name(run: dict[str, Any]) -> str:
             f"ram={runner.get('memory_bytes', 'unknown')}",
             f"memory={settings.get('duckdb_memory_limit_bytes', 'unknown')}",
             f"threads={settings.get('duckdb_threads', 'unknown')}",
+            # The repeat time is the median of the repeat reads, so a run of five repeats
+            # and a reference of one compare two different statistics.
+            f"repeats={settings.get('repeats', 'unknown')}",
         )
     )
 
@@ -178,8 +198,8 @@ def build_runner_name(run: dict[str, Any]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = _parse_arguments(argv)
     current = json.loads(Path(arguments.current).read_text())
-    entry = replace(Entry.build_from_run(current), tag=arguments.tag)
-    history = _read_history(arguments.history)
+    entry = replace(Entry.build_from_run(current), tag=arguments.tag, run_id=arguments.run_id)
+    history = _drop_this_run(_read_history(arguments.history), entry)
     comparisons = list(_compare_everything(entry, history, _read_release(arguments.release)))
     _write_artifacts(arguments, entry, history)
     _write_report(arguments, entry, comparisons)
@@ -226,6 +246,7 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--report", default=None, help="where to write the Markdown report")
     parser.add_argument("--write-verdict", default=None, help="where to write yes or no for a stop")
     parser.add_argument("--tag", default="", help="the release tag the run was measured on")
+    parser.add_argument("--run-id", default="", help="the workflow run that measured this run")
     return parser.parse_args(argv)
 
 
@@ -252,6 +273,15 @@ def _read_case_readings(case: dict[str, Any]) -> _CaseReadings:
     return _CaseReadings(seconds, tuple(refused))
 
 
+def _drop_this_run(history: list[Entry], entry: Entry) -> list[Entry]:
+    """A re-run of one night reads the history its own earlier attempt uploaded. Keeping
+    that attempt would compare the re-run with the reading it exists to replace, and would
+    leave two entries of one night in the window."""
+    if not entry.run_id:
+        return history
+    return [held for held in history if held.run_id != entry.run_id]
+
+
 def _read_history(path: str | None) -> list[Entry]:
     if path is None or not Path(path).exists():
         return []
@@ -270,12 +300,14 @@ def _compare_everything(
     entry: Entry, history: list[Entry], release: Entry | None
 ) -> Iterator[Comparison]:
     comparable = [held for held in history if held.runner == entry.runner]
-    newest = comparable[-COMPARISON_ENTRIES:]
-    # The two windows must not overlap: a history of fewer than 14 entries would otherwise
-    # give both the same median, and the report would show a month-old reference that is
-    # this week's. With too few entries the month has no reference, which it says.
-    oldest = comparable[:-COMPARISON_ENTRIES][:COMPARISON_ENTRIES]
     for case_id in _list_compared_case_ids(entry, comparable, release):
+        matching = [held for held in comparable if _is_one_workload(entry, held, case_id)]
+        newest = matching[-COMPARISON_ENTRIES:]
+        # The two windows must not overlap: a history of fewer than 14 entries would
+        # otherwise give both the same median, and the report would show a month-old
+        # reference that is this week's. With too few entries the month has no reference,
+        # which it says.
+        oldest = matching[:-COMPARISON_ENTRIES][:COMPARISON_ENTRIES]
         refused = entry.refused.get(case_id, ())
         for reading in _READINGS:
             is_refused = reading in refused
@@ -293,7 +325,7 @@ def _compare_everything(
                 ),
                 (
                     _build_release_label(release),
-                    _read_release_seconds(release, entry.runner, case_id, reading),
+                    _read_release_seconds(entry, release, case_id, reading),
                     _holds_release_refusal(release, entry.runner, case_id, reading),
                 ),
             )
@@ -304,6 +336,14 @@ def _compare_everything(
                 yield Comparison(
                     case_id, reading, reference, seconds, measured, is_refused, refused_before
                 )
+
+
+def _is_one_workload(entry: Entry, reference: Entry, case_id: str) -> bool:
+    """Whether the reference read the same formula for this case. An entry that recorded no
+    formula, which every entry written before the field did, is taken as the same."""
+    held = reference.expressions.get(case_id)
+    mine = entry.expressions.get(case_id)
+    return held is None or mine is None or held == mine
 
 
 def _list_compared_case_ids(
@@ -338,9 +378,11 @@ def _read_median(entries: Sequence[Entry], case_id: str, reading: str) -> float 
 
 
 def _read_release_seconds(
-    release: Entry | None, runner: str, case_id: str, reading: str
+    entry: Entry, release: Entry | None, case_id: str, reading: str
 ) -> float | None:
-    if release is None or release.runner != runner:
+    if release is None or release.runner != entry.runner:
+        return None
+    if not _is_one_workload(entry, release, case_id):
         return None
     return release.seconds.get(case_id, {}).get(reading)
 

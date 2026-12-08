@@ -225,7 +225,7 @@ class FixtureReport:
         ]
 
 
-def build_carrier_of(index: int) -> str:
+def build_carrier_name(index: int) -> str:
     """Which carrier the generator at ``index`` is on, so the split between renewable and
     thermal is fixed and a rerun gives the same one."""
     return CARRIERS[index % len(CARRIERS)]
@@ -250,7 +250,7 @@ def build_load_name(index: int) -> str:
 def read_availability(shape: Shape, index: int, times: pd.DatetimeIndex) -> npt.NDArray[np.float64]:
     """One renewable generator's hourly availability, from the shared synthetic series: a
     solar profile on ``solar`` and a wind profile on the rest."""
-    carrier = build_carrier_of(index)
+    carrier = build_carrier_name(index)
     if carrier == "solar":
         return np.asarray(solar(times, shape.seed + index), dtype=np.float64)
     level = 1.5 if carrier == "offwind" else 0.0
@@ -380,7 +380,7 @@ def _iterate_components(shape: Shape) -> Iterator[Any]:
 
 
 def _build_generator(index: int, buses: int) -> Any:
-    carrier = build_carrier_of(index)
+    carrier = build_carrier_name(index)
     return _build_component(
         build_generator_name(index),
         "Generator",
@@ -440,7 +440,7 @@ def _list_generators(shape: Shape) -> list[tuple[int, str, float, float]]:
         (
             index,
             build_generator_name(index),
-            _CAPACITY[build_carrier_of(index)],
+            _CAPACITY[build_carrier_name(index)],
             float(shares[index]),
         )
         for index in range(shape.generators)
@@ -450,7 +450,7 @@ def _list_generators(shape: Shape) -> list[tuple[int, str, float, float]]:
 def _insert_input_series(connection: DuckDBPyConnection, shape: Shape) -> int:
     times = shape.build_times()
     renewables = [
-        index for index in range(shape.generators) if is_renewable(build_carrier_of(index))
+        index for index in range(shape.generators) if is_renewable(build_carrier_name(index))
     ]
     written = _insert_series_parts(
         connection,
@@ -598,7 +598,7 @@ def _list_optimal_capacities(shape: Shape) -> list[dict[str, Any]]:
             "component_name": build_generator_name(index),
             **Parameter(
                 attribute="p_nom_opt",
-                values=(_CAPACITY[build_carrier_of(index)],),
+                values=(_CAPACITY[build_carrier_name(index)],),
                 value_kind=ValueKind.CONSTANT,
             ).model_dump(mode="json"),
         }

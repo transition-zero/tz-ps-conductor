@@ -51,27 +51,43 @@ class DeclaredGenerator:
     name: str
     carrier: str
     bus: str
-    cost: float
-    """``marginal_cost``, ``capital_cost`` and ``p_nom`` all take this number."""
+    capital_cost: float
+    marginal_cost: float
+    """A different number from the generator's ``capital_cost`` and ``p_nom``, so a read of
+    the wrong static attribute answers the wrong number rather than the right one."""
+    p_nom: float
     availability: tuple[float | None, ...] | None
     """``p_max_pu``, with None for a gap, or None where the component stores no series."""
 
 
 SMALL_INPUTS_GENERATORS = (
-    DeclaredGenerator("g1", "gas", "b1", 10.0, (1.0, 0.5, 0.5, 0.0)),
-    DeclaredGenerator("g2", "wind", "b1", 20.0, (0.5, 0.5, 1.0, 1.0)),
-    DeclaredGenerator("g3", "wind", "b2", 30.0, (0.0, 0.2, 0.4, 1.0)),
-    DeclaredGenerator("g4", "solar", "b2", 5.0, None),
-    DeclaredGenerator("g5", "solar", "b1", 40.0, (0.6, None, 0.4, 0.2)),
-    DeclaredGenerator("g6", "hydro", "b2", 50.0, (None, None, None, None)),
-    DeclaredGenerator("g7", "offwind", "b1", 15.0, (0.3, 0.7, 0.1, 0.9)),
+    DeclaredGenerator("g1", "gas", "b1", 10.0, 32.0, 100.0, (1.0, 0.5, 0.5, 0.0)),
+    DeclaredGenerator("g2", "wind", "b1", 20.0, 12.0, 200.0, (0.5, 0.5, 1.0, 1.0)),
+    DeclaredGenerator("g3", "wind", "b2", 30.0, 7.0, 300.0, (0.0, 0.2, 0.4, 1.0)),
+    DeclaredGenerator("g4", "solar", "b2", 5.0, 45.0, 400.0, None),
+    DeclaredGenerator("g5", "solar", "b1", 40.0, 18.0, 500.0, (0.6, None, 0.4, 0.2)),
+    DeclaredGenerator("g6", "hydro", "b2", 50.0, 26.0, 600.0, (None, None, None, None)),
+    DeclaredGenerator("g7", "offwind", "b1", 15.0, 60.0, 700.0, (0.3, 0.7, 0.1, 0.9)),
 )
 """g4 stores no series, g5 stores one with a gap, and g6 stores one that is nothing but
 gaps, so the carrier ``hydro`` is a group that holds no value. The carrier ``offwind``
 holds the word ``wind`` and is not ``wind``, so a ``like`` that compares for equality
-answers the wrong set."""
+answers the wrong set.
 
-SMALL_INPUTS_EMISSIONS = {"gas": 0.2, "wind": 0.0, "offwind": 0.0, "solar": 0.0, "hydro": 0.4}
+The two cost tables select different generators at every threshold a case compares
+against: ``capital_cost`` above 15 holds g2, g3, g5 and g6, and ``marginal_cost`` above 15
+holds g1, g4, g5, g6 and g7."""
+
+SMALL_INPUTS_EMISSIONS = {
+    "gas": 0.2,
+    "wind": 0.05,
+    "offwind": 0.07,
+    "solar": 0.03,
+    "hydro": 0.4,
+}
+"""One value for each carrier, and no two alike: the case that follows a generator's
+reference to its carrier must answer the wrong number when it reads another carrier's
+row."""
 
 _BY_NAME = {held.name: held for held in SMALL_INPUTS_GENERATORS}
 
@@ -87,35 +103,15 @@ def read_availability(name: str, step: int) -> float | None:
     return held[step]
 
 
-def read_cost(name: str) -> float:
-    return _BY_NAME[name].cost
-
-
-MEASURE_COMPONENT_TYPES = {
-    "optimal_capacity": "Generator",
-    "installed_capacity": "Generator",
-    "optimal_energy_capacity": "StorageUnit",
-    "installed_energy_capacity": "StorageUnit",
-    "withdrawal": "Generator",
-    "capex": "Generator",
-    "opex": "Generator",
-    "start_up_opex": "Generator",
-    "shut_down_opex": "Generator",
-    "revenue": "Generator",
-    "congestion_rent": "Line",
-    "load_weighted_price": "Bus",
-}
-"""The component type each measure case reads over. A measure that declares the types it
-accepts refuses any other at the shape check, so a case naming ``Generator`` for all of
-them would time that refusal and never read a measure. ``supply`` is left out: it has a
-correctness case of its own above."""
+def read_marginal_cost(name: str) -> float:
+    return _BY_NAME[name].marginal_cost
 
 
 def read_emissions(name: str) -> float:
     return SMALL_INPUTS_EMISSIONS[_BY_NAME[name].carrier]
 
 
-def list_generator_names_by_cost(
+def list_generator_names_by_capital_cost(
     *,
     at_least: float | None = None,
     above: float | None = None,
@@ -127,24 +123,24 @@ def list_generator_names_by_cost(
     return tuple(
         held.name
         for held in SMALL_INPUTS_GENERATORS
-        if (at_least is None or held.cost >= at_least)
-        and (above is None or held.cost > above)
-        and (at_most is None or held.cost <= at_most)
-        and (below is None or held.cost < below)
+        if (at_least is None or held.capital_cost >= at_least)
+        and (above is None or held.capital_cost > above)
+        and (at_most is None or held.capital_cost <= at_most)
+        and (below is None or held.capital_cost < below)
     )
 
 
 CARRIER_OF = {held.name: held.carrier for held in SMALL_INPUTS_GENERATORS}
 
 
-def _calculate_cost_times_availability(name: str, step: int) -> float | None:
+def _calculate_marginal_cost_times_availability(name: str, step: int) -> float | None:
     held = read_availability(name, step)
-    return None if held is None else read_cost(name) * held
+    return None if held is None else read_marginal_cost(name) * held
 
 
-def _calculate_cost_minus_availability(name: str, step: int) -> float | None:
+def _calculate_marginal_cost_minus_availability(name: str, step: int) -> float | None:
     held = read_availability(name, step)
-    return None if held is None else read_cost(name) - held
+    return None if held is None else read_marginal_cost(name) - held
 
 
 def _calculate_availability_plus_two(name: str, step: int) -> float | None:
@@ -152,9 +148,9 @@ def _calculate_availability_plus_two(name: str, step: int) -> float | None:
     return None if held is None else held + 2.0
 
 
-def _calculate_cost_over_availability_plus_one(name: str, step: int) -> float | None:
+def _calculate_marginal_cost_over_availability_plus_one(name: str, step: int) -> float | None:
     held = read_availability(name, step)
-    return None if held is None else read_cost(name) / (held + 1.0)
+    return None if held is None else read_marginal_cost(name) / (held + 1.0)
 
 
 def _calculate_negated_availability(name: str, step: int) -> float | None:
@@ -172,8 +168,8 @@ def _calculate_emissions_of_availability(name: str, step: int) -> float | None:
     return None if held is None else held * read_emissions(name)
 
 
-def _read_static_cost(name: str, step: int) -> float | None:
-    return read_cost(name)
+def _read_capital_cost(name: str, step: int) -> float | None:
+    return _BY_NAME[name].capital_cost
 
 
 def _build_share(test: Callable[[str, float], bool]) -> CellReference:
@@ -201,18 +197,18 @@ _EQUAL = _build_share(lambda name, held: held == 1.0)
 
 _NOT_EQUAL = _build_share(lambda name, held: held != 1.0)
 
-_AND = _build_share(lambda name, held: held > 0.4 and read_cost(name) > 15.0)
+_AND = _build_share(lambda name, held: held > 0.4 and read_marginal_cost(name) > 15.0)
 
-_OR = _build_share(lambda name, held: held > 0.9 or read_cost(name) > 25.0)
+_OR = _build_share(lambda name, held: held > 0.9 or read_marginal_cost(name) > 25.0)
 
 _NOT = _build_share(lambda name, held: not held > 0.4)
 
 
-def _calculate_conditional_cost(name: str, step: int) -> float | None:
+def _calculate_conditional_marginal_cost(name: str, step: int) -> float | None:
     held = read_availability(name, step)
     if held is None or not held > 0.4:
         return None
-    return read_cost(name) / held
+    return read_marginal_cost(name) / held
 
 
 def _build_availability_of(names: tuple[str, ...]) -> CellReference:
@@ -353,6 +349,26 @@ _BY_TIME_AND_CARRIER = Request(
     group_by=("time", "carrier"), aggregate=Aggregate.MEAN, over_time=OverTime.MEAN
 )
 
+MEASURE_COMPONENT_TYPES = {
+    "optimal_capacity": "Generator",
+    "installed_capacity": "Generator",
+    "optimal_energy_capacity": "StorageUnit",
+    "installed_energy_capacity": "StorageUnit",
+    "withdrawal": "Generator",
+    "capex": "Generator",
+    "opex": "Generator",
+    "start_up_opex": "Generator",
+    "shut_down_opex": "Generator",
+    "revenue": "Generator",
+    "congestion_rent": "Line",
+    "load_weighted_price": "Bus",
+}
+"""The component type each measure case reads over. A measure that declares the types it
+accepts refuses any other at the shape check, so a case naming ``Generator`` for all of
+them would time that refusal and never read a measure. ``supply`` is left out: it has a
+correctness case of its own, which the measure cases below follow."""
+
+
 CASES: tuple[ExpressionCase, ...] = (
     ExpressionCase(
         case_id="scalar-mean-availability",
@@ -364,7 +380,9 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="scalar-sum-available-cost",
         expression="sum(Generator.marginal_cost * Generator.p_max_pu)",
         covers=(build_function("sum"), build_arithmetic("*")),
-        reference=Reference(_calculate_cost_times_availability, EVERY_GENERATOR, reduction="sum"),
+        reference=Reference(
+            _calculate_marginal_cost_times_availability, EVERY_GENERATOR, reduction="sum"
+        ),
     ),
     ExpressionCase(
         case_id="scalar-max-availability",
@@ -382,7 +400,9 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="scalar-sum-cost-less-availability",
         expression="sum(Generator.marginal_cost - Generator.p_max_pu)",
         covers=(build_arithmetic("-"),),
-        reference=Reference(_calculate_cost_minus_availability, EVERY_GENERATOR, reduction="sum"),
+        reference=Reference(
+            _calculate_marginal_cost_minus_availability, EVERY_GENERATOR, reduction="sum"
+        ),
     ),
     ExpressionCase(
         case_id="scalar-sum-availability-and-a-number",
@@ -395,7 +415,7 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator.marginal_cost / (Generator.p_max_pu + 1))",
         covers=(build_arithmetic("/"),),
         reference=Reference(
-            _calculate_cost_over_availability_plus_one, EVERY_GENERATOR, reduction="sum"
+            _calculate_marginal_cost_over_availability_plus_one, EVERY_GENERATOR, reduction="sum"
         ),
     ),
     ExpressionCase(
@@ -470,7 +490,9 @@ CASES: tuple[ExpressionCase, ...] = (
             "mean(where(Generator.p_max_pu > 0.4, Generator.marginal_cost / Generator.p_max_pu))"
         ),
         covers=(build_function("where"),),
-        reference=Reference(_calculate_conditional_cost, EVERY_GENERATOR, reduction="mean"),
+        reference=Reference(
+            _calculate_conditional_marginal_cost, EVERY_GENERATOR, reduction="mean"
+        ),
     ),
     ExpressionCase(
         case_id="filter-carrier-equal",
@@ -509,8 +531,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost < 30].p_max_pu)",
         covers=(build_filter("<"),),
         reference=Reference(
-            _build_availability_of(list_generator_names_by_cost(below=30.0)),
-            list_generator_names_by_cost(below=30.0),
+            _build_availability_of(list_generator_names_by_capital_cost(below=30.0)),
+            list_generator_names_by_capital_cost(below=30.0),
             reduction="sum",
         ),
     ),
@@ -519,8 +541,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost <= 20].p_max_pu)",
         covers=(build_filter("<="),),
         reference=Reference(
-            _build_availability_of(list_generator_names_by_cost(at_most=20.0)),
-            list_generator_names_by_cost(at_most=20.0),
+            _build_availability_of(list_generator_names_by_capital_cost(at_most=20.0)),
+            list_generator_names_by_capital_cost(at_most=20.0),
             reduction="sum",
         ),
     ),
@@ -529,8 +551,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost > 20].p_max_pu)",
         covers=(build_filter(">"),),
         reference=Reference(
-            _build_availability_of(list_generator_names_by_cost(above=20.0)),
-            list_generator_names_by_cost(above=20.0),
+            _build_availability_of(list_generator_names_by_capital_cost(above=20.0)),
+            list_generator_names_by_capital_cost(above=20.0),
             reduction="sum",
         ),
     ),
@@ -539,8 +561,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost >= 30].p_max_pu)",
         covers=(build_filter(">="),),
         reference=Reference(
-            _build_availability_of(list_generator_names_by_cost(at_least=30.0)),
-            list_generator_names_by_cost(at_least=30.0),
+            _build_availability_of(list_generator_names_by_capital_cost(at_least=30.0)),
+            list_generator_names_by_capital_cost(at_least=30.0),
             reduction="sum",
         ),
     ),
@@ -548,7 +570,7 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="scalar-sum-capital-cost",
         expression="sum(Generator.capital_cost)",
         covers=(build_leaf_kind("input", "none"),),
-        reference=Reference(_read_static_cost, EVERY_GENERATOR, hours=None, reduction="sum"),
+        reference=Reference(_read_capital_cost, EVERY_GENERATOR, hours=None, reduction="sum"),
     ),
     ExpressionCase(
         case_id="scalar-sum-carrier-emissions",
@@ -581,7 +603,7 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="Generator.marginal_cost * Generator.p_max_pu",
         covers=(),
         request=Request(aggregate=Aggregate.SUM, over_time=OverTime.SUM, offset=1, limit=2),
-        reference=Reference(_calculate_cost_times_availability, EVERY_GENERATOR),
+        reference=Reference(_calculate_marginal_cost_times_availability, EVERY_GENERATOR),
     ),
     ExpressionCase(
         case_id="availability-in-buckets",

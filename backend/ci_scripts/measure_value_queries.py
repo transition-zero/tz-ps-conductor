@@ -145,8 +145,21 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--json", default=None, help="where to write the whole run")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--memory-limit-bytes", type=int, default=GIT_MEMORY_LIMIT_BYTES)
-    parser.add_argument("--only", nargs="*", default=None, help="run these case ids alone")
-    return parser.parse_args(argv)
+    parser.add_argument("--only", nargs="+", default=None, help="run these case ids alone")
+    arguments = parser.parse_args(argv)
+    _validate_case_ids(parser, arguments.only)
+    return arguments
+
+
+def _validate_case_ids(parser: argparse.ArgumentParser, only: Sequence[str] | None) -> None:
+    """A misspelt id would otherwise measure nothing and exit 0, and the run would look
+    like a benchmark that answered no case."""
+    if only is None:
+        return
+    known = {case.case_id for case in list_cases()} | {case_id for case_id, _, _ in _CHART_CASES}
+    unknown = sorted(set(only) - known)
+    if unknown:
+        parser.error(f"no case carries the id {', '.join(unknown)}")
 
 
 def _configure_storage(root: Path, memory_limit_bytes: int) -> None:
