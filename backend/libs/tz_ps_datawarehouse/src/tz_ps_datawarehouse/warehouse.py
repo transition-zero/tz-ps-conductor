@@ -1150,6 +1150,8 @@ class NetworkWarehouse(Protocol):
         """The text stored under ``digest``, as ``write_query_answers`` received it and
         not parsed. None means the version holds no answer under that digest. It creates
         and changes no record.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
         """
         ...
 
