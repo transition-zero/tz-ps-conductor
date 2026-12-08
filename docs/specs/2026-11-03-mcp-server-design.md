@@ -288,8 +288,10 @@ standard type from the framework's catalogue, which no table lists.
 
 So the server's instructions name each framework's Advanced fields types, built from the
 same `display` data the UI reads, and tell the client to ask the user which they mean
-when an edit could be either. `list_components` answers `advanced` and `listed_under` for
-the type it reads.
+when an edit could be either. What a type's split means for one framework, such as
+PyPSA's line `type` against its LineTypes, is in that framework's guide, not in the
+instructions. `list_components` answers `advanced` and `listed_under` for the type it
+reads.
 
 ### Reference material
 
@@ -304,21 +306,34 @@ under `conductor://frameworks/{framework}/`, for every framework the server regi
 | `component-types/{component_type}/standard-types` | `GET …/component-types/{type}/standard-types` |
 | `methods` | `GET …/methods?descriptions=true`, each method with its solve options |
 | `constraint-vocabulary` | `GET …/constraint-vocabulary` |
+| `guide` | none: the framework's `Framework.guide` |
 
 The resources and the routes build each body with the same functions,
-`tz_ps_http.framework_bodies`, so the two cannot drift. A resource takes a component type
+`tz_ps_http.framework_bodies`, whole pages included, so the two cannot drift. A resource takes a component type
 by any spelling, where the route takes only its url token. An unknown framework or type is
 refused with the framework's own message. The server's instructions send the client to a
 type's resource before it writes a component of that type.
 
 Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
-`explain_solve` and `import_network_file`. Each names the tools in order. A prompt carries
-PyPSA's own material, such as the docs of the installed version
-(`https://docs.pypsa.org/v<version>/`), only when its network is on PyPSA: the framework the
-caller names for a network not yet built or imported, and the stored network's own for
-`explain_solve`. An unknown framework, project or network is refused by name. A prompt is
-text built in memory: the server fetches nothing to render it, and a client that cannot
-browse loses only the link.
+`explain_solve` and `import_network_file`. Each names the tools in order.
+
+**What is true only of one framework lives in that framework's package, never in
+`tz_ps_http`.** A framework answers it as `Framework.guide`, a `FrameworkGuide` of notes by
+workflow (editing, building, solving, importing) and the docs of the version it pins, as it
+answers `view_presets`. `tz_ps_pypsa/guide.py` holds PyPSA's. So a new framework package
+adds its own material without changing `tz_ps_http`, and one with no guide gets none.
+
+- A prompt adds the notes for its workflow from the guide of its network's framework: the
+  one the caller names for a network not yet built or imported, and the stored network's
+  own for `explain_solve`. An unknown framework, project or network is refused by name.
+- The guide resource serves the whole guide. The instructions hold no framework's notes,
+  because a client reads them before it names a network; they send it to the guide of
+  the network's framework before it edits, imports or explains one.
+- A prompt is text built in memory: the server fetches nothing to render it, and a client
+  that cannot browse loses only the links.
+- Left to a later part: a framework adds notes to the three workflows, not a prompt of
+  its own. `export_results` still writes only `pypsa-netcdf`, a format named in
+  `tz_ps_http`.
 
 The resources and prompts read only what an installed build carries. The ported PyPSA
 notebooks under `docs/examples` and their `COVERAGE.md` are not in the wheel, the image or

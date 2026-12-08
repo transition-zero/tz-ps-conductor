@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import tz_ps_models.framework as framework_registry
+from tz_ps_models import Framework, FrameworkGuide
+from tz_ps_testing.stub_framework import StubFramework
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse import (
@@ -279,3 +282,24 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
 
     yield _build_runner
     stop_durable_runtime()
+
+
+@pytest.fixture
+def register_stub_framework(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Framework]:
+    def _add(name: str, guide: FrameworkGuide | None = None) -> Framework:
+        stub = StubFramework(name, guide)
+        monkeypatch.setitem(framework_registry._frameworks, stub.normalised_name, stub)
+        return stub
+
+    return _add
+
+
+@pytest.fixture
+def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    def _remove(name: str) -> None:
+        normalised = StubFramework(name).normalised_name
+        monkeypatch.delitem(framework_registry._frameworks, normalised, raising=False)
+
+    return _remove

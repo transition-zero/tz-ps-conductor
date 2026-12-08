@@ -247,10 +247,11 @@ from tz_ps_http.errors import (
 )
 from tz_ps_http.framework_bodies import (
     build_component_type_description,
-    build_component_type_summary,
+    build_component_type_summary_page,
     build_constraint_vocabulary,
-    build_run_method,
+    build_run_method_page,
     build_solve_option,
+    build_standard_type_page,
 )
 from tz_ps_http.measures import (
     build_run_measures,
@@ -4004,13 +4005,7 @@ def list_framework_component_types(
     descriptions: DescriptionsQuery = False,
 ) -> schemas.ComponentTypeSummaryPage | Response:
     found = _get_installed_framework(framework)
-    declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
-    body = schemas.ComponentTypeSummaryPage(
-        items=[
-            build_component_type_summary(component_type, descriptions)
-            for component_type in declared
-        ]
-    )
+    body = build_component_type_summary_page(found, descriptions)
     etag = _build_described_etag(found.revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -4059,12 +4054,7 @@ def list_framework_standard_types(
 ) -> schemas.StandardTypePage | Response:
     found = _get_installed_framework(framework)
     declared = _get_declared_component_type(found, component_type)
-    body = schemas.StandardTypePage(
-        items=[
-            schemas.StandardType(name=standard_type.name, values=standard_type.values)
-            for standard_type in found.list_standard_types(declared.name)
-        ]
-    )
+    body = build_standard_type_page(found, declared)
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
@@ -4140,9 +4130,7 @@ def list_framework_methods(
 ) -> schemas.RunMethodPage | Response:
     found = _get_installed_framework(framework)
     methods = runner.list_methods(found.name)
-    body = schemas.RunMethodPage(
-        items=[build_run_method(method, descriptions) for method in methods]
-    )
+    body = build_run_method_page(methods, descriptions)
     revision = _hash_revisions([found.revision, *(method.options.revision for method in methods)])
     etag = _build_described_etag(revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)

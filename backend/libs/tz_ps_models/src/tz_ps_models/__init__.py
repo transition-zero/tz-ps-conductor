@@ -99,6 +99,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
+from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.grouped_values import (
     MAXIMUM_EXPRESSIONS,
     TIME_KEY,
@@ -337,6 +338,7 @@ __all__ = [
     "Panel",
     "PanelQuery",
     "ViewPreset",
+    "FrameworkGuide",
     "View",
     "ViewContent",
     "OBJECTIVE_FACT",

@@ -8,6 +8,7 @@ from tz_ps_models import (
     ComponentType,
     ConstraintVocabulary,
     Figure,
+    FrameworkGuide,
     Measure,
     NetworkModel,
     RunMethod,
@@ -25,6 +26,7 @@ from tz_ps_pypsa._constants import (
 )
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.figures import FIGURES
+from tz_ps_pypsa.guide import build_pypsa_guide
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
@@ -61,6 +63,10 @@ class PyPSAFramework(Framework):
     @property
     def view_presets(self) -> tuple[ViewPreset, ...]:
         return VIEW_PRESETS
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        return build_pypsa_guide(self.version)
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:

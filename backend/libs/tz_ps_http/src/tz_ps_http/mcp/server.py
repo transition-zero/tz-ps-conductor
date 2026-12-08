@@ -626,7 +626,9 @@ def _build_instructions(settings: McpSettings) -> str:
         f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
         "component-types: its fields, units, defaults and references, for the framework "
         "version this server runs. The methods and constraint-vocabulary resources there "
-        "say what solve_network and update_constraints accept. "
+        "say what solve_network and update_constraints accept. Before you edit, import or "
+        f"explain a network, read {FRAMEWORKS_URI}/<framework>/guide for that network's "
+        "framework: its notes hold what is true only of that framework. "
         "A listing answers one page: pass its next_offset back as offset until it is null. "
         "When you show a listing to the user, name at most ten rows, say how many there "
         "are from total, and offer the rest. Name every row when the user asks for all, "
@@ -666,8 +668,7 @@ def _build_instructions(settings: McpSettings) -> str:
         f"export_results then get_export writes a solved version into {settings.export_folder}. "
         "If you change incompatible timesteps to import a model, tell the user what changed "
         "and what they can no longer model or solve. For investment periods, say what "
-        "structure was lost and that Conductor does not yet solve PyPSA "
-        "multi-investment-period models. "
+        "structure was lost. "
         f"{_build_advanced_types_note()}"
     )
 
@@ -685,12 +686,9 @@ def _build_advanced_types_note() -> str:
     return (
         "Conductor's UI lists a network's component types by default, except those under "
         f"Show advanced types. Under Show advanced types: {'; '.join(by_framework)}. A field "
-        "belongs where the type holding it is listed: a line's `type` is an edit under "
-        "Line, while a LineType's own values, or a new LineType, are an edit under "
-        "Show advanced types. A line `type` naming no LineType the network holds is one of the "
-        "framework's standard types, which no table lists. When the user's words could "
-        "mean a field the UI lists by default or one under Show advanced types, such as "
-        '"change the line type", ask the user which they mean before you write.'
+        "belongs where the type holding it is listed. When the user's words could mean a "
+        "field the UI lists by default or one under Show advanced types, ask the user which "
+        "they mean before you write."
     )
 
 

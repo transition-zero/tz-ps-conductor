@@ -3,6 +3,8 @@ so the two answer the same JSON."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from tz_ps_models import (
     ComponentType,
     CurveSupport,
@@ -15,6 +17,39 @@ from tz_ps_models import (
 )
 
 from tz_ps_http import schemas
+
+
+def build_component_type_summary_page(
+    framework: Framework, descriptions: bool
+) -> schemas.ComponentTypeSummaryPage:
+    declared = sorted(
+        framework.component_types, key=lambda component_type: component_type.url_token
+    )
+    return schemas.ComponentTypeSummaryPage(
+        items=[
+            build_component_type_summary(component_type, descriptions)
+            for component_type in declared
+        ]
+    )
+
+
+def build_standard_type_page(
+    framework: Framework, component_type: ComponentType
+) -> schemas.StandardTypePage:
+    return schemas.StandardTypePage(
+        items=[
+            schemas.StandardType(name=standard_type.name, values=standard_type.values)
+            for standard_type in framework.list_standard_types(component_type.name)
+        ]
+    )
+
+
+def build_run_method_page(
+    methods: Sequence[RunMethod], descriptions: bool
+) -> schemas.RunMethodPage:
+    return schemas.RunMethodPage(
+        items=[build_run_method(method, descriptions) for method in methods]
+    )
 
 
 def build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMethod:

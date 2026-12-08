@@ -10,12 +10,12 @@ from tz_ps_models import ComponentType, Framework, UnknownComponentTypeError, Un
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import get_runner
-from tz_ps_http import schemas
 from tz_ps_http.framework_bodies import (
     build_component_type_description,
-    build_component_type_summary,
+    build_component_type_summary_page,
     build_constraint_vocabulary,
-    build_run_method,
+    build_run_method_page,
+    build_standard_type_page,
 )
 
 FRAMEWORKS_URI = "conductor://frameworks"
@@ -33,18 +33,9 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def component_types(framework: str) -> str:
-        found = _get_framework(framework)
-        declared = sorted(
-            found.component_types, key=lambda component_type: component_type.url_token
-        )
+    def list_component_types(framework: str) -> str:
         return _serialize(
-            schemas.ComponentTypeSummaryPage(
-                items=[
-                    build_component_type_summary(component_type, True)
-                    for component_type in declared
-                ]
-            )
+            build_component_type_summary_page(_get_framework(framework), descriptions=True)
         )
 
     @server.resource(
@@ -57,7 +48,7 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def component_type(framework: str, component_type: str) -> str:
+    def get_component_type(framework: str, component_type: str) -> str:
         found = _get_framework(framework)
         declared = _get_component_type(found, component_type)
         return _serialize(
@@ -69,21 +60,15 @@ def add_reference_resources(server: MCPServer) -> None:
         name="standard_types",
         title="Standard types",
         description=(
-            "The catalogue the framework ships for one component type, such as PyPSA's line "
-            "types, which a field may name in place of a component."
+            "The catalogue the framework ships for one component type, which a field may "
+            "name in place of a component."
         ),
         mime_type=_JSON,
     )
-    def standard_types(framework: str, component_type: str) -> str:
+    def list_standard_types(framework: str, component_type: str) -> str:
         found = _get_framework(framework)
-        declared = _get_component_type(found, component_type)
         return _serialize(
-            schemas.StandardTypePage(
-                items=[
-                    schemas.StandardType(name=standard_type.name, values=standard_type.values)
-                    for standard_type in found.list_standard_types(declared.name)
-                ]
-            )
+            build_standard_type_page(found, _get_component_type(found, component_type))
         )
 
     @server.resource(
@@ -96,15 +81,10 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def methods(framework: str) -> str:
+    def list_methods(framework: str) -> str:
         found = _get_framework(framework)
         return _serialize(
-            schemas.RunMethodPage(
-                items=[
-                    build_run_method(method, descriptions=True)
-                    for method in get_runner().list_methods(found.name)
-                ]
-            )
+            build_run_method_page(get_runner().list_methods(found.name), descriptions=True)
         )
 
     @server.resource(
@@ -117,8 +97,21 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def constraint_vocabulary(framework: str) -> str:
+    def get_constraint_vocabulary(framework: str) -> str:
         return _serialize(build_constraint_vocabulary(_get_framework(framework)))
+
+    @server.resource(
+        f"{FRAMEWORKS_URI}/{{framework}}/guide",
+        name="guide",
+        title="Framework guide",
+        description=(
+            "What is true only of this framework, by workflow: editing, building, solving and "
+            "importing a network, and the docs of the version this server runs."
+        ),
+        mime_type=_JSON,
+    )
+    def get_guide(framework: str) -> str:
+        return _serialize(_get_framework(framework).guide)
 
 
 def _get_framework(name: str) -> Framework:

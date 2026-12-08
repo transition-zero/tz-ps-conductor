@@ -35,9 +35,9 @@ from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
+from tz_ps_testing.stub_framework import StubFramework
 from tz_ps_workflow.three_valued import NO_VALUE
 
-from tests.conftest import StubFramework
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,

@@ -9,8 +9,11 @@ from fastapi.testclient import TestClient
 from mcp import Client, MCPError
 from mcp.types import TextContent, TextResourceContents
 from tz_ps_http.app import build_app
+from tz_ps_models import Framework, FrameworkGuide
+from tz_ps_runner import Runner
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_runner
 
 Ask = Callable[[Callable[[Client], Awaitable[Any]]], Any]
 
@@ -60,14 +63,29 @@ def test_a_framework_resource_is_its_route(ask_mcp: Ask, resource: str, route: s
     assert read == expected
 
 
-def test_the_methods_resource_holds_each_method_with_its_described_options(ask_mcp: Ask) -> None:
+def test_the_methods_resource_is_the_described_methods_route(
+    ask_mcp: Ask, make_client: Callable[[Runner], TestClient]
+) -> None:
+    # Arrange
+    route = make_client(get_runner()).get(
+        "/api/frameworks/pypsa/methods", params={"descriptions": "true"}
+    )
+
     # Act
-    methods = _read_json(ask_mcp, "conductor://frameworks/PyPSA/methods")["items"]
+    read = _read_json(ask_mcp, "conductor://frameworks/PyPSA/methods")
 
     # Assert
-    assert methods
-    assert all(method["description"] for method in methods)
-    assert all(option["description"] for method in methods for option in method["options"])
+    assert route.status_code == 200
+    assert read == route.json()
+
+
+def test_the_guide_resource_is_the_framework_s_own_guide(ask_mcp: Ask) -> None:
+    # Act
+    guide = _read_json(ask_mcp, "conductor://frameworks/PyPSA/guide")
+
+    # Assert
+    assert guide == Framework.get("PyPSA").guide.model_dump(mode="json")
+    assert guide["docs_url"] == "https://docs.pypsa.org/v1.4.0/"
 
 
 @pytest.mark.parametrize(
@@ -211,7 +229,39 @@ def test_a_prompt_about_an_unknown_framework_or_network_is_refused_naming_it(
     assert named in message
 
 
-def test_the_instructions_send_the_client_to_the_component_type_resources(ask_mcp: Ask) -> None:
+@pytest.mark.parametrize(
+    ("prompt", "arguments", "note"),
+    [
+        ("build_network_from_csvs", {"files": "a.csv", "framework": "acme-fw"}, "Acme builds."),
+        (
+            "import_network_file",
+            {"file": "a.acme", "framework": "acme-fw", "project": "GB"},
+            "Acme imports.",
+        ),
+    ],
+)
+def test_a_framework_package_adds_its_own_notes_to_a_prompt(
+    ask_mcp: Ask,
+    register_stub_framework: Callable[..., Framework],
+    prompt: str,
+    arguments: dict[str, str],
+    note: str,
+) -> None:
+    # Arrange
+    register_stub_framework(
+        "acme-fw", FrameworkGuide(building=("Acme builds.",), importing=("Acme imports.",))
+    )
+
+    # Act
+    text = _render(ask_mcp, prompt, arguments)
+
+    # Assert
+    assert text.endswith(note)
+
+
+def test_the_instructions_send_the_client_to_the_resources_and_hold_no_framework_s_notes(
+    ask_mcp: Ask,
+) -> None:
     # Arrange
     async def read(client: Client) -> str:
         return client.instructions or ""
@@ -221,3 +271,10 @@ def test_the_instructions_send_the_client_to_the_component_type_resources(ask_mc
 
     # Assert
     assert "conductor://frameworks/<framework>/component-types" in instructions
+    assert "conductor://frameworks/<framework>/guide" in instructions
+    guide = Framework.get("PyPSA").guide
+    assert not [
+        note
+        for note in (*guide.editing, *guide.building, *guide.solving, *guide.importing)
+        if note in instructions
+    ]
