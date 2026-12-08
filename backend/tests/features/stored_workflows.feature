@@ -70,3 +70,9 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     When the stored workflows of project "Demo" are listed
     Then the API answers 200
     And the stored list names "raise-gas"
+
+  Scenario: The variable types carry the label a modeller reads
+    When the workflow variable types are listed
+    Then the API answers 200
+    And no type names NetworkRef
+    And the type of a saved network is labelled "Network"

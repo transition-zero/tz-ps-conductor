@@ -86,7 +86,8 @@ import type {
   RunMethodPage,
   SolveOptionPage,
   StandardTypePage,
-  WorkflowStepPage
+  WorkflowStepPage,
+  WorkflowVariableTypePage
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -2182,6 +2183,213 @@ export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeo
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetFrameworkMeasuresSuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowVariableTypesUrl = () => {
+
+
+
+
+  return `/workflow-variable-types`
+}
+
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export const listWorkflowVariableTypes = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowVariableTypePage> => {
+
+  return customFetch<WorkflowVariableTypePage>(getListWorkflowVariableTypesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorkflowVariableTypesQueryKey = () => {
+    return [
+    `/workflow-variable-types`
+    ] as const;
+    }
+
+
+export const getListWorkflowVariableTypesQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVariableTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVariableTypes>>> = ({ signal }) => listWorkflowVariableTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorkflowVariableTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVariableTypes>>>
+export type ListWorkflowVariableTypesQueryError = ErrorType<unknown>
+
+
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowVariableTypesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowVariableTypesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVariableTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVariableTypes>>> = ({ signal }) => listWorkflowVariableTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListWorkflowVariableTypesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVariableTypes>>>
+export type ListWorkflowVariableTypesSuspenseQueryError = ErrorType<unknown>
+
+
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads: the label of a saved network is `Network`, and no surface shows the name
+ * the form carries. An Enum that a step package defines is a variable type as well,
+ * and carries its own name, so it is not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowVariableTypesSuspenseQueryOptions(options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

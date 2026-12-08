@@ -5,6 +5,7 @@ import functools
 import operator
 import types
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
@@ -14,7 +15,31 @@ from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow.errors import UnresolvedAnnotationError, UnsupportedVariableTypeError
 
 _VARIABLE_TYPES: Final = frozenset({bool, int, float, str})
+# What a modeller calls each type a variable holds. The name is the one the JSON form
+# carries, which is the Python class name, and no surface shows that name.
+_VARIABLE_TYPE_LABELS: Final = {
+    "NetworkRef": "Network",
+    "str": "Text",
+    "int": "Whole number",
+    "float": "Number",
+    "bool": "True or false",
+}
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
+
+
+@dataclass(frozen=True)
+class VariableTypeDescription:
+    name: str
+    label: str
+
+
+def list_variable_types() -> tuple[VariableTypeDescription, ...]:
+    """Every type a variable holds, for an editor to offer. An Enum a step package defines
+    is a variable type as well, and carries its own name, so it is not in this list."""
+    return tuple(
+        VariableTypeDescription(name=name, label=label)
+        for name, label in _VARIABLE_TYPE_LABELS.items()
+    )
 
 
 def validate_variable_type(name: str, value_type: type) -> None:

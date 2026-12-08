@@ -80,7 +80,8 @@ import type {
   RunMethodPage,
   SolveOptionPage,
   StandardTypePage,
-  WorkflowStepPage
+  WorkflowStepPage,
+  WorkflowVariableTypePage
 } from '../model';
 
 
@@ -109,4 +110,6 @@ export const getListFrameworkMethodsResponseMock = (overrideResponse: Partial<Ex
 export const getGetFrameworkConstraintVocabularyResponseMock = (overrideResponse: Partial<Extract<ConstraintVocabulary, object>> = {}): ConstraintVocabulary => ({quantities: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.helpers.arrayElement(Object.values(AttributeKind)), filter_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}})))})), filter_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), measure_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), ...overrideResponse})
 
 export const getGetFrameworkMeasuresResponseMock = (overrideResponse: Partial<Extract<FrameworkMeasures, object>> = {}): FrameworkMeasures => ({measures: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), arguments: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), description: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), dimensions: faker.helpers.arrayElements(['components','time'] as const), component_types: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null])})), built_ins: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), arguments: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), description: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), dimensions: faker.helpers.arrayElements(['components','time'] as const), component_types: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null])})), ...overrideResponse})
+
+export const getListWorkflowVariableTypesResponseMock = (overrideResponse: Partial<Extract<WorkflowVariableTypePage, object>> = {}): WorkflowVariableTypePage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), label: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 

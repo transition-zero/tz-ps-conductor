@@ -1047,6 +1047,17 @@ class StoredWorkflowPage(BaseModel):
     items: list[StoredWorkflowSummary]
 
 
+class WorkflowVariableType(BaseModel):
+    """``name`` is the name the JSON form carries, and ``label`` is what a modeller reads."""
+
+    name: str
+    label: str
+
+
+class WorkflowVariableTypePage(BaseModel):
+    items: list[WorkflowVariableType]
+
+
 class WorkflowCheckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

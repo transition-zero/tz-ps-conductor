@@ -109,6 +109,7 @@ from tz_ps_workflow import (
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     list_steps,
+    list_variable_types,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -4003,6 +4004,25 @@ def list_workflow_steps(
     # The registry is read once per process, so its only revision is the body itself.
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/workflow-variable-types",
+    operation_id="list_workflow_variable_types",
+    response_model=schemas.WorkflowVariableTypePage,
+    tags=["registry"],
+    description=(
+        "Every type an editor offers for a workflow variable. The label is what a "
+        "modeller reads, and no surface shows the name the form carries."
+    ),
+)
+def list_workflow_variable_types() -> schemas.WorkflowVariableTypePage:
+    return schemas.WorkflowVariableTypePage(
+        items=[
+            schemas.WorkflowVariableType(name=held.name, label=held.label)
+            for held in list_variable_types()
+        ]
+    )
 
 
 # -- workflow runs -----------------------------------------------------------
