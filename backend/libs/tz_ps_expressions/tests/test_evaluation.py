@@ -864,9 +864,12 @@ _TOLL_VALUES: dict[tuple[str, str], list[float]] = {
 class _TollSource(_Source):
     """The ``energy`` weighting is 3 and 3, the ``money`` weighting 1 and 3."""
 
+    def __init__(self, money_weighting_name: str | None = "money") -> None:
+        self._money_weighting_name = money_weighting_name
+
     @property
     def framework(self) -> Framework:
-        return _TollFramework("money")
+        return _TollFramework(self._money_weighting_name)
 
     @property
     def energy_weighting_name(self) -> str | None:
@@ -914,12 +917,15 @@ class _TollSource(_Source):
         ("mean(toll(Generator), over=time)", [[0.875], [1.75]], [[1.5], [3.5]]),
     ],
 )
-def test_a_mean_of_money_reads_what_the_framework_declares(
+def test_a_mean_of_money_reads_what_the_framework_of_the_source_declares(
     text: str, by_money_weighting: list[list[float | None]], by_snapshot: list[list[float | None]]
 ) -> None:
+    # Arrange
+    framework = _TollFramework("money")
+
     # Act
-    named = _calculate(text, _TollSource(), _TollFramework("money"))
-    nameless = _calculate(text, _TollSource(), _TollFramework(None))
+    named = _calculate(text, _TollSource("money"), framework)
+    nameless = _calculate(text, _TollSource(None), framework)
 
     # Assert
     assert named == (("gas", "wind"), by_money_weighting)
