@@ -1193,6 +1193,8 @@ test("+N more opens every entry in a scroll box, and Show fewer cuts it back, ea
 		legendEntry("Unit 1").closest('[data-slot="scroll-area"]'),
 	).toHaveClass("max-h-39");
 	expect(legendEntry("Unit 20")).toHaveFocus();
+	// A focus a click moved dims no marks.
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
 	const fewer = screen.getByRole("button", { name: "Show fewer" });
 	expect(fewer).toHaveAttribute("aria-expanded", "true");
 

@@ -105,8 +105,8 @@ export const ChartLegend = memo(function ChartLegend({
 	const filterable = !pie && !whole && sorted.length > slots;
 	const query = filterable ? filter.trim() : "";
 	useEffect(() => {
-		if (!filterable && filter) setFilter("");
-	}, [filterable, filter, setFilter]);
+		if (columns !== undefined && !filterable && filter) setFilter("");
+	}, [columns, filterable, filter, setFilter]);
 	const matching = query
 		? sorted.filter(({ entry }) => matchesFilter(entry.label, query))
 		: sorted;
@@ -117,12 +117,14 @@ export const ChartLegend = memo(function ChartLegend({
 		setFilter(text);
 		setOpened(false);
 	};
-	const open = (next: boolean) => {
+	const open = (next: boolean, pointer: boolean) => {
 		flushSync(() => setOpened(next));
 		// The control pressed is gone: the focus moves to the first entry it showed, or back.
+		pressing.current = pointer;
 		if (next)
 			(grid.current?.children[slots - 1] as HTMLElement | null)?.focus();
 		else more.current?.focus();
+		pressing.current = false;
 	};
 	const matchIds = new Set(matching.map(({ entry }) => entryId(entry)));
 
@@ -281,7 +283,7 @@ export const ChartLegend = memo(function ChartLegend({
 		<div className="flex min-h-0 flex-col gap-2">
 			{filterable && (
 				<div className="flex flex-wrap items-center gap-2">
-					<InputGroup className="h-7 w-70">
+					<InputGroup className="h-7 w-70 max-w-full">
 						<InputGroupAddon>
 							<SearchIcon />
 						</InputGroupAddon>
@@ -361,8 +363,8 @@ export const ChartLegend = memo(function ChartLegend({
 							variant="link"
 							size="xs"
 							aria-expanded={false}
-							className="justify-self-start"
-							onClick={() => open(true)}
+							className="justify-self-start font-medium text-brand"
+							onClick={(event) => open(true, event.detail > 0)}
 						>
 							{t`+${matching.length - listed.length} more`}
 						</Button>
@@ -382,7 +384,8 @@ export const ChartLegend = memo(function ChartLegend({
 							variant="link"
 							size="xs"
 							aria-expanded
-							onClick={() => open(false)}
+							className="font-medium text-brand"
+							onClick={(event) => open(false, event.detail > 0)}
 						>
 							{t`Show fewer`}
 						</Button>
