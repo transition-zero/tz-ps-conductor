@@ -252,12 +252,6 @@ function RunVariables({
 					>
 						{variable.name} ={" "}
 						{formatVariableValue(variable, values[variable.name])}
-						{variable.framework !== undefined && (
-							<span className="text-muted-foreground">
-								{" "}
-								({variable.framework})
-							</span>
-						)}
 					</li>
 				))}
 			</ul>
