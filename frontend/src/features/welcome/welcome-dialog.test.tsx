@@ -342,10 +342,15 @@ test("names the solver as the server names its HiGHS build", async () => {
 test("names the solver HiGHS where the server offers no PyPSA options", async () => {
 	// Arrange
 	inDesktopApp();
+	let refused = 0;
 	server.use(
-		http.get("*/frameworks/pypsa/solve-options", () =>
-			HttpResponse.json({ title: "Not Found", status: 404 }, { status: 404 }),
-		),
+		http.get("*/frameworks/pypsa/solve-options", () => {
+			refused += 1;
+			return HttpResponse.json(
+				{ title: "Not Found", status: 404 },
+				{ status: 404 },
+			);
+		}),
 	);
 
 	// Act
@@ -353,6 +358,7 @@ test("names the solver HiGHS where the server offers no PyPSA options", async ()
 	await goToStep("Solvers");
 
 	// Assert
+	await waitFor(() => expect(refused).toBeGreaterThan(0));
 	expect(screen.getByText("HiGHS")).toBeVisible();
 	expect(screen.queryByText("TZ-HiGHS")).toBeNull();
 });

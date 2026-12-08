@@ -136,8 +136,7 @@ class SolveOptions(BaseModel):
         )
 
     def build_with_group_label(self, slug: str, label: str) -> SolveOptions:
-        """Renames the group every option of ``slug`` is listed under, so that a solver can
-        name it for the build the machine installs."""
+        """Renames the group every option of ``slug`` is listed under."""
         return self.model_copy(
             update={
                 "options": tuple(

@@ -14,7 +14,7 @@ HIGHS = "highs"
 HIGHS_LABEL = "HiGHS"
 """The PyPSA solver replaces this with the name of the HiGHS build the machine installs."""
 
-SOLVER_LABELS = {"gurobi": "Gurobi", "cplex": "CPLEX"}
+SOLVER_LABELS: Mapping[str, str] = {"gurobi": "Gurobi", "cplex": "CPLEX"}
 """A client shows a solver this mapping leaves out under its own value."""
 
 SOLVER = "solver"

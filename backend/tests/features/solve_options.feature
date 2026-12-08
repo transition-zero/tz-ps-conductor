@@ -99,8 +99,8 @@ Feature: Choosing how a run is solved
     When the solve options of framework "pypsa" are read
     Then the API answers 200
     And the options are grouped as follows
-      | name                       | slug  | label |
-      | solver                     | pypsa | PyPSA |
+      | name                       | slug  | label                       |
+      | solver                     | pypsa | PyPSA                       |
       | algorithm                  | highs | <the installed HiGHS build> |
       | threads                    | highs | <the installed HiGHS build> |
       | crossover                  | highs | <the installed HiGHS build> |
@@ -110,11 +110,11 @@ Feature: Choosing how a run is solved
       | pass_names_to_solver       | highs | <the installed HiGHS build> |
       | limits_as_bounds           | highs | <the installed HiGHS build> |
       | sparse_kirchhoff           | highs | <the installed HiGHS build> |
-      | include_objective_constant | pypsa | PyPSA |
-      | linearized_unit_commitment | pypsa | PyPSA |
-      | transmission_losses        | pypsa | PyPSA |
-      | assign_all_duals           | pypsa | PyPSA |
-      | compute_infeasibilities    | pypsa | PyPSA |
+      | include_objective_constant | pypsa | PyPSA                       |
+      | linearized_unit_commitment | pypsa | PyPSA                       |
+      | transmission_losses        | pypsa | PyPSA                       |
+      | assign_all_duals           | pypsa | PyPSA                       |
+      | compute_infeasibilities    | pypsa | PyPSA                       |
 
   @calliope
   Scenario: Each Calliope option is listed under the one Calliope group

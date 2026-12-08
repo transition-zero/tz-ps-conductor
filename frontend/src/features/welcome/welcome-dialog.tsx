@@ -489,7 +489,7 @@ function SolverStep({
 					}
 					name={highs}
 					badge={t`Included`}
-					text={t`The open-source ${highs} solver, ready now and fast enough for most models.`}
+					text={t`Ready now, and fast enough for most models.`}
 					status={ready}
 				/>
 				<SolverRow
