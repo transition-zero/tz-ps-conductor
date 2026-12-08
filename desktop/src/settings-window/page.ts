@@ -547,7 +547,16 @@ function renderAiClients(): void {
 
 async function copyPrompt(): Promise<void> {
 	const button = element("copy-prompt");
-	await navigator.clipboard.writeText(element("mcp-prompt").textContent ?? "");
+	const failed = element("copy-failed");
+	try {
+		await navigator.clipboard.writeText(
+			element("mcp-prompt").textContent ?? "",
+		);
+	} catch {
+		failed.hidden = false;
+		return;
+	}
+	failed.hidden = true;
 	button.textContent = "Copied";
 	setTimeout(() => {
 		button.textContent = "Copy";

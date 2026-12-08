@@ -2996,6 +2996,26 @@ test("AI Agents shows the running backend's MCP address in one setup prompt, and
 	await app.close();
 });
 
+test("AI Agents says when the prompt cannot be copied, and keeps Copy to try again", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({ mcp: { enabled: true } });
+	const settings = await openSettings(app, "AI Agents");
+	await settings.evaluate(() => {
+		navigator.clipboard.writeText = () =>
+			Promise.reject(new DOMException("Denied", "NotAllowedError"));
+	});
+
+	// Act
+	await settings.getByRole("button", { name: "Copy" }).click();
+
+	// Assert
+	await expect(settings.getByRole("alert")).toHaveText(
+		"The prompt could not be copied. Select it and copy it yourself, or try again.",
+	);
+	await expect(settings.getByRole("button", { name: "Copy" })).toBeVisible();
+	await app.close();
+});
+
 test("AI Agents says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
 	// Arrange
 	const { app, backendPids } = await launchOnFakeBackend(
