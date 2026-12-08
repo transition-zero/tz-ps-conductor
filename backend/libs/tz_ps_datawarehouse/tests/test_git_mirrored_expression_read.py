@@ -229,6 +229,30 @@ def test_a_formula_over_an_earlier_version_extracts_it_from_git(
         _read_sum(warehouse, version_id=first.version_id)
 
 
+def test_a_formula_over_an_earlier_version_lists_its_tree_through_the_warehouse_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, first = _build_warehouse_and_version(tmp_path)
+    warehouse.update(KEY, _build_network(), "an edit of its own")
+    if warehouse.reads.reader is None:
+        pytest.skip("this machine runs no long-lived git reader")
+    listed = _git.list_tree_entries
+    readers: list[object] = []
+
+    def _record(root: Path, commit_sha: str, *, reader: Any = None) -> Any:
+        readers.append(reader)
+        return listed(root, commit_sha, reader=reader)
+
+    monkeypatch.setattr(_git, "list_tree_entries", _record)
+
+    # Act
+    _read_sum(warehouse, version_id=first.version_id)
+
+    # Assert
+    assert readers and None not in readers, readers
+
+
 def test_a_formula_whose_mirror_was_edited_extracts_it_from_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

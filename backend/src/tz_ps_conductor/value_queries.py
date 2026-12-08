@@ -702,6 +702,9 @@ class _GroupedRead(NamedTuple):
     group_types: tuple[str, ...] = ()
     """For a count, the component type of each group: a count groups each type apart, so
     it names only the types it counted."""
+    keyless_types: tuple[tuple[str, str], ...] = ()
+    """For a count, each type that holds no key of the query, with its refusal, which
+    stands only once a component of that type is counted."""
 
 
 def _find_grouped_plan(
@@ -731,8 +734,9 @@ def _find_grouped_plan(
     component_types = tuple(key.component_type for key in plan.components)
     if not names:
         _validate_keys_of_references(expression, values, query, framework)
-    rows = _build_key_rows(keys, names, component_types, values, framework)
     is_count = query.aggregate is Aggregate.COUNT
+    keyless = _build_keyless_refusals(keys, component_types, values, framework) if is_count else {}
+    rows = _build_key_rows_less_keyless(keys, names, component_types, values, framework, keyless)
     if is_count:
         rows = [(*row, kind) for row, kind in zip(rows, component_types, strict=True)]
     combinations = list(dict.fromkeys(rows))
@@ -755,6 +759,7 @@ def _find_grouped_plan(
         },
         tuple(sorted(set(component_types))),
         tuple(str(combination[-1]) for combination in combinations) if is_count else (),
+        tuple(keyless.items()),
     )
 
 
@@ -852,6 +857,42 @@ def _build_shared_read(plan: AggregatePlan, query: ValueQuery, keys: Sequence[st
         {},
         (),
     )
+
+
+def _build_keyless_refusals(
+    keys: Sequence[str], component_types: Sequence[str], values: VersionValues, framework: str
+) -> dict[str, str]:
+    refusals: dict[str, str] = {}
+    for component_type in dict.fromkeys(component_types):
+        try:
+            for key in keys:
+                _validate_key(key, (component_type,), values, framework)
+        except InvalidValueQueryError as refusal:
+            refusals[component_type] = str(refusal)
+    return refusals
+
+
+def _build_key_rows_less_keyless(
+    keys: Sequence[str],
+    names: Sequence[str],
+    component_types: Sequence[str],
+    values: VersionValues,
+    framework: str,
+    keyless: Mapping[str, str],
+) -> list[tuple[str | None, ...]]:
+    """A component of a type in ``keyless`` holds no key, so it reads none."""
+    keyed = [row for row, kind in enumerate(component_types) if kind not in keyless]
+    found = iter(
+        _build_key_rows(
+            keys,
+            [names[row] for row in keyed],
+            [component_types[row] for row in keyed],
+            values,
+            framework,
+        )
+    )
+    unkeyed = (None,) * len(keys)
+    return [unkeyed if kind in keyless else next(found) for kind in component_types]
 
 
 def _build_key_rows(
@@ -1105,12 +1146,19 @@ def _read_counted_plan(
     answered = _read_answered(found, query, read_aggregate)
     counted = answered.is_held.any(axis=1)
     types = tuple(sorted({found.group_types[row] for row in np.flatnonzero(counted)}))
+    _validate_counted_types_hold_keys(found, types)
     summed = replace(query, aggregate=Aggregate.SUM)
     if not found.key_values:
         return _build_unkeyed_count(answered, summed), types, False
     cells = Cells(answered.numbers[counted], answered.is_held[counted], None, ())
     key_values = _build_counted_key_values(found.key_values, counted)
     return build_grouped_values(cells, key_values, summed), types, False
+
+
+def _validate_counted_types_hold_keys(found: _GroupedRead, types: Sequence[str]) -> None:
+    for component_type, refusal in found.keyless_types:
+        if component_type in types:
+            raise InvalidValueQueryError("group_by", refusal)
 
 
 def _build_unkeyed_count(answered: _Answered, summed: ValueQuery) -> Groups:

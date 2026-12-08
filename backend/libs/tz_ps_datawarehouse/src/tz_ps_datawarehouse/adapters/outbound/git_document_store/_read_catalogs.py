@@ -67,9 +67,13 @@ class ReadCatalog:
     """
 
     def __init__(
-        self, root: Path, key: CatalogKey, limits: DuckdbLimits, mirrored: MirroredFiles | None
+        self,
+        reads: _git.CachedReads,
+        key: CatalogKey,
+        limits: DuckdbLimits,
+        mirrored: MirroredFiles | None,
     ) -> None:
-        self._root = root
+        self._reads = reads
         self.key = key
         self._limits = limits
         self.mirrored = mirrored
@@ -114,13 +118,15 @@ class ReadCatalog:
     def _extract_run_values(self) -> Path | None:
         if self._run_values is None and self.key.run_values_sha is not None:
             self._run_values = _git.extract_blob(
-                self._root, self.key.run_values_sha, self.scratch / RUN_VALUES_FILE
+                self._reads.root, self.key.run_values_sha, self.scratch / RUN_VALUES_FILE
             )
         return self._run_values
 
     def _extract_aggregates(self) -> Path | None:
         if not self._has_read_aggregates:
-            self._aggregates = _git.find_aggregates(self._root, self.key.commit_sha, self.scratch)
+            self._aggregates = _git.find_aggregates(
+                self._reads.root, self.key.commit_sha, self.scratch, reader=self._reads.reader
+            )
             self._has_read_aggregates = True
         return self._aggregates
 
@@ -136,7 +142,7 @@ class ReadCatalog:
             return
         with TemporaryDirectory(dir=self.scratch, prefix=_STAGING_PREFIX) as staging:
             staged = _git.extract_series_holding(
-                self._root, self.key.commit_sha, Path(staging), self._limits, missing
+                self._reads.root, self.key.commit_sha, Path(staging), self._limits, missing
             )
             self._write_staged_files(staged)
         self._extracted.update(missing)

@@ -10,10 +10,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import duckdb
+import numpy as np
+import orjson
 import pytest
 import yaml
 from dbos import DBOS, WorkflowStatusString
@@ -25,6 +28,7 @@ from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_expressions import parse_derived_value
+from tz_ps_http import grouped_values_json
 from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST
 from tz_ps_models import (
     TIME_KEY,
@@ -1346,7 +1350,7 @@ def test_a_preview_larger_than_the_read_budget_answers_its_problem(
 
     # Assert
     assert response.status_code == 200, response.text
-    assert response.json()["problem"]["message"].startswith("the read holds")
+    assert response.json()["problem"]["message"].startswith("This network holds too many")
 
 
 def test_a_mean_of_opex_is_answered_in_storage(
@@ -2176,6 +2180,50 @@ def test_a_count_names_only_the_types_of_the_components_it_counts(
 
     # Assert
     assert answer["component_types"] == ["Generator", "Link", "Store"]
+
+
+def test_a_count_reads_a_key_only_of_the_components_it_counts(
+    client: TestClient, solved: str
+) -> None:
+    """Loads and stores hold no ``committable``, and none supplies more than 100 MWh in a
+    snapshot, so the count groups the generator and the link it counts."""
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "where(supply() > 100, supply())",
+            "aggregate": "count",
+            "group_by": ["committable"],
+        },
+    )
+
+    # Assert
+    assert answer["component_types"] == ["Generator", "Link"]
+    assert sum(answer["series"][0]["values"]) == 2
+
+
+def test_a_count_of_a_component_that_lacks_the_key_is_refused(
+    client: TestClient, solved: str
+) -> None:
+    """The battery supplies energy, and a store holds no ``committable``."""
+    # Act
+    response = _query(
+        client,
+        {
+            "expression": "where(supply() > 0, supply())",
+            "aggregate": "count",
+            "group_by": ["committable"],
+        },
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert problem["errors"] == [
+        {
+            "location": "body.group_by",
+            "message": "Store components hold no 'committable' as one text value",
+        }
+    ]
 
 
 def test_a_formula_neither_a_power_nor_an_energy_over_time_is_refused(
@@ -4785,6 +4833,18 @@ def test_a_value_query_writes_its_numbers_without_a_python_object_for_each(
         return list_numbers(row)
 
     monkeypatch.setattr(NumberRow, "list_numbers", record)
+    written: list[type] = []
+    dumps = orjson.dumps
+
+    def record_dumps(content: Any, **options: Any) -> bytes:
+        written.append(type(content))
+        return dumps(content, **options)
+
+    monkeypatch.setattr(
+        grouped_values_json,
+        "orjson",
+        SimpleNamespace(dumps=record_dumps, OPT_SERIALIZE_NUMPY=orjson.OPT_SERIALIZE_NUMPY),
+    )
     body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
 
     # Act
@@ -4793,6 +4853,7 @@ def test_a_value_query_writes_its_numbers_without_a_python_object_for_each(
     # Assert
     assert len(_series(answer)) == 4
     assert listed == []
+    assert written and set(written) == {np.ndarray}
 
 
 _HELD_QUERIES = (

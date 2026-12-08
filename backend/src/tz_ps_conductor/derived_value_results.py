@@ -74,6 +74,8 @@ _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
 
 _NO_MEMORY = "This needs more memory than one read may take. Narrow it with a selection."
 
+_PREVIEW_TOO_LARGE = "This network holds too many timesteps to preview within the read budget."
+
 
 def build_network_values(
     model: NetworkModel, run_values: HandoverRunValues | None
@@ -303,8 +305,8 @@ def build_reference_preview(
         return len(names), shown, None, None
     try:
         cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate, limits)
-    except QueryTooLargeError as refusal:
-        return len(names), shown, None, ConstraintProblem(0, "", str(refusal))
+    except QueryTooLargeError:
+        return len(names), shown, None, ConstraintProblem(0, "", _PREVIEW_TOO_LARGE)
     except AggregateOutOfMemoryError:
         return len(names), shown, None, ConstraintProblem(0, "", _NO_MEMORY)
     return len(names), shown, cells, None

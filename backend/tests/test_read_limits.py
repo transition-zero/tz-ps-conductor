@@ -333,6 +333,33 @@ def test_a_read_that_fails_through_a_chained_error_holds_none_of_its_values(
     assert held[0]() is None
 
 
+def test_a_read_that_fails_through_an_error_group_holds_none_of_its_values() -> None:
+    """The group is raised after the handler ends, so only its members reach the error."""
+    # Arrange
+    budget = ReadBudget(100)
+    held: list[weakref.ref[_ReadValues]] = []
+
+    def divide() -> None:
+        values = _ReadValues()
+        held.append(weakref.ref(values))
+        raise _FailedReadError
+
+    def read() -> None:
+        failures: list[Exception] = []
+        try:
+            divide()
+        except _FailedReadError as error:
+            failures.append(error)
+        raise ExceptionGroup("the read failed", failures)
+
+    # Act
+    with start_blocking_portal() as portal, pytest.raises(ExceptionGroup):
+        portal.call(budget.run_read, 100, read)
+
+    # Assert
+    assert held[0]() is None
+
+
 def test_a_read_reserves_the_duckdb_limit_and_its_numbers() -> None:
     # Arrange
     limits = ReadLimits(budget_bytes=10_000, duckdb_memory_limit_bytes=1_000)

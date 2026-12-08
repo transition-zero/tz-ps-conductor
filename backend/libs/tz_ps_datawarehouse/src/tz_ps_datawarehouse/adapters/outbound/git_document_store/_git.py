@@ -1607,10 +1607,12 @@ def find_aggregates_sha(
     )
 
 
-def find_aggregates(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+def find_aggregates(
+    root: Path, commit_sha: str, scratch: Path, *, reader: GitReader | None = None
+) -> Path | None:
     """The version's stored aggregates, extracted into ``scratch``, or None where the
     version holds none."""
-    blob_sha = find_aggregates_sha(root, commit_sha)
+    blob_sha = find_aggregates_sha(root, commit_sha, reader=reader)
     if blob_sha is None:
         return None
     return extract_blob(root, blob_sha, scratch / AGGREGATES_FILE)

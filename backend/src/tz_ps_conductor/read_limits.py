@@ -168,3 +168,5 @@ def _iterate_error_chain(error: BaseException) -> Iterator[BaseException]:
         seen.add(id(found))
         yield found
         pending.extend((found.__cause__, found.__context__))
+        if isinstance(found, BaseExceptionGroup):
+            pending.extend(found.exceptions)

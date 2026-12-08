@@ -1765,7 +1765,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if mirrored is None:
                 return None
             built.append(mirrored)
-            return ReadCatalog(self._root, catalog_key, self._limits, mirrored.files)
+            return ReadCatalog(self._reads, catalog_key, self._limits, mirrored.files)
 
         with self._catalogs.open_catalog(catalog_key, _build) as catalog:
             files = None if catalog is None else catalog.mirrored
@@ -1780,7 +1780,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, catalog_key: CatalogKey, plan: AggregatePlan, document: Mapping[str, Any]
     ) -> AggregateAnswer:
         def _build() -> ReadCatalog:
-            return ReadCatalog(self._root, catalog_key, self._limits, None)
+            return ReadCatalog(self._reads, catalog_key, self._limits, None)
 
         with self._catalogs.open_catalog(catalog_key, _build) as catalog:
             assert catalog is not None, "a commit's catalog is always built"
@@ -1863,7 +1863,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         with TemporaryDirectory() as scratch:
             stored_aggregates = StoredAggregates.read(
                 selected,
-                _git.find_aggregates(self._root, commit_sha, Path(scratch)),
+                _git.find_aggregates(self._root, commit_sha, Path(scratch), reader=self._reader),
                 aggregates,
                 self._limits,
             )
