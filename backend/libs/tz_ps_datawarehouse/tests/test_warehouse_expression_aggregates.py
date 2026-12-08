@@ -34,7 +34,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_aggregates_path,
     build_network_record_path,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import SERIES_KEY
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    SERIES_KEY,
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -623,3 +626,33 @@ def test_a_version_an_earlier_release_saved_reads_with_no_shape_check_after_a_re
 
     assert answer.cells.read_one().value == pytest.approx(LONG * (LONG + 1) / 2)
     assert shape_checks == [1]
+
+
+def test_an_empty_series_directory_does_not_make_each_start_parse_the_record(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    open_projects_again: Callable[[], ProjectWarehouse],
+    writes_json_records: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A save that stopped before it wrote leaves an empty directory, which no write
+    names, so the rewrite has nothing to prove in it."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    record = build_network_record_path(tmp_path, KEY.project, KEY.name)
+    (record.parent / f"{SERIES_DIRECTORY}_stopped").mkdir()
+    parsed: list[Path] = []
+    payload_in = StoredNetwork.payload_in
+
+    def count_parse(path: Path) -> dict[str, Any]:
+        parsed.append(path)
+        return payload_in(path)
+
+    monkeypatch.setattr(StoredNetwork, "payload_in", count_parse)
+
+    open_projects_again()
+
+    assert record not in parsed

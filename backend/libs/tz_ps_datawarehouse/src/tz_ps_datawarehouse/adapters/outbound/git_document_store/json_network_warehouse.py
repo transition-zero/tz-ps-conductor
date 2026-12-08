@@ -413,6 +413,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if all(
             holds_distinct_counts(build_aggregates_path(path, directory.name), self._limits)
             for directory in list_series_directories(path)
+            if StoredSeries(directory, self._limits).list_files()
         ):
             return
         with record_lock_if_present(path) as found:
