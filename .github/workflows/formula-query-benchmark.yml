@@ -14,7 +14,8 @@ name: Formula query benchmark
 # to Slack through .github/actions/ci-alert.
 on:
   schedule:
-    # 02:30 UTC, after the nightly release has taken the runner.
+    # 02:30 UTC, half an hour before the nightly release starts. The release does not take
+    # this runner until its desktop build, which waits on the wheel and on every test leg.
     - cron: "30 2 * * *"
   workflow_dispatch:
 
@@ -170,13 +171,15 @@ jobs:
           # The tags, and the history behind them, so the tag can be checked out.
           fetch-depth: 0
 
-      # The nightly release tags every night as v0.0.1-nightly.YYYYMMDD, and those tags are
-      # on main, so a plain `git describe` would answer last night's tag: the reference
-      # would move every night, which is the one thing this reference must not do.
+      # Every tag that is not a release spells its label after a hyphen
+      # (v0.0.1-nightly.YYYYMMDD from the nightly, v1.0.0-rc.4 from a pre-release), and
+      # release.yml calls none of them a release. Excluding the hyphen forms is what keeps
+      # this reference still: a nightly tag would move it every night and a release
+      # candidate every few days, and a reference that moves catches no creep.
       - name: Read the last release tag
         id: tag
         run: |
-          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*nightly*' || true)
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' || true)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Find the timing of the last release tag
@@ -316,6 +319,6 @@ jobs:
           needs: ${{ toJSON(needs) }}
           webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           token: ${{ github.token }}
-          # A night that finds no new tag skips the whole release job, so the benchmark is
-          # what says whether the run had work to do.
+          # The benchmark is the only job this alert waits on, so it is also the job that
+          # says whether the run had work to do.
           real-job: benchmark

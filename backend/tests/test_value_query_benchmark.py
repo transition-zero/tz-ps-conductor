@@ -95,10 +95,18 @@ def _read_counts(report: str) -> dict[str, int]:
     against the report cannot fail: the line names every verdict whatever the outcome."""
     counts = {
         verdict: int(found.group(1))
-        for verdict in ("fail", "warn", "no reference", "not answered", "not compared", "ok")
+        for verdict in (
+            "fail",
+            "warn",
+            "no reference",
+            "newly answered",
+            "not answered",
+            "not compared",
+            "ok",
+        )
         if (found := re.search(rf"{verdict}: (\d+)", report))
     }
-    assert len(counts) == 6, f"the report holds no counts line:\n{report}"
+    assert len(counts) == 7, f"the report holds no counts line:\n{report}"
     return counts
 
 
@@ -245,6 +253,40 @@ def test_a_comparison_fails_a_run_that_answered_no_case(
     # Assert
     assert completed.returncode == 1, completed.stdout
     assert "no case of this run was answered" in completed.stdout
+
+
+def test_a_reading_the_reference_refused_and_this_run_answered_is_reported_as_newly_answered(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A read that became possible has no earlier time to be slower than, so it fails
+    nothing. It must still be told apart from a reading no reference ever timed."""
+    # Arrange
+    refused = deepcopy(measured)
+    case = _find_case(refused, _ENGINE_CASE)
+    case["first"]["outcome"] = "QueryTooLargeError"
+    for reading in case["repeats"]:
+        reading["outcome"] = "QueryTooLargeError"
+    reference = tmp_path / "reference-timings.json"
+    reference.write_text(json.dumps(refused))
+    history = tmp_path / "history.json"
+    _run_script(
+        "compare_value_query_timings.py",
+        ["--current", str(reference), "--write-history", str(history)],
+    )
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    counts = _read_counts(completed.stdout)
+    assert completed.returncode == 0, completed.stdout
+    assert counts["newly answered"] > 0, completed.stdout
+    assert counts["fail"] == 0
 
 
 def test_a_release_reference_is_written_with_its_tag_and_read_back(

@@ -3,10 +3,11 @@
 Usage: ``uv run python ci_scripts/measure_value_queries.py --root PATH [--project NAME]
 [--network NAME] [--json PATH] [--repeats R] [--only CASE_ID ...]``
 
-``--root`` is a storage root ``build_elec_scale_fixture.py`` wrote. The script runs each
-case twice over: the first read pays for whatever the warehouse must extract and parse,
-and the repeat read pays for what a warm cache does not. Both are reported, because a
-regression in either one is a regression a user feels.
+``--root`` is a storage root ``build_elec_scale_fixture.py`` wrote. The script reads each
+case twice: the first read pays for whatever the warehouse must extract and parse, and the
+repeat read pays for what a warm cache does not. Both are reported, because a regression in
+either one is a regression a user feels. ``--repeats`` raises the number of repeat reads,
+and their median becomes the repeat time.
 
 The cases are ``tz_ps_testing.expression_catalogue.list_cases``, which is the same
 catalogue the correctness suite of #3135 answers, plus the hourly availability charts
@@ -16,7 +17,7 @@ A refusal is a result, not a failure. A read past ``MAX_EXPRESSION_CELLS`` answe
 ``QueryTooLargeError``, and the table records the refusal and its type: a reading that
 starts to refuse, or stops refusing, is a change in what a user can ask for.
 
-**At the published shape every grouped or windowed read of a time-varying attribute is
+**At the published shape every read the engine answers over a time-varying attribute is
 refused, so this script times none of them.** The cell count a query is held to counts the
 network's whole time axis, whatever window the request names, and 26,803 generators over
 8,760 snapshots is 234.8 million cells against a limit of 25 million. A higher limit would
@@ -146,7 +147,7 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--project", default=PROJECT)
     parser.add_argument("--network", default=NETWORK)
     parser.add_argument("--json", default=None, help="where to write the whole run")
-    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--memory-limit-bytes", type=int, default=GIT_MEMORY_LIMIT_BYTES)
     parser.add_argument("--only", nargs="*", default=None, help="run these case ids alone")
     return parser.parse_args(argv)

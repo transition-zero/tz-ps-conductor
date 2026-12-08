@@ -28,9 +28,8 @@ def write_solved_handover(
 ) -> NetworkHandover:
     """Write both objects of ``handover`` and answer it, the way ``Solver.solve`` does.
 
-    A caller passing ``statics`` must name ``framework_name``: the warehouse asks that
-    framework which of them is an output, and drops every static of a document that names
-    no framework.
+    The warehouse keeps a static only where the framework the document names declares that
+    static an output, so a document naming no framework keeps none of them.
     """
     _write_topology(handover, status, metadata or {}, timesteps, statics or [], framework_name)
     write_series_parquet(handover.series, series or {})

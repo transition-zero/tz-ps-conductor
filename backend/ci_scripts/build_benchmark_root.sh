@@ -42,6 +42,26 @@ root="$roots/$key"
 
 mkdir -p "$roots"
 
+prune_the_roots() {
+  # The part-built root first: the script is on its way out, so if one is still there the
+  # build failed, and a later run under another key would never remove it.
+  rm -rf "$root.part"
+  # The newest by the time it was last read, so the root this run holds is never a
+  # candidate. `stat -f` is the BSD spelling, which the self-hosted macOS runner has.
+  while IFS= read -r held; do
+    echo "removing a root no recent run read: $held"
+    rm -rf "$held"
+  done < <(find "$roots" -mindepth 1 -maxdepth 1 -print0 |
+    xargs -0 stat -f '%m %N' 2>/dev/null |
+    sort --reverse --numeric-sort |
+    tail -n "+$((kept + 1))" |
+    cut -d' ' -f2-)
+}
+
+# On the way out whatever happened, because a build that fails exits before any line below
+# it and would otherwise leave its part-built root on the runner's disk for good.
+trap prune_the_roots EXIT
+
 # The build writes beside the root and the root is renamed into place, so a build that
 # fails leaves no part-built root for a later run to read.
 if [ -d "$root" ]; then
@@ -53,17 +73,6 @@ else
   uv run --no-sync python ci_scripts/build_elec_scale_fixture.py --root "$root.part"
   mv "$root.part" "$root"
 fi
-
-# The newest by the time it was last read, so the root this run holds is never a candidate.
-# `stat -f` is the BSD spelling, which is the one the self-hosted macOS runner has.
-while IFS= read -r held; do
-  echo "removing a root no recent run read: $held"
-  rm -rf "$held"
-done < <(find "$roots" -mindepth 1 -maxdepth 1 -print0 |
-  xargs -0 stat -f '%m %N' 2>/dev/null |
-  sort --reverse --numeric-sort |
-  tail -n "+$((kept + 1))" |
-  cut -d' ' -f2-)
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   echo "root=$root" >>"$GITHUB_OUTPUT"

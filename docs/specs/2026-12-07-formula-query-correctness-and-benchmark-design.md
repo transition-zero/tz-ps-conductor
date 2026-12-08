@@ -444,22 +444,29 @@ run, and a line for a test that then passes fails the leg as surely as a missing
 work is about 60 lines in that file and one line in the leg's pytest arguments, and it
 belongs with the part that gives the PostgreSQL warehouse its run values.
 
-**At the published shape the benchmark cannot time a grouped or windowed read, and that is
-left for the owner to decide on.** A query is held to a cell count of 25 million
-(`MAX_EXPRESSION_CELLS`). That count is taken over the network's whole time axis, whatever
-window the request names: `value_queries` narrows the values to the window only where the
-answer has no time axis (`is_windowed = not shape.has_time and ...`), and the count is given
-`len(record.timesteps)`. On the published shape that is 26,803 generators over 8,760
-snapshots, or 234.8 million cells, so each of these reads answers `QueryTooLargeError` every
-night and carries no timing:
+**At the published shape the benchmark cannot time a read the engine answers over a
+time-varying attribute, and that is left for the owner to decide on.** A query is held to a
+cell count of 25 million (`MAX_EXPRESSION_CELLS`). That count is taken over the network's
+whole time axis, whatever window the request names: `value_queries` narrows the values to
+the window only where the answer has no time axis (`is_windowed = not shape.has_time and
+...`), and the count is given `len(record.timesteps)`. On the published shape one such grid
+is 26,803 generators over 8,760 snapshots, or 234.8 million cells, so each of these reads
+answers `QueryTooLargeError` every night and carries no timing:
 
 - the hourly availability charts over a day, a week and the whole year;
 - the catalogue cases `availability-by-carrier`, `availability-by-time-and-carrier`,
-  `availability-in-buckets` and `available-cost-in-a-window`.
+  `availability-in-buckets` and `available-cost-in-a-window`;
+- `built-in-curtailment`, which is a scalar: `curtailment` expands to
+  `p_max_pu * p_nom_opt - p`, so it reads two of those grids, or 469.6 million cells.
+
+Running `find_unsupported_part` over every case's formula gives the seven the compiled
+aggregate cannot answer. Five of them are the catalogue cases above. The other two,
+`solved-objective` and `total-timestep-weight`, are run-level reads over no components, so
+they count almost nothing and are answered.
 
 The nightly stays green, because a read the reference also refused is reported as not
-answered. It is reported, and a read that starts or stops refusing still fails, so the
-nightly does not hide a change here. What it cannot do is measure the cost of a chart a user
+answered. It is reported, and a read that starts refusing fails, so the nightly does not
+hide a change here. What it cannot do is measure the cost of a chart a user
 draws over part of the year, which is what #3136 asks for.
 
 Raising the limit would not give a usable measurement: the values the engine evaluates are
@@ -469,6 +476,57 @@ grouped by time must narrow its values to the requested window before it evaluat
 also settles what `limit` means for such a read, so it is the owner's call. It is about 40
 to 80 lines in `value_queries.py` and `grouped_values.py` with its own tests, and it is its
 own ticket.
+
+**The measures backfill does not fit the published shape in the runner's memory, and the
+owner must choose the fixture's time axis.** The builder calls
+`dependencies.run_measures_backfill`, as the design requires, and PyPSA's
+`build_measure_values` holds every measure's frame and then calls `pd.concat` over all of
+them. A build of 40 generators, 8 loads and 48 snapshots shows what the backfill writes: six
+measures hold a row for each generator and snapshot (`opex`, `revenue`, `shut_down_opex`,
+`start_up_opex`, `supply`, `withdrawal`), three hold a row for each load and snapshot, three
+hold one row for each generator, and each per-snapshot measure adds one total row for each
+component.
+
+At the published shape that is 1.49 billion rows. Three of the frame's columns alone are 24
+GB at that count: the value as a float64, the timestep index as an int32, and the component
+name as an int32 category code over 26,803 names. `pd.concat` copies them, so the peak is
+at least 48 GB, against the 36 GiB of the self-hosted Mac. Four measured builds support
+that: 245,640 rows peaked at 383 MiB, 975,120 at 526 MiB, 3,885,600 at 707 MiB and
+7,771,200 at 776 MiB, a marginal cost settling at about 19 bytes for each row. The
+projection to 1.49 billion rows is 190 times beyond the largest shape measured, so it is a
+projection and not a measurement; the 24 GB floor is arithmetic over the row count and the
+column types, and does not depend on it.
+
+The build therefore fails before the first timing, and the nightly reports that failure. The
+component counts are not the cost: 26,803 generators over one month of hourly snapshots is
+126 million rows, which fits. The time axis is, and the owner pinned 8,760 hourly snapshots.
+The ways out, for the owner to choose between:
+
+- give the fixture a shorter time axis and keep every component. The reads that a whole year
+  would make expensive are refused by the cell limit in any case, so no read the benchmark
+  can time loses anything;
+- ask the backfill for fewer measures. One per-snapshot measure instead of six is 260
+  million rows, and twelve of the thirteen measure cases then read no rows;
+- make the production backfill write each measure's frame as it builds it, instead of
+  concatenating all of them. That is the only option that leaves both the shape and the
+  cases whole. It is a change in `tz_ps_solver_pypsa` and the measures write path, about 80
+  to 150 lines with its own memory test, and it is its own ticket.
+
+**A reading the reference refused and this run answered is reported as newly answered, and
+fails nothing.** An earlier draft of this section said such a reading fails the nightly.
+There is no earlier time for it to be slower than, so failing it would fail the night a read
+became possible. The verdict tells it apart from a reading no reference ever timed, which
+reads as no reference.
+
+**The report gives every comparison, not only the ones outside the threshold.** A reader
+watching for creep needs the ratio of a case that is still inside the warning threshold, and
+the counts line alone hid it.
+
+**The comparable-runner key holds the runner's physical memory beside its architecture.**
+`platform.machine()` answers `arm64` on every Apple Silicon Mac, so the class and the
+architecture together did not say which machine ran the read: two Macs of different
+generations and the same core count compared, and the step between them would read as a
+regression.
 
 **The two whole-year chart reads #3136 names by hand are catalogue cases, so the benchmark
 does not name them twice.** `mean(Generator.p_max_pu)` is `scalar-mean-availability` and the

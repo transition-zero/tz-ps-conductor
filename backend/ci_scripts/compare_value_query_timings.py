@@ -127,6 +127,9 @@ class Comparison:
     is_refused: bool = False
     """Whether this run made this reading of the case and the read was refused. A reading
     this run did not make at all is not a refusal."""
+    was_refused: bool = False
+    """Whether every reference that made this reading was refused, so this reading became
+    possible between then and now."""
 
     @property
     def ratio(self) -> float | None:
@@ -148,20 +151,25 @@ class Comparison:
             return "fail" if self.reference_seconds is not None else "not answered"
         ratio = self.ratio
         if ratio is None:
-            return "no reference"
+            # A reading the reference refused and this run answered became possible, which
+            # is a change in what a user can ask for and not a missing reference. It cannot
+            # fail: there is no earlier time to be slower than.
+            return "newly answered" if self.was_refused else "no reference"
         if ratio >= FAIL_RATIO:
             return "fail"
         return "warn" if ratio >= WARN_RATIO else "ok"
 
 
 def build_runner_name(run: dict[str, Any]) -> str:
-    """What a timing is only comparable within: the runner's class and machine, and the
-    DuckDB memory limit and thread count the read ran under.
+    """What a timing is only comparable within: the runner's class, its CPU architecture
+    and its physical memory, and the DuckDB memory limit and thread count the read ran
+    under.
 
     Never the runner's name, so one runner replaced by another of the same class still
-    compares. The two DuckDB settings belong here because each changes how the same read
-    runs: a limit raised in the config, or a machine of another core count, would otherwise
-    compare two different reads and fail the nightly for it.
+    compares. The architecture alone does not say which machine ran the read, because every
+    Apple Silicon Mac answers ``arm64``, so the physical memory stands in for the machine:
+    two Macs of different generations and the same core count would otherwise compare, and
+    a step change between them would read as a regression.
     """
     runner = run.get("runner", {})
     settings = run.get("settings", {})
@@ -169,6 +177,7 @@ def build_runner_name(run: dict[str, Any]) -> str:
         (
             str(runner.get("class", "unknown")),
             str(runner.get("machine", "unknown")),
+            f"ram={runner.get('memory_bytes', 'unknown')}",
             f"memory={settings.get('duckdb_memory_limit_bytes', 'unknown')}",
             f"threads={settings.get('duckdb_threads', 'unknown')}",
         )
@@ -256,15 +265,29 @@ def _compare_everything(
             is_refused = reading in refused
             measured = entry.seconds.get(case_id, {}).get(reading)
             references = (
-                ("last week", _read_median(newest, case_id, reading)),
-                ("last month", _read_median(oldest, case_id, reading)),
-                ("last release", _read_release_seconds(release, entry.runner, case_id, reading)),
+                (
+                    "last week",
+                    _read_median(newest, case_id, reading),
+                    _holds_refusal(newest, case_id, reading),
+                ),
+                (
+                    "last month",
+                    _read_median(oldest, case_id, reading),
+                    _holds_refusal(oldest, case_id, reading),
+                ),
+                (
+                    "last release",
+                    _read_release_seconds(release, entry.runner, case_id, reading),
+                    _holds_release_refusal(release, entry.runner, case_id, reading),
+                ),
             )
             is_retired = measured is None and not is_refused
-            if is_retired and all(seconds is None for _, seconds in references):
+            if is_retired and all(seconds is None for _, seconds, _ in references):
                 continue
-            for reference, seconds in references:
-                yield Comparison(case_id, reading, reference, seconds, measured, is_refused)
+            for reference, seconds, refused_before in references:
+                yield Comparison(
+                    case_id, reading, reference, seconds, measured, is_refused, refused_before
+                )
 
 
 def _list_compared_case_ids(
@@ -296,6 +319,25 @@ def _read_release_seconds(
     if release is None or release.runner != runner:
         return None
     return release.seconds.get(case_id, {}).get(reading)
+
+
+def _holds_refusal(entries: Sequence[Entry], case_id: str, reading: str) -> bool:
+    """Whether every comparable entry that made this reading was refused. It tells a
+    reading that became possible from one no reference ever timed, which look alike once
+    the reference carries no seconds."""
+    made = [
+        entry
+        for entry in entries
+        if reading in entry.refused.get(case_id, ())
+        or (case_id in entry.seconds and reading in entry.seconds[case_id])
+    ]
+    return bool(made) and all(reading in entry.refused.get(case_id, ()) for entry in made)
+
+
+def _holds_release_refusal(release: Entry | None, runner: str, case_id: str, reading: str) -> bool:
+    if release is None or release.runner != runner:
+        return False
+    return _holds_refusal([release], case_id, reading)
 
 
 def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[Entry]) -> None:
@@ -333,9 +375,9 @@ def _build_report(entry: Entry, comparisons: Sequence[Comparison]) -> str:
         "| case | read | reference | reference time | measured | ratio | verdict |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
-    lines.extend(_build_row(held) for held in comparisons if held.verdict != "ok")
-    if comparisons and all(held.verdict == "ok" for held in comparisons):
-        lines.append("| | | | | | | every comparison within the threshold |")
+    # Every comparison, not the ones that need attention: a reader watching for creep needs
+    # the ratio of a case that is still inside the warning threshold.
+    lines.extend(_build_row(held) for held in comparisons)
     if not comparisons:
         lines.append("| | | | | | | no comparison was made |")
     return "\n".join(lines)
@@ -344,7 +386,15 @@ def _build_report(entry: Entry, comparisons: Sequence[Comparison]) -> str:
 def _build_counts(comparisons: Sequence[Comparison]) -> str:
     counts = {
         verdict: sum(1 for held in comparisons if held.verdict == verdict)
-        for verdict in ("fail", "warn", "no reference", "not answered", "not compared", "ok")
+        for verdict in (
+            "fail",
+            "warn",
+            "no reference",
+            "newly answered",
+            "not answered",
+            "not compared",
+            "ok",
+        )
     }
     return ", ".join(f"{verdict}: {count}" for verdict, count in counts.items())
 
