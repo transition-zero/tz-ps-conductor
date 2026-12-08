@@ -195,17 +195,20 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     AUTHORING_STEP_KEY,
+    QUERY_ANSWERS_KEY,
     RUN_VALUES_KEY,
     SERIES_KEY,
     VERSION_KEY,
     SplitRecord,
     StoredNetwork,
+    build_query_answers_entry,
     build_record,
     build_split_record,
     build_unsplit_record,
     find_run_values_name,
     parse_authoring_step,
     read_network_document,
+    read_query_answers,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -1493,6 +1496,33 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.info(
             "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project
         )
+
+    def write_query_answers(
+        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            # Written out: a record from before version tokens reads its id off the mtime
+            # this write moves.
+            version = _read_version_id_in(payload, path)
+            # Entries of an earlier id of this version are dropped here: the held ones are
+            # kept only when they are stamped with the current id.
+            held = read_query_answers(payload, version)
+            updated = {
+                **payload,
+                VERSION_KEY: str(version),
+                QUERY_ANSWERS_KEY: build_query_answers_entry(version, {**held, **answers}),
+            }
+            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            return read_query_answers(payload, _read_version_id_in(payload, path)).get(digest)
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
