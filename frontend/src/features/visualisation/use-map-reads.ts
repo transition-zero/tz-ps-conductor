@@ -287,6 +287,9 @@ export function useMapReads({
 	const settled = (layer: Layer): LayerStatus => {
 		const held = heldFor(layer);
 		if (holding && held) return held;
+		// A fresh answer may sit on a new step grid; it waits for the held layer's.
+		if (holding && loaded[layer].status === "ready")
+			return { status: "loading" };
 		if (!holding)
 			last.current[layer] = { key: readsKey(layer), status: loaded[layer] };
 		return loaded[layer];

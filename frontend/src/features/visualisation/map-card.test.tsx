@@ -135,7 +135,9 @@ function answer(body: ValueQuery): GroupedValues {
 	const starts =
 		body.time?.bucket_starts ??
 		Array.from({ length: limit }, (_, at) => offset + at);
-	const base = (at: number) => (type === "Link" ? -0.5 : 0.2 + at / 10);
+	const signed = !(body.expression ?? "").startsWith("sum(abs(");
+	const base = (at: number) =>
+		type === "Link" ? (signed ? -0.5 : 0.5) : 0.2 + at / 10;
 	return {
 		version_id: "v8",
 		results_run_id: "run-1",
@@ -350,9 +352,33 @@ test("a still answer colours over its range, which the legend gives", async () =
 	// Act
 	show(map({ branches: { view: "energy-moved" } }));
 
-	// Assert: lines answer 0.2 and 0.3, the link -0.5
-	expect(await screen.findByText("-0.5 MWh")).toBeVisible();
-	expect(screen.getByText("0.3 MWh")).toBeVisible();
+	// Assert: lines answer 0.2 and 0.3, the link 0.5
+	expect(await screen.findByText("0.2 MWh")).toBeVisible();
+	expect(screen.getByText("0.5 MWh")).toBeVisible();
+});
+
+test("no capacity added reads in the layer's own unit", async () => {
+	// Arrange
+	server.use(
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const held = answer((await request.clone().json()) as ValueQuery);
+			return {
+				...held,
+				series: held.series.map((series) => ({
+					...series,
+					values: series.values.map(() => 0),
+				})),
+			};
+		}),
+	);
+
+	// Act
+	show(map({ branches: { view: "capacity-added" } }));
+
+	// Assert
+	expect(
+		await screen.findByText("All 0 MVA / MW: the solve added no capacity"),
+	).toBeVisible();
 });
 
 test("the busiest branch named under the card zooms the map to it", async () => {
@@ -673,6 +699,18 @@ test("a framework with no buses has no map", async () => {
 	).toBeVisible();
 });
 
+test("a network with no buses says so", async () => {
+	// Arrange
+	network = { ...network, component_counts: { lines: 2 } };
+
+	// Act
+	show(map({ branches: { view: "power-flow" } }));
+
+	// Assert
+	expect(await screen.findByText("This network has no buses")).toBeVisible();
+	expect(bodies).toEqual([]);
+});
+
 test("Add card shows Map turned off, with why, where the framework has no buses", async () => {
 	// Arrange
 	renderWithQuery(
@@ -940,7 +978,7 @@ test("a branch the solve gave no capacity says so when hovered", async () => {
 	const tooltip = await screen.findByRole("tooltip");
 	expect(tooltip).toHaveTextContent("Line 2");
 	expect(tooltip).toHaveTextContent("No capacity");
-	expect(tooltip).toHaveTextContent("Limit0 MW");
+	expect(tooltip).toHaveTextContent("Limit0 MVA");
 	expect(tooltip).toHaveTextContent(
 		"The solve gave it no capacity, so it carries nothing and has no loading.",
 	);

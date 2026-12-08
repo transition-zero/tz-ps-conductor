@@ -479,15 +479,17 @@ msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 msgid "{0} more at 0"
 msgstr "{0} more at 0"
 
+#. placeholder {0}: number(amount, 0)
 #. placeholder {0}: number(branch.capacity)
 #. placeholder {0}: number(mva)
 #: src/features/map/map-tooltip.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "{0} MVA"
 msgstr "{0} MVA"
 
-#. placeholder {0}: i18n.number(0)
 #. placeholder {0}: i18n.number(Math.round(mw))
 #. placeholder {0}: number(Math.abs(flow), 0)
+#. placeholder {0}: number(amount, 0)
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 #: src/features/visualisation/map-card.tsx
@@ -2638,10 +2640,10 @@ msgstr "All"
 msgid "All {0}"
 msgstr "All {0}"
 
-#. placeholder {0}: i18n.number(0)
+#. placeholder {0}: formatted(data, key, 0)
 #: src/features/visualisation/map-card.tsx
-msgid "All {0} MVA: the solve added no capacity"
-msgstr "All {0} MVA: the solve added no capacity"
+msgid "All {0}: the solve added no capacity"
+msgstr "All {0}: the solve added no capacity"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "All {total} {noun}, by {by}"
@@ -3836,6 +3838,10 @@ msgstr "Could not check on the import. It may still be running."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not check the latest version. Your draft is kept."
 msgstr "Could not check the latest version. Your draft is kept."
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Could not check whether this network has buses"
+msgstr "Could not check whether this network has buses"
 
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
@@ -6461,6 +6467,12 @@ msgstr "may have changed in {on}"
 #: src/features/visualisation/map-settings.tsx
 msgid "Mean"
 msgstr "Mean"
+
+#. placeholder {0}: meanName(data.value, label)
+#. placeholder {0}: meanName(data.value, value)
+#: src/features/visualisation/map-card.tsx
+msgid "Mean {0}"
+msgstr "Mean {0}"
 
 #: src/features/visualisation/map-views.ts
 msgid "mean at each bus"
@@ -10289,6 +10301,7 @@ msgid "This gives one number, not one per {one}, so there is nothing to split in
 msgstr "This gives one number, not one per {one}, so there is nothing to split into rows. Write the value for each {one}; the table adds each column up."
 
 #: src/features/map/map-page.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
 

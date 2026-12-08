@@ -295,7 +295,11 @@ export function drawZoom(
 			leg.from.names.includes(bus0 ?? "") && leg.to.names.includes(bus1 ?? "");
 		for (const leg of branch.legs) {
 			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
-				if (branch.type === "link" && primary(leg))
+				if (
+					branch.type === "link" &&
+					!primaryLegs.has(branch.name) &&
+					primary(leg)
+				)
 					primaryLegs.set(branch.name, real.length);
 				real.push(leg);
 				continue;
@@ -330,7 +334,8 @@ export function drawZoom(
 				!off &&
 				branch.type !== "transformer" &&
 				primary(leg) &&
-				!line.members.some((member) => member.key === id)
+				// A branch's legs are walked in one pass, so a repeat is always the last member.
+				line.members.at(-1)?.key !== id
 			)
 				line.members.push({ key: id, forward: ends[0] === a });
 			line.branches.add(id);

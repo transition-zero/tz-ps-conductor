@@ -103,11 +103,8 @@ const unitKey = ({ values }: { values: Map<string, unknown> }) => {
 const BUS_COLOURS = 64;
 
 // A view's name reads in lower case after "Mean"; a name its author gave keeps its case.
-const meanOf = (
-	t: ReturnType<typeof useLingui>["t"],
-	value: MapValue<BranchView | BusView>,
-	name: string,
-) => t`Mean ${"view" in value ? name.toLocaleLowerCase() : name}`;
+const meanName = (value: MapValue<BranchView | BusView>, name: string) =>
+	"view" in value ? name.toLocaleLowerCase() : name;
 const HOUR = 3_600_000;
 const COMPACT_COLS = 8;
 
@@ -551,7 +548,7 @@ export function MapCard({
 		/>
 	);
 
-	if (!mapped)
+	if (!mapped || (counts.buses ?? 0) === 0)
 		return (
 			<MapCardFrame
 				ref={cardRef}
@@ -561,16 +558,21 @@ export function MapCard({
 				menu={menu}
 				onEdit={onEdit}
 			>
-				<ChartCardState>{t`Maps are for PyPSA networks only`}</ChartCardState>
+				<ChartCardState>
+					{mapped
+						? t`This network has no buses`
+						: t`Maps are for PyPSA networks only`}
+				</ChartCardState>
 			</MapCardFrame>
 		);
 
 	const faded = overlay !== null && statuses.length > 0;
 	const branchCount =
 		(counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0);
+	const countsText = t`${plural(counts.buses ?? 0, { one: "# bus", other: "# buses" })} · ${plural(branchCount, { one: "# branch", other: "# branches" })}`;
 	const countsLine = (
 		<p className="absolute inset-0 flex items-center justify-center p-4 text-center text-foreground-secondary text-sm tabular-nums">
-			{t`${plural(counts.buses ?? 0, { one: "# bus", other: "# buses" })} · ${plural(branchCount, { one: "# branch", other: "# branches" })}`}
+			{countsText}
 		</p>
 	);
 	const mapArea = (
@@ -601,7 +603,7 @@ export function MapCard({
 							? t`This network's coordinates are not longitude and latitude`
 							: t`This network's buses have no coordinates`}
 					</p>
-					{countsLine}
+					<p className="text-foreground-secondary tabular-nums">{countsText}</p>
 				</div>
 			)}
 			{overlay && (
@@ -810,7 +812,8 @@ function MapCardLegend({
 		key: string,
 	) => {
 		const { scale } = data;
-		const shown = data.plays && bucketed ? meanOf(t, data.value, value) : value;
+		const shown =
+			data.plays && bucketed ? t`Mean ${meanName(data.value, value)}` : value;
 		const named =
 			layer === "branches"
 				? t`Lines and links · ${shown}`
@@ -859,7 +862,7 @@ function MapCardLegend({
 					(same ? (
 						<span className="text-muted-foreground">
 							{capacity && scale.low === 0
-								? t`All ${i18n.number(0)} MVA: the solve added no capacity`
+								? t`All ${formatted(data, key, 0)}: the solve added no capacity`
 								: t`All ${formatted(data, key, scale.low)}`}
 						</span>
 					) : (
@@ -1055,7 +1058,7 @@ function MapCardTooltip({
 	let heading = name;
 	let note: string | undefined;
 	const mean = (label: string, data: LayerData) =>
-		data.plays && bucketed ? meanOf(t, data.value, label) : label;
+		data.plays && bucketed ? t`Mean ${meanName(data.value, label)}` : label;
 	const flowView =
 		branches &&
 		"view" in branches.value &&
@@ -1084,10 +1087,14 @@ function MapCardTooltip({
 				type === "link" && flow != null && flow < 0
 					? at(branches.backward.get(key), step)
 					: at(branches.limits.get(key), step);
+			const limitText = (amount: number) =>
+				type === "line"
+					? t`${number(amount, 0)} MVA`
+					: t`${number(amount, 0)} MW`;
 			if (rating === 0) {
 				rows.push(
 					[valueLabel(branches), t`No capacity`],
-					[t`Limit`, t`${i18n.number(0)} MW`],
+					[t`Limit`, limitText(0)],
 				);
 				note = t`The solve gave it no capacity, so it carries nothing and has no loading.`;
 			} else if (value != null) {
@@ -1102,8 +1109,7 @@ function MapCardTooltip({
 				]);
 				const [from = "", to = ""] = flow >= 0 ? ends : [ends[1], ends[0]];
 				if (flow !== 0) rows.push([t`Direction`, `${from} → ${to}`]);
-				if (limit != null)
-					rows.push([t`Limit`, t`${number(Math.abs(limit), 0)} MW`]);
+				if (limit != null) rows.push([t`Limit`, limitText(Math.abs(limit))]);
 				const length = network?.branchOf.get(key)?.length;
 				if (length != null) rows.push([t`Length`, t`${number(length, 0)} km`]);
 			}

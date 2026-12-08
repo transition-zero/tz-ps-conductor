@@ -703,7 +703,11 @@ function VisualisationTabCharts({
 	// Gated as the Map tab is: Map waits for the framework's types, and is refused where
 	// they declare no buses.
 	const refusedKinds = !summaries.data
-		? { map: t`Checking whether this network has buses…` }
+		? {
+				map: summaries.isError
+					? t`Could not check whether this network has buses`
+					: t`Checking whether this network has buses…`,
+			}
 		: summaries.data.items.some(({ url_token }) => url_token === "buses")
 			? undefined
 			: { map: t`Maps are for PyPSA networks only` };

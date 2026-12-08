@@ -434,7 +434,7 @@ export const MapLayers = memo(function MapLayers({
 							"line-opacity": ["*", 0.3, FADE],
 							"line-width": ["+", RESULT_WIDTH, 2],
 							"line-offset": ["get", "offsetInPixels"],
-							"line-dasharray": dashes(LINK_DASH_PX, RESULT_WIDTH),
+							"line-dasharray": dashes(LINK_DASH_PX, ["+", RESULT_WIDTH, 2]),
 						}}
 					/>
 					<Layer

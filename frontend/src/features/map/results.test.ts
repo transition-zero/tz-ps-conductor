@@ -206,3 +206,21 @@ test("a multi-port link takes results on its bus0–bus1 leg alone, keeping its 
 	).toHaveLength(1);
 	expect(shown.arrows.features).toHaveLength(1);
 });
+
+test("a multi-port link whose bus1 and bus2 share a place takes results on its bus1 leg", () => {
+	// Arrange
+	const map = networkMap({
+		buses: [
+			{ name: "a", x: 1, y: 50 },
+			{ name: "b", x: 3, y: 50 },
+			{ name: "c", x: 3, y: 50 },
+		],
+		links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c", p_nom: 50 }],
+	});
+
+	// Act
+	const drawn = drawZoom(drawNetwork(map, FORMAT), MAX_ZOOM, null);
+
+	// Assert
+	expect(drawn.primaryLegs.get("fan")).toBe(0);
+});

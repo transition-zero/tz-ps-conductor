@@ -93,18 +93,10 @@ export function MapCardCanvas({
 	useEffect(() => {
 		locate.current = (key) => {
 			const [kind, name] = [key.slice(0, 4), key.slice(5)];
-			const points = (
-				kind === "link"
-					? drawn.links.features
-					: drawn.branches.features.filter(
-							({ properties }) => properties.type === "line",
-						)
-			)
-				.filter(({ properties }) => properties.name === name)
-				.flatMap(({ geometry }) =>
-					geometry.type === "LineString"
-						? geometry.coordinates
-						: geometry.coordinates.flat(),
+			const points = network.branches
+				.filter((branch) => branch.type === kind && branch.name === name)
+				.flatMap(({ legs }) =>
+					legs.flatMap(({ from, to }) => [from.at, to.at]),
 				);
 			if (points.length === 0) return;
 			const lons = points.map(([lon]) => lon ?? 0);
@@ -126,7 +118,7 @@ export function MapCardCanvas({
 		return () => {
 			locate.current = null;
 		};
-	}, [drawn, locate]);
+	}, [network, locate]);
 	const merging = drawn.merged.features.length > 0;
 	useEffect(() => onMerging(merging), [merging, onMerging]);
 	const [opened] = useState(() => view.current);
