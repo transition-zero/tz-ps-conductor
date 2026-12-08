@@ -574,10 +574,59 @@ a warning is not, so the benchmark is now a leg of `nightly-release.yml`:
   `backend-reads-the-last-release-data.yml` already has, and `backend/tests/test_shards.py`
   pins both.
 
+**The verdict reaches the nightly as an artifact, not as a workflow output.** A reusable
+workflow publishes an output from a job that succeeded, and an empty string from a job that
+failed. The benchmark job fails on a regression, which is the one verdict the caller must
+act on, so an output would reach the gate empty on exactly that night and the release would
+go out. The job writes `yes` or `no` to the `formula-query-verdict` artifact instead, and
+the gate downloads it from the run. An absent artifact is a benchmark that could not run,
+and stops nothing. `backend/tests/test_shards.py` pins that the gate reads the name the
+benchmark writes, because the name crosses two workflow files.
+
+**The comparison script's exit code is not its verdict.** The code is 1 for a tenfold
+regression and also for a run that answered no case or made no comparison. Only the first
+stops a release, so `--write-verdict` holds `yes` for that one and the exit code fails the
+leg for all three.
+
+**Measuring the release tag is a workflow of its own, which nothing waits on.** It was one
+job of two in the benchmark workflow. `build` waits on the benchmark through the gate, and
+a `needs` on a called workflow waits on every job in it, so the night's release waited up
+to five hours on a leg that measures a tag and says nothing about tonight's code. It is now
+`formula-query-release-reference.yml`, which the nightly calls after the benchmark so the
+benchmark reaches the one self-hosted Mac first.
+
 **The Slack alert waits on the benchmark leg, not on the release comparison.** It fires on
 any need whose result is a failure, and the release leg is best effort, so listing that leg
 would post to Slack on every night it cannot measure its tag. The benchmark job runs the
 same scripts, so a real fault in them still alerts.
+
+**The release row of the report names the tag it compared against.** The artifact holds
+the last tag that was measured, which is an earlier release than today's until the night
+after a tag is cut. A row headed only "last release" reads as today's.
+
+**The week window and the month window do not overlap.** The month was the oldest 7 of the
+30 entries and the week the newest 7, so a history of fewer than 14 entries gave both the
+same median and the report showed a month-old reference that was this week's. The month now
+reads the entries the week leaves, and says it has no reference where there are none.
+
+**The snapshot weights of the small inputs fixture are `(2, 1, 3, 5)`, not `(1, 2, 3, 2)`.**
+With the first set, four cases answered the same number whether the weights were applied or
+not, `scalar-mean-availability` among them, which is the case that stands for the #3132
+fault. Flattening every weighting in the engine left those four passing. The new weights
+separate them: the same change now fails each one.
+
+**The correctness suite checks the answer's axes, not only its numbers.** It read the group
+labels without reading which key they belong to, and read the first series of an answer that
+carried more than one, so an answer with the right numbers on a wrong axis passed. It now
+checks that the answer's group keys are the ones the case asked for, that a case with no
+time axis is answered with no time starts, and that a single-group answer carries one
+series.
+
+**Each case is answered twice, with the compiled plan refused rather than with the cell
+limit forced to 1.** The design said the second pass forces `MAX_EXPRESSION_CELLS` to 1. A
+refused plan is the stronger check: the cell limit makes the engine answer a read the
+compiled aggregate would have answered, while refusing the plan makes it answer every case,
+and a third test counts the cases the compiled aggregate does answer.
 
 **DuckDB's own memory and spill metrics are not read.** The query runs on a connection the
 warehouse opens and closes inside the call, so the benchmark holds no connection to ask,

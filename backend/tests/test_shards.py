@@ -13,6 +13,7 @@ _WORKFLOWS = REPOSITORY / ".github" / "workflows"
 _BACKEND_TESTS = _WORKFLOWS / "backend-tests.yml"
 _CALLS_BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
 _CALLS_READS_THE_LAST_RELEASE_DATA = "./.github/workflows/backend-reads-the-last-release-data.yml"
+_CALLS_THE_RELEASE_REFERENCE = "./.github/workflows/formula-query-release-reference.yml"
 _PYTEST_ARGS = re.compile(r"uv run pytest(?P<args>.*?) -n logical")
 
 
@@ -159,6 +160,69 @@ def test_only_a_tenfold_formula_query_regression_stops_the_nightly_release() -> 
     assert "formula-query-regression" in jobs["build"]["needs"]
     assert "formula-query-benchmark" in jobs["tracking-issue"]["needs"]
     assert "formula-query-benchmark" in jobs["alert"]["needs"]
+
+
+def test_the_nightly_tracking_issue_reports_every_leg_it_waits_on() -> None:
+    """A leg in `needs` that reaches no `--leg` lets the issue comment that every platform
+    passed, and close itself, on a night that leg failed."""
+    # Arrange
+    job = _load_jobs("nightly-release.yml")["tracking-issue"]
+    (step,) = [held for held in job["steps"] if "nightly_tests_issue.py" in held.get("run", "")]
+
+    # Act
+    read = yaml.safe_dump(step)
+
+    # Assert
+    for need in job["needs"]:
+        if need == "plan":
+            continue
+        assert f"needs.{need}." in read, need
+    for name, value in step["env"].items():
+        if "needs." in str(value):
+            # The boundary matters: `$LEG` is a prefix of `$LEG_NAME`, so a plain `in`
+            # reads the name of a leg as the result of that leg.
+            assert re.search(rf"\${name}\b", step["run"]), name
+
+
+def test_the_nightly_release_does_not_wait_on_measuring_the_release_tag() -> None:
+    """Measuring a tag takes the one self-hosted Mac for up to five hours and says nothing
+    about tonight's code, so no job may wait on it."""
+    # Act
+    jobs = _load_jobs("nightly-release.yml")
+
+    # Assert
+    assert _find_the_callers(_CALLS_THE_RELEASE_REFERENCE) == [
+        ("nightly-release.yml", "formula-query-release-reference")
+    ]
+    waiting = [
+        name
+        for name, job in jobs.items()
+        if "formula-query-release-reference" in job.get("needs", [])
+    ]
+    assert waiting == []
+
+
+def test_the_release_gate_reads_the_verdict_the_benchmark_writes() -> None:
+    """The verdict crosses two workflow files under one name, and a gate that reads a name
+    nothing writes passes every night."""
+    # Arrange
+    benchmark = _load_workflow("formula-query-benchmark.yml")
+    written = [
+        step["with"]["name"]
+        for step in benchmark["jobs"]["benchmark"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/upload-artifact")
+    ]
+
+    # Act
+    (read,) = [
+        step["with"]["name"]
+        for step in _load_jobs("nightly-release.yml")["formula-query-regression"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/download-artifact")
+    ]
+
+    # Assert
+    assert read == benchmark["env"]["VERDICT_ARTIFACT"]
+    assert "${{ env.VERDICT_ARTIFACT }}" in written
 
 
 def test_the_formula_query_benchmark_has_no_schedule_of_its_own() -> None:

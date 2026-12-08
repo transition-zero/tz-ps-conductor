@@ -14,8 +14,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from tz_ps_expressions import Comparator, LogicalOperator, Operator, list_functions
-from tz_ps_models import Aggregate, Framework, OverTime, TimeWindow, ValueQuery
-from tz_ps_models.expressions import FilterOperator
+from tz_ps_models import (
+    Aggregate,
+    FilterOperator,
+    Framework,
+    OverTime,
+    TimeWindow,
+    ValueQuery,
+)
 
 NEGATION = "negation"
 """The leading minus, which ``Operator`` does not name: the parser builds a ``Negation``."""
@@ -62,8 +68,8 @@ class Request:
     """The value query a case sends, less the formula."""
 
     group_by: tuple[str, ...] = ()
-    aggregate: str = "sum"
-    over_time: str | None = None
+    aggregate: Aggregate = Aggregate.SUM
+    over_time: OverTime | None = None
     offset: int = 0
     limit: int | None = None
     bucket_starts: tuple[int, ...] | None = None
@@ -86,13 +92,12 @@ class Request:
         return body
 
     def build_query(self, expression: str) -> ValueQuery:
-        """The same request as a ``ValueQuery``, for a caller that reads it in process
-        rather than over HTTP."""
+        """For a caller that reads the query in process rather than over HTTP."""
         return ValueQuery(
             expression=expression,
             group_by=self.group_by,
-            aggregate=Aggregate(self.aggregate),
-            over_time=None if self.over_time is None else OverTime(self.over_time),
+            aggregate=self.aggregate,
+            over_time=self.over_time,
             time=TimeWindow(offset=self.offset, limit=self.limit, bucket_starts=self.bucket_starts),
         )
 

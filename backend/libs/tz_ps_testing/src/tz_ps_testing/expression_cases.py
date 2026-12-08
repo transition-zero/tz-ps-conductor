@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from tz_ps_models import Aggregate, OverTime
 from tz_ps_testing.expression_catalogue import (
     ANY,
     LOGICAL_NOT,
@@ -33,9 +34,12 @@ from tz_ps_testing.expression_catalogue import (
 
 SMALL_INPUTS_TIMESTEPS = ("s0", "s1", "s2", "s3")
 
-SMALL_INPUTS_WEIGHTS = (1.0, 2.0, 3.0, 2.0)
+SMALL_INPUTS_WEIGHTS = (2.0, 1.0, 3.0, 5.0)
 """Unequal on purpose: a mean that divides by the snapshot count answers a number that
-looks like an availability, which is the fault #3131 and #3132 describe."""
+looks like an availability, which is the fault #3131 and #3132 describe. These four
+numbers are also chosen so that the weighted answer differs from the unweighted one for
+every case that reads a weight: with (1, 2, 3, 2) the mean of the availabilities and the
+share of hours each answered the same number either way."""
 
 AVAILABILITY_DEFAULT = 1.0
 """The registry's static default for ``Generator.p_max_pu``. A component storing no series
@@ -91,11 +95,22 @@ def read_emissions(name: str) -> float:
     return SMALL_INPUTS_EMISSIONS[_BY_NAME[name].carrier]
 
 
-def list_by_cost(*, at_least: float | None = None, below: float | None = None) -> tuple[str, ...]:
+def list_generator_names_by_cost(
+    *,
+    at_least: float | None = None,
+    above: float | None = None,
+    at_most: float | None = None,
+    below: float | None = None,
+) -> tuple[str, ...]:
+    """A bound for each comparator a filter case uses, so no case states an exclusive
+    bound by nudging the limit past the nearest declared cost."""
     return tuple(
         held.name
         for held in SMALL_INPUTS_GENERATORS
-        if (at_least is None or held.cost >= at_least) and (below is None or held.cost < below)
+        if (at_least is None or held.cost >= at_least)
+        and (above is None or held.cost > above)
+        and (at_most is None or held.cost <= at_most)
+        and (below is None or held.cost < below)
     )
 
 
@@ -216,7 +231,8 @@ class DeclaredSolvedGenerator:
     carrier: str
     bus: str
     capacity: float
-    """``p_nom``, which the solve leaves as the component set it."""
+    """``p_nom``. A read of it on a solved network answers ``optimal_capacity`` below,
+    because the engine reads a variable's solved value from ``<variable>_opt``."""
     optimal_capacity: float
     """``p_nom_opt``, a result of no time axis."""
     dispatch: tuple[float, ...]
@@ -309,11 +325,13 @@ def _read_objective(name: str, step: int) -> float | None:
     return SMALL_SOLVED_OBJECTIVE
 
 
-_SCALAR_MEAN = Request(aggregate="mean")
+_SCALAR_MEAN = Request(aggregate=Aggregate.MEAN)
 
-_BY_CARRIER = Request(group_by=("carrier",), aggregate="mean", over_time="mean")
+_BY_CARRIER = Request(group_by=("carrier",), aggregate=Aggregate.MEAN, over_time=OverTime.MEAN)
 
-_BY_TIME_AND_CARRIER = Request(group_by=("time", "carrier"), aggregate="mean", over_time="mean")
+_BY_TIME_AND_CARRIER = Request(
+    group_by=("time", "carrier"), aggregate=Aggregate.MEAN, over_time=OverTime.MEAN
+)
 
 CASES: tuple[ExpressionCase, ...] = (
     ExpressionCase(
@@ -471,8 +489,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost < 30].p_max_pu)",
         covers=(build_filter("<"),),
         reference=Reference(
-            _build_availability_of(list_by_cost(below=30.0)),
-            list_by_cost(below=30.0),
+            _build_availability_of(list_generator_names_by_cost(below=30.0)),
+            list_generator_names_by_cost(below=30.0),
             reduction="sum",
         ),
     ),
@@ -481,8 +499,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost <= 20].p_max_pu)",
         covers=(build_filter("<="),),
         reference=Reference(
-            _build_availability_of(list_by_cost(below=20.001)),
-            list_by_cost(below=20.001),
+            _build_availability_of(list_generator_names_by_cost(at_most=20.0)),
+            list_generator_names_by_cost(at_most=20.0),
             reduction="sum",
         ),
     ),
@@ -491,8 +509,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost > 20].p_max_pu)",
         covers=(build_filter(">"),),
         reference=Reference(
-            _build_availability_of(list_by_cost(at_least=20.001)),
-            list_by_cost(at_least=20.001),
+            _build_availability_of(list_generator_names_by_cost(above=20.0)),
+            list_generator_names_by_cost(above=20.0),
             reduction="sum",
         ),
     ),
@@ -501,8 +519,8 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator[capital_cost >= 30].p_max_pu)",
         covers=(build_filter(">="),),
         reference=Reference(
-            _build_availability_of(list_by_cost(at_least=30.0)),
-            list_by_cost(at_least=30.0),
+            _build_availability_of(list_generator_names_by_cost(at_least=30.0)),
+            list_generator_names_by_cost(at_least=30.0),
             reduction="sum",
         ),
     ),
@@ -542,7 +560,7 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="available-cost-in-a-window",
         expression="Generator.marginal_cost * Generator.p_max_pu",
         covers=(),
-        request=Request(aggregate="sum", over_time="sum", offset=1, limit=2),
+        request=Request(aggregate=Aggregate.SUM, over_time=OverTime.SUM, offset=1, limit=2),
         reference=Reference(_calculate_cost_times_availability, EVERY_GENERATOR),
     ),
     ExpressionCase(
@@ -550,7 +568,10 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="Generator.p_max_pu",
         covers=(),
         request=Request(
-            group_by=("time", "carrier"), aggregate="mean", over_time="mean", bucket_starts=(0, 2)
+            group_by=("time", "carrier"),
+            aggregate=Aggregate.MEAN,
+            over_time=OverTime.MEAN,
+            bucket_starts=(0, 2),
         ),
         reference=Reference(read_availability, EVERY_GENERATOR),
     ),

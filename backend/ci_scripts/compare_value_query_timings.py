@@ -3,7 +3,7 @@ rolling history.
 
 Usage: ``uv run python ci_scripts/compare_value_query_timings.py --current timings.json
 [--history history.json] [--release release.json] [--write-history PATH]
-[--write-release PATH] [--report PATH]``
+[--write-release PATH] [--report PATH] [--write-verdict PATH]``
 
 ``--current`` is what ``measure_value_queries.py`` wrote. ``--history`` is the artifact of
 the last nightly, holding up to 30 entries for each runner; ``--release`` is the artifact
@@ -24,6 +24,11 @@ self-hosted one's would fail the nightly for the machine it ran on.
 
 The thresholds: each comparison warns at a ratio of 2 or more and fails at 10 or more. The
 exit code is 1 when any comparison fails, so the nightly fails with it.
+
+**``--write-verdict`` is not the exit code.** It holds ``yes`` only where a comparison
+failed, which is the one outcome that stops the nightly release. The exit code is also 1
+where the run proves nothing at all, which fails the benchmark leg and releases anyway, so
+a caller that stops a release reads the file and never the status.
 
 **A reading a reference timed and this run refused fails.** A comparison that only read
 this run's answered readings would pass a run that answered nothing at all. The refusal is
@@ -195,13 +200,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(report)
     if arguments.report:
         Path(arguments.report).write_text(report)
+    is_stop = any(held.verdict == "fail" for held in comparisons)
+    if arguments.write_verdict:
+        Path(arguments.write_verdict).write_text("yes\n" if is_stop else "no\n")
     if not entry.seconds:
         print("no case of this run was answered, so the run proves nothing")
         return 1
     if not comparisons:
         print("no comparison was made, so the run proves nothing")
         return 1
-    return 1 if any(held.verdict == "fail" for held in comparisons) else 0
+    return 1 if is_stop else 0
 
 
 def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -212,6 +220,7 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--write-history", default=None, help="where to write the new history")
     parser.add_argument("--write-release", default=None, help="where to write a release run")
     parser.add_argument("--report", default=None, help="where to write the Markdown report")
+    parser.add_argument("--write-verdict", default=None, help="where to write yes or no for a stop")
     parser.add_argument("--tag", default="", help="the release tag the run was measured on")
     return parser.parse_args(argv)
 
@@ -258,7 +267,10 @@ def _compare_everything(
 ) -> Iterator[Comparison]:
     comparable = [held for held in history if held.runner == entry.runner]
     newest = comparable[-COMPARISON_ENTRIES:]
-    oldest = comparable[:COMPARISON_ENTRIES]
+    # The two windows must not overlap: a history of fewer than 14 entries would otherwise
+    # give both the same median, and the report would show a month-old reference that is
+    # this week's. With too few entries the month has no reference, which it says.
+    oldest = comparable[:-COMPARISON_ENTRIES][:COMPARISON_ENTRIES]
     for case_id in _list_compared_case_ids(entry, comparable, release):
         refused = entry.refused.get(case_id, ())
         for reading in _READINGS:
@@ -276,7 +288,7 @@ def _compare_everything(
                     _holds_refusal(oldest, case_id, reading),
                 ),
                 (
-                    "last release",
+                    _build_release_label(release),
                     _read_release_seconds(release, entry.runner, case_id, reading),
                     _holds_release_refusal(release, entry.runner, case_id, reading),
                 ),
@@ -302,6 +314,14 @@ def _list_compared_case_ids(
     if release is not None and release.runner == entry.runner:
         case_ids.update(release.seconds)
     return sorted(case_ids)
+
+
+def _build_release_label(release: Entry | None) -> str:
+    """The artifact holds the last tag that was measured, which is an earlier release than
+    today's until the night after a tag is cut, so the row names the tag it compared."""
+    if release is None or not release.tag:
+        return "last release"
+    return f"release {release.tag}"
 
 
 def _read_median(entries: Sequence[Entry], case_id: str, reading: str) -> float | None:

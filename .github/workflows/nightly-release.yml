@@ -199,6 +199,18 @@ jobs:
       actions: read
     uses: ./.github/workflows/formula-query-benchmark.yml
 
+  # The reference the benchmark compares against, measured once for each release tag.
+  # Nothing waits on it: it takes the one self-hosted Mac for up to five hours to measure a
+  # tag that says nothing about tonight's code. It runs after the benchmark, so the
+  # benchmark reaches that runner first.
+  formula-query-release-reference:
+    needs: [plan, mac, formula-query-benchmark]
+    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' && needs.mac.outputs.online == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/formula-query-release-reference.yml
+
   # Only a read at least ten times slower than its reference stops the night. A benchmark
   # that could not run at all answers no verdict, and this passes: the leg is reported by
   # the tracking issue and the Slack alert, as reading the last release's data is, rather
@@ -208,16 +220,29 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
+      # The verdict is an artifact and not an output of the called workflow, because a
+      # called job that fails publishes an empty output and the benchmark job fails on a
+      # regression. An absent artifact is a benchmark that could not run.
+      - name: Read the benchmark's verdict
+        id: verdict
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula-query-verdict
+          path: verdict
+
       - name: Stop the release on a tenfold regression
-        env:
-          REGRESSION: ${{ needs.formula-query-benchmark.outputs.regression }}
         run: |
-          if [ "$REGRESSION" = "yes" ]; then
+          held=$(cat verdict/verdict.txt 2>/dev/null || echo none)
+          if [ "$held" = "yes" ]; then
             echo "::error::a formula query is at least ten times slower than its reference, so nothing is released tonight"
             exit 1
           fi
-          echo "no formula query regressed tenfold (verdict: ${REGRESSION:-none})"
+          echo "no formula query regressed tenfold (verdict: $held)"
 
   # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
   # offline Mac's included, stops the release here.
@@ -388,6 +413,8 @@ jobs:
           DRIFT: ${{ needs.drift.result }}
           READS_THE_LAST_RELEASE_DATA: ${{ needs.reads-the-last-release-data.result }}
           READS_THE_LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
+          FORMULA_QUERY_BENCHMARK: ${{ needs.formula-query-benchmark.result }}
+          FORMULA_QUERY_BENCHMARK_LEG: macOS ARM64, the formula query benchmark
         run: |
           gh label create "$LABEL" --force --color D93F0B \
             --description "A failure of the nightly backend tests"
@@ -397,7 +424,9 @@ jobs:
             --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
             --leg "Drift checks=$DRIFT" --leg "$READS_THE_LAST_RELEASE_DATA_LEG=$READS_THE_LAST_RELEASE_DATA" \
-            --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG"
+            --leg "$FORMULA_QUERY_BENCHMARK_LEG=$FORMULA_QUERY_BENCHMARK" \
+            --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG" \
+            --leg-the-release-does-not-wait-on "$FORMULA_QUERY_BENCHMARK_LEG"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)

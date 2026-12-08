@@ -30,6 +30,14 @@ set -euo pipefail
 
 roots="$1"
 kept=2
+
+# `stat -f` is the BSD spelling. On GNU coreutils `-f` reads the file system instead, so a
+# move to a Linux runner must fail here rather than leave a prune that silently removes
+# nothing and fills the disk.
+if ! stat -f '%m' . >/dev/null 2>&1; then
+  echo "this script needs BSD stat, which reads a modification time with -f" >&2
+  exit 1
+fi
 key=$(
   {
     cat ci_scripts/build_elec_scale_fixture.py ci_scripts/synthetic_inputs.py uv.lock
@@ -47,7 +55,7 @@ prune_the_roots() {
   # build failed, and a later run under another key would never remove it.
   rm -rf "$root.part"
   # The newest by the time it was last read, so the root this run holds is never a
-  # candidate. `stat -f` is the BSD spelling, which the self-hosted macOS runner has.
+  # candidate.
   while IFS= read -r held; do
     echo "removing a root no recent run read: $held"
     rm -rf "$held"

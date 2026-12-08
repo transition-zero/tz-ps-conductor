@@ -191,16 +191,19 @@ def test_a_comparison_reads_each_verdict_on_the_side_of_the_threshold_it_belongs
     history = _build_history_from(measured, tmp_path)
     history.write_text(json.dumps(_build_faster_history(json.loads(history.read_text()), ratio)))
 
+    held = tmp_path / "verdict.txt"
+
     # Act
     completed = _run_script_allowing_a_failure(
         "compare_value_query_timings.py",
-        ["--current", str(current), "--history", str(history)],
+        ["--current", str(current), "--history", str(history), "--write-verdict", str(held)],
     )
 
     # Assert
     counts = _read_counts(completed.stdout)
     assert completed.returncode == exit_code, completed.stdout
     assert counts[verdict] > 0
+    assert held.read_text().strip() == ("yes" if verdict == "fail" else "no")
     if absent is not None:
         assert counts[absent] == 0, completed.stdout
 
@@ -253,6 +256,32 @@ def test_a_comparison_fails_a_run_that_answered_no_case(
     # Assert
     assert completed.returncode == 1, completed.stdout
     assert "no case of this run was answered" in completed.stdout
+
+
+def test_a_run_that_proves_nothing_fails_the_leg_and_stops_no_release(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """The exit code fails the benchmark leg, and the verdict is what a caller stops a
+    release on. A run that measured nothing is not a tenfold regression, so the night
+    releases and the leg is reported."""
+    # Arrange
+    refused = deepcopy(measured)
+    for case in refused["cases"]:
+        case["first"]["outcome"] = "QueryTooLargeError"
+        case["repeats"] = []
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+    held = tmp_path / "verdict.txt"
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--write-verdict", str(held)],
+    )
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout
+    assert held.read_text().strip() == "no"
 
 
 def test_a_reading_the_reference_refused_and_this_run_answered_is_reported_as_newly_answered(
@@ -308,6 +337,7 @@ def test_a_release_reference_is_written_with_its_tag_and_read_back(
 
     # Assert
     assert json.loads(release.read_text())["tag"] == _TAG
+    assert f"release {_TAG}" in with_release, with_release
     assert (
         _read_counts(with_release)["no reference"] < _read_counts(without_release)["no reference"]
     )

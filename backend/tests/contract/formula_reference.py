@@ -311,12 +311,14 @@ def _read_answer(answer: Mapping[str, Any]) -> dict[tuple[str | None, ...], list
     keys = answer["keys"]
     series = answer["series"]
     if not keys:
+        assert len(series) == 1, f"a grouped answer carries {len(series)} series and no key"
         return {(): list(series[0]["values"])}
     labels = keys[0]["values"]
     if answer["time"] is not None and answer["time"]["starts"] is not None:
         return {
             (labels[held["groups"][0]],): list(held["values"]) for held in series if held["groups"]
         }
+    assert len(series) == 1, f"an answer with no time axis carries {len(series)} series"
     return {(label,): [series[0]["values"][position]] for position, label in enumerate(labels)}
 
 
@@ -341,10 +343,23 @@ def _expect_the_reference(client: TestClient, case: ExpressionCase) -> None:
 
     assert response.status_code == 200, f"{case.case_id}: {response.text}"
     answer = response.json()
-    expected_starts = _list_expected_starts(case)
-    if expected_starts is not None:
-        assert answer["time"]["starts"] == expected_starts, case.case_id
+    _expect_the_axes(answer, case)
     _assert_matches(_calculate_expected(case), _read_answer(answer), case.case_id)
+
+
+def _expect_the_axes(answer: Mapping[str, Any], case: ExpressionCase) -> None:
+    """The right numbers on the wrong axes are a wrong answer, so the group key each label
+    belongs to, and the absence of a time axis, are checked as the numbers are."""
+    expected_keys = [key for key in case.request.group_by if key != TIME_KEY]
+    assert [key["by"] for key in answer["keys"]] == expected_keys, case.case_id
+    expected_starts = _list_expected_starts(case)
+    held = answer["time"]
+    if expected_starts is None:
+        # A read that reduced over time still answers its window and its reduction under
+        # `time`, and says it kept no time axis by answering no starts.
+        assert held is None or held["starts"] is None, case.case_id
+        return
+    assert held["starts"] == expected_starts, case.case_id
 
 
 @pytest.mark.parametrize("case", _CASES, ids=[case.case_id for case in _CASES])
