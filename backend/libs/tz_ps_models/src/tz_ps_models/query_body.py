@@ -67,3 +67,9 @@ class QueryBody(BaseModel):
     aggregate: Aggregate = Aggregate.SUM
     over_time: OverTime | None = None
     filter: ValueFilter | None = None
+
+
+class WindowedQueryBody(QueryBody):
+    time: TimeWindow | None = None
+    limits: dict[str, GroupLimit] = {}
+    split_by_sign: bool = False

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import itertools
 import json
@@ -69,10 +70,7 @@ from tz_ps_models import (
     FailureReason,
     FieldReference,
     Figure,
-    FilterCondition,
-    FilterOperator,
     Framework,
-    GroupLimit,
     HeldSeries,
     ImportOutcome,
     InvalidConstraintsError,
@@ -110,12 +108,10 @@ from tz_ps_models import (
     StepRecord,
     StorableText,
     StoredVersionInput,
-    TimeWindow,
     TypeColumns,
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
-    ValueFilter,
     ValueQuery,
     VersionId,
     VersionInfo,
@@ -125,11 +121,11 @@ from tz_ps_models import (
     WorkflowRunRecord,
     build_run_facts,
     list_incoming_references,
-    query_body,
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
@@ -1157,37 +1153,9 @@ async def query_network_values(
 
 
 def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
-    window = body.time or query_body.TimeWindow()
-    return ValueQuery(
-        expression=body.expression,
-        group_by=tuple(body.group_by),
-        aggregate=body.aggregate,
-        over_time=body.over_time,
-        time=TimeWindow(
-            window.offset,
-            window.limit,
-            None if window.bucket_starts is None else tuple(window.bucket_starts),
-        ),
-        limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
-        split_by_sign=body.split_by_sign,
-        filter=None
-        if body.filter is None
-        else ValueFilter(
-            body.filter.component_type,
-            body.filter.match,
-            _build_filter_conditions(body.filter.conditions),
-        ),
-        page_conditions=_build_filter_conditions(body.page_conditions),
-        expressions=tuple(body.expressions or ()),
-    )
-
-
-def _build_filter_conditions(
-    sent: Sequence[query_body.FilterCondition],
-) -> tuple[FilterCondition, ...]:
-    return tuple(
-        FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
-        for held in sent
+    return dataclasses.replace(
+        build_body_value_query(body),
+        page_conditions=build_filter_conditions(body.page_conditions),
     )
 
 

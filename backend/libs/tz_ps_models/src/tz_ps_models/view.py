@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.query_body import GroupLimit, QueryBody, TimeWindow
+from tz_ps_models.query_body import WindowedQueryBody
 from tz_ps_models.types import StorableText, validate_storable_text
 
 MAXIMUM_PANELS = 40
@@ -38,17 +38,13 @@ ViewName = Annotated[
 ]
 
 
-class PanelQuery(QueryBody):
+class PanelQuery(WindowedQueryBody):
     model_config = ConfigDict(frozen=True)
 
     component_type: Annotated[str, Field(min_length=1)] | None = None
 
     # Left out when empty, as a query of `expressions` holds none: sent back, "" is refused.
     expression: Annotated[str, Field(min_length=1, exclude_if=lambda held: held == "")] = ""
-
-    time: TimeWindow | None = None
-    limits: dict[str, GroupLimit] = {}
-    split_by_sign: bool = False
 
 
 class Panel(BaseModel):

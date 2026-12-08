@@ -12,6 +12,8 @@ from tz_ps_models.expressions import FilterOperator
 from tz_ps_models.version import VersionId
 
 if TYPE_CHECKING:
+    from tz_ps_models import query_body
+    from tz_ps_models.query_body import WindowedQueryBody
     from tz_ps_models.view import PanelQuery
 
 TIME_KEY = "time"
@@ -97,12 +99,16 @@ class ValueQuery:
 
 
 def build_value_query(panel: PanelQuery) -> ValueQuery:
-    window = panel.time
+    return build_body_value_query(panel)
+
+
+def build_body_value_query(body: WindowedQueryBody) -> ValueQuery:
+    window = body.time
     return ValueQuery(
-        expression=panel.expression,
-        group_by=tuple(panel.group_by),
-        aggregate=panel.aggregate,
-        over_time=panel.over_time,
+        expression=body.expression,
+        group_by=tuple(body.group_by),
+        aggregate=body.aggregate,
+        over_time=body.over_time,
         time=TimeWindow()
         if window is None
         else TimeWindow(
@@ -110,19 +116,25 @@ def build_value_query(panel: PanelQuery) -> ValueQuery:
             window.limit,
             None if window.bucket_starts is None else tuple(window.bucket_starts),
         ),
-        limits={key: GroupLimit(held.count, held.other) for key, held in panel.limits.items()},
-        split_by_sign=panel.split_by_sign,
+        limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
+        split_by_sign=body.split_by_sign,
         filter=None
-        if panel.filter is None
+        if body.filter is None
         else ValueFilter(
-            panel.filter.component_type,
-            panel.filter.match,
-            tuple(
-                FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
-                for held in panel.filter.conditions
-            ),
+            body.filter.component_type,
+            body.filter.match,
+            build_filter_conditions(body.filter.conditions),
         ),
-        expressions=tuple(panel.expressions or ()),
+        expressions=tuple(body.expressions or ()),
+    )
+
+
+def build_filter_conditions(
+    sent: Sequence[query_body.FilterCondition],
+) -> tuple[FilterCondition, ...]:
+    return tuple(
+        FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+        for held in sent
     )
 
 

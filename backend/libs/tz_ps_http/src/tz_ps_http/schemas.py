@@ -67,7 +67,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.query_body import FilterCondition, GroupLimit, QueryBody, TimeWindow
+from tz_ps_models.query_body import FilterCondition, WindowedQueryBody
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -1606,10 +1606,7 @@ class ExpressionPreviewRequest(BaseModel):
     draft: ComponentDraft | None = None
 
 
-class ValueQuery(QueryBody):
-    time: TimeWindow | None = None
-    limits: dict[str, GroupLimit] = {}
-    split_by_sign: bool = False
+class ValueQuery(WindowedQueryBody):
     page_conditions: list[FilterCondition] = []
 
 
