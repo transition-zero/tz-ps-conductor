@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 import tomllib
 from collections.abc import Iterator
@@ -41,12 +42,18 @@ _WORD = re.compile(
 # Looked for inside a longer text, so only what is never English.
 _PART = re.compile(
     r"\b(?:StorageUnit|LineType|TransformerType|GlobalConstraint|TechNode|bus\d"
-    r"|overnight_cost|marginal_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu"
-    r"|(?:Bus|Generator|Carrier|Link|buses|generators|carriers|links)\.[a-z])"
+    r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu"
+    r"|(?:Bus|Generator|Carrier|Link|buses|generators|carriers|links)\.[a-z]\w*)(?![a-z])"
 )
 
 # Python's own types.
-_EVERYONES = {"Generator", "AsyncGenerator"}
+_EVERYONES = {
+    "Generator",
+    "AsyncGenerator",
+    "GeneratorExit",
+    "GeneratorType",
+    "NodeTransformer",
+}
 
 _WAREHOUSE = "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound"
 _HTTP = "libs/tz_ps_http/src/tz_ps_http"
@@ -82,7 +89,7 @@ _ALLOWED: dict[str, dict[str, str]] = {
     f"{_HTTP}/routes.py": {
         "such as PyPSA's `solver`": _HELP,
         "buses.x": _HELP,
-        "links.b": _HELP,
+        "links.bus": _HELP,
     },
     f"{_HTTP}/mcp/server.py": {
         "a PyPSA Generator's Bus or a Calliope TechNode's": _HELP,
@@ -114,7 +121,7 @@ def _find_in_identifier(name: str) -> set[str]:
 def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
     for phrase in allowed:
         if not phrase.isidentifier():
-            text = text.replace(phrase, "")
+            text = re.sub(rf"{re.escape(phrase)}(?![\w-])", "", text)
     if re.fullmatch(r"\w+", text):
         return _find_in_identifier(text)
     return set(_NAME.findall(text)) | set(_PART.findall(text))
@@ -137,6 +144,18 @@ def _find_in_code(tree: ast.AST, allowed: dict[str, str]) -> Iterator[tuple[int,
             yield getattr(node, "lineno", 0), word
 
 
+def _list_json_texts(value: object) -> Iterator[str]:
+    match value:
+        case str():
+            yield value
+        case dict():
+            for held in [*value, *value.values()]:
+                yield from _list_json_texts(held)
+        case list():
+            for held in value:
+                yield from _list_json_texts(held)
+
+
 def _find_in_file(path: Path, relative: str) -> Iterator[tuple[int, str]]:
     allowed = _ALLOWED.get(relative, {})
     for name in _NAME.findall(relative):
@@ -145,35 +164,45 @@ def _find_in_file(path: Path, relative: str) -> Iterator[tuple[int, str]]:
     if path.suffix == ".py":
         yield from _find_in_code(ast.parse(text), allowed)
         return
-    for line, held in enumerate(text.splitlines(), start=1):
+    for held in _list_json_texts(json.loads(text)):
         for word in sorted(_find_in_text(held, allowed)):
-            yield line, word
+            yield 0, word
 
 
-def test_no_shared_package_holds_a_framework_s_name_or_words() -> None:
-    leaks = [
+def _list_leaks(path: Path) -> list[str]:
+    relative = path.relative_to(BACKEND).as_posix()
+    return [
         f"{relative}:{line}: {word}"
-        for path in _list_shared_files()
-        for relative in [path.relative_to(BACKEND).as_posix()]
         for line, word in _find_in_file(path, relative)
         if word not in _ALLOWED.get(relative, {})
     ]
 
-    assert leaks == [], "declare it on the framework or its component models instead"
+
+def test_no_shared_package_holds_a_framework_s_name_or_words() -> None:
+    leaks = [leak for path in _list_shared_files() for leak in _list_leaks(path)]
+
+    assert leaks == [], (
+        "declare it on the framework or its component models, or, if it is not one "
+        "framework's, give it a reason in _ALLOWED:\n" + "\n".join(leaks)
+    )
 
 
-def test_every_exception_is_still_needed(monkeypatch: pytest.MonkeyPatch) -> None:
-    unused = []
-    for relative, allowed in list(_ALLOWED.items()):
-        for phrase in allowed:
-            rest = {held: why for held, why in allowed.items() if held != phrase}
-            monkeypatch.setitem(_ALLOWED, relative, rest)
-            found = {word for _, word in _find_in_file(BACKEND / relative, relative)}
-            if found <= set(rest):
-                unused.append(f"{relative}: {phrase}")
-        monkeypatch.setitem(_ALLOWED, relative, allowed)
+@pytest.mark.parametrize(
+    ("relative", "phrase"), [(file, phrase) for file, held in _ALLOWED.items() for phrase in held]
+)
+def test_every_exception_is_still_needed(
+    monkeypatch: pytest.MonkeyPatch, relative: str, phrase: str
+) -> None:
+    # Arrange
+    before = _list_leaks(BACKEND / relative)
+    rest = {held: why for held, why in _ALLOWED[relative].items() if held != phrase}
+    monkeypatch.setitem(_ALLOWED, relative, rest)
 
-    assert unused == []
+    # Act
+    after = _list_leaks(BACKEND / relative)
+
+    # Assert
+    assert len(after) > len(before)
 
 
 @pytest.mark.parametrize(
@@ -190,8 +219,10 @@ def test_every_exception_is_still_needed(monkeypatch: pytest.MonkeyPatch) -> Non
         ("P_NOM_OPT = 100", ["p_nom"]),
         ("class StorageUnit: pass", ["storage_unit"]),
         ("def list_names(by_carrier): pass", ["carrier"]),
-        ('price = "the Bus.marginal_price"', ["Bus.m"]),
+        ('price = "the Bus.marginal_price"', ["Bus.marginal_price"]),
         ('def build():\n    """As PyPSA does."""', []),
+        ('message = "Expected a capital_cost field"', ["capital_cost"]),
+        ('message = "Unknown parameter p_nominal"', []),
         ("flow_index = is_extendable", []),
         ("def build() -> Generator[str]: ...", []),
     ],
