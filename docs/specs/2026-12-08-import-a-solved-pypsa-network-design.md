@@ -45,11 +45,12 @@ Out of scope:
 
 Three things make this more than the removal of two filters.
 
-**A result cannot live on a component's body.** The generated component types carry a
-field for each input and none for a result, and they refuse a field they do not declare.
-A stored network therefore keeps each result as an entry beside its component, which
-names the component type, the component name, the attribute and the value. The reader
-must build those entries, not component fields.
+**A result is held as a parameter, never as a component field.** A value that holds one
+number for each timestep is held as a parameter, an input as much as a result. A single
+number is held in the component's own field when it is an input, and as a parameter when
+it is a result, because the generated component types declare a field for each input and
+none for a result. The reader attaches each result to its component as a parameter, and
+sets no field.
 
 **The model drops every result when the status says the network never ran.**
 `NetworkModel.clear_results` and the validator that calls it guard every write path, so a
