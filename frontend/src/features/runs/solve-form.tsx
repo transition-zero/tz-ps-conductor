@@ -106,6 +106,8 @@ export interface Post {
 export interface Chosen {
 	method: RunMethod;
 	request: RunCreate | undefined;
+	// Once the dialog's solve has started a run.
+	onStarted?: () => void;
 }
 
 type Choice = { method: string; params: SolveChoice };
@@ -390,7 +392,16 @@ function OptionsForm({
 			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
 				track("run_ended", runEndProperties(run));
 		}
+		chosen?.onStarted?.();
+		clearFixes(run.method);
 		(saveFirst?.onSolved ?? onStarted)();
+	};
+
+	// A fix is chosen afresh for each run, so a solve that started clears it.
+	const clearFixes = (method: string) => {
+		const fixes = optionsOf(method).filter((option) => option.writes_inputs);
+		for (const [option, value] of Object.entries(choiceFor(fixes)))
+			form.setFieldValue(`params.${option}`, value);
 	};
 
 	const runIdsOn = async (version: string) => {
@@ -456,7 +467,6 @@ function OptionsForm({
 	});
 	// Decision 8: the run the form opened on, not whichever is latest now.
 	const [seed] = useState(last);
-	// Decision 20: a fix is chosen afresh for each run.
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
@@ -513,7 +523,11 @@ function OptionsForm({
 				onPage.saveAndSolve(
 					picked === undefined
 						? undefined
-						: { method: picked, request: requestOf(submitted.value) },
+						: {
+								method: picked,
+								request: requestOf(submitted.value),
+								onStarted: () => clearFixes(picked.name),
+							},
 				);
 				return;
 			}

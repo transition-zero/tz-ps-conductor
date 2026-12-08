@@ -1402,3 +1402,41 @@ test("a ticked run whose record names no fix reads Results in", async () => {
 		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
 	);
 });
+
+test("a ticked run whose version cannot be read keeps its ticks among the chosen options and reads Results in", async () => {
+	// Arrange
+	withFixTicks();
+	let refused = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			refused = true;
+			return HttpResponse.json(
+				{
+					type: "/problems/version-not-found",
+					title: "Not found",
+					status: 404,
+					detail: "No such version.",
+				},
+				{ status: 404 },
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(refused).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+	);
+});
