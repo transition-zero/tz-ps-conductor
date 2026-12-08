@@ -2797,9 +2797,8 @@ components:
     ExtendedFloat:
       description: A numeric field that can also carry an unbounded or unset sentinel. A plain
         JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
-        an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
-        convention for these fields) -- null is reserved for genuinely absent fields elsewhere
-        in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+        an unbounded upper/lower limit, and "NaN" expresses "unset" -- null
+        is reserved for genuinely absent fields elsewhere in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
       oneOf:
       - type: number
       - type: string
@@ -3022,7 +3021,7 @@ components:
             component the write deleted. One an earlier version already held
             is not listed again.
             A component the write created or changed that sets a capacity or a
-            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
+            bound on one below zero (on PyPSA, `p_nom`, `s_nom`, `e_nom` and their `_min`,
             `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
             as `negative-capacity`, located at the attribute. The value is saved
             as sent.
@@ -9974,9 +9973,9 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). On PyPSA, an objective weighting
-            of 0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
-            `errors` entry for each such snapshot, up to 20, located as
+            param, located as `body.solve_params.<name>`). On PyPSA, for a method that has
+            an objective, an objective weighting of 0 at any snapshot is
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each such snapshot, up to 20, located as
             `objective[<index>]` from 0 and naming the snapshot's label.
           content:
             application/problem+json:

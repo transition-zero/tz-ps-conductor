@@ -1777,7 +1777,7 @@
         "refusal": {
           "position": 6,
           "end": 24,
-          "message": "`where` takes a condition, a comparison such as `a > b`."
+          "message": "`where` takes a condition, a comparison such as `2 > 1`."
         }
       },
       {
@@ -1785,7 +1785,7 @@
         "refusal": {
           "position": 33,
           "end": 51,
-          "message": "`and` takes a condition, a comparison such as `a > b`."
+          "message": "`and` takes a condition, a comparison such as `2 > 1`."
         }
       },
       {
@@ -1793,7 +1793,7 @@
         "refusal": {
           "position": 10,
           "end": 28,
-          "message": "`not` takes a condition, a comparison such as `a > b`."
+          "message": "`not` takes a condition, a comparison such as `2 > 1`."
         }
       },
       {

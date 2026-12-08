@@ -127,8 +127,8 @@ def _list_framework_readers(
 
 def _build_missing_importer_error(framework_name: str) -> ImportError:
     return ImportError(
-        f"no file importer is installed for framework {framework_name!r}; install its file "
-        "package, which for a framework Conductor ships is in the extra of the same name"
+        f"no file importer is installed for framework {framework_name!r}; install "
+        "one for that framework"
     )
 
 

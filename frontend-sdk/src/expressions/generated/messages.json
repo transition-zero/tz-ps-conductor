@@ -63,7 +63,7 @@
     "not_yet": "`{function}` can't be used in a derived value yet.",
     "condition_in_constraint": "A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`.",
     "condition_here": "A condition can be used only inside `count`, `mean` or `where`.",
-    "condition_wanted": "`{word}` takes a condition, a comparison such as `a > b`.",
+    "condition_wanted": "`{word}` takes a condition, a comparison such as `2 > 1`.",
     "where_arguments": "`where` takes a condition and one or two values.",
     "no_arguments": "`{function}` takes nothing.",
     "energy_and_power": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not.",

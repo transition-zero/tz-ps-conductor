@@ -54,6 +54,6 @@
  */
 
 /**
- * A numeric field that can also carry an unbounded or unset sentinel. A plain JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset convention for these fields) -- null is reserved for genuinely absent fields elsewhere in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+ * A numeric field that can also carry an unbounded or unset sentinel. A plain JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express an unbounded upper/lower limit, and "NaN" expresses "unset" -- null is reserved for genuinely absent fields elsewhere in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
  */
 export type ExtendedFloat = number | 'Infinity' | '-Infinity' | 'NaN';
