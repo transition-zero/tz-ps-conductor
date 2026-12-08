@@ -321,13 +321,13 @@ function ChartLayout({
 			MARGIN.top -
 			MARGIN.bottom -
 			(facets && plotWidth !== undefined
-				? slantedLabelRoom(
+				? (slantedLabelRoom(
 						type,
 						positions,
 						plotWidth + MARGIN.left + MARGIN.right,
 						facetHeight,
 						measureText,
-					)
+					) ?? 0)
 				: 0),
 		[facetHeight, facets, plotWidth, type, positions, measureText],
 	);
@@ -441,7 +441,7 @@ function ChartLayout({
 				wide,
 				panel.height ?? HEIGHT,
 				measureText,
-			) > 0,
+			) !== undefined,
 		[wide, type, positions, panel.height, measureText],
 	);
 

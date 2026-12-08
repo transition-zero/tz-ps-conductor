@@ -700,12 +700,17 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
-			const room = (height: number) =>
-				positions
-					? slantedLabelRoomIn(content, settings.type, positions, height)
+			// A facet's strip is in the content already. At PREFERRED_PLOT the 40% cap is
+			// above the 110px one, so a taller fitted chart slants its labels the same.
+			const labelRoom =
+				positions && !chart?.props.facets
+					? slantedLabelRoomIn(
+							content,
+							settings.type,
+							positions,
+							PREFERRED_PLOT,
+						)
 					: 0;
-			// At the height the fitted card gives the chart.
-			const labelRoom = room(PREFERRED_PLOT + room(Number.POSITIVE_INFINITY));
 			// The card's border, top and bottom.
 			const wanted =
 				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
@@ -720,10 +725,28 @@ export function ChartCard({
 	const notePlot = useCallback((plot: PlotRect) => {
 		if (plot.width > 0) setPlotted(true);
 	}, []);
+	const [fontsReady, setFontsReady] = useState(false);
+	useEffect(() => {
+		// jsdom has no FontFaceSet.
+		const fonts = document.fonts as FontFaceSet | undefined;
+		if (!fonts) {
+			setFontsReady(true);
+			return;
+		}
+		let live = true;
+		fonts.ready.then(() => {
+			if (live) setFontsReady(true);
+		});
+		return () => {
+			live = false;
+		};
+	}, []);
 	useEffect(() => {
 		if (!chart || drew.current) return;
-		// Fit height reads labels slanted over groups at the width the panel draws at.
-		if (chart.props.positions.kind === "groups" && !plotted) return;
+		// Fit height reads labels slanted over groups at the width the panel draws at, in
+		// the font they are drawn in.
+		if (chart.props.positions.kind === "groups" && !(plotted && fontsReady))
+			return;
 		drew.current = true;
 		onFirstDraw?.();
 	});

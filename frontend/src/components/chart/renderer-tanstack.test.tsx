@@ -377,15 +377,15 @@ test("a column chart whose names would overlap turns every one 45° rather than 
 		"Hydropower",
 		"Offshore Wind",
 		"Geothermal",
-		"Run of Ri…ropower",
+		"Run of R…dropower",
 		"Biomass",
 		"Open Cycle Gas",
 	]);
 	for (const label of labels)
 		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
-	// The strip holds the longest label, "Run of Ri…ropower" at 104.7px:
-	// (104.7 + 14) × 0.7071 + 10 is 94px.
-	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(354 - 24 - 94, 0);
+	// The strip holds the longest label, "Run of R…dropower" at 107.6px:
+	// (107.6 + 14) × 0.7071 + 10 is 96px.
+	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(354 - 24 - 96, 0);
 });
 
 test("a column chart whose names fit level draws them level, with the plot as before", () => {
@@ -463,6 +463,27 @@ test("a turned first label is cut to the room left of its bar", () => {
 	expect(
 		Number(first?.getAttribute("x")) - width * Math.SQRT1_2,
 	).toBeGreaterThanOrEqual(0);
+});
+
+test("a short column chart cuts ids that differ early as long as its room allows, so they stay apart", () => {
+	// Arrange
+	const names = [..."DEFGHIJKLMNO"].map(
+		(letter) => `ABC${letter}${"x".repeat(12)}`,
+	);
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 358,
+		height: 145,
+		...installed(names),
+	});
+
+	// Assert
+	const labels = categoryLabels(container).map((text) => text.textContent);
+	expect(labels).toHaveLength(names.length);
+	expect(new Set(labels).size).toBe(names.length);
+	expect(labels[0]).toBe("ABCD…xxx");
 });
 
 test("a dense column chart sizes its label strip from every name, shown or not", () => {

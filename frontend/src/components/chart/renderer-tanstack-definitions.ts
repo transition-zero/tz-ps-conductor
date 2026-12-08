@@ -329,20 +329,7 @@ export function measureTextIn(element: Element | null): MeasureText {
 	if (!context) return estimateText;
 	const style = view.getComputedStyle(element);
 	const letterSpacing = `${Number.parseFloat(style.letterSpacing) || 0}px`;
-	const sizes = new Map<string, TextSize>();
-	return (text, fontSize) => {
-		const key = `${fontSize}\0${text}`;
-		const known = sizes.get(key);
-		if (known) return known;
-		const size = paintedSize(context, text, fontSize);
-		sizes.set(key, size);
-		return size;
-	};
-	function paintedSize(
-		context: CanvasRenderingContext2D,
-		text: string,
-		fontSize: number,
-	): TextSize {
+	const paintedSize = (text: string, fontSize: number): TextSize => {
 		context.font = `${style.fontStyle} ${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
 		context.letterSpacing = letterSpacing;
 		context.textAlign = "center";
@@ -362,9 +349,20 @@ export function measureTextIn(element: Element | null): MeasureText {
 			height: Number.isFinite(height) && height > 0 ? height : fontSize,
 			left: measured.actualBoundingBoxLeft,
 		};
-	}
+	};
+	const sizes = new Map<string, TextSize>();
+	return (text, fontSize) => {
+		const key = `${fontSize}\0${text}`;
+		const known = sizes.get(key);
+		if (known) return known;
+		const size = paintedSize(text, fontSize);
+		sizes.set(key, size);
+		return size;
+	};
 }
 
+// The longest middle cut that measures within room, keeping at least a character
+// either side of the ellipsis.
 function cutTo(
 	label: string,
 	room: number,
@@ -373,13 +371,19 @@ function cutTo(
 ) {
 	const fits = (text: string) => measure(text, fontSize).width <= room;
 	if (fits(label)) return label;
-	let ems = Math.max(3, Math.min(labelEms(label) - 0.5, room / fontSize));
-	let cut = shortLabel(label, ems);
-	while (!fits(cut) && ems > 3) {
-		ems = Math.max(3, ems - 0.5);
-		cut = shortLabel(label, ems);
+	const characters = [...label];
+	const cut = (kept: number) =>
+		`${characters.slice(0, Math.ceil(kept / 2)).join("")}…${characters
+			.slice(characters.length - Math.floor(kept / 2))
+			.join("")}`;
+	let low = 2;
+	let high = characters.length - 1;
+	while (low < high) {
+		const middle = Math.ceil((low + high) / 2);
+		if (fits(cut(middle))) low = middle;
+		else high = middle - 1;
 	}
-	return cut;
+	return cut(low);
 }
 
 interface SlantedLabels {
@@ -440,10 +444,12 @@ function slantedLabels(
 		(most, text) => Math.max(most, measure(text, fontSize).width),
 		0,
 	);
-	// Turned 45°, neighbours sit a step × √½ apart across their lines.
-	const every = Math.ceil(
-		(measure("Hg", fontSize).height + LABEL_SPACING) / Math.SQRT1_2 / step,
+	const tallest = texts.reduce(
+		(most, text) => Math.max(most, measure(text, fontSize).height),
+		0,
 	);
+	// Turned 45°, neighbours sit a step × √½ apart across their lines.
+	const every = Math.ceil((tallest + LABEL_SPACING) / Math.SQRT1_2 / step);
 	const gaps = Math.max(1, Math.floor((count - 1) / every));
 	const shown = Array.from({ length: gaps + 1 }, (_, gap) =>
 		Math.round((gap * (count - 1)) / gaps),
@@ -455,6 +461,7 @@ function slantedLabels(
 	};
 }
 
+/** What slanted labels add under the plot, which may be less than nothing, or undefined while they are level. */
 export function slantedLabelRoom(
 	type: ChartType,
 	positions: ChartPositions,
@@ -466,9 +473,9 @@ export function slantedLabelRoom(
 		(type !== "column" && type !== "stacked-column") ||
 		positions.kind !== "groups"
 	)
-		return 0;
+		return undefined;
 	const slanted = slantedLabels(positions.names, width, height, measure);
-	return slanted ? slanted.strip - MARGIN.bottom : 0;
+	return slanted && slanted.strip - MARGIN.bottom;
 }
 
 /** `slantedLabelRoom` of the chart drawn in `content`, at its drawn width and in its font. */
@@ -481,7 +488,8 @@ export function slantedLabelRoomIn(
 	const panel = content.querySelector<HTMLElement>('[data-slot="chart-panel"]');
 	const width = Number(panel?.dataset.width ?? 0);
 	return width
-		? slantedLabelRoom(type, positions, width, height, measureTextIn(panel))
+		? (slantedLabelRoom(type, positions, width, height, measureTextIn(panel)) ??
+				0)
 		: 0;
 }
 
@@ -556,10 +564,10 @@ function emWidth(character: string): number {
 const labelEms = (label: string) =>
 	[...label].reduce((sum, character) => sum + emWidth(character), 0);
 
-function shortLabel(label: string, maxEms = MAX_LABEL_EMS) {
+function shortLabel(label: string) {
 	const characters = [...label];
-	if (labelEms(label) <= maxEms) return label;
-	const half = (maxEms - emWidth("…")) / 2;
+	if (labelEms(label) <= MAX_LABEL_EMS) return label;
+	const half = (MAX_LABEL_EMS - emWidth("…")) / 2;
 	const fits = (from: string[]) => {
 		let used = 0;
 		let count = 0;

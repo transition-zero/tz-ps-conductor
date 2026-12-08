@@ -3613,9 +3613,9 @@ test("Fit height gives a chart with turned category labels room for them under i
 		"offsetHeight",
 		{ value: CONTENT },
 	);
-	// The longest label, cut at 110px, is "Run of Ri…ropower" at 104.7px:
-	// (104.7 + 14) × 0.7071 + 10 is a strip of 94px, where a level axis takes 30.
-	const STRIP = 94;
+	// The longest label, cut at 110px, is "Run of R…dropower" at 107.6px:
+	// (107.6 + 14) × 0.7071 + 10 is a strip of 96px, where a level axis takes 30.
+	const STRIP = 96;
 
 	// Act
 	await choose("Installed capacity by carrier", "Fit height");
@@ -3675,8 +3675,8 @@ test("a new chart whose names turn is fitted on its first draw with room for the
 	endPauses();
 
 	// Assert
-	// As in Fit height: a 94px strip where a level axis takes 30.
-	const STRIP = 94;
+	// As in Fit height: a 96px strip where a level axis takes 30.
+	const STRIP = 96;
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	const rows = dashboards.state.dashboards[0]?.cards.at(-1)?.rows ?? Number.NaN;
 	const chartHeight =
@@ -3686,6 +3686,122 @@ test("a new chart whose names turn is fitted on its first draw with room for the
 		(CONTENT - PREFERRED_PLOT) -
 		2;
 	expect(chartHeight - STRIP).toBeGreaterThanOrEqual(PREFERRED_PLOT - 30);
+});
+
+test("a new chart whose names turn waits for the page's fonts before its first fit", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	respondWithCarrierNames();
+	stubPlotRect(1174, PREFERRED_PLOT);
+	const offsetHeight = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	) as PropertyDescriptor;
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+		configurable: true,
+		get(this: HTMLElement) {
+			if (this.matches("[data-chart-id] header")) return HEADER;
+			if (
+				this.matches(
+					'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+				)
+			)
+				return CONTENT;
+			return offsetHeight.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+	});
+	let loaded = () => {};
+	const fonts = Object.assign(new EventTarget(), {
+		ready: new Promise<void>((resolve) => {
+			loaded = resolve;
+		}),
+	});
+	Object.defineProperty(document, "fonts", {
+		configurable: true,
+		value: fonts,
+	});
+	onTestFinished(() => {
+		delete (document as { fonts?: unknown }).fonts;
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Chart");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await pickIn(panel, "Component", "Generators");
+	await pickIn(panel, "Value", /p_nom/);
+	const endPauses = holdSavePauses();
+
+	// Act
+	await userEvent.click(await addTo());
+	const chart = await card("p_nom by component");
+	await within(chart).findByRole("img", { name: "p_nom by component" });
+	const before = frameOf(chart)?.dataset.rows;
+	await act(async () => loaded());
+	endPauses();
+
+	// Assert
+	// As in Fit height: a 96px strip where a level axis takes 30.
+	const STRIP = 96;
+	await waitFor(() => expect(frameOf(chart)?.dataset.rows).not.toBe(before));
+	const rows = Number(frameOf(chart)?.dataset.rows);
+	const chartHeight =
+		rows * (CARD_ROW + CARD_GAP) -
+		CARD_GAP -
+		HEADER -
+		(CONTENT - PREFERRED_PLOT) -
+		2;
+	expect(chartHeight - STRIP).toBeGreaterThanOrEqual(PREFERRED_PLOT - 30);
+});
+
+test("Fit height adds no label room to a faceted chart, whose panels hold their own", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	respond = (body) => ({
+		...answer(body),
+		keys: [
+			{
+				by: "carrier",
+				values: CARRIER_NAMES,
+				total: CARRIER_NAMES.length,
+				has_other: false,
+			},
+			{ by: "bus", values: ["bus a"], total: 1, has_other: false },
+		],
+		series: [
+			{ groups: [0], values: CARRIER_NAMES.map(() => 5), negative: null },
+		],
+	});
+	stubPlotRect(1174, PREFERRED_PLOT);
+	withPerBus();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_nom by carrier, per bus");
+	await within(chart).findByRole("img", {
+		name: "p_nom by carrier, per bus: bus a",
+	});
+	Object.defineProperty(chart.querySelector("header"), "offsetHeight", {
+		value: HEADER,
+	});
+	Object.defineProperty(
+		chart.querySelector(
+			'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+		),
+		"offsetHeight",
+		{ value: CONTENT },
+	);
+
+	// Act
+	await choose("p_nom by carrier, per bus", "Fit height");
+
+	// Assert
+	expect(frameOf(chart)).toHaveAttribute(
+		"data-rows",
+		String(rowsFor(HEADER + CONTENT + 2, 5)),
+	);
 });
 
 test("Download SVG of a column chart whose names overlap keeps every name, turned", async () => {
