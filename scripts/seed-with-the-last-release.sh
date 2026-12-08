@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Install the last published release's wheel and fill a storage root with it, so that the
-# branch's code can be asked to read what that release wrote.
+# Install a published release's wheel and fill a storage root with it, so that the
+# branch's code can be asked to read what that release wrote. `--release newest` (the
+# default) takes the release published most recently. `--release full` takes the newest
+# full release when the newest is a pre-release, because most people upgrade from the last
+# full release, not from a release candidate; when the newest is a full release, or none is
+# published yet, there is no second release to read, and the run seeds nothing.
 #
 # The wheel and the virtualenv are kept under the release's repository and tag and reused,
 # so one work directory serves every warehouse kind and a new release never reuses the old
@@ -15,14 +19,19 @@ releases_per_page=100
 repo=""
 work=""
 kind="NON_VERSIONED"
+release="newest"
 database_url=""
 
 usage() {
   cat >&2 <<'TEXT'
-Usage: seed-with-the-last-release.sh --work DIR [--kind KIND] [--database-url URL] [--repo OWNER/NAME]
+Usage: seed-with-the-last-release.sh --work DIR [--kind KIND] [--release RELEASE]
+                                    [--database-url URL] [--repo OWNER/NAME]
 
   --work          the directory that holds the wheel, the virtualenv and the storage root
   --kind          NON_VERSIONED (the default), GIT or POSTGRESQL
+  --release       newest (the default), or full: the newest full release, when a
+                  pre-release is newer; it fills DIR/full/KIND rather than DIR/KIND, and
+                  exits 0 having filled nothing when there is no such release
   --database-url  the empty database a POSTGRESQL run fills, as an asyncpg url
   --repo          the GitHub repository the release is published in, by default the
                   one the checkout points at
@@ -37,14 +46,24 @@ main() {
   work=$(cd "$work" && pwd)
   # Checked again, because the folders above the one the caller named are in it now.
   validate_the_config_value "--work" "$work" "$work"
-  local release
-  release=$(find_the_last_release)
-  if [[ -z "$release" ]]; then
+  local releases chosen
+  releases=$(find_the_last_releases)
+  if [[ -z "$releases" ]]; then
     echo "No published release carries a wheel, or the listing could not be read, so" >&2
     echo "there is nothing to read back. Check the listing and the names of its assets." >&2
     exit 1
   fi
-  local published="${release%%$'\t'*}" tag="${release##*$'\t'}"
+  if [[ "$release" == newest ]]; then
+    chosen=$(sed -n 1p <<< "$releases")
+  else
+    chosen=$(sed -n 2p <<< "$releases")
+    if [[ -z "$chosen" ]]; then
+      echo "The newest release, $(sed -n 1p <<< "$releases" | cut -f 2), is a full release, or" >&2
+      echo "no full release is published, so there is no second release to read." >&2
+      exit 0
+    fi
+  fi
+  local published="${chosen%%$'\t'*}" tag="${chosen##*$'\t'}"
   local wheel
   wheel=$(download_the_wheel "$tag")
   # The token reads the listing and downloads the wheel, and nothing after this line
@@ -59,6 +78,7 @@ parse_arguments() {
     case "$1" in
       --work) work="$2" ;;
       --kind) kind="$2" ;;
+      --release) release="$2" ;;
       --database-url) database_url="$2" ;;
       --repo) repo="$2" ;;
       *)
@@ -76,6 +96,13 @@ parse_arguments() {
     NON_VERSIONED | GIT | POSTGRESQL) ;;
     *)
       echo "The kind must be NON_VERSIONED, GIT or POSTGRESQL, not '$kind'" >&2
+      exit 64
+      ;;
+  esac
+  case "$release" in
+    newest | full) ;;
+    *)
+      echo "The release must be newest or full, not '$release'" >&2
       exit 64
       ;;
   esac
@@ -98,23 +125,25 @@ validate_the_config_value() {
   fi
 }
 
-# The release the work directory is pinned to, and the listing's answer when it holds
-# none. Every warehouse kind of one run reads one release, because a release published
-# between two kinds would leave the run with no answer about either release, and because
-# a listing one kind cannot read would otherwise cost that kind its seeding. `make
-# seed-with-the-last-release` removes the pin, so a person always gets the newest.
-find_the_last_release() {
+# The releases the work directory is pinned to, and the listing's answer when it holds
+# none: the newest release on the first line, and the newest full release on the second
+# when it is not the newest. Every warehouse kind and both releases of one run read one
+# listing, because a release published between two seedings would leave the run with no
+# answer about either release, and because a listing one seeding cannot read would
+# otherwise cost that seeding its root. `make seed-with-the-last-release` removes the pin,
+# so a person always gets the newest.
+find_the_last_releases() {
   local kept answer
   kept="$work/$(name_the_repository)/release"
   if [[ -s "$kept" ]]; then
-    echo "This work directory is pinned to $(cut -f 2 "$kept"); remove $kept for the" >&2
-    echo "release published most recently." >&2
+    echo "This work directory is pinned to $(cut -f 2 "$kept" | paste -s -d ' ' -); remove" >&2
+    echo "$kept for the releases published most recently." >&2
     cat "$kept"
     return
   fi
   # A pinned answer must come from a listing that was read to its end: gh prints a page
   # before it fails, so a partial listing would pin a release that is not the last one.
-  if ! answer=$(ask_the_listing_for_the_last_release); then
+  if ! answer=$(ask_the_listing_for_the_last_releases); then
     echo "The release listing could not be read to its end, so this run proves nothing" >&2
     echo "about what the last release wrote. Check the listing, then run again." >&2
     exit 1
@@ -127,15 +156,16 @@ find_the_last_release() {
 }
 
 # The release published most recently that is not a draft, is not a nightly and carries a
-# wheel, as its publication date and its tag. A nightly is left out because the data a
+# wheel, then the newest such release GitHub does not mark a pre-release when it is not
+# the same one, each as its publication date and its tag. A nightly is left out because the data a
 # person holds comes from a release they installed: a chain of nights never reads an rc's
 # root again, and one night can drop the reader that another night's layout needs (owner,
 # 2026-12-04). The listing is ordered by the day a release was created,
 # not the day it was published, so the choice reads every page and sorts. gh runs the
-# filter once for each page, so each page answers its own newest and the sort picks
-# between them. A repository before its first release, and a fork that has published
+# filter once for each page, so each page answers its own newest of each sort, and the
+# sort picks between them. A repository before its first release, and a fork that has published
 # none, answer nothing. gh fills in {owner}/{repo} from the checkout the caller stands in.
-ask_the_listing_for_the_last_release() {
+ask_the_listing_for_the_last_releases() {
   local target='{owner}/{repo}'
   if [[ -n "$repo" ]]; then
     target="$repo"
@@ -144,8 +174,16 @@ ask_the_listing_for_the_last_release() {
     --paginate --jq '
     map(select(.draft | not) | select(.tag_name | contains("nightly") | not)
         | select(any(.assets[]; .name | endswith(".whl"))))
-    | max_by(.published_at) | select(. != null) | "\(.published_at)\t\(.tag_name)"' |
-    sort -r | awk -F'\t' 'NR == 1 { print $1 "\t" $2 }'
+    | (max_by(.published_at) | select(. != null) | "newest\t\(.published_at)\t\(.tag_name)"),
+      (map(select(.prerelease | not)) | max_by(.published_at) | select(. != null)
+        | "full\t\(.published_at)\t\(.tag_name)")' |
+    sort -r | awk -F'\t' '
+      $1 == "newest" && newest == "" { newest = $2 "\t" $3 }
+      $1 == "full" && full == "" { full = $2 "\t" $3 }
+      END {
+        if (newest != "") print newest
+        if (full != "" && full != newest) print full
+      }'
 }
 
 download_the_wheel() {
@@ -236,10 +274,13 @@ name_the_repository() {
 }
 
 seed_the_root() {
-  local tag="$1" venv
+  local tag="$1" venv seeding="$work/$kind"
   venv=$(venv_for "$tag")
-  local root="$work/$kind/root"
-  local manifest="$work/$kind/seeded.json"
+  if [[ "$release" == full ]]; then
+    seeding="$work/full/$kind"
+  fi
+  local root="$seeding/root"
+  local manifest="$seeding/seeded.json"
   if [[ -e "$root" ]] && [[ -n "$(ls -A "$root" 2> /dev/null)" ]]; then
     echo "$root already holds a seeded root, and a second seeding of it fails on the" >&2
     echo "project the first one made. Remove it, or name another --work directory." >&2

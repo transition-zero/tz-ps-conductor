@@ -2,9 +2,11 @@ name: Backend reads the last release data
 
 # Can this build read what the last published release wrote? The release fills a storage
 # root for each of the three warehouse kinds, and this build opens each root and compares
-# every value against what the release recorded (owner, 2026-12-03). One job for all three
-# kinds, because the job installs a release and each kind reuses that one virtualenv. No
-# xdist: every worker would install and fill again.
+# every value against what the release recorded (owner, 2026-12-03). When the newest
+# release is a pre-release and a full release exists, the newest full release fills and is
+# read as well, because most people upgrade from it; a test id names the release it read.
+# One job for every kind and release, because each kind reuses a release's one
+# virtualenv. No xdist: every worker would install and fill again.
 #
 # Installing a release costs minutes, and the answer moves only when a release or a read
 # path moves, so only the two publishing workflows call this. release.yml waits on it

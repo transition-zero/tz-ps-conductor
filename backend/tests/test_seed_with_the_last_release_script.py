@@ -38,13 +38,13 @@ if arguments[:1] == ["api"]:
     if refusal:
         sys.exit(int(refusal))
     if os.environ.get("FAKE_GH_API_PARTIAL"):
-        print("2026-01-01T00:00:00Z\tv0.0.1")
+        print("newest\t2026-01-01T00:00:00Z\tv0.0.1")
         sys.exit(1)
     releases = os.environ.get("FAKE_RELEASES")
     if releases is None:
         tag = os.environ.get("FAKE_TAG", "")
         if tag:
-            print("2026-01-01T00:00:00Z\\t" + tag)
+            print("newest\\t2026-01-01T00:00:00Z\\t" + tag)
     else:
         program = arguments[arguments.index("--jq") + 1]
         jq = os.environ["FAKE_JQ"]
@@ -146,12 +146,18 @@ def _work_arguments(tmp_path: Path) -> list[str]:
 
 
 def _build_release(
-    tag: str, published: str, *, is_draft: bool = False, has_wheel: bool = True
+    tag: str,
+    published: str,
+    *,
+    is_draft: bool = False,
+    is_prerelease: bool = False,
+    has_wheel: bool = True,
 ) -> dict[str, Any]:
     assets = [{"name": f"tz_ps_conductor-{tag}-py3-none-any.whl"}] if has_wheel else []
     return {
         "tag_name": tag,
         "draft": is_draft,
+        "prerelease": is_prerelease,
         "published_at": published,
         "assets": [*assets, {"name": "notes.txt"}],
     }
@@ -217,6 +223,118 @@ def test_it_fails_when_no_release_of_the_listing_carries_a_wheel(tmp_path: Path)
     # Assert
     assert run.returncode == 1
     assert "nothing to read back" in run.stderr
+
+
+def _seed_both_releases(tmp_path: Path, releases: list[dict[str, Any]]) -> list[_ScriptRun]:
+    environment = {"FAKE_RELEASES": json.dumps(releases)}
+    return [
+        _run_script(tmp_path, environment, *_work_arguments(tmp_path), "--release", release)
+        for release in ("newest", "full")
+    ]
+
+
+def _find_seeded_tag(run: _ScriptRun) -> str | None:
+    calls = [call for call in run.calls if isinstance(call, dict) and call["program"] == "python"]
+    if not calls:
+        return None
+    arguments = calls[0]["arguments"]
+    return str(arguments[arguments.index("--tag") + 1])
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_a_newest_pre_release_reads_the_newest_full_release_as_well(tmp_path: Path) -> None:
+    """Most people upgrade from the last full release, not from the release candidate
+    published after it."""
+    # Arrange
+    releases = [
+        _build_release("v1.0.0", "2026-11-01T13:00:00Z"),
+        _build_release("v1.0.1", "2026-11-15T13:00:00Z"),
+        _build_release("v1.1.0-rc.1", "2026-12-01T13:00:00Z", is_prerelease=True),
+        _build_release("v1.1.0-rc.2", "2026-12-02T13:00:00Z", is_prerelease=True),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases)
+
+    # Assert
+    assert newest.returncode == 0, newest.stderr
+    assert full.returncode == 0, full.stderr
+    assert _find_seeded_tag(newest) == "v1.1.0-rc.2"
+    assert _find_seeded_tag(full) == "v1.0.1"
+    seeding = _find_program_call(full, "python")["arguments"]
+    assert seeding[seeding.index("--manifest") + 1] == str(
+        tmp_path / "work" / "full" / "NON_VERSIONED" / "seeded.json"
+    )
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_a_newest_full_release_is_the_only_release_read(tmp_path: Path) -> None:
+    # Arrange
+    releases = [
+        _build_release("v1.1.0-rc.2", "2026-12-02T13:00:00Z", is_prerelease=True),
+        _build_release("v1.1.0", "2026-12-03T13:00:00Z"),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases)
+
+    # Assert
+    assert newest.returncode == 0, newest.stderr
+    assert _find_seeded_tag(newest) == "v1.1.0"
+    assert full.returncode == 0, full.stderr
+    assert _find_seeded_tag(full) is None
+    assert "no second release to read" in full.stderr
+    assert not (tmp_path / "work" / "full").exists()
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_no_full_release_leaves_the_newest_pre_release_the_only_release_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    releases = [
+        _build_release("v1.0.0-rc.1", "2026-12-01T13:00:00Z", is_prerelease=True),
+        _build_release("v1.0.0-rc.2", "2026-12-02T13:00:00Z", is_prerelease=True),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases)
+
+    # Assert
+    assert _find_seeded_tag(newest) == "v1.0.0-rc.2"
+    assert full.returncode == 0, full.stderr
+    assert _find_seeded_tag(full) is None
+    assert "no second release to read" in full.stderr
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_the_full_release_read_leaves_the_nightlies_and_the_drafts_out(tmp_path: Path) -> None:
+    # Arrange
+    releases = [
+        _build_release("v1.0.0", "2026-11-01T13:00:00Z"),
+        _build_release("v1.0.1", "2026-11-20T13:00:00Z", is_draft=True),
+        _build_release("v0.0.1-nightly.20261125", "2026-11-25T03:00:00Z"),
+        _build_release("v1.1.0-rc.1", "2026-12-01T13:00:00Z", is_prerelease=True),
+        _build_release("v1.1.0-rc.2", "2026-12-02T13:00:00Z", is_prerelease=True, is_draft=True),
+        _build_release("v0.0.1-nightly.20261204", "2026-12-04T03:00:00Z", is_prerelease=True),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases)
+
+    # Assert
+    assert _find_seeded_tag(newest) == "v1.1.0-rc.1"
+    assert _find_seeded_tag(full) == "v1.0.0"
+
+
+def test_it_refuses_a_release_it_does_not_know(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path), "--release", "oldest")
+
+    # Assert
+    assert run.returncode == 64
+    assert "not 'oldest'" in run.stderr
+    assert run.calls == []
 
 
 def test_it_installs_the_wheel_with_the_postgresql_extra_into_a_virtualenv(

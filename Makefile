@@ -78,12 +78,14 @@ docker-postgresql-stop:
 # WORK keeps the wheel and the virtualenv under the release's repository and tag, so a
 # second kind reuses both. The recipe removes this kind's root and the pinned release
 # first, because the script refuses a root that already holds a project, so the target
-# always fills a new root from the newest release. A POSTGRESQL run needs
+# always fills a new root from the newest release. RELEASE=full fills one from the newest
+# full release instead, when a pre-release is newer. A POSTGRESQL run needs
 # SEED_DATABASE_URL, an empty database as an asyncpg url, which the recipe does not print.
 # backend/tests/test_reading_the_last_release_data.py calls the same script, and the
 # nightly's reads-the-last-release-data job runs those tests.
 WORK ?= .context/last-release
 KIND ?= NON_VERSIONED
+RELEASE ?= newest
 # Exported and read by name in the recipe below, never inserted into it: a password may
 # hold a dollar sign, which the shell would expand.
 SEED_DATABASE_URL ?=
@@ -92,7 +94,8 @@ export SEED_DATABASE_URL
 seed-with-the-last-release:
 	# An empty WORK or KIND would send the remove below at the root of the disk.
 	@test -n "$(WORK)" && test -n "$(KIND)"
-	rm -rf "$(WORK)/$(KIND)"
+	rm -rf "$(WORK)/$(if $(filter full,$(RELEASE)),full/,)$(KIND)"
 	rm -f "$(WORK)"/*/release
 	@scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \
+		--release "$(RELEASE)" \
 		$(if $(SEED_DATABASE_URL),--database-url "$$SEED_DATABASE_URL",)
