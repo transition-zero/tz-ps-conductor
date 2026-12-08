@@ -1,5 +1,6 @@
-"""A run solved before its framework declared a measure gains it from its stored version,
-worked out in a solve process, and keeps the measures it held."""
+"""A version stored before its framework declared a measure gains it, worked out in a solve
+process, and keeps the measures it held. The backfill walks versions, so a version an
+import authored is filled as one a solve authored is."""
 
 from __future__ import annotations
 
@@ -116,12 +117,13 @@ def backfill(runner: Runner) -> MeasuresBackfill:
     handovers = HandoverSpace(
         get_object_store(), build_solved_network_writer(get_config(StorageConfig))
     )
-    return MeasuresBackfill(runner, runner.solvers, handovers)
+    return MeasuresBackfill(get_warehouse(), runner.solvers, handovers)
 
 
 @pytest.fixture
 def old_run(runner: Runner, monkeypatch: pytest.MonkeyPatch) -> str:
-    """A run whose solve wrote no run values, as every solve did before measures."""
+    """A run of the network ``old`` whose solve wrote no run values, as every solve did
+    before measures."""
     build_output_handover = HandoverSpace.build_output_handover
 
     def build_without_run_values(
@@ -146,7 +148,7 @@ def run_holding_one_measure(
             measure for measure in tz_ps_pypsa.PyPSAFramework().measures if measure.name == HELD
         )
         patched.setattr(tz_ps_pypsa.PyPSAFramework, "measures", property(lambda _: held))
-        backfill.write_missing_measures(old_run)
+        backfill.write_missing_measures("acme", "old")
     return old_run
 
 
@@ -157,20 +159,18 @@ FAILURE = "RuntimeError: the solve process ran out of memory"
 def failed_run(backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch) -> str:
     """The old run once a backfill could not work out its measures."""
 
-    _fail_backfill(backfill, old_run, monkeypatch)
+    _fail_backfill(backfill, "old", monkeypatch)
     return old_run
 
 
-def _fail_backfill(
-    backfill: MeasuresBackfill, run_id: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _fail_backfill(backfill: MeasuresBackfill, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(solver: LocalProcessSolver, request: object) -> None:
         raise RuntimeError("the solve process ran out of memory")
 
     with monkeypatch.context() as patched:
         patched.setattr(LocalProcessSolver, "write_measures", fail)
-        written = backfill.write_missing_measures(run_id)
-    assert written == (run_id, (), FAILURE)
+        written = backfill.write_missing_measures("acme", name)
+    assert written == ("acme", name, (), FAILURE)
 
 
 def _save_derived_values(name: str, statistic: str = "total") -> None:
@@ -216,10 +216,10 @@ def test_the_backfill_works_out_measures_in_a_solve_process(runner: Runner) -> N
     assert isinstance(runner.solvers.get_solver(tz_ps_pypsa.FRAMEWORK_NAME), LocalProcessSolver)
 
 
-def test_a_run_holding_no_measures_gains_every_one(
+def test_a_version_holding_no_measures_gains_every_one(
     runner: Runner, backfill: MeasuresBackfill, old_run: str
 ) -> None:
-    written = backfill.write_missing_measures(old_run)
+    written = backfill.write_missing_measures("acme", "old")
 
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
     assert set(_list_measures(runner, old_run)) == set(EVERY_MEASURE)
@@ -233,7 +233,7 @@ def test_an_old_run_gains_the_missing_measures_and_keeps_the_one_it_had(
     held = _read(runner, run_holding_one_measure, HELD)
 
     # Act
-    written = backfill.write_missing_measures(run_holding_one_measure)
+    written = backfill.write_missing_measures("acme", "old")
 
     # Assert
     assert written.failure is None
@@ -251,11 +251,11 @@ def test_a_run_whose_values_a_save_kept_still_gains_its_missing_measures(
     _save_derived_values("old")
 
     # Act
-    listed = backfill.list_runs_missing_measures()
-    written = backfill.write_missing_measures(run_holding_one_measure)
+    listed = backfill.list_networks_missing_measures()
+    written = backfill.write_missing_measures("acme", "old")
 
     # Assert
-    assert listed == [run_holding_one_measure]
+    assert listed == [("acme", "old")]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE) - {HELD}, None)
     assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
 
@@ -280,7 +280,7 @@ def test_a_save_that_keeps_the_values_while_measures_are_worked_out_still_gets_t
     monkeypatch.setattr(LocalProcessSolver, "write_measures", write_then_save_once)
 
     # Act
-    written = backfill.write_missing_measures(run_holding_one_measure)
+    written = backfill.write_missing_measures("acme", "old")
 
     # Assert
     assert saved
@@ -289,7 +289,7 @@ def test_a_save_that_keeps_the_values_while_measures_are_worked_out_still_gets_t
 
 
 @pytest.fixture
-def run_moved_during_its_lookup(
+def version_moved_during_its_lookup(
     runner: Runner, run_holding_one_measure: str, monkeypatch: pytest.MonkeyPatch
 ) -> str:
     _save_derived_values("old")
@@ -303,80 +303,54 @@ def _list_statistics(runner: Runner) -> list[str]:
 
 
 @pytest.mark.usefixtures("unversioned")
-def test_a_save_during_a_runs_lookup_still_lists_it_as_missing_measures(
-    runner: Runner, backfill: MeasuresBackfill, run_moved_during_its_lookup: str
+def test_a_save_during_a_versions_lookup_still_lists_the_network_as_missing_measures(
+    runner: Runner, backfill: MeasuresBackfill, version_moved_during_its_lookup: str
 ) -> None:
-    listed = backfill.list_runs_missing_measures()
+    listed = backfill.list_networks_missing_measures()
 
     assert _list_statistics(runner) == ["moved"]
-    assert listed == [run_moved_during_its_lookup]
+    assert listed == [("acme", "old")]
 
 
 @pytest.mark.usefixtures("unversioned")
-def test_a_save_after_a_runs_lookup_still_lists_it_as_missing_measures(
-    runner: Runner,
-    backfill: MeasuresBackfill,
-    run_holding_one_measure: str,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_save_during_a_versions_lookup_still_lands_its_measures(
+    runner: Runner, backfill: MeasuresBackfill, version_moved_during_its_lookup: str
 ) -> None:
-    # Arrange
-    get_authored_version = Runner.get_authored_version
-    saved: list[bool] = []
-
-    def look_up_then_save(self: Runner, run_id: str) -> Any:
-        found = get_authored_version(self, run_id)
-        if not saved:
-            saved.append(True)
-            _save_derived_values("old")
-        return found
-
-    monkeypatch.setattr(Runner, "get_authored_version", look_up_then_save)
-
-    # Act
-    listed = backfill.list_runs_missing_measures()
-
-    # Assert
-    assert _list_statistics(runner) == ["total"]
-    assert listed == [run_holding_one_measure]
-
-
-@pytest.mark.usefixtures("unversioned")
-def test_a_save_during_a_runs_lookup_still_lands_its_measures(
-    runner: Runner, backfill: MeasuresBackfill, run_moved_during_its_lookup: str
-) -> None:
-    written = backfill.write_missing_measures(run_moved_during_its_lookup)
+    written = backfill.write_missing_measures("acme", "old")
 
     assert _list_statistics(runner) == ["moved"]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE) - {HELD}, None)
     assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
 
 
-def test_a_run_lacking_no_measure_gains_none(runner: Runner, backfill: MeasuresBackfill) -> None:
-    run_id = _solve(runner, _store("new"))
+def test_a_network_lacking_no_measure_gains_none(
+    runner: Runner, backfill: MeasuresBackfill
+) -> None:
+    _solve(runner, _store("new"))
 
-    written = backfill.write_missing_measures(run_id)
+    written = backfill.write_missing_measures("acme", "new")
 
     assert (written.measures, written.failure) == ((), None)
 
 
-def test_only_the_runs_missing_a_measure_are_listed(
+def test_only_the_networks_missing_a_measure_are_listed(
     runner: Runner, backfill: MeasuresBackfill, old_run: str
 ) -> None:
     _solve(runner, _store("new"))
 
-    assert backfill.list_runs_missing_measures() == [old_run]
+    assert backfill.list_networks_missing_measures() == [("acme", "old")]
 
 
-def test_a_run_that_cannot_be_reached_reports_why_rather_than_raising(
+def test_a_network_that_cannot_be_reached_reports_why_rather_than_raising(
     backfill: MeasuresBackfill,
 ) -> None:
-    written = backfill.write_missing_measures("no-such-run")
+    written = backfill.write_missing_measures("acme", "no-such-network")
 
     assert written.measures == ()
     assert written.failure is not None
 
 
-def test_a_run_whose_measures_could_not_be_worked_out_records_why_for_each(
+def test_a_version_whose_measures_could_not_be_worked_out_records_why_for_each(
     runner: Runner, failed_run: str
 ) -> None:
     key, version = runner.get_authored_version(failed_run)
@@ -388,12 +362,12 @@ def test_a_run_whose_measures_could_not_be_worked_out_records_why_for_each(
     ]
 
 
-def test_a_run_whose_failure_is_recorded_is_not_listed_again(
+def test_a_version_whose_failure_is_recorded_is_not_listed_again(
     runner: Runner, backfill: MeasuresBackfill, failed_run: str
 ) -> None:
     key, version = runner.get_authored_version(failed_run)
 
-    listed = backfill.list_runs_missing_measures()
+    listed = backfill.list_networks_missing_measures()
 
     assert listed == []
     assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
@@ -407,11 +381,11 @@ def test_a_new_measures_revision_of_the_solver_retries_a_recorded_failure(
     key, version = runner.get_authored_version(failed_run)
 
     # Act
-    listed = backfill.list_runs_missing_measures()
-    written = backfill.write_missing_measures(failed_run)
+    listed = backfill.list_networks_missing_measures()
+    written = backfill.write_missing_measures("acme", "old")
 
     # Assert
-    assert listed == [failed_run]
+    assert listed == [("acme", "old")]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
     assert list_failed_measures(runner.networks, key, version, runner.solvers) == []
 
@@ -424,11 +398,11 @@ def test_a_change_to_the_declared_measures_retries_a_recorded_failure(
     key, version = runner.get_authored_version(failed_run)
 
     # Act
-    listed = backfill.list_runs_missing_measures()
+    listed = backfill.list_networks_missing_measures()
     failed = list_failed_measures(runner.networks, key, version, runner.solvers)
 
     # Assert
-    assert listed == [failed_run]
+    assert listed == [("acme", "old")]
     assert failed == []
 
 
@@ -442,17 +416,17 @@ def test_a_failure_recorded_under_the_application_version_is_retried_once(
         [MeasureFailure(measure, FAILURE, APPLICATION_VERSION) for measure in EVERY_MEASURE],
         version_id=version,
     )
-    listed_before_the_retry = backfill.list_runs_missing_measures()
+    listed_before_the_retry = backfill.list_networks_missing_measures()
 
     # Act
-    _fail_backfill(backfill, old_run, monkeypatch)
+    _fail_backfill(backfill, "old", monkeypatch)
 
     # Assert
-    assert listed_before_the_retry == [old_run]
-    assert backfill.list_runs_missing_measures() == []
+    assert listed_before_the_retry == [("acme", "old")]
+    assert backfill.list_networks_missing_measures() == []
 
 
-def test_a_solver_giving_no_measures_revision_leaves_every_run_out(
+def test_a_solver_giving_no_measures_revision_leaves_every_version_out(
     runner: Runner, backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -460,7 +434,7 @@ def test_a_solver_giving_no_measures_revision_leaves_every_run_out(
     key, version = runner.get_authored_version(old_run)
 
     # Act
-    listed = backfill.list_runs_missing_measures()
+    listed = backfill.list_networks_missing_measures()
 
     # Assert
     assert listed == []
@@ -479,7 +453,9 @@ def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measure
     # Assert
     queued = DBOS.list_workflows(name=write_missing_measures_durably.__qualname__, sort_desc=True)
     written = get_measures_backfill_result(queued[0].workflow_id)
-    assert [result.run_id for result in written if result.measures] == [old_run]
+    assert [(result.project, result.name) for result in written if result.measures] == [
+        ("acme", "old")
+    ]
     assert set(_list_measures(restarted, old_run)) == set(EVERY_MEASURE)
 
 
@@ -557,7 +533,7 @@ def test_a_framework_whose_solver_is_not_installed_misses_no_measure(
 
 
 @pytest.mark.calliope
-def test_an_old_calliope_run_gains_every_measure_calliope_provides(
+def test_an_old_calliope_version_gains_every_measure_calliope_provides(
     runner: Runner, backfill: MeasuresBackfill, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -574,7 +550,7 @@ def test_an_old_calliope_run_gains_every_measure_calliope_provides(
         old_run = _solve(runner, _store_calliope("old_calliope"))
 
     # Act
-    written = backfill.write_missing_measures(old_run)
+    written = backfill.write_missing_measures("acme", "old_calliope")
 
     # Assert
     assert (set(written.measures), written.failure) == (set(CALLIOPE_MEASURES), None)

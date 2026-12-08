@@ -1,5 +1,5 @@
-"""Child process for the backfill's restart test: a backfill of three runs that finishes
-the first and blocks inside the second, so the parent can kill this process there.
+"""Child process for the backfill's restart test: a backfill of three networks that
+finishes the first and blocks inside the second, so the parent can kill this process there.
 
 Run: python measures_child.py <state_dir>
 """
@@ -24,7 +24,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_ports import MeasuresWritten, Published, SolveAttempt, SolveTask
 
-RUNS = ["run-1", "run-2", "run-3"]
+NETWORKS = [("demo", "island"), ("demo", "mainland"), ("demo", "reef")]
 ATTEMPTS = "attempts.log"
 SENTINEL = "blocked.sentinel"
 WORKFLOWS = "dbos.sqlite"
@@ -47,16 +47,16 @@ class BlockingMeasures:
     def __init__(self, state_dir: Path) -> None:
         self._state_dir = state_dir
 
-    def list_runs_missing_measures(self) -> list[str]:
+    def list_networks_missing_measures(self) -> list[tuple[str, str]]:
         self._note("listed")
-        return list(RUNS)
+        return list(NETWORKS)
 
-    def write_missing_measures(self, run_id: str) -> MeasuresWritten:
-        self._note(f"child {run_id}")
-        if run_id == RUNS[1]:
+    def write_missing_measures(self, project: str, name: str) -> MeasuresWritten:
+        self._note(f"child {name}")
+        if (project, name) == NETWORKS[1]:
             (self._state_dir / SENTINEL).write_text("blocked")
             time.sleep(_BLOCK_SECONDS)
-        return MeasuresWritten(run_id, ("supply",))
+        return MeasuresWritten(project, name, ("supply",))
 
     def _note(self, line: str) -> None:
         with (self._state_dir / ATTEMPTS).open("a") as log:

@@ -146,9 +146,9 @@ def submit_export_workflow(export_id: str, workflow_id: str) -> None:
 
 
 def submit_measures_backfill() -> str:
-    """The id of the backfill that will next list the runs missing a measure: one still
+    """The id of the backfill that will next list the networks missing a measure: one still
     waiting in the queue when there is one, since it has not listed them yet, and a new
-    one otherwise. One that already runs listed its runs before this call."""
+    one otherwise. One that already runs listed its networks before this call."""
     waiting = DBOS.list_workflows(
         name=write_missing_measures_durably.__qualname__,
         status=WorkflowStatusString.ENQUEUED.value,
@@ -190,6 +190,6 @@ def get_figures_backfill_result(workflow_id: str) -> list[FiguresWritten]:
 
 
 def get_measures_backfill_result(workflow_id: str) -> list[MeasuresWritten]:
-    """Waits for the backfill to end, and answers what each run it listed gained."""
+    """Waits for the backfill to end, and answers what each network it listed gained."""
     result: list[MeasuresWritten] = DBOS.retrieve_workflow(workflow_id).get_result()
     return result

@@ -71,7 +71,7 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # Each process takes workflow runs from a run queue of its own, so a run reaches only the
 # process that started it or a process that took it over with its step packages.
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
-# One worker: the backfill works out one run's measures at a time, beside the solves.
+# One worker: the backfill works out one version's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
 # On the backfill's queue, so the one solve-sized process the memory limits leave beside the
 # solves is never two.
@@ -110,7 +110,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
 # 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
-APPLICATION_VERSION = "27"
+# 28: write_missing_measures_durably walks networks rather than runs, so its steps take and
+#     answer other types.
+APPLICATION_VERSION = "28"
 
 _SUFFIX_LENGTH = 8
 
@@ -673,19 +675,22 @@ def _get_figures_steps() -> FiguresSteps:
 
 @DBOS.workflow()
 def write_missing_measures_durably() -> list[MeasuresWritten]:
-    """Lists the runs once, then a step per run, so a replay after a restart reads each
-    finished run's result and works out only the runs still to do."""
-    return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]
+    """Lists the networks once, then a step per network, so a replay after a restart reads
+    each finished network's result and works out only the networks still to do."""
+    return [
+        _write_missing_measures(project, name)
+        for project, name in _list_networks_missing_measures()
+    ]
 
 
 @DBOS.step()
-def _list_runs_missing_measures() -> list[str]:
-    return _get_measures_steps().list_runs_missing_measures()
+def _list_networks_missing_measures() -> list[tuple[str, str]]:
+    return _get_measures_steps().list_networks_missing_measures()
 
 
 @DBOS.step()
-def _write_missing_measures(run_id: str) -> MeasuresWritten:
-    return _get_measures_steps().write_missing_measures(run_id)
+def _write_missing_measures(project: str, name: str) -> MeasuresWritten:
+    return _get_measures_steps().write_missing_measures(project, name)
 
 
 @DBOS.workflow()

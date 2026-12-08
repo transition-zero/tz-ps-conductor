@@ -1,21 +1,20 @@
-"""The measures backfill: a run solved before its framework declared a measure gains it,
-worked out from the run's stored version in a solve process, with no solve."""
+"""The measures backfill: a version stored before its framework declared a measure gains
+it, worked out from that stored version in a solve process, with no solve."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-from collections.abc import Iterator
 from enum import StrEnum
 from typing import NamedTuple
 
-from tz_ps_datawarehouse import NetworkWarehouse, VersionNotFoundError
+from tz_ps_datawarehouse import NetworkWarehouse, VersionNotFoundError, Warehouse
 from tz_ps_models import (
-    JobStatus,
     Measure,
     MeasureFailure,
     NetworkKey,
+    NetworkStatus,
     RunValueKind,
     VersionId,
 )
@@ -29,17 +28,17 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import (
     HandoverSpace,
-    Runner,
-    RunWroteNoResultsError,
     SolverRegistry,
     UnknownSolverError,
+    build_measures_work_id,
 )
 
 from tz_ps_conductor.errors import MeasuresNotWorkedOutError
+from tz_ps_conductor.network_walk import iterate_network_keys, list_version_ids
 
 logger = logging.getLogger(__name__)
 
-_PAGE = 200
+_ROUNDS = 2
 
 
 class UnavailableMeasureReason(StrEnum):
@@ -149,70 +148,125 @@ def _build_retry_key(writer: MeasuresWriter, declared: tuple[Measure, ...]) -> s
 
 
 class MeasuresBackfill:
-    """``tz_ps_ports.MeasuresSteps`` for the runs ``runner`` holds."""
+    """``tz_ps_ports.MeasuresSteps`` over the versions ``warehouse`` holds."""
 
-    def __init__(self, runner: Runner, solvers: SolverRegistry, handovers: HandoverSpace) -> None:
-        self._runner = runner
-        self._networks = runner.networks
+    def __init__(
+        self, warehouse: Warehouse, solvers: SolverRegistry, handovers: HandoverSpace
+    ) -> None:
+        self._networks = warehouse.networks
+        self._projects = warehouse.projects
         self._solvers = solvers
         self._handovers = handovers
 
-    def list_runs_missing_measures(self) -> list[str]:
+    def list_networks_missing_measures(self) -> list[tuple[str, str]]:
         if not self._networks.keeps_run_values:
             return []
-        return [run_id for run_id in self._iterate_succeeded_runs() if self._is_missing_any(run_id)]
+        return [
+            (key.project, key.name)
+            for key in iterate_network_keys(self._projects)
+            if self._is_missing_any(key)
+        ]
 
-    def write_missing_measures(self, run_id: str) -> MeasuresWritten:
-        with set_log_context(run=run_id):
+    def write_missing_measures(self, project: str, name: str) -> MeasuresWritten:
+        key = NetworkKey(project=project, name=name)
+        with set_log_context(job=f"measures:{project}/{name}"):
             try:
-                return self._write_missing_measures(run_id)
+                written, failure = self._write_missing_measures(key)
+                return MeasuresWritten(project, name, written, failure)
             except Exception as failure:
-                logger.exception("could not add the missing measures of run %r", run_id)
-                return MeasuresWritten(run_id, (), f"{type(failure).__name__}: {failure}")
+                logger.exception("could not add the missing measures of network %r", name)
+                return MeasuresWritten(project, name, (), f"{type(failure).__name__}: {failure}")
 
-    def _write_missing_measures(self, run_id: str) -> MeasuresWritten:
-        # Where only one version is kept, a save that keeps the run's values moves them to a
-        # fresh version id while they are worked out; the second try finds that version.
-        try:
-            return self._write_missing_measures_at_results_version(run_id)
-        except VersionNotFoundError:
-            logger.info("the version holding run %r's values moved; trying again", run_id)
-            return self._write_missing_measures_at_results_version(run_id)
+    def _write_missing_measures(self, key: NetworkKey) -> tuple[tuple[str, ...], str | None]:
+        """What the network's versions gained, each measure once, and the first version
+        that could not be filled.
 
-    def _write_missing_measures_at_results_version(self, run_id: str) -> MeasuresWritten:
-        try:
-            key, version = self._runner.get_authored_version(run_id)
-        except RunWroteNoResultsError:
-            logger.info("run %r wrote no results, so it has no measures to add", run_id)
-            return MeasuresWritten(run_id, ())
+        The versions are listed again for a second round, because where only one version
+        is kept, a save that keeps a version's values moves them to a fresh version id
+        while they are worked out; the second round finds that version.
+        """
+        written: dict[str, None] = {}
+        failure: str | None = None
+        filled: set[VersionId] = set()
+        for _ in range(_ROUNDS):
+            wanted = [
+                version
+                for version in list_version_ids(self._networks, key)
+                if version not in filled
+            ]
+            if not wanted:
+                break
+            filled.update(wanted)
+            gained, held = self._write_measures_of_versions(key, wanted)
+            written.update(dict.fromkeys(gained))
+            failure = failure or held
+        return tuple(written), failure
+
+    def _write_measures_of_versions(
+        self, key: NetworkKey, versions: list[VersionId]
+    ) -> tuple[list[str], str | None]:
+        """One version no read can reach must not cost the network its other versions, and
+        the next pass reaches that one again."""
+        written: list[str] = []
+        failure: str | None = None
+        for version in versions:
+            try:
+                written.extend(self._write_measures_of_version(key, version))
+            except Exception as held:
+                logger.warning(
+                    "could not add the missing measures of version %s of network %r",
+                    version,
+                    key.name,
+                    exc_info=True,
+                )
+                failure = failure or f"{type(held).__name__}: {held}"
+        return written, failure
+
+    def _write_measures_of_version(self, key: NetworkKey, version: VersionId) -> tuple[str, ...]:
+        if not self._holds_results(key, version):
+            return ()
         unheld = _read_unheld_measures(self._networks, key, version, self._solvers)
         missing = unheld.list_missing()
         if not missing:
-            return MeasuresWritten(run_id, ())
+            return ()
         try:
-            self._write_measures(run_id, key, version, missing)
+            self._write_measures(key, version, missing)
         except VersionNotFoundError:
+            # The version moved under the write, so the failure belongs to no version.
             raise
         except Exception as failure:
-            logger.exception("could not work out the measures %s of run %r", missing, run_id)
-            reason = f"{type(failure).__name__}: {failure}"
+            logger.exception(
+                "could not work out the measures %s of version %s of network %r",
+                missing,
+                version,
+                key.name,
+            )
             self._networks.record_measure_failures(
                 key,
-                [MeasureFailure(measure, reason, unheld.retry_key) for measure in missing],
+                [
+                    MeasureFailure(
+                        measure, f"{type(failure).__name__}: {failure}", unheld.retry_key
+                    )
+                    for measure in missing
+                ],
                 version_id=version,
             )
-            return MeasuresWritten(run_id, (), reason)
-        logger.info("run %r gained the measures %s", run_id, ", ".join(missing))
-        return MeasuresWritten(run_id, tuple(missing))
+            raise
+        logger.info(
+            "version %s of network %r gained the measures %s",
+            version,
+            key.name,
+            ", ".join(missing),
+        )
+        return tuple(missing)
 
-    def _write_measures(
-        self, run_id: str, key: NetworkKey, version: VersionId, missing: list[str]
-    ) -> None:
+    def _write_measures(self, key: NetworkKey, version: VersionId, missing: list[str]) -> None:
         framework = self._networks.get_record(key, version_id=version).framework_name
         solver = self._solvers.get_solver(framework)
         if not isinstance(solver, MeasuresWriter):
             raise MeasuresNotWorkedOutError(framework)
-        handover = self._handovers.build_measures_handover(run_id)
+        work_id = build_measures_work_id(key, version)
+        handover = self._handovers.build_measures_handover(work_id)
         written = handover.run_values
         if written is None:
             raise TypeError("a measures handover always names its run values object")
@@ -220,36 +274,43 @@ class MeasuresBackfill:
             self._networks.write_handover(key, handover, version)
             solver.write_measures(
                 MeasuresRequest(
-                    run_id, frozenset(missing), handover, log_context=build_log_context()
+                    work_id, frozenset(missing), handover, log_context=build_log_context()
                 )
             )
             self._networks.update_run_values(key, written, version_id=version)
         finally:
             handover.discard()
 
-    def _iterate_succeeded_runs(self) -> Iterator[str]:
-        offset = 0
-        while page := self._runner.list_runs(offset=offset, limit=_PAGE):
-            for view in page:
-                if view.latest_attempt.status is JobStatus.SUCCEEDED:
-                    yield view.run.run_id
-            offset += len(page)
-
-    def _is_missing_any(self, run_id: str) -> bool:
-        """False for a run whose version cannot be read, which the backfill cannot reach. A
-        save that moves the run's values while they are read is looked past once, as
-        ``_write_missing_measures`` does."""
+    def _is_missing_any(self, key: NetworkKey) -> bool:
+        """False for a network no read can reach, which the backfill cannot fill either.
+        One version the read refuses must not hide the measures another version is
+        missing, so each version is read on its own."""
         try:
-            try:
-                return self._is_missing_any_at_results_version(run_id)
-            except VersionNotFoundError:
-                return self._is_missing_any_at_results_version(run_id)
-        except RunWroteNoResultsError:
-            return False
+            versions = list_version_ids(self._networks, key)
         except Exception:
-            logger.warning("could not read which measures run %r holds", run_id, exc_info=True)
+            logger.warning("could not list the versions of network %r", key.name, exc_info=True)
+            return False
+        return any(self._is_missing_in(key, version) for version in versions)
+
+    def _is_missing_in(self, key: NetworkKey, version: VersionId) -> bool:
+        try:
+            return self._holds_results(key, version) and bool(
+                list_missing_measures(self._networks, key, version, self._solvers)
+            )
+        except VersionNotFoundError:
+            # A save moved the version while it was read, which says nothing about what it
+            # holds. The write walks the versions again and writes nothing where none lacks
+            # a measure, so listing the network costs a read and no more.
+            return True
+        except Exception:
+            logger.warning(
+                "could not read which measures version %s of network %r holds",
+                version,
+                key.name,
+                exc_info=True,
+            )
             return False
 
-    def _is_missing_any_at_results_version(self, run_id: str) -> bool:
-        key, version = self._runner.get_authored_version(run_id)
-        return bool(list_missing_measures(self._networks, key, version, self._solvers))
+    def _holds_results(self, key: NetworkKey, version: VersionId) -> bool:
+        record = self._networks.get_record(key, version_id=version)
+        return record.version.status is NetworkStatus.SUCCEEDED

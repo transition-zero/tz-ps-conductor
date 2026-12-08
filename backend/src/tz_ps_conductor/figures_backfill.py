@@ -4,7 +4,7 @@ one whose write could not work it out, gains it here (#2801, decision 5)."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse, build_document_with_figures
@@ -19,6 +19,7 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import FiguresWritten, set_log_context
 
 from tz_ps_conductor.derived_value_results import read_version_series
+from tz_ps_conductor.network_walk import iterate_network_keys, list_version_ids
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,9 @@ class FiguresBackfill:
 
     def list_networks_missing_figures(self) -> list[tuple[str, str]]:
         return [
-            (key.project, key.name) for key in self._iterate_networks() if self._is_missing_any(key)
+            (key.project, key.name)
+            for key in iterate_network_keys(self._projects)
+            if self._is_missing_any(key)
         ]
 
     def write_missing_figures(self, project: str, name: str) -> FiguresWritten:
@@ -69,7 +72,7 @@ class FiguresBackfill:
         versions, and the next pass reaches that one again."""
         filled = 0
         failure: str | None = None
-        for version in self._list_versions(key):
+        for version in list_version_ids(self._networks, key):
             try:
                 filled += len(self._write_figures_of_version(key, version))
             except Exception as held:
@@ -136,30 +139,12 @@ class FiguresBackfill:
             are_known=True,
         )
 
-    def _iterate_networks(self) -> Iterator[NetworkKey]:
-        for project in self._list_projects():
-            # A project the pass listed can be gone before it reads that project's
-            # networks, and one missing project must not cost the pass the rest.
-            try:
-                held = self._projects.list_network_records(project)
-            except Exception:
-                logger.warning("could not list the networks of project %r", project, exc_info=True)
-                continue
-            for summary in held:
-                yield summary.key
-
-    def _list_projects(self) -> list[str]:
-        return [record.project.name for record in self._projects.list()]
-
-    def _list_versions(self, key: NetworkKey) -> list[VersionId]:
-        return [version.version_id for version in self._networks.list_versions(key)]
-
     def _is_missing_any(self, key: NetworkKey) -> bool:
         """False for a network no read can reach, which the job cannot fill either. One
         version the read refuses must not hide the figures another version is missing, so
         each version is read on its own."""
         try:
-            versions = self._list_versions(key)
+            versions = list_version_ids(self._networks, key)
         except Exception:
             logger.warning("could not list the versions of network %r", key.name, exc_info=True)
             return False

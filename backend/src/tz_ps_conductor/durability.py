@@ -9,8 +9,8 @@ from tz_ps_datawarehouse import (
     ExportStore,
     ImportStore,
     NetworkWarehouse,
-    ProjectWarehouse,
     StorageConfig,
+    Warehouse,
     WorkflowRunStore,
     build_solved_network_writer,
 )
@@ -54,8 +54,7 @@ class DurableRunnerDependencies:
     storage: StorageConfig
     object_store: ObjectStore
     runs: DurableRunStore
-    networks: NetworkWarehouse
-    projects: ProjectWarehouse
+    warehouse: Warehouse
     solvers: SolverRegistry
     config: DurableConfig
     imports: ImportSteps
@@ -81,7 +80,7 @@ def start_durable_runner(
     workflow ended without an outcome, and deletes the network a cancelled import saved and
     its outcome step did not delete. Before any of that it deletes what each ended export
     left in the object store, its file included. It then queues the measures backfill, which
-    gives each run the measures its framework declares and its version lacks, and the
+    gives each version the measures its framework declares and it lacks, and the
     figures backfill, which gives each version the figures its write could not work out,
     unless ``submits_the_backfills`` is False: a caller that waits on one submits its own,
     since a second one queued behind the start-up's finds nothing left to do."""
@@ -90,8 +89,8 @@ def start_durable_runner(
     )
     runner = Runner(
         run_store=dependencies.runs,
-        networks=dependencies.networks,
-        projects=dependencies.projects,
+        networks=dependencies.warehouse.networks,
+        projects=dependencies.warehouse.projects,
         solvers=dependencies.solvers,
         executor=DbosExecutor(
             dependencies.runs,
@@ -111,7 +110,7 @@ def start_durable_runner(
             imports=dependencies.imports,
             exports=dependencies.exports,
             workflow_runs=dependencies.workflow_runs,
-            measures=MeasuresBackfill(runner, dependencies.solvers, handover),
+            measures=MeasuresBackfill(dependencies.warehouse, dependencies.solvers, handover),
             figures=dependencies.figures,
             scheduled_jobs=dependencies.scheduled_jobs,
         )
@@ -122,7 +121,7 @@ def start_durable_runner(
     discard_networks_of_cancelled_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
     if submits_the_backfills:
-        _submit_the_measures_backfill(dependencies.networks)
+        _submit_the_measures_backfill(dependencies.warehouse.networks)
         _submit_the_figures_job(dependencies.figures)
     return runner
 

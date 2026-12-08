@@ -1,5 +1,5 @@
-"""The measures backfill as a durable workflow: one step per run, so a restart resumes it
-without working out a finished run again."""
+"""The measures backfill as a durable workflow: one step per network, so a restart resumes
+it without working out a finished network again."""
 
 from __future__ import annotations
 
@@ -46,34 +46,34 @@ child = _load_child()
 
 
 class RecordingMeasures:
-    def __init__(self, runs: list[str], attempts: Path | None = None) -> None:
-        self._runs = runs
+    def __init__(self, networks: list[tuple[str, str]], attempts: Path | None = None) -> None:
+        self._networks = networks
         self._attempts = attempts
         self.listed = 0
         self.written: list[str] = []
 
-    def list_runs_missing_measures(self) -> list[str]:
+    def list_networks_missing_measures(self) -> list[tuple[str, str]]:
         self.listed += 1
-        return list(self._runs)
+        return list(self._networks)
 
-    def write_missing_measures(self, run_id: str) -> MeasuresWritten:
-        self.written.append(run_id)
+    def write_missing_measures(self, project: str, name: str) -> MeasuresWritten:
+        self.written.append(name)
         if self._attempts is not None:
             with self._attempts.open("a") as log:
-                log.write(f"recovered {run_id}\n")
-        return MeasuresWritten(run_id, ("supply",))
+                log.write(f"recovered {name}\n")
+        return MeasuresWritten(project, name, ("supply",))
 
 
 class BlockingMeasures(RecordingMeasures):
-    def __init__(self, runs: list[str]) -> None:
-        super().__init__(runs)
+    def __init__(self, networks: list[tuple[str, str]]) -> None:
+        super().__init__(networks)
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def write_missing_measures(self, run_id: str) -> MeasuresWritten:
+    def write_missing_measures(self, project: str, name: str) -> MeasuresWritten:
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
-        return super().write_missing_measures(run_id)
+        return super().write_missing_measures(project, name)
 
 
 @pytest.fixture
@@ -92,26 +92,26 @@ def _wait_for(workflow_id: str) -> list[MeasuresWritten]:
     return result
 
 
-def test_the_backfill_writes_each_run_it_lists_once(
+def test_the_backfill_writes_each_network_it_lists_once(
     start_backfill: Callable[[RecordingMeasures], None],
 ) -> None:
     # Arrange
-    measures = RecordingMeasures(["run-1", "run-2"])
+    measures = RecordingMeasures([("demo", "island"), ("demo", "mainland")])
     start_backfill(measures)
 
     # Act
     written = _wait_for(submit_measures_backfill())
 
     # Assert
-    assert measures.written == ["run-1", "run-2"]
-    assert [result.run_id for result in written] == ["run-1", "run-2"]
+    assert measures.written == ["island", "mainland"]
+    assert [result.name for result in written] == ["island", "mainland"]
 
 
 def test_a_submission_joins_a_backfill_still_waiting_in_the_queue(
     start_backfill: Callable[[RecordingMeasures], None],
 ) -> None:
     # Arrange
-    measures = BlockingMeasures(["run-1"])
+    measures = BlockingMeasures([("demo", "island")])
     start_backfill(measures)
     running = submit_measures_backfill()
     assert measures.started.wait(timeout=_TIMEOUT_SECONDS)
@@ -142,13 +142,13 @@ def _kill_child_inside_the_second_run(state_dir: Path) -> None:
 
 
 @pytest.mark.slow
-def test_a_restart_resumes_the_backfill_without_repeating_a_finished_run(
+def test_a_restart_resumes_the_backfill_without_repeating_a_finished_network(
     tmp_path: Path, runtime_for: RuntimeFactory, recording_work: WorkFactory
 ) -> None:
     # Arrange
     _kill_child_inside_the_second_run(tmp_path)
     attempts = tmp_path / child.ATTEMPTS
-    measures = RecordingMeasures(child.RUNS, attempts)
+    measures = RecordingMeasures(child.NETWORKS, attempts)
 
     # Act
     start_durable_runtime(
@@ -168,10 +168,10 @@ def test_a_restart_resumes_the_backfill_without_repeating_a_finished_run(
     # Assert
     assert attempts.read_text().splitlines() == [
         "listed",
-        "child run-1",
-        "child run-2",
-        "recovered run-2",
-        "recovered run-3",
+        "child island",
+        "child mainland",
+        "recovered mainland",
+        "recovered reef",
     ]
-    assert [result.run_id for result in written] == child.RUNS
+    assert [(result.project, result.name) for result in written] == child.NETWORKS
     assert measures.listed == 0

@@ -22,7 +22,12 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_config, get_object_store, get_runner
+from tz_ps_conductor.dependencies import (
+    get_config,
+    get_object_store,
+    get_runner,
+    get_warehouse,
+)
 from tz_ps_conductor.measures_backfill import MeasuresBackfill
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
@@ -140,17 +145,19 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
         raise RuntimeError("the solve process ran out of memory")
 
     runner = get_runner()
-    backfill = MeasuresBackfill(runner, runner.solvers, _build_handovers())
+    backfill = MeasuresBackfill(get_warehouse(), runner.solvers, _build_handovers())
+    key, _version = runner.get_authored_version(lifecycle_context.run_id)
     with monkeypatch.context() as patched:
         patched.setattr(LocalProcessSolver, "write_measures", fail)
-        written = backfill.write_missing_measures(lifecycle_context.run_id)
+        written = backfill.write_missing_measures(key.project, key.name)
     assert written.failure is not None, written
 
 
 @given("a backfill that works out the run's measures while the results are read")
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = get_runner()
-    backfill = MeasuresBackfill(runner, runner.solvers, _build_handovers())
+    backfill = MeasuresBackfill(get_warehouse(), runner.solvers, _build_handovers())
+    key, _version = runner.get_authored_version(lifecycle_context.run_id)
     read_run_values = type(runner).read_run_values
     calculate_derived_values = Project.calculate_derived_values
     published: list[bool] = []
@@ -158,7 +165,7 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     def publish_once() -> None:
         if not published:
             published.append(True)
-            assert backfill.write_missing_measures(lifecycle_context.run_id).failure is None
+            assert backfill.write_missing_measures(key.project, key.name).failure is None
 
     def read_then_publish(self: Any, *args: Any, **kwargs: Any) -> Any:
         result = read_run_values(self, *args, **kwargs)
