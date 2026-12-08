@@ -2303,6 +2303,54 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
 
+    def write_query_answers(
+        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        if not answers:
+            return
+        commit_sha = self._get_commit_sha(key, version_id)
+        expected = _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
+        held = {
+            **_git.read_added_query_answers(self._root, commit_sha, reader=self._reader),
+            **answers,
+        }
+        self._write_after_any_pending_rename(
+            lambda: self._write_query_answers_ref(key, commit_sha, held, expected)
+        )
+        logger.info(
+            "stored %d query answer(s) on version %s of network %r (project %r)",
+            len(answers),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def _write_query_answers_ref(
+        self, key: NetworkKey, commit_sha: str, answers: Mapping[str, str], expected: str
+    ) -> None:
+        with self._mirror.hold(key):
+            refs = self._read_refs_of(key, commit_sha)
+            if self._is_a_rename_pending(key, refs):
+                raise _PendingRenameError(key.project)
+            if self._find_current_sha(key, refs) is None:
+                raise_logged(logger, NetworkNotFoundError(key))
+            if not self._has_version(key, VersionId(commit_sha), refs):
+                raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
+            _git.write_query_answers_ref(
+                self._root,
+                commit_sha,
+                json.dumps(dict(answers)).encode("utf-8"),
+                expected=expected,
+                writer=self._reads.writer,
+            )
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        commit_sha = self._get_commit_sha(key, version_id)
+        held = _git.read_added_query_answers(self._root, commit_sha, reader=self._reader)
+        return held.get(digest)
+
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -2423,6 +2471,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
+                _git.QUERY_ANSWERS_REFS_PREFIX,
             )
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
@@ -2491,6 +2540,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
+                _git.QUERY_ANSWERS_REFS_PREFIX,
             )
             # Before any ref is acted on: a rename stopped before its ref transaction still
             # holds them under the old name, and its roll-forward expects every one.
@@ -2599,7 +2649,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         ]
         added = _git.list_run_values_refs_naming(refs.list_under(_git.RUN_VALUES_REFS_PREFIX), shas)
         figures = _git.list_figures_refs_naming(refs.list_under(_git.FIGURES_REFS_PREFIX), shas)
-        return [*attempts, *(ref for ref, _ in [*added, *figures])]
+        answers = _git.list_query_answers_refs_naming(
+            refs.list_under(_git.QUERY_ANSWERS_REFS_PREFIX), shas
+        )
+        return [*attempts, *(ref for ref, _ in [*added, *figures, *answers])]
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _build_segments(key)

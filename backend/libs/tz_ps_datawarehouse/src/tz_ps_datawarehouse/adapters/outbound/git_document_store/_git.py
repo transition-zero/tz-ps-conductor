@@ -119,6 +119,10 @@ FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
 """A version's figures added after its commit (#2801): a blob of the JSON object whose
 keys are metadata keys. A commit is written once, so a figure the write could not work
 out arrives here."""
+QUERY_ANSWERS_REFS_PREFIX = f"{REF_ROOT}/query-answers/"
+"""A version's query answers: a blob of the JSON object whose keys are request digests. It is
+read on demand and never merged into a version's document, unlike the figures ref beside it,
+which every read of the version merges."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -1682,6 +1686,58 @@ def list_figures_refs_naming(
     ]
 
 
+def build_query_answers_ref(commit_sha: str) -> str:
+    return f"{QUERY_ANSWERS_REFS_PREFIX}{commit_sha}"
+
+
+def write_query_answers_ref(
+    root: Path, commit_sha: str, answers: bytes, *, expected: str, writer: GitWriter | None = None
+) -> None:
+    """Points the version's query answers ref at ``answers``' bytes. Raises GitCommandError
+    when the ref no longer holds ``expected``, which the caller read before it built them."""
+    blob_sha = write_object(root, answers, writer=writer)
+    update_refs(
+        root, [RefUpdate(build_query_answers_ref(commit_sha), blob_sha, expected)], writer=writer
+    )
+
+
+def find_query_answers_ref_sha(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> str:
+    """The blob the version's query answers ref holds, or ``UNBORN`` where it holds none."""
+    return find_ref_sha(root, build_query_answers_ref(commit_sha), reader=reader) or UNBORN
+
+
+def read_added_query_answers(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> dict[str, str]:
+    """Each query answer stored on the version, by digest. Empty where it holds none, or
+    where the blob is not the object this writes."""
+    sha = find_ref_sha(root, build_query_answers_ref(commit_sha), reader=reader)
+    if sha is None:
+        return {}
+    try:
+        held = json.loads(read_blob(root, sha, reader=reader))
+    except (GitCommandError, ValueError):
+        logger.warning("the query answers of commit %s cannot be read, so it holds none", sha)
+        return {}
+    if not isinstance(held, dict):
+        return {}
+    return {str(key): str(value) for key, value in held.items()}
+
+
+def list_query_answers_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the query answers of one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(QUERY_ANSWERS_REFS_PREFIX)
+        and ref.removeprefix(QUERY_ANSWERS_REFS_PREFIX) in commit_shas
+    ]
+
+
 def list_run_values_refs_naming(
     refs: Iterable[tuple[str, str]], commit_shas: set[str]
 ) -> list[tuple[str, str]]:
@@ -2469,7 +2525,11 @@ def _list_refs_a_recreated_network_replaces(
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
     added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
     figures = list_figures_refs_naming(list_refs(root, FIGURES_REFS_PREFIX), shas)
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added, *figures]]
+    answers = list_query_answers_refs_naming(list_refs(root, QUERY_ANSWERS_REFS_PREFIX), shas)
+    return [
+        RefUpdate(ref, UNBORN, sha)
+        for ref, sha in [*versions, *attempts, *added, *figures, *answers]
+    ]
 
 
 def _is_network_at_git_tip(
