@@ -63,7 +63,7 @@ function preset(
 		card: {
 			kind: "chart",
 			cols: 12,
-			rows: x === "time" ? 9 : 7,
+			rows: x === "time" ? 10 : 8,
 			preset: id,
 			result,
 			component_type,

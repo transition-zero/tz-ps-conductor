@@ -3039,7 +3039,7 @@ test("Width from the menu saves the new width once, and Taller and Shorter chang
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
-	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 7 });
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
 	await user.keyboard("{Escape}{Escape}");
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	act(() =>
@@ -3051,16 +3051,16 @@ test("Width from the menu saves the new width once, and Taller and Shorter chang
 	const again = await screen.findByRole("menu");
 	act(() => within(again).getByRole("menuitem", { name: "Taller" }).focus());
 	await user.keyboard("{Enter}");
-	expect(slot).toHaveAttribute("data-rows", "8");
-	await user.keyboard("{Enter}");
 	expect(slot).toHaveAttribute("data-rows", "9");
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "10");
 	act(() => within(again).getByRole("menuitem", { name: "Shorter" }).focus());
 	await user.keyboard("{Enter}");
-	expect(slot).toHaveAttribute("data-rows", "8");
+	expect(slot).toHaveAttribute("data-rows", "9");
 	await waitFor(() =>
 		expect(savedCard("installed-capacity")).toMatchObject({
 			cols: 8,
-			rows: 8,
+			rows: 9,
 		}),
 	);
 });
@@ -3668,9 +3668,9 @@ test("Remove says which card went, and Undo puts it back in its place with its i
 				rows,
 			]),
 		).toEqual([
-			["installed-capacity", 12, 7],
+			["installed-capacity", 12, 8],
 			["kept", 4, 9],
-			["capital-cost", 12, 7],
+			["capital-cost", 12, 8],
 		]),
 	);
 	await waitFor(() =>
