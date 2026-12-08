@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import contextlib
+import threading
 from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -53,6 +56,7 @@ def test_an_answer_is_not_merged_into_the_version_s_document(
 
     warehouse.write_query_answers(KEY, {"abc123": '{"format": 1}'}, version_id=version)
 
+    # A second warehouse, because the first one's record cache answers from before the write.
     unread = GitJsonNetworkWarehouse(tmp_path)
     document = unread.get_document(KEY, version_id=version)
     assert "abc123" not in document.record.metadata
@@ -90,3 +94,38 @@ def test_a_deleted_project_leaves_no_answer_behind(
     GitJsonProjectWarehouse(tmp_path, warehouse).delete(KEY.project, cascade=True)
 
     assert _list_answer_refs(tmp_path) == []
+
+
+def test_two_writers_to_one_version_keep_both_answers(
+    tmp_path: Path, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    version = _current(warehouse)
+    barrier = threading.Barrier(2)
+    find_sha = _git.find_query_answers_ref_sha
+
+    def meet_after_reading(root: Path, commit_sha: str, *, reader: GitReader | None = None) -> str:
+        sha = find_sha(root, commit_sha, reader=reader)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            barrier.wait(timeout=1)
+        return sha
+
+    monkeypatch.setattr(_git, "find_query_answers_ref_sha", meet_after_reading)
+    errors: list[BaseException] = []
+
+    def write(digest: str) -> None:
+        try:
+            warehouse.write_query_answers(KEY, {digest: digest}, version_id=version)
+        except BaseException as failure:
+            errors.append(failure)
+
+    threads = [threading.Thread(target=write, args=(digest,)) for digest in ("one", "two")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    held = [
+        warehouse.find_query_answer(KEY, digest, version_id=version) for digest in ("one", "two")
+    ]
+    assert held == ["one", "two"]

@@ -1704,22 +1704,19 @@ def write_query_answers_ref(
 def find_query_answers_ref_sha(
     root: Path, commit_sha: str, *, reader: GitReader | None = None
 ) -> str:
-    """The blob the version's query answers ref holds, or ``UNBORN`` where it holds none."""
     return find_ref_sha(root, build_query_answers_ref(commit_sha), reader=reader) or UNBORN
 
 
 def read_added_query_answers(
     root: Path, commit_sha: str, *, reader: GitReader | None = None
 ) -> dict[str, str]:
-    """Each query answer stored on the version, by digest. Empty where it holds none, or
-    where the blob is not the object this writes."""
     sha = find_ref_sha(root, build_query_answers_ref(commit_sha), reader=reader)
     if sha is None:
         return {}
     try:
         held = json.loads(read_blob(root, sha, reader=reader))
     except (GitCommandError, ValueError):
-        logger.warning("the query answers of commit %s cannot be read, so it holds none", sha)
+        logger.warning("the query answers blob %s cannot be read, so the version holds none", sha)
         return {}
     if not isinstance(held, dict):
         return {}

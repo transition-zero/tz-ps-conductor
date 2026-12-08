@@ -2309,13 +2309,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if not answers:
             return
         commit_sha = self._get_commit_sha(key, version_id)
-        expected = _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
-        held = {
-            **_git.read_added_query_answers(self._root, commit_sha, reader=self._reader),
-            **answers,
-        }
         self._write_after_any_pending_rename(
-            lambda: self._write_query_answers_ref(key, commit_sha, held, expected)
+            lambda: self._write_query_answers_ref(key, commit_sha, answers)
         )
         logger.info(
             "stored %d query answer(s) on version %s of network %r (project %r)",
@@ -2326,7 +2321,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write_query_answers_ref(
-        self, key: NetworkKey, commit_sha: str, answers: Mapping[str, str], expected: str
+        self, key: NetworkKey, commit_sha: str, answers: Mapping[str, str]
     ) -> None:
         with self._mirror.hold(key):
             refs = self._read_refs_of(key, commit_sha)
@@ -2336,10 +2331,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, NetworkNotFoundError(key))
             if not self._has_version(key, VersionId(commit_sha), refs):
                 raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
+            expected = _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
+            held = {
+                **_git.read_added_query_answers(self._root, commit_sha, reader=self._reader),
+                **answers,
+            }
             _git.write_query_answers_ref(
                 self._root,
                 commit_sha,
-                json.dumps(dict(answers)).encode("utf-8"),
+                json.dumps(held).encode("utf-8"),
                 expected=expected,
                 writer=self._reads.writer,
             )
