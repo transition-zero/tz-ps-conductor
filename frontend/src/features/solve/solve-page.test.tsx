@@ -699,6 +699,46 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
 });
 
+test("the Save and solve summary names the solver the server named", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: optimise.options.map((each) =>
+						each.name === "solver"
+							? {
+									...each,
+									allowed_values: [
+										{ value: "highs", label: "TZ-HiGHS" },
+										{ value: "gurobi", label: "Gurobi" },
+									],
+								}
+							: each,
+					),
+				},
+				...others,
+			],
+		}),
+	);
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+	const summary = within(
+		within(shown).getByRole("group", { name: "Solve options" }),
+	);
+	expect(summary.getByText("TZ-HiGHS")).toBeVisible();
+});
+
 test("the dialog summarises and sends the request the page built, although the methods it reads have changed since", async () => {
 	// Arrange
 	storeDraft();

@@ -195,9 +195,22 @@ export function controlOf(option: SolveOption): Control {
 
 const SHOWN_WHOLE = 6;
 
+const SOLVER_OPTIONS = ["solver", "backend"];
+
 // Drawn above Advanced by name: their groups are the framework's and HiGHS's, like the
 // options under it.
-const TOP_OPTIONS = ["solver", "algorithm", "backend"];
+const TOP_OPTIONS = [...SOLVER_OPTIONS, "algorithm"];
+
+/** The option naming the solver, which PyPSA calls `solver` and Calliope calls `backend`.
+ *
+ * @example
+ * findSolverOption(calliopeMethod.options)?.name; // "backend"
+ */
+export function findSolverOption(
+	options: readonly SolveOption[],
+): SolveOption | undefined {
+	return options.find((option) => SOLVER_OPTIONS.includes(option.name));
+}
 
 export function layOutOptions(options: readonly SolveOption[]) {
 	const isTop = (option: SolveOption) => TOP_OPTIONS.includes(option.name);

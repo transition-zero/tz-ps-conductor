@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { getListFrameworkSolveOptionsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { findSolverOption, valueLabelOf } from "@/features/runs/utils";
 
 const PYPSA = "pypsa";
-const SOLVER = "solver";
 const HIGHS = "highs";
 
 /** What this server calls the HiGHS solver it comes with: "TZ-HiGHS" where it installs
@@ -14,7 +14,8 @@ const HIGHS = "highs";
  */
 export function useHighsName(): string {
 	const { data } = useQuery(getListFrameworkSolveOptionsQueryOptions(PYPSA));
-	const solver = data?.items.find((option) => option.name === SOLVER);
-	const choice = solver?.allowed_values?.find((each) => each.value === HIGHS);
-	return choice?.label ?? "HiGHS";
+	const solver = findSolverOption(data?.items ?? []);
+	const named = solver === undefined ? HIGHS : valueLabelOf(solver, HIGHS);
+	// valueLabelOf answers the bare value where the server names nothing.
+	return named === HIGHS ? "HiGHS" : named;
 }

@@ -3,7 +3,11 @@ import type {
 	RunCreateSolveParams,
 	RunMethod,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { fullNumber, valueLabelOf } from "@/features/runs/utils";
+import {
+	findSolverOption,
+	fullNumber,
+	valueLabelOf,
+} from "@/features/runs/utils";
 
 export function SolveOptionsSummary({
 	method,
@@ -15,11 +19,11 @@ export function SolveOptionsSummary({
 	labelledBy: string;
 }) {
 	const { t, i18n } = useLingui();
-	const solver = method.options.find((option) => option.name === "solver");
-	const solverValue = params.solver ?? solver?.default;
+	const solver = findSolverOption(method.options);
+	const solverValue = solver && (params[solver.name] ?? solver.default);
 	const namesSolver = solver !== undefined && solverValue != null;
 	const chosen = Object.entries(params).filter(
-		([key]) => !namesSolver || key !== "solver",
+		([key]) => !namesSolver || key !== solver?.name,
 	);
 	const scalar = (value: unknown) =>
 		typeof value === "number" ? fullNumber(value, i18n) : String(value);

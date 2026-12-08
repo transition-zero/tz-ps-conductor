@@ -550,6 +550,46 @@ test("a network that cannot be read again after it changed says so", async () =>
 	);
 });
 
+test("the solver control and the option group read the names the server sends", async () => {
+	// Arrange
+	const named = { group: { slug: "highs", label: "TZ-HiGHS" } } as const;
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				method("optimize", "Optimize", [
+					option("solver", "string", {
+						label: "Solver",
+						default: "highs",
+						allowed_values: [{ value: "highs", label: "TZ-HiGHS" }],
+					}),
+					option("threads", "integer", {
+						label: "Threads",
+						applies_when: HIGHS,
+						...named,
+					}),
+					option("include_objective_constant", "boolean", {
+						label: "Include objective constant",
+						default: false,
+					}),
+				]),
+			],
+		}),
+	);
+
+	// Act
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Solver" })).toHaveTextContent(
+		"TZ-HiGHS",
+	);
+	expect(dialog.getByRole("button", { name: "TZ-HiGHS" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+});
+
 test("Advanced holds every option but the solver's choices, HiGHS's first with its solver options last, and switches to PyPSA's", async () => {
 	// Arrange
 	const dialog = await openSolve();

@@ -1,5 +1,3 @@
-"""Which build of HiGHS this machine has, so that every solver names it the same way."""
-
 from __future__ import annotations
 
 import importlib.metadata
