@@ -122,7 +122,10 @@ const METHODS = [
 				label: "Solver",
 				value_type: "string",
 				default: "highs",
-				allowed_values: ["highs", "gurobi"],
+				allowed_values: [
+					{ value: "highs", label: "HiGHS" },
+					{ value: "gurobi", label: "Gurobi" },
+				],
 				group: { slug: "pypsa", label: "PyPSA" },
 				writes_inputs: false,
 			},

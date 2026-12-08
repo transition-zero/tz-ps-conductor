@@ -117,7 +117,6 @@ export function useBuiltInStatistics(
 			: { kind: "loading" };
 	else view = { kind: "table", measures: measures.data };
 	const notes: BuiltInNote[] = [
-		...(updating ? [{ text: t`Updating the table…` }] : []),
 		...(failedAgain
 			? [
 					{

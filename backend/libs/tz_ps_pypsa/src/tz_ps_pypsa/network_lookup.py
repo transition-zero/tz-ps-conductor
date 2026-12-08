@@ -117,6 +117,7 @@ class NetworkLookup:
             _find_target(found),
             is_money=(declared.name, found.name) == _PRICE,
             solved_name=_find_solved_name(declared, found),
+            paired_input=found.paired_input,
         )
 
     def has_network(self) -> bool:

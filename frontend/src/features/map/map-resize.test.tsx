@@ -6,6 +6,7 @@ import type {
 } from "react-resizable-panels";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import {
 	networkMap,
 	openMap,
@@ -162,4 +163,23 @@ test("the map keeps at least 160 px in Split", async () => {
 
 	// Assert
 	expect(panels.mapMin).toBe(160);
+});
+
+test("the zoom floor for the new pane lands before the map refits the network", async () => {
+	// Arrange
+	await openSplit();
+	mapDouble.ref.fitBounds.mockClear();
+	mapDouble.instance.setMinZoom.mockClear();
+
+	// Act
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+
+	// Assert
+	const floored = mapDouble.instance.setMinZoom.mock.invocationCallOrder[0];
+	const fitted = mapDouble.ref.fitBounds.mock.invocationCallOrder[0];
+	expect(floored).toBeDefined();
+	expect(fitted).toBeDefined();
+	expect(floored).toBeLessThan(fitted as number);
 });

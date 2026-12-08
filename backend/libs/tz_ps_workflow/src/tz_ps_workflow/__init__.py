@@ -5,8 +5,9 @@ import logging
 from tz_ps_workflow._blocks import Branch, LoopBody
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._engine import run_in_a_thread
 from tz_ps_workflow._frameworks import OfFramework
-from tz_ps_workflow._launch import build_run_handle, get_workflow_run
+from tz_ps_workflow._launch import WorkflowRunHandles, get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
@@ -150,11 +151,12 @@ __all__ = [
     "Workflow",
     "WorkflowError",
     "WorkflowRun",
-    "build_run_handle",
+    "WorkflowRunHandles",
     "get_workflow_run",
     "list_saved_versions",
     "list_saved_versions_in",
     "list_steps",
     "loop_until",
+    "run_in_a_thread",
     "step",
 ]

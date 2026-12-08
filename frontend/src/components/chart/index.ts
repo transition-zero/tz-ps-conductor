@@ -2,7 +2,7 @@ export { Chart } from "@/components/chart/chart";
 export { entryColours } from "@/components/chart/colours";
 export { ChartExport, chartPng } from "@/components/chart/export";
 export { formatValue } from "@/components/chart/format";
-export { STACKED } from "@/components/chart/range";
+export { PART_OF_WHOLE, STACKED } from "@/components/chart/range";
 export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 export {
 	AREA_OPACITY,

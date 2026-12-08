@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { SolveOptionChoice } from './solveOptionChoice.ts';
 import type { SolveOptionCondition } from './solveOptionCondition.ts';
 import type { SolveOptionGroup } from './solveOptionGroup.ts';
 import type { SolveOptionType } from './solveOptionType.ts';
@@ -70,10 +71,10 @@ export interface SolveOption {
   /** Present only when the read is sent `descriptions=true`. */
   description?: string;
   /**
-     * The values the option may take, or null for any value of its type. Empty when the machine offers none.
+     * The values the option may take, each with what a client shows for it, or null for any value of its type. Empty when the machine offers none.
      * @nullable
      */
-  allowed_values?: string[] | null;
+  allowed_values?: SolveOptionChoice[] | null;
   /**
      * The least number the option may take, inclusive.
      * @nullable
