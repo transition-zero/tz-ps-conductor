@@ -196,14 +196,15 @@ _ENTRY_POINT_GROUPS = (
     "tz_ps_runner.solvers",
 )
 
-# Each sits above the frameworks in the layers, so only a forbidden contract keeps a
-# framework, file or solver package out of it.
+_SHARED = "a shared package does not know about frameworks"
 _FRAMEWORK_BLIND_CONTRACTS = (
-    "the conductor does not know about frameworks",
-    "the runner does not know about frameworks",
-    "tz_ps_http must not import the framework or solver packages",
+    _SHARED,
+    "the app imports no framework itself",
     "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse",
 )
+
+# The app has a contract of its own. The demo networks and the fixtures are a framework's.
+_NOT_SHARED = {"tz_ps_app", "tz_ps_demo_data", "tz_ps_testing"}
 
 
 def _list_entry_point_packages(root: Path) -> list[str]:
@@ -239,11 +240,11 @@ def test_every_entry_point_package_is_in_each_framework_blind_contract() -> None
 
 def test_a_package_missing_from_one_contract_is_named_with_the_contract() -> None:
     config = copy.deepcopy(_import_linter_config())
-    runner = next(c for c in config["contracts"] if c["name"] == _FRAMEWORK_BLIND_CONTRACTS[1])
-    runner["forbidden_modules"].remove("tz_ps_calliope")
+    shared = next(c for c in config["contracts"] if c["name"] == _SHARED)
+    shared["forbidden_modules"].remove("tz_ps_calliope")
 
     assert _list_missing_bans(config, _list_entry_point_packages(_PYPROJECT.parent)) == [
-        f"tz_ps_calliope is not forbidden in {_FRAMEWORK_BLIND_CONTRACTS[1]!r}"
+        f"tz_ps_calliope is not forbidden in {_SHARED!r}"
     ]
 
 
@@ -259,25 +260,14 @@ def test_tz_ps_calliope_is_forbidden_calliope_and_xarray() -> None:
     )
 
 
-def test_every_framework_package_is_forbidden_in_the_support_packages() -> None:
-    # A support package is shared by every framework's reader or solver, so naming one
-    # framework would make the others install it.
-    libs = _PYPROJECT.parent / "libs"
-    support = sorted(member.name for member in libs.glob("tz_ps_*_support") if member.is_dir())
-    assert "tz_ps_reader_support" in support
+def test_every_package_that_is_no_framework_s_is_in_the_shared_contract() -> None:
+    config = _import_linter_config()
+    contract = next(c for c in config["contracts"] if c["name"] == _SHARED)
+    frameworks = set(_list_entry_point_packages(_PYPROJECT.parent))
 
-    contract = next(
-        (
-            contract
-            for contract in _import_linter_config()["contracts"]
-            if contract["type"] == "forbidden" and set(contract["source_modules"]) <= set(support)
-        ),
-        None,
+    assert set(contract["source_modules"]) == (
+        set(config["root_packages"]) - frameworks - _NOT_SHARED
     )
-
-    assert contract is not None, "no forbidden contract has a support package as its source"
-    assert sorted(contract["source_modules"]) == support
-    assert set(_list_entry_point_packages(_PYPROJECT.parent)) <= set(contract["forbidden_modules"])
 
 
 def _imports_module(path: Path, module: str) -> bool:
