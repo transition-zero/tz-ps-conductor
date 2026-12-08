@@ -95,7 +95,7 @@ function solverPanel({ menu = false, warn = false, caps = false, disp = false })
   }
   return `<div class="card solver"><div class="ct">Solver</div>
     ${field("Method", "method", "Optimise", menu ? pypsaMenu : "")}
-    ${warn ? `<div class="warn"><span>⚠</span><span>Dispatch is fixed on this version (p_set), so an optimise keeps it.</span></div>` : ""}
+    ${warn ? `<div class="warn"><span>⚠</span><span>This version holds dispatch set points (p_set), and an optimise keeps them.</span></div>` : ""}
     ${field("Solver", "solver", "HiGHS")}
     ${field("Algorithm", "algorithm", "Automatic")}
     ${after(caps, disp)}
