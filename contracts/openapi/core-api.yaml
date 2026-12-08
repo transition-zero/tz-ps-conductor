@@ -2715,8 +2715,8 @@ components:
           type: integer
           description: |
             The components matched that are fixed numbers: for a capacity, the
-            ones the framework holds as a number; for an input, every one. Always 0 on a framework whose
-            constraints read only variables.
+            ones the framework holds as a number; for an input, every one. Always 0
+            on a framework whose constraints read only variables.
 
     TimestepsSlice:
       type: object
@@ -2847,8 +2847,9 @@ components:
         * **Port families.** A type with `port_families` also takes, for
           each family whose `input` is true, members: names the family's
           `pattern` matches in full. The framework decides what follows the
-          family's `name`: a port number, as in `bus2` and `efficiency3`, or
-          dimensions in brackets, as in `cost_flow_cap[costs=monetary]`.
+          family's `name`: a port number of 2 or more, as in `bus2` and
+          `efficiency3`, or dimensions in brackets, as in
+          `cost_flow_cap[costs=monetary]`.
           A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
@@ -4181,9 +4182,10 @@ components:
       type: string
       description: >-
         What a warning is about, a fixed slug to match on, which the run's framework
-        declares. `pf-not-converged`, where declared: some timesteps of a power flow did not
-        converge. `detail` names the first of them, and the version the run wrote names every one in
-        its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest
+        declares. `pf-not-converged`, where declared: some timesteps of a power flow did
+        not converge. `detail` names the first few and counts the rest, and the version
+        the run wrote names every one in its metadata under `pf_not_converged`.
+        `pf_max_error` beside it is the largest
         error of a sub-network at a timestep where that sub-network converged, and is
         absent when there is none or it is not a finite number.
 

@@ -54,6 +54,6 @@
  */
 
 /**
- * What a warning is about, a fixed slug to match on, which the run's framework declares. `pf-not-converged`, where declared: some timesteps of a power flow did not converge. `detail` names the first of them, and the version the run wrote names every one in its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest error of a sub-network at a timestep where that sub-network converged, and is absent when there is none or it is not a finite number.
+ * What a warning is about, a fixed slug to match on, which the run's framework declares. `pf-not-converged`, where declared: some timesteps of a power flow did not converge. `detail` names the first few and counts the rest, and the version the run wrote names every one in its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest error of a sub-network at a timestep where that sub-network converged, and is absent when there is none or it is not a finite number.
  */
 export type RunWarningType = string;

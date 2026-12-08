@@ -67,8 +67,8 @@ export interface QuantityMatchCount {
   variables: number;
   /**
      * The components matched that are fixed numbers: for a capacity, the
-     * ones the framework holds as a number; for an input, every one. Always 0 on a framework whose
-     * constraints read only variables.
+     * ones the framework holds as a number; for an input, every one. Always 0
+     * on a framework whose constraints read only variables.
      */
   constants: number;
 }

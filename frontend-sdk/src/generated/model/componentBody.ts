@@ -74,8 +74,9 @@ import type { ComponentBodyUnmapped } from './componentBodyUnmapped.ts';
  * * **Port families.** A type with `port_families` also takes, for
  *   each family whose `input` is true, members: names the family's
  *   `pattern` matches in full. The framework decides what follows the
- *   family's `name`: a port number, as in `bus2` and `efficiency3`, or
- *   dimensions in brackets, as in `cost_flow_cap[costs=monetary]`.
+ *   family's `name`: a port number of 2 or more, as in `bus2` and
+ *   `efficiency3`, or dimensions in brackets, as in
+ *   `cost_flow_cap[costs=monetary]`.
  *   A member takes what the family's `base` field takes.
  * * **`unmapped`** is read-only. An import fills it and a request body
  *   that names it is refused with 422.
