@@ -143,7 +143,15 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 	request,
 }) => {
 	// Arrange
-	const { project, network } = await solvedNetwork(request);
+	const { project, network, run } = await solvedNetwork(request);
+	// A run settling mid-click re-renders the row under the pointer, and the click
+	// then opens the network instead of its menu.
+	await expect
+		.poll(
+			async () => (await (await request.get(`/api/runs/${run}`)).json()).status,
+			{ timeout: 120_000 },
+		)
+		.not.toMatch(/^(queued|running)$/);
 	const renamed = `${network}-2030`;
 	await page.goto("/");
 	const networks = page.getByRole("region", { name: "Networks" });
