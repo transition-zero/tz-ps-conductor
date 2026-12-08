@@ -49,31 +49,19 @@ export function NewNetworkButton({
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-75">
-					<DropdownMenuItem onClick={() => open("blank", project)}>
-						<PlusIcon />
-						<span className="flex-1">{t`Blank network`}</span>
-						<span
-							aria-hidden
-							className="text-xs text-foreground-secondary"
-						>{t`Blank tab`}</span>
-					</DropdownMenuItem>
+				<DropdownMenuContent align="end" className="w-70">
 					<DropdownMenuItem onClick={() => open("import", project)}>
 						<FileUpIcon />
-						<span className="flex-1">{t`Import a file…`}</span>
-						<span
-							aria-hidden
-							className="text-xs text-foreground-secondary"
-						>{t`Import tab`}</span>
+						{t`Import a network…`}
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => open("blank", project)}>
+						<PlusIcon />
+						{t`Blank network`}
 					</DropdownMenuItem>
 					{canCopy && (
 						<DropdownMenuItem onClick={() => open("copy", project)}>
 							<CopyIcon />
-							<span className="flex-1">{t`Copy a network…`}</span>
-							<span
-								aria-hidden
-								className="text-xs text-foreground-secondary"
-							>{t`Copy tab`}</span>
+							{t`Copy a network…`}
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuContent>

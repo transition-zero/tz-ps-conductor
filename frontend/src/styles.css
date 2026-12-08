@@ -148,8 +148,7 @@
 .light {
 	color-scheme: light;
 	--float-shadow:
-		0 0 0 1px rgb(28 25 23 / 4%), 0 2px 6px rgb(28 25 23 / 4%),
-		0 4px 12px rgb(28 25 23 / 8%);
+		0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -8px rgb(20 20 40 / 18%);
 	--menu-shadow:
 		0 0 0 1px rgb(0 0 0 / 6%), 0 4px 10px rgb(0 0 0 / 6%),
 		0 14px 40px rgb(0 0 0 / 20%);
@@ -224,8 +223,7 @@
 .dark {
 	color-scheme: dark;
 	--float-shadow:
-		0 0 0 1px rgb(255 255 255 / 6%), 0 4px 12px rgb(0 0 0 / 50%),
-		0 8px 24px rgb(0 0 0 / 50%);
+		0 0 0 1px rgb(255 255 255 / 6%), 0 16px 48px -12px rgb(0 0 0 / 70%);
 	--menu-shadow:
 		0 0 0 1px rgb(255 255 255 / 8%), 0 4px 10px rgb(0 0 0 / 40%),
 		0 14px 40px rgb(0 0 0 / 50%);

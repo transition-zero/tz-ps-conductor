@@ -222,7 +222,7 @@ async function openDialog() {
 		}),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "New network" }),
@@ -2080,7 +2080,7 @@ test("Stop in the tray sends no further file, and the files not sent are listed 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 
 	// Assert
@@ -2430,7 +2430,7 @@ test("a list kept across a close goes back to its project, and counts the names 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),
@@ -2736,7 +2736,7 @@ test("a queue reopened mid-send closes the dialog when every file is accepted", 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),

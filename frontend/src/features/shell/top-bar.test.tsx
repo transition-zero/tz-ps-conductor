@@ -170,6 +170,24 @@ test("the project switcher lists the projects and opens the one chosen", async (
 	);
 });
 
+test("the project switcher heads its list with Projects", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Project gb, switch project" }),
+	);
+
+	// Assert
+	const group = await screen.findByRole("group", { name: "Projects" });
+	expect(
+		within(group)
+			.getAllByRole("menuitem")
+			.map((item) => item.textContent),
+	).toEqual(["gb", "Aurelia · small demo networks"]);
+});
+
 test("inside a network the project switcher lists the projects and All projects", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });

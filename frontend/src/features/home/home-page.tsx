@@ -41,7 +41,7 @@ export function HomePage() {
 					</Button>
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto flex max-w-310 flex-col gap-10 px-4 pb-8">
+			<div className="mx-auto flex max-w-310 flex-col gap-10 px-4 pt-4 pb-8">
 				{firstVisit ? (
 					<StartCards
 						onImport={() => openNewNetwork("import")}

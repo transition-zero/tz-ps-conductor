@@ -2846,10 +2846,6 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
-#: src/features/home/new-network-button.tsx
-msgid "Blank tab"
-msgstr "Blank tab"
-
 #: src/features/visualisation/markdown-card.tsx
 msgid "Bold"
 msgstr "Bold"
@@ -3614,10 +3610,6 @@ msgstr "Copy of {0}"
 msgid "Copy saved"
 msgstr "Copy saved"
 
-#: src/features/home/new-network-button.tsx
-msgid "Copy tab"
-msgstr "Copy tab"
-
 #: src/features/networks/import-failure-notice.tsx
 #: src/features/solve/failure-card.tsx
 msgid "Copy the error"
@@ -3847,6 +3839,7 @@ msgstr "Could not refresh the solver's output."
 msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
+#: src/features/projects/project-details.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/projects/project-page.tsx
 msgid "Could not rename the project. Try again."
@@ -5486,13 +5479,13 @@ msgstr "Import {attribute}"
 msgid "Import {other}"
 msgstr "Import {other}"
 
-#: src/features/home/new-network-button.tsx
-msgid "Import a file…"
-msgstr "Import a file…"
-
 #: src/features/home/start-cards.tsx
 msgid "Import a network"
 msgstr "Import a network"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import a network…"
+msgstr "Import a network…"
 
 #: src/features/series/series-page.tsx
 msgid "Import a sheet"
@@ -5517,10 +5510,6 @@ msgstr "Import file"
 #: src/features/networks/import-network-panel.tsx
 msgid "Import network"
 msgstr "Import network"
-
-#: src/features/home/new-network-button.tsx
-msgid "Import tab"
-msgstr "Import tab"
 
 #: src/features/series/import-sheet.ts
 msgid "Imported {attribute}: {list}."
@@ -7464,6 +7453,7 @@ msgid "Project details"
 msgstr "Project details"
 
 #: src/features/networks/network-destination-fields.tsx
+#: src/features/projects/project-details.tsx
 #: src/features/projects/project-page.tsx
 msgid "Project name"
 msgstr "Project name"
@@ -7472,6 +7462,7 @@ msgstr "Project name"
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/projects-page.tsx
 #: src/features/projects/projects-table.tsx
+#: src/features/shell/crumbs.tsx
 #: src/features/shell/workspace-tabs.tsx
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Projects"
