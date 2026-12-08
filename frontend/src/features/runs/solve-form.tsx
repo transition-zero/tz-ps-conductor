@@ -106,9 +106,13 @@ export interface Post {
 	};
 	// Whether the save before the POST that first sent `key` made a version.
 	savedFirst?: boolean;
-	// What the methods read answered of the version a save made, whose warnings are shown
-	// once, when a run on that version is confirmed.
-	judged?: NetworkMethodPage;
+	// The methods read of the version a save made, whose warnings are shown once, when a
+	// run on that version is confirmed, after the save's own notice so as to sit above it.
+	judged?: {
+		version: string;
+		methods: Promise<NetworkMethodPage | undefined>;
+		announced: Promise<unknown>;
+	};
 }
 
 // What the Solve page would post, with the definition of the method it read; the dialog
@@ -129,7 +133,11 @@ export interface SaveFirst {
 	busy: boolean;
 	// Resolves to the version to solve (the base when the save changed nothing; `saved`
 	// is whether a version was written), or undefined when the save did not land.
-	save: () => Promise<{ version: string; saved: boolean } | undefined>;
+	// `announced` settles once the save's own notice is shown.
+	save: () => Promise<
+		| { version: string; saved: boolean; announced?: Promise<unknown> }
+		| undefined
+	>;
 	onSaveOnly: () => void;
 	// Whether the save or the solve after it is being sent.
 	onSubmittingChange: (submitting: boolean) => void;
@@ -401,12 +409,16 @@ function OptionsForm({
 				track("run_ended", runEndProperties(run));
 		}
 		const { judged } = post;
-		if (judged !== undefined && judged.version_id === run.network?.version_id) {
+		if (judged !== undefined && judged.version === run.network?.version_id) {
 			post.judged = undefined;
-			const warnings =
-				judged.items.find((each) => each.name === run.method)?.warnings ?? [];
-			for (const warning of warnings)
-				toast.add({ title: warning.detail, type: "warning" });
+			void Promise.all([judged.methods, judged.announced]).then(([methods]) => {
+				if (methods?.version_id !== judged.version) return;
+				const warnings =
+					methods.items.find((each) => each.name === run.method)?.warnings ??
+					[];
+				for (const warning of warnings)
+					toast.add({ title: warning.detail, type: "warning" });
+			});
 		}
 		(saveFirst?.onSolved ?? onStarted)();
 	};
@@ -571,25 +583,39 @@ function OptionsForm({
 			nothingSaved = !result.saved;
 			// What the method can run on is judged again on the version just saved. A read
 			// still answering for the version before the save would be taken up instead.
+			const readMethods = () =>
+				queryClient.fetchQuery({
+					...getListNetworkMethodsQueryOptions(project, name),
+					staleTime: 0,
+				});
+			let judged: NetworkMethodPage | undefined;
 			try {
 				await queryClient.cancelQueries({
 					queryKey: getListNetworkMethodsQueryKey(project, name),
 				});
-				const judged = await queryClient.fetchQuery({
-					...getListNetworkMethodsQueryOptions(project, name),
-					staleTime: 0,
-				});
-				const verdict = judged.items.find((each) => each.name === value.method);
-				if (judged.version_id === saved && verdict?.is_available === false) {
-					setRefused({
-						method: value.method,
-						detail: verdict.detail,
-						version: saved,
-					});
-					return;
-				}
-				if (judged.version_id === saved) post.judged = judged;
+				judged = await readMethods();
 			} catch {}
+			const verdict =
+				judged?.version_id === saved
+					? judged.items.find((each) => each.name === value.method)
+					: undefined;
+			if (verdict?.is_available === false) {
+				setRefused({
+					method: value.method,
+					detail: verdict.detail,
+					version: saved,
+				});
+				return;
+			}
+			post.judged = {
+				version: saved,
+				// A read that failed is tried once more, beside the solve, not before it.
+				methods:
+					judged?.version_id === saved
+						? Promise.resolve(judged)
+						: readMethods().catch(() => undefined),
+				announced: result.announced ?? Promise.resolve(),
+			};
 		} else {
 			try {
 				listed = await queryClient.fetchQuery(
@@ -834,10 +860,11 @@ function OptionsForm({
 				state.fieldMeta[`params.${option.name}`]?.isValid === false,
 		),
 	);
-	const judged =
-		availability.data?.version_id === versionId
-			? availability.data.items.find((each) => each.name === values.method)
-			: undefined;
+	const judgedVersion =
+		availability.data?.version_id === versionId ? availability.data : undefined;
+	const judged = judgedVersion?.items.find(
+		(each) => each.name === values.method,
+	);
 	// Save and solve's refusal is for the version it saved, not the one it opened on.
 	const refusalStands =
 		refused?.method === values.method &&
@@ -853,8 +880,10 @@ function OptionsForm({
 			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
 				: undefined;
+	// Without the solve options a run takes the server's default method, listed first.
+	const warned = methods.length === 0 ? judgedVersion?.items[0] : judged;
 	const warnings =
-		drafting || saveFirst !== undefined ? [] : (judged?.warnings ?? []);
+		drafting || saveFirst !== undefined ? [] : (warned?.warnings ?? []);
 	const repeated =
 		saveFirst !== undefined ||
 		drafting ||
@@ -947,6 +976,20 @@ function OptionsForm({
 						([option, message]) => `${option}: ${message}`,
 					),
 				];
+
+	const warningLines = warnings.length > 0 && (
+		<div
+			id={`${uid}-method-warnings`}
+			className="flex flex-col gap-1 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning-text"
+		>
+			{warnings.map((warning) => (
+				<p key={warning.type} className="flex items-start gap-2">
+					<TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+					{warning.detail}
+				</p>
+			))}
+		</div>
+	);
 
 	const groups = optionGroups(layout.rest);
 	const shownGroup =
@@ -1053,9 +1096,12 @@ function OptionsForm({
 						))}
 					</div>
 				) : methods.length === 0 ? (
-					<p className="text-muted-foreground">
-						{t`Could not read the solve options. Solve with the defaults.`}
-					</p>
+					<>
+						<p className="text-muted-foreground">
+							{t`Could not read the solve options. Solve with the defaults.`}
+						</p>
+						{warningLines}
+					</>
 				) : (
 					<FieldGroup className="gap-4">
 						<FloatingField
@@ -1081,25 +1127,7 @@ function OptionsForm({
 											{unavailable}
 										</FieldError>
 									)}
-									{warnings.length > 0 && (
-										<div
-											id={`${uid}-method-warnings`}
-											className="flex flex-col gap-1 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning-text"
-										>
-											{warnings.map((warning) => (
-												<p
-													key={warning.type}
-													className="flex items-start gap-2"
-												>
-													<TriangleAlertIcon
-														aria-hidden
-														className="mt-0.5 size-3.5 shrink-0"
-													/>
-													{warning.detail}
-												</p>
-											))}
-										</div>
-									)}
+									{warningLines}
 								</>
 							}
 						>

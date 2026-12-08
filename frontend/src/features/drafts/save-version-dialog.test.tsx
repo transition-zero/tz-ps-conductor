@@ -1179,6 +1179,90 @@ test("a Save and solve whose saved version holds set points says so once the run
 	expect(solves).toHaveLength(1);
 });
 
+test("a Save and solve's set point notice stays in front of the saved version's notice that lands after it", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await held;
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await waitFor(() => expect(solves).toHaveLength(1));
+
+	// Act
+	release();
+
+	// Assert
+	await screen.findByRole("dialog", { name: /^Saved v/ });
+	const notice = (
+		await screen.findByText(SET_POINTS, { selector: "[data-slot=toast-title]" })
+	).closest("[data-slot=toast-content]") as HTMLElement;
+	expect(notice).not.toHaveAttribute("data-behind");
+});
+
+test("a Save and solve whose read of the saved version's methods failed once reads it again and says it holds set points", async () => {
+	// Arrange
+	saves();
+	runStarts();
+	let failed = false;
+	server.use(
+		getListNetworkMethodsMockHandler(() => {
+			const at = current;
+			if (at === "v8" && !failed) {
+				failed = true;
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: at,
+				items: [
+					{
+						name: "optimize",
+						is_available: true,
+						reason: null,
+						detail: "This method can run on this version.",
+						warnings:
+							at === "v8"
+								? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+								: [],
+					},
+				],
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(failed).toBe(true);
+	expect(solves).toHaveLength(1);
+});
+
 test("a Save and solve the saved version cannot run shows no set point notice", async () => {
 	// Arrange
 	saves();

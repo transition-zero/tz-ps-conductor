@@ -1029,6 +1029,29 @@ test("a method the version holds no warning for shows none", async () => {
 	expect(panel.queryByText(SET_POINTS)).toBeNull();
 });
 
+test("a page that could not read the solve options warns of set points on the server's default method", async () => {
+	// Arrange
+	holdsSetPoints();
+	server.use(
+		http.get("*/frameworks/:framework/methods", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+
+	// Assert
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	expect(await panel.findByText(SET_POINTS)).toBeVisible();
+});
+
 test("with a draft open, the current version's warning is not shown, as Save and solve solves the version it saves", async () => {
 	// Arrange
 	holdsSetPoints();
