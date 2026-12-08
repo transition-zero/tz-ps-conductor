@@ -20,7 +20,6 @@ import {
 	workflowRunPass,
 	workflowRunStep,
 	workflowRunStepPage,
-	workflowStepDescription,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -65,10 +64,6 @@ function answerUnreadableRun(reason: string, steps: WorkflowRunStepPage) {
 async function openRunPage() {
 	await renderWithRouter({ initialLocation: PAGE });
 	return screen.findByRole("application", { name: "Workflow raise-gas" });
-}
-
-function stepDescription(name: string, label: string) {
-	return workflowStepDescription(name, { label, group: "Model" });
 }
 
 function node(name: string) {
@@ -252,10 +247,12 @@ test("a condition draws as a group that holds its two branches side by side, and
 test("a step with no label shows its name", async () => {
 	// Arrange
 	const graph = workflowRunGraph(ID);
-	graph.step_descriptions["workflow.save"] = workflowStepDescription(
-		"workflow.save",
-		{ group: "Storage" },
-	);
+	graph.step_descriptions["workflow.save"] = {
+		version: 1,
+		label: null,
+		group: "Storage",
+		description: null,
+	};
 	answerRun(graph);
 
 	// Act
@@ -327,157 +324,6 @@ test("each argument of a step shows on its node, a reference as a modeller write
 	).toBeVisible();
 });
 
-test("the steps that add, change and remove a constraint show its name, its expression and the change of its bound", async () => {
-	// Arrange
-	const graph = workflowRunGraph(ID);
-	graph.workflow.steps = [
-		{
-			kind: "step",
-			id: "add-cap",
-			step: "workflow.add_constraint",
-			keywords: {
-				name: "gas-cap",
-				expression: 'sum(Generator[carrier="gas"].p) <= 1800',
-			},
-		},
-		{
-			kind: "step",
-			id: "lower",
-			step: "workflow.update_constraint",
-			keywords: { name: "gas-cap", bound: { $scale: { $var: "cut" } } },
-		},
-		{
-			kind: "step",
-			id: "uncap",
-			step: "workflow.remove_constraint",
-			keywords: { name: "gas-cap" },
-		},
-	];
-	graph.step_descriptions = {
-		"workflow.add_constraint": stepDescription(
-			"workflow.add_constraint",
-			"Add constraint",
-		),
-		"workflow.update_constraint": stepDescription(
-			"workflow.update_constraint",
-			"Change constraint",
-		),
-		"workflow.remove_constraint": stepDescription(
-			"workflow.remove_constraint",
-			"Remove constraint",
-		),
-	};
-	answerRun(graph);
-
-	// Act
-	await openRunPage();
-
-	// Assert
-	const shown = [
-		"Add constraint (add-cap)",
-		"Change constraint (lower)",
-		"Remove constraint (uncap)",
-	].map((name) =>
-		within(node(name))
-			.getAllByRole("definition")
-			.map((value) => value.textContent),
-	);
-	expect(shown).toEqual([
-		['"gas-cap"', '"sum(Generator[carrier=\\"gas\\"].p) <= 1800"'],
-		['"gas-cap"', "× cut"],
-		['"gas-cap"'],
-	]);
-});
-
-test("the calculate step shows the network that it reads and its expression as text", async () => {
-	// Arrange
-	const graph = workflowRunGraph(ID);
-	graph.workflow.steps = [
-		{ kind: "step", id: "solve", step: "workflow.solve" },
-		{
-			kind: "step",
-			id: "wind-mw",
-			step: "workflow.calculate",
-			input: { $output: "solve", attributes: ["network"] },
-			keywords: { expression: 'sum(Generator[carrier="wind"].p_nom)' },
-		},
-	];
-	graph.step_descriptions = {
-		"workflow.calculate": workflowStepDescription("workflow.calculate", {
-			label: "Calculate",
-			group: "Calculate",
-		}),
-	};
-	answerRun(graph);
-
-	// Act
-	await openRunPage();
-
-	// Assert
-	const calculate = within(node("Calculate (wind-mw)"));
-	expect(
-		calculate.getAllByRole("term").map((term) => term.textContent),
-	).toEqual(["input", "expression"]);
-	expect(
-		calculate.getAllByRole("definition").map((value) => value.textContent),
-	).toEqual(["solve.network", '"sum(Generator[carrier=\\"wind\\"].p_nom)"']);
-});
-
-test("a loop test shows the pass number, the pass before and its arithmetic as text", async () => {
-	// Arrange
-	const wind = { $output: "wind-mw", attributes: [] };
-	const graph = workflowRunGraph(ID);
-	graph.workflow.steps = [
-		{
-			kind: "loop_until",
-			id: "cut-loop",
-			max_passes: 10,
-			on_limit: "stop",
-			body: [
-				{ kind: "step", id: "solve", step: "workflow.solve" },
-				{
-					kind: "finished_when",
-					condition: {
-						$any: [
-							{
-								$compare: {
-									left: {
-										$divide: [
-											{ $abs: { $subtract: [wind, { $previous: wind }] } },
-											{ $previous: wind },
-										],
-									},
-									operator: "<",
-									right: { $var: "tolerance" },
-								},
-							},
-							{
-								$compare: {
-									left: { $pass_number: {} },
-									operator: ">=",
-									right: { $var: "passes" },
-								},
-							},
-						],
-					},
-					value: { $output: "solve", attributes: ["network"] },
-				},
-			],
-		},
-	];
-	answerRun(graph);
-
-	// Act
-	await openRunPage();
-
-	// Assert
-	expect(
-		within(node("Finished when")).getByText(
-			"abs(wind-mw - previous(wind-mw)) / previous(wind-mw) < tolerance or pass number >= passes",
-		),
-	).toBeInTheDocument();
-});
-
 test("a step that reads a node other than the one above it has an edge from that node", async () => {
 	// Arrange
 	answerRun();
@@ -527,7 +373,7 @@ test("a step in a branch that reads a node outside its condition has an edge fro
 	).toBeInTheDocument();
 });
 
-test("the variables of the run show above the graph, with the values it started with and the framework of a network", async () => {
+test("the variables of the run show above the graph, with the values it started with", async () => {
 	// Arrange
 	answerRun();
 
@@ -541,7 +387,7 @@ test("the variables of the run show above the graph, with the values it started 
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual([
-		"base = Demo / short-of-supply (pypsa)",
+		"base = Demo / short-of-supply",
 		"step_mw = 20",
 		"max_passes = 10",
 	]);
