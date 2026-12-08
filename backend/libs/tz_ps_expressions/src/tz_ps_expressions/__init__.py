@@ -75,9 +75,6 @@ from tz_ps_expressions.stored_figures import (
     is_a_figure_key,
 )
 from tz_ps_expressions.value_source import (
-    OBJECTIVE_WEIGHTING,
-    PRICE,
-    SOLVED_SUFFIX,
     ValueSource,
     find_attribute_facts,
     find_solved_attribute,
@@ -101,9 +98,6 @@ __all__ = [
     "SUPPLY",
     "Formula",
     "find_formula",
-    "OBJECTIVE_WEIGHTING",
-    "PRICE",
-    "SOLVED_SUFFIX",
     "list_run_level_built_ins",
     "is_measure",
     "iterate_built_in_expansions",

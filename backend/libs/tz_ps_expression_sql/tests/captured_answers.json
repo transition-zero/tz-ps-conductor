@@ -2292,6 +2292,32 @@
    "value": 0.0
   }
  },
+ "money_weighting": {
+  "mean(Generator.p_max_pu * supply(Generator))": {
+   "is_held": true,
+   "value": 3.9529411764705884
+  },
+  "mean(Generator.p_max_pu > 0.5)": {
+   "is_held": true,
+   "value": 0.7037037037037037
+  },
+  "mean(Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 0.7666666666666666
+  },
+  "mean(revenue(Generator))": {
+   "is_held": true,
+   "value": 49.0
+  },
+  "mean(supply(Generator) * Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 3.9529411764705884
+  },
+  "mean(where(Generator.p_max_pu > 0.5, Generator.p))": {
+   "is_held": true,
+   "value": 7.264705882352941
+  }
+ },
  "no_energy_weighting": {
   "mean(Generator.p)": {
    "is_held": true,
@@ -2316,6 +2342,32 @@
   "mean(where(revenue(Generator['g0']) > 1, Generator['g0'].p, Generator['g0'].p))": {
    "is_held": true,
    "value": 11.25
+  }
+ },
+ "no_money_weighting": {
+  "mean(Generator.p_max_pu * supply(Generator))": {
+   "is_held": true,
+   "value": 9.6
+  },
+  "mean(Generator.p_max_pu > 0.5)": {
+   "is_held": true,
+   "value": 0.75
+  },
+  "mean(Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 0.7875
+  },
+  "mean(revenue(Generator))": {
+   "is_held": true,
+   "value": 110.25
+  },
+  "mean(supply(Generator) * Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 9.6
+  },
+  "mean(where(Generator.p_max_pu > 0.5, Generator.p))": {
+   "is_held": true,
+   "value": 7.264705882352941
   }
  },
  "no_objective": {

@@ -11,9 +11,7 @@ from typing import TYPE_CHECKING, Protocol, TypeVar
 from tz_ps_expressions import (
     CAPACITY_FACTOR,
     COMPONENTS,
-    OBJECTIVE_WEIGHTING,
     OPTIMAL_CAPACITY,
-    PRICE,
     REVENUE,
     SUPPLY,
     TIME,
@@ -38,7 +36,7 @@ from tz_ps_expressions import (
     is_one_name,
     list_built_in_expansions,
 )
-from tz_ps_models import ComponentKey, Framework, Measure
+from tz_ps_models import ComponentKey, Framework, Measure, OnceCharge
 from tz_ps_models.expressions import Cells, Quantity, Selection
 
 if TYPE_CHECKING:
@@ -67,13 +65,6 @@ _WHERE = "where"
 _COUNT = "count"
 
 _MEAN = "mean"
-
-_OPEX = "opex"
-
-_ONCE_CHARGES = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
-"""Each event a version counts and what it charges for one. A start-up or a shut-down is
-charged once, however many hours its snapshot stands for, so the solve stores that part of
-``opex`` unweighted and a mean of ``opex`` divides it by the number of snapshots."""
 
 MEASURE_TOTAL = "measure_total"
 """The reduction a generic built-in reads a measure over the horizon with: it answers no
@@ -442,10 +433,18 @@ def _validate_window(window: tuple[int, int] | None, timestep_count: int) -> Non
 
 
 @dataclass(frozen=True)
+class _Weighting:
+    name: str | None
+    """None counts 1 at every timestep."""
+    is_money: bool
+
+
+@dataclass(frozen=True)
 class _Built:
     sql: str
     hours: int | None
-    weighting: str | None
+    weighting: _Weighting | None
+    """None where the value has no time dimension."""
     has_time: bool
     aliases: frozenset[str] = frozenset()
     conditions: tuple[str, ...] = ()
@@ -593,7 +592,7 @@ def _build_plan(
         reduced=tuple(walk.reduced),
         divisors=tuple(walk.divisors),
         weighting=_read_weighting(facts, built.weighting),
-        weighting_name=built.weighting,
+        weighting_name=None if built.weighting is None else built.weighting.name,
         hours=built.hours,
         once=built.once,
         first_timestep=facts.first_timestep,
@@ -868,7 +867,8 @@ def _build_row(
     )
 
 
-def _read_weighting(facts: AggregateFacts, name: str | None) -> tuple[float, ...]:
+def _read_weighting(facts: AggregateFacts, weighting: _Weighting | None) -> tuple[float, ...]:
+    name = None if weighting is None else weighting.name
     return tuple(float(number) for number in facts.build_snapshot_weighting(name))
 
 
@@ -1186,9 +1186,6 @@ class _Walk:
                 )
             )
 
-    def _read_energy_weighting(self) -> str | None:
-        return self.facts.energy_weighting_name
-
     def _build_built_in(self, node: Call) -> _Built:
         """A built-in is worked out from other values, so the plan reads its own formula
         with the call's selection in place of each ``{components}``."""
@@ -1323,13 +1320,13 @@ class _Walk:
     def _build_energy(self, built: _Built) -> _Built:
         """An energy built-in answers a power in each timestep, so it counts the hours its
         timestep stands for, as a stored energy already does."""
-        name = self._read_energy_weighting()
-        weighting = self.facts.build_snapshot_weighting(name)
-        alias = self._add_by_timestep(tuple(float(number) for number in weighting))
+        weighting = self._build_weighting(is_money=False)
+        numbers = self.facts.build_snapshot_weighting(weighting.name)
+        alias = self._add_by_timestep(tuple(float(number) for number in numbers))
         return _Built(
             f"({built.sql} * {alias})",
             _ENERGY_HOURS,
-            name,
+            weighting,
             has_time=True,
             aliases=built.aliases | {alias},
             conditions=built.conditions,
@@ -1437,22 +1434,24 @@ class _Walk:
             )
         )
         built = self._build_measure_cell(measure, alias)
-        if measure.name != _OPEX or not self.is_in_mean:
+        if not measure.once_charges or not self.is_in_mean:
             return built
-        charged = self._build_once_charges(components)
+        charged = self._build_once_charges(measure.once_charges, components)
         if charged is None:
             return built
         return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
 
-    def _build_once_charges(self, components: tuple[ComponentKey, ...]) -> _Charged | None:
-        """What each cell of ``opex`` charges once: each event the version counts, times
+    def _build_once_charges(
+        self, charges: tuple[OnceCharge, ...], components: tuple[ComponentKey, ...]
+    ) -> _Charged | None:
+        """What each cell of the measure charges once: each event the version counts, times
         what it charges for one. A measure several component types hold adds a part for each
         type that declares such a pair, and a component of another type charges 0. None
         where no type declares one."""
         built = [
             self._build_once_charge(component_type, charge, components)
             for component_type in _list_component_types(components)
-            for charge in _ONCE_CHARGES
+            for charge in charges
         ]
         held = [part for part in built if part is not None]
         if not held:
@@ -1463,12 +1462,23 @@ class _Walk:
         )
 
     def _build_once_charge(
-        self, component_type: str, charge: tuple[str, str], components: tuple[ComponentKey, ...]
+        self, component_type: str, charge: OnceCharge, components: tuple[ComponentKey, ...]
     ) -> _Charged | None:
-        if any(self.facts.find_attribute(component_type, held) is None for held in charge):
+        read = self._find_charge_attributes(component_type, charge)
+        if read is None:
             return None
-        event, cost = (self._add_optional(component_type, held, components) for held in charge)
+        event, cost = (self._add_optional(component_type, held, components) for held in read)
         return _Charged(f"({event.sql} * {cost.sql})", event.aliases | cost.aliases)
+
+    def _find_charge_attributes(
+        self, component_type: str, charge: OnceCharge
+    ) -> tuple[str, str] | None:
+        """The attributes a charge reads, each a variable's solved value where it has one.
+        None where the type declares either of them not."""
+        event, cost = (find_solved_attribute(self.facts, component_type, held) for held in charge)
+        if any(self.facts.find_attribute(component_type, held) is None for held in (event, cost)):
+            return None
+        return event, cost
 
     def _add_optional(
         self, component_type: str, attribute: str, components: tuple[ComponentKey, ...]
@@ -1527,8 +1537,8 @@ class _Walk:
     def _build_measure_cell(self, measure: Measure, alias: str) -> _Built:
         if not measure.is_over_time:
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
-        name = OBJECTIVE_WEIGHTING if measure.is_money else self._read_energy_weighting()
-        return _Built(alias, _ENERGY_HOURS, name, has_time=True, aliases=frozenset({alias}))
+        weighting = self._build_weighting(is_money=measure.is_money)
+        return _Built(alias, _ENERGY_HOURS, weighting, has_time=True, aliases=frozenset({alias}))
 
     def _build_one_name_measure(self, measure: Measure, selection: Selection, node: Call) -> _Built:
         """A measure of one named component answers without the component dimension, so
@@ -1541,10 +1551,12 @@ class _Walk:
         if not measure.is_over_time:
             return self._build_given_number(numbers[0])
         built = self._build_measure_cell(measure, self._add_by_timestep(numbers))
-        if measure.name != _OPEX or not self.is_in_mean:
+        if not measure.once_charges or not self.is_in_mean:
             return built
         assert cells.components is not None, "a read under a selection names its one row"
-        charged = self._build_one_name_charges(selection.component_type, cells.components[0])
+        charged = self._build_one_name_charges(
+            measure.once_charges, selection.component_type, cells.components[0]
+        )
         if charged is None:
             return built
         return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
@@ -1555,12 +1567,12 @@ class _Walk:
         gaps = self._add_by_timestep((None,) * self.facts.timestep_count)
         return self._build_measure_cell(measure, gaps)
 
-    def _build_one_name_charges(self, component_type: str, name: str) -> _Charged | None:
-        """What each cell of one named component's ``opex`` charges once. The measure has
+    def _build_one_name_charges(
+        self, charges: tuple[OnceCharge, ...], component_type: str, name: str
+    ) -> _Charged | None:
+        """What each cell of one named component's measure charges once. The measure has
         no component dimension here, so its charge is one number per timestep too."""
-        charged = [
-            self._read_one_name_charge(component_type, name, charge) for charge in _ONCE_CHARGES
-        ]
+        charged = [self._read_one_name_charge(component_type, name, charge) for charge in charges]
         held = [row for row in charged if row is not None]
         if not held:
             return None
@@ -1568,13 +1580,14 @@ class _Walk:
         return _Charged(f"coalesce({alias}, 0.0)", frozenset({alias}))
 
     def _read_one_name_charge(
-        self, component_type: str, name: str, charge: tuple[str, str]
+        self, component_type: str, name: str, charge: OnceCharge
     ) -> tuple[float, ...] | None:
         """One component's events of a kind at each timestep, times what it charges for
         one. None where the type declares no such pair."""
-        if any(self.facts.find_attribute(component_type, held) is None for held in charge):
+        read = self._find_charge_attributes(component_type, charge)
+        if read is None:
             return None
-        counted, cost = (self._read_one_name_numbers(component_type, name, held) for held in charge)
+        counted, cost = (self._read_one_name_numbers(component_type, name, held) for held in read)
         return tuple(event * charged for event, charged in zip(counted, cost, strict=True))
 
     def _read_one_name_numbers(
@@ -1619,8 +1632,10 @@ class _Walk:
                 targets=None if node.step is None else tuple(targets),
             )
         )
-        name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
-        return _Built(alias, POWER_HOURS, name, has_time=True, aliases=frozenset({alias, fallback}))
+        weighting = self._build_weighting(is_money=facts.is_money)
+        return _Built(
+            alias, POWER_HOURS, weighting, has_time=True, aliases=frozenset({alias, fallback})
+        )
 
     def _build_one_name_quantity(self, node: Quantity) -> _Built:
         """A reference naming one component answers without the component dimension, so
@@ -1634,8 +1649,8 @@ class _Walk:
         if not facts.is_over_time:
             return self._build_given_number(self._read_one_name_number(owner, attribute, targets))
         alias = self._add_by_timestep(self._read_one_name_row(owner, attribute, targets))
-        name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
-        return _Built(alias, POWER_HOURS, name, has_time=True, aliases=frozenset({alias}))
+        weighting = self._build_weighting(is_money=facts.is_money)
+        return _Built(alias, POWER_HOURS, weighting, has_time=True, aliases=frozenset({alias}))
 
     def _read_one_name_number(
         self, owner: str, attribute: str, targets: Sequence[str | None]
@@ -1697,6 +1712,11 @@ class _Walk:
         numbers = self._read_given_numbers(owner, attribute, targets)
         leaf = GivenLeaf(f"fallback_{len(self.given)}", components, numbers, is_fallback=True)
         return _add_once(self.given, leaf)
+
+    def _build_weighting(self, *, is_money: bool) -> _Weighting:
+        facts = self.facts
+        name = facts.framework.money_weighting_name if is_money else facts.energy_weighting_name
+        return _Weighting(name, is_money)
 
     def _read_given_numbers(
         self, owner: str, attribute: str, targets: Sequence[str | None]
@@ -1812,11 +1832,12 @@ def _build_case(condition: str, chosen: str, otherwise: str) -> str:
     return f"(CASE WHEN {condition} THEN {chosen} WHEN NOT ({condition}) THEN {otherwise} END)"
 
 
-def _build_combined_weighting(left: str | None, right: str | None) -> str | None:
-    """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
-    does. The engine applies this rule to its weighting objects; a plan carries the name,
-    because a weighting a framework does not declare counts 1 at every timestep."""
-    if left is None or right == OBJECTIVE_WEIGHTING:
+def _build_combined_weighting(
+    left: _Weighting | None, right: _Weighting | None
+) -> _Weighting | None:
+    """The engine's rule: a value that reads a price keeps the price's weighting, as a
+    measure of revenue does."""
+    if left is None or (right is not None and right.is_money):
         return right
     return left
 

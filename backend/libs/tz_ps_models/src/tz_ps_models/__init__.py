@@ -124,7 +124,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
-from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure, OnceCharge
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -468,6 +468,7 @@ __all__ = [
     "COMPONENTS_PLACEHOLDER",
     "MAX_FIGURE_ROWS",
     "Measure",
+    "OnceCharge",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",

@@ -18,14 +18,6 @@ from tz_ps_models.expressions import (
     Selection,
 )
 
-SOLVED_SUFFIX = "_opt"
-
-OBJECTIVE_WEIGHTING = "objective"
-
-PRICE = ("Bus", "marginal_price")
-"""A bus's price, like money, is averaged over time by the objective weighting, and every
-other value by the weighting that counts energy."""
-
 
 class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
@@ -88,12 +80,11 @@ def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeF
 
 
 def find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
-    """A variable's solved value is the result named ``<variable>_opt`` where the type
-    declares one, as a capacity's is, and the variable itself otherwise."""
+    """A variable's ``solved_name``, or the variable itself where it names none or the
+    source hides its results, as one that reads inputs alone does."""
     facts = source.find_attribute(component_type, attribute)
-    if facts is None or facts.kind is not AttributeKind.VARIABLE:
+    if facts is None or facts.kind is not AttributeKind.VARIABLE or facts.solved_name is None:
         return attribute
-    solved = source.find_attribute(component_type, attribute + SOLVED_SUFFIX)
-    if solved is None or solved.kind is not AttributeKind.RESULT:
+    if source.find_attribute(component_type, facts.solved_name) is None:
         return attribute
-    return attribute + SOLVED_SUFFIX
+    return facts.solved_name
