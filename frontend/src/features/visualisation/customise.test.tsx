@@ -1487,6 +1487,24 @@ test("ticking a type that does not hold the Value clears it", async () => {
 	]);
 });
 
+test("clearing the Value keeps an X axis of None for the next Value", async () => {
+	// Arrange
+	solvedWithStores();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await valueOptions(popover);
+	await pick("Installed capacity· MWh");
+	await choose(popover, "X axis", "None");
+	await toggleTypes(popover, "Stores");
+
+	// Act
+	await valueOptions(popover);
+	await pick("Supply· MWh");
+
+	// Assert
+	expect(within(popover).getByLabelText("X axis")).toHaveTextContent("None");
+});
+
 test("a store is not offered the capacity measures a solve never writes for it", async () => {
 	// Arrange
 	current = {

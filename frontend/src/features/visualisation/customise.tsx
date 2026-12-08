@@ -541,7 +541,11 @@ function CustomiseOptions({
 			componentTypes: more.length > 0 ? types : undefined,
 			...(kept
 				? valueChange(i18n, settings, catalogue.descriptions, solved, kept)
-				: { value: null, result: false, x: x === "" ? "component" : x }),
+				: {
+						value: null,
+						result: false,
+						x: ticked.length === 0 ? "component" : x,
+					}),
 		});
 	};
 	const onValue = (choice: ValueChoice) =>
