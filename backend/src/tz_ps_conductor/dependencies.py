@@ -89,6 +89,8 @@ from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.project import ProjectFactory
+    from tz_ps_conductor.query_answers import TidyUpPace
     from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
@@ -534,9 +536,33 @@ def _build_durable_runner_dependencies(
 def _build_tidy_up_jobs(
     solvers: SolverRegistry, handover: HandoverSpace
 ) -> tuple[ScheduledJobs, ...]:
+    # Imported here because query_answers reaches project.py, which imports this module.
+    from tz_ps_conductor.query_answers import QueryAnswers
+
     return (
         MeasuresBackfill(get_warehouse(), solvers, handover),
         FiguresBackfill(get_warehouse(), get_series_staging_space()),
+        QueryAnswers(build_project_factory(), _build_tidy_up_pace()),
+    )
+
+
+def _build_tidy_up_pace() -> TidyUpPace:
+    from tz_ps_conductor.query_answers import TidyUpPace as Pace
+
+    held = get_config(ComputeConfig)
+    return Pace(held.tidy_up_seconds, held.tidy_up_pause_multiple)
+
+
+def build_project_factory() -> ProjectFactory:
+    # Imported here because project.py imports this module.
+    from tz_ps_conductor.project import Project
+
+    return Project.build_factory(
+        get_warehouse(),
+        get_series_staging_space(),
+        get_parsed_networks(),
+        get_planned_reads(),
+        get_read_limits(),
     )
 
 
@@ -549,19 +575,12 @@ def _find_scheduled_jobs(conductor_jobs: tuple[ScheduledJobs, ...]) -> tuple[Sch
 
 
 def _build_import_steps() -> ImportSteps:
-    # Imported here because project.py, which NetworkImports builds on, imports this module.
+    # Imported here because network_imports reaches project.py, which imports this module.
     from tz_ps_conductor.network_imports import NetworkImports
-    from tz_ps_conductor.project import Project
 
     store = get_import_store()
     return NetworkImports(
-        projects=Project.build_factory(
-            get_warehouse(),
-            get_series_staging_space(),
-            get_parsed_networks(),
-            get_planned_reads(),
-            get_read_limits(),
-        ),
+        projects=build_project_factory(),
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
@@ -569,18 +588,11 @@ def _build_import_steps() -> ImportSteps:
 
 
 def build_network_exports(executor: ExportExecutor) -> NetworkExports:
-    # Imported here because project.py, which NetworkExports builds on, imports this module.
+    # Imported here because network_exports reaches project.py, which imports this module.
     from tz_ps_conductor.network_exports import NetworkExports
-    from tz_ps_conductor.project import Project
 
     return NetworkExports(
-        projects=Project.build_factory(
-            get_warehouse(),
-            get_series_staging_space(),
-            get_parsed_networks(),
-            get_planned_reads(),
-            get_read_limits(),
-        ),
+        projects=build_project_factory(),
         networks=get_warehouse().networks,
         store=get_export_store(),
         space=get_export_space(),

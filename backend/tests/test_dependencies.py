@@ -74,6 +74,7 @@ from tz_ps_conductor.figures_backfill import FIGURES_JOB
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
 from tz_ps_conductor.measures_backfill import MEASURES_JOB
 from tz_ps_conductor.project import Project
+from tz_ps_conductor.query_answers import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
 
 _THREAD_COUNT = 8
@@ -664,6 +665,8 @@ class TestScheduledJobs:
             "stub-job",
             MEASURES_JOB.name,
             FIGURES_JOB.name,
+            QUERY_ANSWERS_JOB,
+            SERIES_AGGREGATES_JOB,
         }
 
     def test_a_process_that_does_not_hold_the_root_lock_saves_none(self) -> None:
@@ -678,6 +681,13 @@ _PROVIDER_METHOD = "list_scheduled_jobs"
 
 _EVERY_FIFTH_MINUTE = "0 */5 * * * *"
 
+_CONDUCTOR_JOBS = {
+    MEASURES_JOB.name,
+    FIGURES_JOB.name,
+    QUERY_ANSWERS_JOB,
+    SERIES_AGGREGATES_JOB,
+}
+
 
 class TestFindScheduledJobs:
     def test_no_two_providers_hold_one_job_name(self) -> None:
@@ -688,14 +698,37 @@ class TestFindScheduledJobs:
         names = [job.name for job in _list_composed_scheduled_jobs()]
 
         # Assert
-        assert {MEASURES_JOB.name, FIGURES_JOB.name} <= set(names)
+        assert set(names) >= _CONDUCTOR_JOBS
         assert len(names) == len(set(names))
 
-    def test_both_conductor_jobs_fire_every_fifth_minute(self) -> None:
+    def test_the_root_lists_the_warehouse_jobs_and_the_conductor_jobs_together(self) -> None:
+        # Arrange
+        start_root_lock()
+
+        # Act
+        names = {job.name for job in _list_composed_scheduled_jobs()}
+
+        # Assert
+        assert QUERY_ANSWERS_JOB in names
+        assert SERIES_AGGREGATES_JOB in names
+        assert "repair-network-index" in names
+
+    def test_a_name_no_provider_claims_is_listed_by_none_of_them(self) -> None:
+        """The runtime refuses such a name, by asking every provider which jobs it holds."""
+        # Arrange
+        start_root_lock()
+
+        # Act
+        names = {job.name for job in _list_composed_scheduled_jobs()}
+
+        # Assert
+        assert "not-a-job" not in names
+
+    def test_every_conductor_job_fires_every_fifth_minute(self) -> None:
         """Six fields, seconds first. Another valid cron would pass every other test."""
         # Arrange
         start_root_lock()
-        conductor_jobs = {MEASURES_JOB.name, FIGURES_JOB.name}
+        conductor_jobs = _CONDUCTOR_JOBS
 
         # Act
         crons = {
@@ -721,7 +754,7 @@ class TestFindScheduledJobs:
         ]
 
         # Assert
-        assert {MEASURES_JOB.name, FIGURES_JOB.name} <= set(names)
+        assert set(names) >= _CONDUCTOR_JOBS
         assert len(names) == len(set(names))
 
 
