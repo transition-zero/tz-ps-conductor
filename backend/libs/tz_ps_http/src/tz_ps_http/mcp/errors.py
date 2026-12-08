@@ -99,3 +99,11 @@ class StorageTooSlowError(McpError):
 class UncopiedValueError(McpError):
     def __init__(self, attribute: str, reason: str) -> None:
         super().__init__(f"{attribute} cannot be copied, because {reason}")
+
+
+class UnknownChangeGroupError(McpError):
+    def __init__(self, group: str, other_groups: tuple[str, ...]) -> None:
+        super().__init__(
+            f"{group!r} is not a group of changes; send a component type, or "
+            f"{' or '.join(repr(other) for other in other_groups)}"
+        )

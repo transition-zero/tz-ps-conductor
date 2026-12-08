@@ -33,6 +33,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
@@ -125,6 +126,101 @@ function deleted(name: string) {
 	});
 }
 
+test("the selection bar stays centred on the grid's card when a window resize lays the panel beside it", async () => {
+	// Arrange
+	let wide = false;
+	const listeners = new Set<() => void>();
+	vi.spyOn(window, "matchMedia").mockImplementation(
+		(query) =>
+			({
+				matches: wide && query === "(min-width: 48rem)",
+				media: query,
+				addEventListener: (_: string, listener: () => void) =>
+					listeners.add(listener),
+				removeEventListener: (_: string, listener: () => void) =>
+					listeners.delete(listener),
+			}) as unknown as MediaQueryList,
+	);
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+		function (this: HTMLElement) {
+			const card = this.hasAttribute("aria-busy");
+			return {
+				left: card ? (wide ? 100 : 0) : 0,
+				width: card ? (wide ? 600 : 400) : 0,
+			} as DOMRect;
+		},
+	);
+	vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+		1000,
+	);
+	await open();
+	await tick("Z1 gas");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+	expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveStyle({
+		left: "200px",
+	});
+
+	// Act
+	wide = true;
+	act(() => {
+		for (const listener of listeners) listener();
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveStyle({
+			left: "400px",
+		}),
+	);
+});
+
+test("the selection bar stays inside the window when the grid's card is narrower than it", async () => {
+	// Arrange
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+		function (this: HTMLElement) {
+			return this.hasAttribute("aria-busy")
+				? ({ left: 0, width: 100 } as DOMRect)
+				: ({ left: 0, width: 0 } as DOMRect);
+		},
+	);
+	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
+	vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+		1000,
+	);
+	await open();
+
+	// Act
+	await tick("Z1 gas");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveStyle({
+			left: "166px",
+		}),
+	);
+});
+
+test("the selection bar is no wider than the window less its margins, and its actions scroll inside it", async () => {
+	// Arrange
+	vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+		1000,
+	);
+	await open();
+
+	// Act
+	await tick("Z1 gas");
+
+	// Assert
+	const toolbar = await screen.findByRole("toolbar", { name: "Selected" });
+	await waitFor(() => expect(toolbar).toHaveStyle({ maxWidth: "968px" }));
+	expect(toolbar.style.overflowX).toBe("");
+	expect(
+		within(toolbar)
+			.getByRole("button", { name: "Export" })
+			.closest('[data-slot="scroll-area"]'),
+	).not.toBeNull();
+});
+
 test("ticking rows brings up the selection bar with its count and actions", async () => {
 	// Arrange
 	await open();
@@ -140,13 +236,7 @@ test("ticking rows brings up the selection bar with its count and actions", asyn
 		bar()
 			.getAllByRole("button")
 			.map((each) => each.textContent || each.getAttribute("aria-label")),
-	).toEqual([
-		"Edit",
-		"Duplicate",
-		"Export selected",
-		"Delete",
-		"Clear selection",
-	]);
+	).toEqual(["Edit", "Duplicate", "Export", "Delete", "Clear selection"]);
 	expect(bar().getByRole("button", { name: "Edit" })).toBeDisabled();
 });
 
@@ -201,7 +291,7 @@ test("in Full view, the right-click menu, the Columns list and the type list ope
 
 	// Act
 	await userEvent.keyboard("{Escape}");
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Assert
 	expect(full).toContainElement(
@@ -274,7 +364,7 @@ test("a tick on a row the draft deletes is not counted, and brings up no bar alo
 	// Assert
 	expect(bar().getByRole("button", { name: "Duplicate" })).toBeEnabled();
 	expect(bar().getByRole("button", { name: "Delete" })).toBeEnabled();
-	expect(bar().getByRole("button", { name: "Export selected" })).toBeEnabled();
+	expect(bar().getByRole("button", { name: "Export" })).toBeEnabled();
 
 	// Act
 	await tick("Z2 wind");
@@ -321,24 +411,19 @@ test("Clear selection hands focus to the grid, so range keys still reach it", as
 	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
 });
 
-test("the bar leaves room under the grid while it is up", async () => {
+test("the grid's card keeps its size while the bar is up", async () => {
 	// Arrange
 	await open();
 	const card = () =>
 		screen.getByRole("heading", { level: 1 }).closest('[data-slot="card"]');
-	expect(card()).not.toHaveClass("pb-20");
+	const before = card()?.className;
 
 	// Act
 	await tick("Z1 gas");
 
 	// Assert
-	expect(card()).toHaveClass("pb-20");
-
-	// Act
-	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
-
-	// Assert
-	await waitFor(() => expect(card()).not.toHaveClass("pb-20"));
+	expect(bar().getByText("1 selected")).toBeVisible();
+	expect(card()?.className).toBe(before);
 });
 
 test("Clear selection also unticks the rows a filter hides", async () => {
@@ -511,9 +596,7 @@ describe("Export selected", () => {
 		await tick("Z3 solar");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -528,6 +611,25 @@ describe("Export selected", () => {
 		).toBeVisible();
 	});
 
+	test("a reader downloads the ticked rows, from a bar with nothing else but Clear", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await open();
+		await screen.findByText("Editing in another tab");
+		await tick("Z1 gas");
+
+		// Act
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(
+			bar()
+				.getAllByRole("button")
+				.map((each) => each.textContent || each.getAttribute("aria-label")),
+		).toEqual(["Export", "Clear selection"]);
+	});
+
 	test("sends results_exported for the ticked rows, once", async () => {
 		// Arrange
 		const track = startUserpilot();
@@ -536,13 +638,11 @@ describe("Export selected", () => {
 		await tick("Z3 solar");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
 			["results_exported", { what: "grid_selection", table: "generator" }],
 		]);
@@ -554,9 +654,7 @@ describe("Export selected", () => {
 		await tick("Z1 gas");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		expect(
@@ -581,9 +679,7 @@ describe("Export selected", () => {
 		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -889,13 +985,18 @@ const EDITING: EditScope = {
 	fields: FIELDS,
 	edit: () => {},
 	revert: () => {},
-	editCells: () => undefined,
+	editCells: () => ({ undo: undefined }),
 	importRows: () => undefined,
 	revertCells: () => {},
 	revertible: () => false,
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	nameOf: (text: string) => text.trim(),
+	nameProblem: () => undefined,
+	nameKey: (text: string) => text.trim(),
+	editable: () => true,
+	coloursInUse: () => new Set(),
 	addRow: () => undefined,
 	addComponents: async () => "stored",
 	applyEdit: async () => "dropped" as const,
@@ -915,6 +1016,7 @@ function Held({
 		<>
 			<output aria-label="ticks">{held.join(",")}</output>
 			<ComponentGrid
+				type="generators"
 				label="Generators"
 				fields={FIELDS}
 				visible={new Set(["carrier", "p_nom"])}
@@ -950,6 +1052,7 @@ describe("the grid", () => {
 	) {
 		return (
 			<ComponentGrid
+				type="generators"
 				label="Generators"
 				fields={FIELDS}
 				visible={new Set(["carrier", "p_nom"])}
@@ -1072,14 +1175,14 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 
 	// Act
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await act(async () => {
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
 
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
-	await act(() => delay(300));
+	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
@@ -1113,10 +1216,10 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
-	await act(() => delay(300));
+	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
@@ -1149,7 +1252,7 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 		generator("Z1 hydro", 1600),
 		...GENERATORS.slice(1),
 	]);
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await act(async () => {
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
@@ -1157,7 +1260,7 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 	await waitFor(() =>
 		expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
 	);
-	await act(() => delay(300));
+	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
@@ -1196,7 +1299,7 @@ test("Clear selection during the refetch gap leaves the created row unticked whe
 	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	await act(() => delay(1000));
+	await act(async () => delay(1000));
 
 	// Assert
 	expect(noBar()).toBeNull();
@@ -1227,7 +1330,7 @@ test("a tick on a created row with no id waits for the refetch when the draft cl
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 
 	// Assert
@@ -1304,7 +1407,7 @@ describe("Space", () => {
 
 		// Assert
 		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
-		await act(() => delay(300));
+		await act(async () => delay(300));
 		expect(readDraftRecord("gb", "zonal")?.entries ?? []).toEqual([]);
 	});
 });

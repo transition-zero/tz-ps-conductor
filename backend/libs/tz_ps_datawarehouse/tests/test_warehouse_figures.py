@@ -14,6 +14,7 @@ import duckdb
 import numpy as np
 import pytest
 from tz_ps_datawarehouse import (
+    AggregateCells,
     ComponentsChange,
     DerivedValuesChange,
     NetworkNotFoundError,
@@ -25,12 +26,13 @@ from tz_ps_datawarehouse import (
     SolveResult,
     TimestepsChange,
     VersionNotFoundError,
+    figure_metadata,
 )
+from tz_ps_datawarehouse.expression_cells import ReadCells
 from tz_ps_expressions import (
-    FigureAnswer,
+    FigureRow,
     StoredFigure,
     build_figure_key,
-    stored_figures,
     version_values,
 )
 from tz_ps_models import (
@@ -49,7 +51,6 @@ from tz_ps_models import (
     ValueKind,
     VersionId,
 )
-from tz_ps_models.expressions import Cells
 from tz_ps_ports import StoredObject
 
 # Registers the framework the components and the expressions below need.
@@ -184,6 +185,56 @@ class TestTheWriteThatStoresAFigure:
         assert stored["dispatch"]["value"] == 2.0 * count
         assert stored["availability"]["value"] == 0.5 * count
 
+    def test_a_figure_that_adds_two_sums_stores_their_total(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declare: Callable[..., None]
+    ) -> None:
+        """Each sum reduces every axis, so the arithmetic over them is one number too."""
+        # Arrange
+        declare(
+            Figure(
+                name="doubled",
+                expression="sum(Generator.p_nom) + sum(Generator.p_nom)",
+                unit="MW",
+                is_result_figure=False,
+            )
+        )
+        projects.create(ProjectModel(name="other"))
+        network = _build_network(count=1, is_solved=False)
+
+        # Act
+        networks.add(network.model_copy(update={"project_name": "other"}), "two sums")
+
+        # Assert
+        stored = json.loads(
+            str(networks.get_record(NetworkKey("other", KEY.name)).metadata["figure:doubled"])
+        )
+        assert stored["value"] == 100.0
+
+    def test_a_figure_that_adds_a_missing_objective_stores_no_value(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declare: Callable[..., None]
+    ) -> None:
+        """An unsolved network holds no objective, so the sum has no cell to add it to."""
+        # Arrange
+        declare(
+            Figure(
+                name="priced",
+                expression="sum(Generator.p_nom) + objective()",
+                unit="MW",
+                is_result_figure=False,
+            )
+        )
+        projects.create(ProjectModel(name="other"))
+        network = _build_network(count=1, is_solved=False)
+
+        # Act
+        networks.add(network.model_copy(update={"project_name": "other"}), "no objective")
+
+        # Assert
+        stored = json.loads(
+            str(networks.get_record(NetworkKey("other", KEY.name)).metadata["figure:priced"])
+        )
+        assert stored["value"] is None
+
     def test_a_figure_carries_the_hash_of_the_expression_it_was_worked_out_from(
         self, warehouse: NetworkWarehouse
     ) -> None:
@@ -314,7 +365,7 @@ class TestTheWriteThatStoresAFigure:
         self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch, count: int
     ) -> None:
         # Arrange
-        monkeypatch.setattr(stored_figures, "MAX_EXPRESSION_CELLS", 0)
+        monkeypatch.setattr(figure_metadata, "MAX_EXPRESSION_CELLS", 0)
 
         # Act
         info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit over the limit")
@@ -402,7 +453,7 @@ class TestTheWriteThatStoresAFigure:
         """JSON holds no infinity, and the encode runs outside the refusal, so an unguarded
         non-finite answer would fail the whole version write."""
         # Arrange
-        monkeypatch.setattr(stored_figures, "calculate_figure", _answer_infinity)
+        monkeypatch.setattr(figure_metadata, "build_held_aggregate_reader", _answer_infinity)
 
         # Act
         info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
@@ -422,7 +473,7 @@ class TestTheWriteThatStoresAFigure:
         """A full disk or a lost connection reads a value no engine refused, so the figure
         must be read again once storage recovers."""
         # Arrange
-        monkeypatch.setattr(stored_figures, "calculate_figure", _fail_the_read)
+        monkeypatch.setattr(figure_metadata, "build_held_aggregate_reader", _fail_the_read)
 
         # Act
         warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
@@ -437,7 +488,7 @@ class TestTheWriteThatStoresAFigure:
         """The same refusal answers on every later pass, so the filling job must not read
         the figure again."""
         # Arrange
-        monkeypatch.setattr(stored_figures, "calculate_figure", _refuse_the_figure)
+        monkeypatch.setattr(figure_metadata, "build_held_aggregate_reader", _refuse_the_figure)
 
         # Act
         warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
@@ -596,28 +647,29 @@ def _refuse_to_parse(document: Any) -> Any:
     raise ValueError("this document names a component the framework's model refuses")
 
 
-def _answer_infinity(expression: Any, source: Any, framework: str) -> FigureAnswer:
+def _answer_infinity(values: Any, limits: Any) -> ReadCells:
     """One held cell holding infinity, as a figure over an unbounded value answers."""
-    return FigureAnswer(
-        Cells(
-            np.array([[float("inf")]]),
-            np.array([[True]]),
-            None,
-            (),
-            has_time=False,
-        ),
-        1,
+    return lambda plan: AggregateCells(
+        None, None, np.array([float("inf")]), np.array([True]), np.array([1]), None
     )
 
 
-def _fail_the_read(expression: Any, source: Any, framework: str) -> FigureAnswer:
+def _fail_the_read(values: Any, limits: Any) -> ReadCells:
     """What a read that could answer on another pass raises."""
-    raise duckdb.IOException("the disk is full")
+
+    def read(plan: Any) -> AggregateCells:
+        raise duckdb.IOException("the disk is full")
+
+    return read
 
 
-def _refuse_the_figure(expression: Any, source: Any, framework: str) -> FigureAnswer:
+def _refuse_the_figure(values: Any, limits: Any) -> ReadCells:
     """What a figure no write can answer raises."""
-    raise ValueError("this figure names a value the source does not hold")
+
+    def read(plan: Any) -> AggregateCells:
+        raise ValueError("this figure names a value the source does not hold")
+
+    return read
 
 
 def _build_capacity_change(capacity: float) -> ComponentsChange:
@@ -745,3 +797,79 @@ def _build_stale_capacity() -> dict[str, str]:
     return {
         build_figure_key("capacity"): StoredFigure(99.0, 1, CAPACITY.hash_definition()).serialize()
     }
+
+
+MARKED_BY_CARRIER = StoredFigure(
+    999.0, 1, BY_CARRIER.hash_definition(), (FigureRow("gas", 999.0),)
+).serialize()
+"""The grouped figure under a number no write over this network works out, so only a
+version that carries its parent's answer holds it."""
+
+
+class TestTheFigureAComponentsChangeKeeps:
+    """A change that cannot have moved a figure stores its parent's answer, so the write
+    neither works that figure out again nor parses the document to do it (#3196)."""
+
+    @pytest.fixture()
+    def grouped(
+        self,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        declare: Callable[..., None],
+        count: int,
+    ) -> NetworkWarehouse:
+        declare(BY_CARRIER)
+        projects.create(ProjectModel(name=KEY.project))
+        networks.add(_build_network(count=count, is_solved=True), "create network")
+        networks.write_figures(
+            KEY,
+            {build_figure_key(BY_CARRIER.name): MARKED_BY_CARRIER},
+            version_id=networks.get_record(KEY).version.version_id,
+        )
+        return networks
+
+    def test_a_change_to_a_type_the_figure_does_not_read_keeps_the_answer(
+        self, grouped: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        body: dict[str, Any] = {"name": "b0", "component_type": "Bus", "v_nom": 132.0}
+        change = ComponentsChange(put_components=(PutComponent(ComponentModel(**body)),))
+
+        # Act
+        grouped.update(KEY, change, "another voltage on the bus")
+
+        # Assert
+        assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 999.0
+
+    def test_a_change_to_the_value_the_figure_reads_works_it_out_again(
+        self, grouped: NetworkWarehouse
+    ) -> None:
+        # Act
+        grouped.update(KEY, _build_capacity_change(80.0), "raise the capacity")
+
+        # Assert
+        assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 80.0
+
+    def test_a_write_that_also_writes_series_works_the_figure_out_again(
+        self, grouped: NetworkWarehouse, count: int
+    ) -> None:
+        """The types of its components change do not bound such a write, because it writes
+        values that change is silent about."""
+        # Arrange
+        body: dict[str, Any] = {"name": "b1", "component_type": "Bus", "v_nom": 110.0}
+        series = _build_series_change(
+            {SeriesIdentity("Generator", "gas", "p_max_pu"): tuple(0.25 for _ in range(count))}
+        )
+
+        # Act
+        grouped.write_series(
+            KEY,
+            series,
+            "another profile and another bus",
+            components_change=ComponentsChange(
+                put_components=(PutComponent(ComponentModel(**body)),)
+            ),
+        )
+
+        # Assert
+        assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 50.0

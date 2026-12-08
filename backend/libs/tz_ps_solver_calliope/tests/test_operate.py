@@ -8,7 +8,8 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import CustomConstraint, FailureReason, MethodPrecondition, NetworkModel
+from tz_ps_calliope.methods import FIXED_CAPACITIES
+from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, SolveError, SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_solver_support import open_connection
@@ -171,7 +172,7 @@ def test_operate_checks_its_preconditions_again_before_calliope_reads_the_model(
 
     # Assert
     assert refused.reason is FailureReason.INVALID
-    assert MethodPrecondition.FIXED_CAPACITIES.unmet_detail in str(refused)
+    assert FIXED_CAPACITIES.unmet_detail in str(refused)
     _assert_nothing_written(request.output_handover)
 
 

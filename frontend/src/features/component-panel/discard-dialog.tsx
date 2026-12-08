@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ComponentProps } from "react";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -8,14 +9,18 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 
+type DialogPopupProps = ComponentProps<typeof DialogContent>;
+
 export function DiscardDialog({
 	open,
 	onKeep,
 	onDiscard,
+	finalFocus,
 }: {
 	open: boolean;
 	onKeep: () => void;
 	onDiscard: () => void;
+	finalFocus?: DialogPopupProps["finalFocus"];
 }) {
 	const { t } = useLingui();
 	return (
@@ -25,7 +30,11 @@ export function DiscardDialog({
 				if (!next) onKeep();
 			}}
 		>
-			<DialogContent showCloseButton={false} className="sm:max-w-100">
+			<DialogContent
+				showCloseButton={false}
+				className="sm:max-w-100"
+				finalFocus={finalFocus}
+			>
 				<DialogHeader>
 					<DialogTitle>{t`Discard your input?`}</DialogTitle>
 				</DialogHeader>

@@ -24,6 +24,7 @@ import {
 	nounFor,
 	valueFilter,
 } from "@/features/visualisation/filters";
+import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredNumber,
 	type ChartSettings,
@@ -73,6 +74,11 @@ export interface ChartFiltersProps {
 	typeNoun: string;
 	readOnly: boolean;
 	onChange: (filter: ChartFilter) => void;
+	/**
+	 * The page filter's rows: joined by "and" alone, with no count, and each value list
+	 * counted under the page's other conditions.
+	 */
+	page?: boolean;
 }
 
 export function ChartFilters({
@@ -83,6 +89,7 @@ export function ChartFilters({
 	typeNoun,
 	readOnly,
 	onChange,
+	page = false,
 }: ChartFiltersProps) {
 	const { t } = useLingui();
 	const { match, conditions } = settings.filter;
@@ -106,11 +113,17 @@ export function ChartFilters({
 	return (
 		<div className="flex flex-col gap-3 p-4">
 			<div className="flex items-center justify-between gap-2">
-				<ChartFiltersMatch
-					network={network}
-					settings={settings}
-					typeNoun={typeNoun}
-				/>
+				{page ? (
+					<p className="text-muted-foreground text-xs">
+						{t`Applies to every card whose components have the attribute.`}
+					</p>
+				) : (
+					<ChartFiltersMatch
+						network={network}
+						settings={settings}
+						typeNoun={typeNoun}
+					/>
+				)}
 				<Button
 					variant="ghost"
 					size="sm"
@@ -124,7 +137,12 @@ export function ChartFilters({
 				const field = fields.find(({ key }) => key === condition.key);
 				return (
 					<Fragment key={condition.id}>
-						{index > 0 && (
+						{index > 0 && page && (
+							<span className="-my-1 ps-0.5 text-muted-foreground text-xs">
+								{t`and`}
+							</span>
+						)}
+						{index > 0 && !page && (
 							<div className="-my-1 flex items-center gap-2">
 								<span className="h-px w-3 bg-border" />
 								<Button
@@ -158,6 +176,7 @@ export function ChartFilters({
 							carriers={carriers}
 							typeNoun={typeNoun}
 							readOnly={readOnly}
+							page={page}
 							onChange={(change) => update(condition.id, change)}
 							onField={(next) => {
 								if (next.key !== condition.key)
@@ -179,7 +198,7 @@ export function ChartFilters({
 				type={settings.componentType}
 				taken={taken()}
 				disabled={readOnly}
-				name={t`Add filter`}
+				name={page ? t`Add a condition` : t`Add filter`}
 				className="self-start border-dashed [&>svg:last-child]:hidden"
 				data-add-filter
 				onPick={(field) =>
@@ -192,7 +211,7 @@ export function ChartFilters({
 				}
 			>
 				<PlusIcon />
-				{t`Add filter`}
+				{page ? t`Add a condition` : t`Add filter`}
 			</ChartFiltersAttributes>
 		</div>
 	);
@@ -214,13 +233,18 @@ function ChartFiltersMatch({
 		conditions: [],
 	};
 	const { project, name } = network;
-	const total = useQuery(countQueryOptions(project, name, network, every));
+	const { conditions } = usePageFilter();
+	const total = useQuery(
+		countQueryOptions(project, name, network, every, [], conditions),
+	);
 	const kept = useQuery({
 		...countQueryOptions(
 			project,
 			name,
 			network,
 			valueFilter(settings, network.framework) ?? every,
+			[],
+			conditions,
 		),
 		placeholderData: keepPreviousData,
 	});
@@ -259,6 +283,7 @@ function ChartFiltersRow({
 	carriers,
 	typeNoun,
 	readOnly,
+	page,
 	onChange,
 	onField,
 	onRemove,
@@ -273,6 +298,7 @@ function ChartFiltersRow({
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	typeNoun: string;
 	readOnly: boolean;
+	page: boolean;
 	onChange: (change: Partial<ChartFilterCondition>) => void;
 	onField: (field: FilterField) => void;
 	onRemove: () => void;
@@ -381,6 +407,7 @@ function ChartFiltersRow({
 					carriers={carriers}
 					typeNoun={typeNoun}
 					disabled={locked}
+					page={page}
 					onChange={(values) => onChange({ values })}
 				/>
 			)}
@@ -438,16 +465,19 @@ function ChartFiltersRow({
 	);
 }
 
-function ChartFiltersOperator({
+export function ChartFiltersOperator({
 	label,
 	kind,
 	operator,
+	blank = false,
 	disabled,
 	onChange,
 }: {
 	label: string;
 	kind: "text" | "number";
 	operator: FilterConditionOperator;
+	/** Also offers Blank and Not blank, as `in` and `not in` no value. */
+	blank?: boolean;
 	disabled: boolean;
 	onChange: (operator: FilterConditionOperator) => void;
 }) {
@@ -474,6 +504,12 @@ function ChartFiltersOperator({
 					{ value: ">=", label: t`Greater than or equal to`, aside: "≥" },
 					{ value: "<", label: t`Less than`, aside: "<" },
 					{ value: "<=", label: t`Less than or equal to`, aside: "≤" },
+					...(blank
+						? [
+								{ value: "in" as const, label: t`Blank`, aside: "" },
+								{ value: "not in" as const, label: t`Not blank`, aside: "" },
+							]
+						: []),
 				];
 	const current = choices.find(({ value }) => value === operator);
 	return (

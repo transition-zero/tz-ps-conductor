@@ -1211,10 +1211,23 @@ def test_the_store_writes_no_step_of_a_run_that_ended(
     store.record_cancel(_RUN, _SINCE)
 
     # Act
-    store.record_steps(_RUN, [_build_running("solve")])
+    recorded = store.record_steps(_RUN, [_build_running("solve")])
 
     # Assert
+    assert recorded is RecordResult.CONFLICT
     assert store.list_steps(_RUN) == []
+
+
+def test_a_step_write_of_a_live_run_is_applied(store: WorkflowRunStore) -> None:
+    """The engine reads this answer to learn that it may run the step."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    recorded = store.record_steps(_RUN, [_build_running("solve")])
+
+    # Assert
+    assert recorded is RecordResult.APPLIED
 
 
 def test_a_cancel_of_an_unheld_run_frees_its_workflow(
@@ -1369,12 +1382,14 @@ def _start_from_a_step_of(store: WorkflowRunStore, reader: str, earlier: str) ->
 
 
 def _reuse_the_outputs_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
-    """The reader has ended, and one of its steps reused an output of the earlier run."""
+    """The reader has ended, and one of its steps reused an output of the earlier run. The
+    reused row goes in before the end, because the store writes no step of a run that ended."""
     _end_run(store, earlier)
-    _end_run(store, reader)
+    store.create(reader, _REQUEST, executor_id="executor-1")
     store.record_steps(
         reader, [_build_ended("load", StepStatus.REUSED, reused_from_run_id=earlier)]
     )
+    store.record_outcome(reader, "executor-1", WorkflowRunStatus.SUCCEEDED)
 
 
 def test_a_run_whose_outputs_another_run_reads_is_not_listed(store: WorkflowRunStore) -> None:

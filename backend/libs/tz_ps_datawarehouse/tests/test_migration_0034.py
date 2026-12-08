@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
@@ -24,7 +25,7 @@ def _configuration(database_url: str) -> Config:
     return configuration
 
 
-def _insert_workflow_run_at_0018(database_url: str) -> None:
+def _insert_workflow_run_before_the_stop(database_url: str) -> None:
     command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_STOP)
     with create_engine(database_url).begin() as connection:
         connection.execute(
@@ -38,7 +39,7 @@ def _insert_workflow_run_at_0018(database_url: str) -> None:
 
 def test_a_run_from_before_the_stop_reads_back_with_no_stop(database_url: str) -> None:
     # Arrange
-    _insert_workflow_run_at_0018(database_url)
+    _insert_workflow_run_before_the_stop(database_url)
 
     # Act
     store = SqliteWorkflowRunStore(database_url)
@@ -49,7 +50,7 @@ def test_a_run_from_before_the_stop_reads_back_with_no_stop(database_url: str) -
 
 def test_the_downgrade_removes_the_stop_and_keeps_the_workflow_runs(database_url: str) -> None:
     # Arrange
-    _insert_workflow_run_at_0018(database_url)
+    _insert_workflow_run_before_the_stop(database_url)
     stopped = WorkflowRunRequest(code_hash="abc", values={}, up_to_step_key="years/7")
     SqliteWorkflowRunStore(database_url).create(_STOPPED, stopped, executor_id="e-1")
 
@@ -62,3 +63,19 @@ def test_the_downgrade_removes_the_stop_and_keeps_the_workflow_runs(database_url
     with create_engine(database_url).connect() as connection:
         run_ids = connection.execute(text("SELECT run_id FROM workflow_runs")).scalars().all()
     assert sorted(run_ids) == [_RUN, _STOPPED]
+
+
+def test_the_downgrade_refuses_while_a_run_is_stopped(database_url: str) -> None:
+    # Arrange
+    _insert_workflow_run_before_the_stop(database_url)
+    stopped = WorkflowRunRequest(code_hash="abc", values={}, up_to_step_key="years/7")
+    SqliteWorkflowRunStore(database_url).create(_STOPPED, stopped, executor_id="e-1")
+    with create_engine(database_url).begin() as connection:
+        connection.execute(
+            text("UPDATE workflow_runs SET status = 'stopped' WHERE run_id = :run_id"),
+            {"run_id": _STOPPED},
+        )
+
+    # Act, Assert
+    with pytest.raises(NotImplementedError, match="while a run or a step is stopped"):
+        command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_STOP)

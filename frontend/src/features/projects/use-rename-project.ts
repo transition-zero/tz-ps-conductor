@@ -4,6 +4,7 @@ import {
 	useUpdateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { holdProject } from "@/features/drafts/draft-lock";
 import { moveProjectDraftsOnRename } from "@/features/drafts/move-on-rename";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -16,24 +17,31 @@ export function useRenameProject() {
 	const updateProject = useUpdateProject();
 	const refresh = useRefreshLists();
 
+	// Resolves why the project was not renamed, as when another tab has one of its
+	// networks open, or undefined once it is; throws the server's refusal.
 	return async (
 		from: string,
 		to: string,
 		onFollow?: (name: string) => void,
-	) => {
-		let renamed: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
-		try {
-			renamed = await updateProject.mutateAsync({
-				project: from,
-				data: { name: to },
-			});
-		} catch (error) {
-			void refresh();
-			throw error;
-		}
-		track("project_renamed");
-		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
-		await moveProjectDraftsOnRename(from, renamed.name);
+	): Promise<string | undefined> => {
+		const held = await holdProject(from, async (locked) => {
+			let saved: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
+			try {
+				saved = await updateProject.mutateAsync({
+					project: from,
+					data: { name: to },
+				});
+			} catch (error) {
+				void refresh();
+				throw error;
+			}
+			track("project_renamed");
+			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
+			await moveProjectDraftsOnRename(from, saved.name, locked);
+			return saved;
+		});
+		if (!held.ran) return held.why;
+		const renamed = held.value;
 		const page = "/projects/$project" as const;
 		await followRename(
 			{ to: page, params: { project: from } },
@@ -45,6 +53,6 @@ export function useRenameProject() {
 			queryKey: getListRunsQueryKey({ project: from }),
 		});
 		void refresh();
-		return renamed;
+		return undefined;
 	};
 }

@@ -28,9 +28,12 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { isActivityRead } from "@/test/activity";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { takeOverElsewhere } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -41,6 +44,12 @@ import {
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import {
+	anotherTab,
+	holdElsewhere,
+	holdLockRequests,
+	withoutWebLocks,
+} from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -51,6 +60,7 @@ vi.mock("@/features/drafts/constants", () => ({
 }));
 
 const NETWORK = "/projects/gb/networks/zonal";
+const LOCK = "conductor.draft/gb/zonal";
 const NOW = new Date("2026-11-11T12:00:00Z");
 
 let runs: Run[];
@@ -98,6 +108,7 @@ function run(
 }
 
 beforeEach(() => {
+	overviewReads();
 	vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
 	runs = [];
 	currentVersion = 5;
@@ -133,7 +144,7 @@ beforeEach(() => {
 			}),
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
-		getGetCapabilitiesMockHandler(),
+		getGetCapabilitiesMockHandler(capabilities()),
 		getListRunsMockHandler(({ request }) => {
 			if (isActivityRead(request))
 				return { items: [], total: 0, limit: 200, offset: 0 };
@@ -174,7 +185,7 @@ test("a running run's elapsed time ticks each second", async () => {
 	await screen.findByRole("link", { name: "Running · 42s" });
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
 	expect(screen.getByRole("link", { name: "Running · 43s" })).toBeVisible();
@@ -203,14 +214,14 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	);
 	expect(screen.getByRole("button", { name: "Cancel solve" })).toBeVisible();
 	runs = [run("running", 5)];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 	await screen.findByRole("link", { name: /^Running · / });
 	const before = networkReads;
 
 	// Act
 	runs = [run("succeeded")];
 	currentVersion = 6;
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(
@@ -219,7 +230,7 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	expect(await screen.findByText("V6")).toBeVisible();
 	expect(networkReads).toBeGreaterThan(before);
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(15000));
+	await act(async () => vi.advanceTimersByTimeAsync(15000));
 	expect(runReads).toBe(3);
 });
 
@@ -233,7 +244,7 @@ test("a run replaced by another in flight between two polls refreshes the networ
 	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
 	currentVersion = 6;
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(await screen.findByText("V6")).toBeVisible();
@@ -257,8 +268,8 @@ test("a poll answered 4xx keeps the run shown and stops polling", async () => {
 	const before = runReads;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5000));
-	await act(() => vi.advanceTimersByTimeAsync(20000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(20000));
 
 	// Assert
 	expect(runReads).toBe(before + 1);
@@ -290,6 +301,52 @@ test("a network with no run shows Solve and a pill that reads Not run", async ()
 		"href",
 		`${NETWORK}/solve`,
 	);
+});
+
+test("a reader's Solve is disabled, beside Take over", async () => {
+	// Arrange
+	holdElsewhere(LOCK);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("while the lock has not answered, Solve is disabled and the network menu offers no rename or delete", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	onTestFinished(release);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Solve" })).toBeDisabled();
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	expect(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Rename…" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Delete…" })).toBeNull();
+});
+
+test("a reader's Cancel solve is disabled", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	holdElsewhere(LOCK);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	expect(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	).toBeDisabled();
 });
 
 test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", async () => {
@@ -345,6 +402,182 @@ test("Keep solving closes the dialog and cancels nothing", async () => {
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(cancelled).toEqual([]);
+});
+
+test("Cancel solve confirmed while another tab takes the network over cancels nothing, and its dialog closes once it has", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	const dialog = await openCancel();
+	const finish = takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	finish();
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("a Cancel solve dialog closes when another tab takes the network over", async () => {
+	// Arrange
+	await openCancel();
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+});
+
+test("the Solve dialog closes when another tab takes the network over", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+	await screen.findByRole("dialog", { name: "Solve zonal?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
+});
+
+test("a Cancel solve dialog left open when the tab leaves the network closes, and cancels nothing", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(async () => router.navigate({ to: "/" }));
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("without Web Locks, a Cancel solve dialog left open when the tab goes back to the project closes, and cancels nothing", async () => {
+	// Arrange
+	onTestFinished(withoutWebLocks());
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(async () => router.navigate({ href: "/projects/gb" }));
+	const open = screen.queryByRole("dialog", { name: "Cancel solve" });
+	if (open !== null)
+		await userEvent.click(
+			within(open).getByRole("button", { name: "Cancel solve" }),
+		);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("a cancel answered after the tab moved to another network leaves that network's Cancel solve dialog open", async () => {
+	// Arrange
+	let answer: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/runs/:id/cancel", async ({ params }) => {
+			cancelled.push(String(params.id));
+			await held;
+			return HttpResponse.json(run("cancelled"), { status: 202 });
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	const first = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	await userEvent.click(first.getByRole("button", { name: "Cancel solve" }));
+	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/other" }),
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(async () => answer());
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Cancel solve" })).toBeVisible();
 });
 
 function refuse(type: string, status: number, detail?: string) {
@@ -422,7 +655,7 @@ test("Cancel solve closes, cancelling nothing, when another run replaces the one
 
 	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -486,7 +719,7 @@ test("a cancel being sent cannot be confirmed again, and its dialog stays open u
 	expect(cancelled).toEqual(["r1"]);
 });
 
-test("the ⋯ menu lists the network's actions, with Move to project… disabled", async () => {
+test("the ⋯ menu lists the network's actions, all enabled", async () => {
 	// Arrange
 	server.use(
 		getGetCapabilitiesMockHandler({
@@ -522,14 +755,12 @@ test("the ⋯ menu lists the network's actions, with Move to project… disabled
 	expect(items.map((item) => item.textContent)).toEqual([
 		"Rename…",
 		"Make a copy…",
-		"Move to project…Coming soon",
 		"Export as PyPSA NetCDF.nc",
 		"Delete…",
 	]);
 	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([
 		null,
 		null,
-		"true",
 		null,
 		null,
 	]);
@@ -601,7 +832,7 @@ test("a stale draft keeps Cancel solve in the ⋯ menu while a run is in flight"
 	).toBeVisible();
 });
 
-test("the ⋯ menu's Cancel solve keeps naming the network it was opened for after the route moves to another", async () => {
+test("the ⋯ menu's Cancel solve closes, never naming another network, when the route moves to another", async () => {
 	// Arrange
 	runs = [run("running", 121)];
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
@@ -629,7 +860,7 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "other" },
@@ -637,8 +868,11 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	);
 
 	// Assert
-	expect(dialog.getByText(/zonal/)).toBeVisible();
 	expect(dialog.queryByText(/other/)).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
 });
 
 test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run takes the slot", async () => {
@@ -673,7 +907,7 @@ test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run t
 
 	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	await waitFor(() =>
@@ -900,7 +1134,7 @@ async function land(location: string, landed: Run) {
 	await screen.findByRole("link", { name: /^Running · / });
 	runs = [landed];
 	currentVersion = 6;
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 	return rendered;
 }
 
@@ -953,7 +1187,7 @@ test("a run that lands while the Solve page is open does not toast", async () =>
 	expect(
 		await screen.findByRole("button", { name: "Failed · infeasible" }),
 	).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
 });
 
@@ -968,7 +1202,7 @@ test("a run that had finished when the page opened does not toast", async () => 
 	expect(
 		await screen.findByRole("button", { name: "Failed · infeasible" }),
 	).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
 });
 
@@ -986,7 +1220,7 @@ test("a solve cancelled from the header says so once", async () => {
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
 	await screen.findByRole("button", { name: "Cancelled" });
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
 	expect(screen.getAllByText("Solve cancelled.")).toHaveLength(1);
@@ -998,20 +1232,20 @@ test("a solve cancelled from the header, its toast gone before the runs read it 
 	const dialog = await openCancel();
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
 	await screen.findByText("Solve cancelled.");
-	await act(() => vi.advanceTimersByTimeAsync(10_000));
+	await act(async () => vi.advanceTimersByTimeAsync(10_000));
 	await waitFor(() =>
 		expect(screen.queryByText("Solve cancelled.")).toBeNull(),
 	);
 
 	// Act
 	runs = [run("cancelled")];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Cancelled" }),
 	).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve cancelled.")).toBeNull();
 });
 
@@ -1026,7 +1260,7 @@ test("a run that lands while an earlier version is open toasts, with Open to tha
 
 	// Act
 	runs = [run("failed", 0, { failure_reason: "infeasible" })];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(await screen.findByText("Solve failed · infeasible")).toBeVisible();
@@ -1131,7 +1365,7 @@ test("an accepted cancel sends run_cancelled once", async () => {
 
 	// Assert
 	await screen.findByRole("button", { name: "Cancelled" });
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(
 		track.mock.calls.filter(([event]) => event === "run_cancelled"),
 	).toEqual([["run_cancelled"]]);
@@ -1148,6 +1382,6 @@ test("a cancel the server refuses sends no run_cancelled", async () => {
 
 	// Assert
 	await screen.findByText("The solve had finished, so it was not cancelled.");
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(track).not.toHaveBeenCalled();
 });

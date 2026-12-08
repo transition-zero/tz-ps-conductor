@@ -48,7 +48,7 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 	await expect(page).toHaveURL(/\/networks\/zonal%202019\/map$/);
 	await expect(bar(page).getByText("V1")).toBeVisible();
 
-	await bar(page).getByRole("button", { name: "Help and feedback" }).click();
+	await bar(page).getByRole("button", { name: "Feedback" }).click();
 	await page.getByRole("button", { name: "Report a bug" }).click();
 	await page
 		.getByRole("textbox", { name: "Report a bug" })
@@ -135,7 +135,7 @@ test("opening a feedback form keeps one height while the popover widens", async 
 	// Arrange
 	const { path } = await network(request, "High wind 2030");
 	await page.goto(`${path}/map`);
-	await bar(page).getByRole("button", { name: "Help and feedback" }).click();
+	await bar(page).getByRole("button", { name: "Feedback" }).click();
 
 	// Act
 	await page.getByRole("button", { name: "Report a bug" }).click();

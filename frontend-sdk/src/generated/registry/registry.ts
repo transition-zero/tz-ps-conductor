@@ -86,7 +86,8 @@ import type {
   ListFrameworkSolveOptionsParams,
   RunMethodPage,
   SolveOptionPage,
-  StandardTypePage
+  StandardTypePage,
+  ViewPresetPage
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -1082,6 +1083,195 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
 
 
 
+export const getListFrameworkViewPresetsUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/view-presets`
+}
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export const listFrameworkViewPresets = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ViewPresetPage> => {
+
+  return customFetch<ViewPresetPage>(getListFrameworkViewPresetsUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFrameworkViewPresetsQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/view-presets`
+    ] as const;
+    }
+
+
+export const getListFrameworkViewPresetsQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkViewPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkViewPresets>>> = ({ signal }) => listFrameworkViewPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFrameworkViewPresetsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
+export type ListFrameworkViewPresetsQueryError = ErrorType<void | Error>
+
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkViewPresetsQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkViewPresetsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkViewPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkViewPresets>>> = ({ signal }) => listFrameworkViewPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListFrameworkViewPresetsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
+export type ListFrameworkViewPresetsSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkViewPresetsSuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getListFrameworkSolveOptionsUrl = (framework: string,
     params?: ListFrameworkSolveOptionsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -1100,9 +1290,9 @@ export const getListFrameworkSolveOptionsUrl = (framework: string,
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export const listFrameworkSolveOptions = async (framework: string,
@@ -1154,9 +1344,9 @@ export type ListFrameworkSolveOptionsQueryError = ErrorType<void | Error>
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1172,9 +1362,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1190,9 +1380,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1202,9 +1392,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1250,9 +1440,9 @@ export type ListFrameworkSolveOptionsSuspenseQueryError = ErrorType<void | Error
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1262,9 +1452,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1274,9 +1464,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1286,9 +1476,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(

@@ -46,6 +46,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     json_network_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
     ProjectMirror,
@@ -606,10 +607,12 @@ class TestDeleteRacesAConcurrentWrite:
         release = threading.Event()
         real_delete_refs = _git.delete_refs
 
-        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+        def blocking_delete_refs(
+            root: Path, refs: list[str], *, writer: GitWriter | None = None
+        ) -> None:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_delete_refs(root, refs)
+            real_delete_refs(root, refs, writer=writer)
 
         monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
 
@@ -663,10 +666,12 @@ class TestARunVersionRacesADelete:
         release = threading.Event()
         real_delete_refs = _git.delete_refs
 
-        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+        def blocking_delete_refs(
+            root: Path, refs: list[str], *, writer: GitWriter | None = None
+        ) -> None:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_delete_refs(root, refs)
+            real_delete_refs(root, refs, writer=writer)
 
         monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
 
@@ -1068,7 +1073,7 @@ class TestACreateThatLosesTheRace:
         networks = warehouses.networks
         assert isinstance(networks, GitJsonNetworkWarehouse)
 
-        def refuse(root: Path, updates: list[_git.RefUpdate]) -> None:
+        def refuse(root: Path, updates: list[_git.RefUpdate], **_: object) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         with pytest.MonkeyPatch.context() as patch:
@@ -1303,10 +1308,12 @@ def _every_ref_transaction_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_AB
     blocked = _ABlockedWrite(threading.Event(), threading.Event())
     real_update_refs = _git.update_refs
 
-    def blocking_update_refs(root: Path, updates: list[_git.RefUpdate]) -> None:
+    def blocking_update_refs(
+        root: Path, updates: list[_git.RefUpdate], *, writer: GitWriter | None = None
+    ) -> None:
         blocked.entered.set()
         blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        real_update_refs(root, updates)
+        real_update_refs(root, updates, writer=writer)
 
     monkeypatch.setattr(_git, "update_refs", blocking_update_refs)
     try:

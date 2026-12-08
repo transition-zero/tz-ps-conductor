@@ -190,6 +190,21 @@ test("on a solved version an output shown beside the inputs sits beside the inpu
 	expect(cell("Z1 wind", "p")).toHaveTextContent("24 steps");
 });
 
+test("an output cell carries the output fill and an input cell and a header do not", async () => {
+	// Arrange
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(cell("Z1 wind", "p_nom_opt")).toHaveClass("data-grid-output");
+	expect(cell("Z1 wind", "p")).toHaveClass("data-grid-output");
+	expect(cell("Z1 wind", "p_nom")).not.toHaveClass("data-grid-output");
+	expect(cell("Z1 wind", "name")).not.toHaveClass("data-grid-output");
+	for (const header of screen.getAllByRole("columnheader")) {
+		expect(header).not.toHaveClass("data-grid-output");
+	}
+});
+
 test("an output held for a label sits beside the input held for the same label", async () => {
 	// Arrange
 	choose(
@@ -421,7 +436,7 @@ test("a Link's outputs follow its buses, its expanded outputs listed in Columns"
 		"p1",
 	]);
 	expect(bands()).toEqual(["Identity", "Basics", "Results"]);
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -507,9 +522,9 @@ test("the old app's solved-grid choice keeps an expanded output member when the 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/links`,
 	});
-	await screen.findByRole("button", { name: /^View\b/ });
+	await screen.findByRole("button", { name: /^Columns/ });
 	await waitFor(() => expect(answered).toEqual(["rows", "series"]));
-	await act(() => new Promise((done) => setTimeout(done, 50)));
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
 
 	// Act
 	release();

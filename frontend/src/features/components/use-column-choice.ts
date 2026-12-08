@@ -1,17 +1,29 @@
 import { useMemo, useState } from "react";
+import { isStatisticName } from "@/features/components/utils";
 
 // The same key as the old app's, so a choice it saved carries over.
 const storageKey = (framework: string, type: string) =>
 	`conductor.columns.${framework}/${type}`;
 
-function readChoice(key: string): Set<string> | undefined {
+interface Stored {
+	names: Set<string>;
+	// The old app's statistic columns dropped from it; written back with the names, so
+	// every load works out again that they were there.
+	dropped: string[];
+}
+
+// The old app's choices could name statistic columns, which no grid shows now.
+function readChoice(key: string): Stored | undefined {
 	try {
 		const stored = localStorage.getItem(key);
 		if (stored === null) return undefined;
 		const parsed: unknown = JSON.parse(stored);
-		return Array.isArray(parsed)
-			? new Set(parsed.filter((item) => typeof item === "string"))
-			: undefined;
+		if (!Array.isArray(parsed)) return undefined;
+		const names = parsed.filter((item) => typeof item === "string");
+		return {
+			names: new Set(names.filter((name) => !isStatisticName(name))),
+			dropped: names.filter(isStatisticName),
+		};
 	} catch {
 		return undefined;
 	}
@@ -43,19 +55,22 @@ const NONE: ReadonlySet<string> = new Set();
 
 function merge(
 	key: string,
-	visible: ReadonlySet<string> | undefined,
+	visible: Stored | undefined,
 	outputs: ReadonlySet<string>,
-) {
+): Stored | undefined {
 	const solved = readChoice(key + LEGACY_SUFFIX);
 	if (solved === undefined) return visible;
-	const merged =
-		visible === undefined
-			? solved
-			: new Set([
-					...visible,
-					...[...solved].filter((name) => outputs.has(name)),
-				]);
-	if (writeChoice(key, merged)) {
+	const merged: Stored = {
+		names:
+			visible === undefined
+				? solved.names
+				: new Set([
+						...visible.names,
+						...[...solved.names].filter((name) => outputs.has(name)),
+					]),
+		dropped: [...solved.dropped, ...(visible?.dropped ?? [])],
+	};
+	if (writeChoice(key, new Set([...merged.names, ...merged.dropped]))) {
 		try {
 			localStorage.removeItem(key + LEGACY_SUFFIX);
 		} catch {
@@ -79,8 +94,14 @@ function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 		stored !== undefined &&
 		!known &&
 		readChoice(key + LEGACY_SUFFIX) !== undefined;
-	const visible = waiting ? stored : merge(key, stored, outputs);
-	return { key, visible, waiting, revealed: NONE };
+	const choice = waiting ? stored : merge(key, stored, outputs);
+	return {
+		key,
+		visible: choice?.names,
+		dropped: choice?.dropped ?? [],
+		waiting,
+		revealed: NONE,
+	};
 }
 
 export interface OutputColumns {
@@ -100,12 +121,15 @@ export interface ListedColumns {
 // element is the choice as stored, undefined while there is none or it is set aside; the
 // fifth is the choice as stored, set aside or not.
 //
-// Given `listed`, a choice that names an output or statistic the table does not list,
-// and no listed input outside the identity columns, as Results and Statistics store, is
-// set aside for `defaults`. A choice made `exactly`, as a view's, is stored as given.
-// Otherwise one made while the choice is set aside keeps those outputs and statistics,
-// and one left with no listed input outside the identity columns drops them, so it is
-// not set aside again.
+// A stored choice that named the old app's statistic columns drops them, and is none
+// where nothing but identity columns (and Name) is left, and until `isIdentityColumn`
+// is given, so it shows the defaults as a saved view of statistics alone is removed.
+//
+// Given `listed`, a choice that names an output the table does not list, and no listed
+// input outside the identity columns, as Results stores, is set aside for `defaults`. A
+// choice made `exactly`, as a view's, is stored as given. Otherwise one made while the
+// choice is set aside keeps those outputs, and one left with no listed input outside the
+// identity columns drops them, so it is not set aside again.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -113,6 +137,7 @@ export function useColumnChoice(
 	pinned: ReadonlySet<string>,
 	outputs: OutputColumns,
 	listed?: ListedColumns,
+	isIdentityColumn?: (name: string) => boolean,
 ) {
 	const key = storageKey(framework, type);
 	const { names, known } = outputs;
@@ -123,14 +148,30 @@ export function useColumnChoice(
 		setChosen(current);
 	} else if (chosen.waiting && known) {
 		// Into the choice held here, which storage may have refused.
+		const merged = merge(
+			key,
+			chosen.visible && { names: chosen.visible, dropped: chosen.dropped },
+			names,
+		);
 		current = {
 			...chosen,
-			visible: merge(key, chosen.visible, names),
+			visible: merged?.names,
+			dropped: merged?.dropped ?? [],
 			waiting: false,
 		};
 		setChosen(current);
 	}
-	const { visible, revealed } = current;
+	const { revealed } = current;
+	const named = current.dropped.length > 0;
+	const visible =
+		current.visible !== undefined &&
+		named &&
+		(isIdentityColumn === undefined ||
+			[...current.visible].every(
+				(name) => name === "name" || isIdentityColumn(name),
+			))
+			? undefined
+			: current.visible;
 	const unlisted = (columns: ReadonlySet<string> | undefined) =>
 		listed === undefined || columns === undefined
 			? []
@@ -163,6 +204,7 @@ export function useColumnChoice(
 		setChosen({
 			key,
 			visible: kept && new Set(kept),
+			dropped: [],
 			waiting: false,
 			revealed: NONE,
 		});

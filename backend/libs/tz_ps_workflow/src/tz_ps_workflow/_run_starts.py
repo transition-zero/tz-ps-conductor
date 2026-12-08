@@ -20,7 +20,7 @@ from tz_ps_workflow._graph import (
     iterate_steps,
     iterate_steps_in_pass,
 )
-from tz_ps_workflow._recording_runs import RecordingRuns
+from tz_ps_workflow._recording_runs import RecordingRuns, read_pass_count
 from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._step_keys import (
     build_pass_key,
@@ -105,6 +105,33 @@ class RunStart:
                 f"pass {pass_count}"
             )
 
+    def validate_passes_ran(self, step_key: str, place: str) -> None:
+        """Called before anything runs. Each pass that ``step_key`` names, in a loop whose
+        passes this run takes from the earlier run, must be a pass that run reached. Without
+        this a start inside a loop the earlier run finished reopens it at a pass that run
+        never ran, and a key inside a loop this run reuses whole names a row that never
+        exists, which no check at the loop's start can catch because that loop runs none."""
+        if self.step_key is None:
+            return
+        for loop_key, number in _iterate_passes(step_key):
+            if not self._is_pass_from_the_earlier_run(loop_key, number):
+                continue
+            pass_count = self._read_earlier_pass_count(loop_key)
+            if number > pass_count:
+                raise StepKeyNotFoundError(
+                    f"{place} {step_key!r}, and the loop {loop_key!r} of the earlier run "
+                    f"{self.earlier_run_id!r} ends after pass {pass_count}"
+                )
+
+    def _is_pass_from_the_earlier_run(self, loop_key: str, number: int) -> bool:
+        """The pass is reused, holds the start, or is the start itself; a pass after the start
+        runs again, so its loop may reach a pass the earlier run never ran."""
+        pass_row_key = build_pass_row_key(loop_key, number)
+        return self._has_reused_output(pass_row_key) or pass_row_key == self.step_key
+
+    def _read_earlier_pass_count(self, loop_key: str) -> int:
+        return read_pass_count(self._get_earlier().find_recording_row, loop_key)
+
     def validate_items(self, loop_key: str, items: Mapping[int, JsonValue]) -> None:
         """A reused pass, and a reused step in the pass that holds the start, is found by its
         pass number, so a changed list would give the output of one item to another."""
@@ -172,6 +199,19 @@ def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
             return int(row_part) < int(start_part)
         return order[row_part] < order[start_part]
     return False
+
+
+def _iterate_passes(step_key: str) -> Iterator[tuple[str, int]]:
+    """Each loop that ``step_key`` names a pass of, with that pass number, the outermost
+    loop first."""
+    pass_key = ""
+    parts = parse_step_key(step_key)
+    for step_id, pass_part in zip(parts[::2], [*parts[1::2], None], strict=False):
+        if pass_part is None:
+            return
+        loop_key = pass_key + step_id
+        yield loop_key, int(pass_part)
+        pass_key = build_pass_key(loop_key, int(pass_part))
 
 
 def _iterate_needed_keys(graph: WorkflowGraph, step_key: str) -> Iterator[str]:

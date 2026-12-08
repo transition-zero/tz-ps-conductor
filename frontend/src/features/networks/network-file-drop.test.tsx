@@ -24,6 +24,7 @@ import {
 import { delay, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useNewProject } from "@/features/projects/use-new-project";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	createEvent,
@@ -66,6 +67,7 @@ const capabilities = (networkFiles: {
 let current: NetworkImport;
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetImportResponseMock({
 		id: "imp-1",
 		project: "vn",

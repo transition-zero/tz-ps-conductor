@@ -1,4 +1,4 @@
-"""A cancel during a solve stops the solve, and no later step runs (decision 6 of #1439)."""
+"""A cancel during a solve stops the solve, and no later step runs."""
 
 from __future__ import annotations
 

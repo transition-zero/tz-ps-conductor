@@ -47,6 +47,11 @@ Settled with the owner on 30 November 2026.
 
 1. **Customise stays the overlay drawer it is today.** It is not docked beside the
    chart, and it does not open full view. Docking may follow later.
+
+   > **Replaced on 2 December 2026.** Customise opens the card in full view with its
+   > settings in a resizable panel beside it. See
+   > `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 2. **The filter travels as a structured `filter` field on `values:query`,** not as a
    selection written into the formula's text. The formula stays as it was written, and
    the contract change stays minimal.
@@ -394,6 +399,10 @@ title is the base while the card is otherwise uncustomised.
 - Picking buses on a map.
 - Naming a whole country in a Bus filter's title.
 - Docking Customise beside the chart.
+
+  > **Replaced on 2 December 2026.** No longer out of scope: see
+  > `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 - Totals in the caption.
 - Value counts in the attribute menu.
 - Usage events.

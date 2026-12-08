@@ -1,15 +1,15 @@
-import httpx
+import httpx2
 import pytest
 
 
-def _read_display_names(client: httpx.Client, framework: str, url_token: str) -> dict[str, str]:
+def _read_display_names(client: httpx2.Client, framework: str, url_token: str) -> dict[str, str]:
     response = client.get(f"/frameworks/{framework}/component-types/{url_token}")
-    assert response.status_code == httpx.codes.OK, response.text
+    assert response.status_code == httpx2.codes.OK, response.text
     return {field["name"]: field["display_name"] for field in response.json()["fields"]}
 
 
 def test_a_pypsa_field_answers_its_curated_name_or_its_key_title_cased(
-    client: httpx.Client,
+    client: httpx2.Client,
 ) -> None:
     # Act
     generator = _read_display_names(client, "pypsa", "generators")
@@ -25,7 +25,7 @@ def test_a_pypsa_field_answers_its_curated_name_or_its_key_title_cased(
 
 @pytest.mark.calliope
 def test_a_calliope_field_answers_its_curated_name_its_schema_title_or_its_key(
-    client: httpx.Client,
+    client: httpx2.Client,
 ) -> None:
     # Act
     techs = _read_display_names(client, "calliope", "techs")

@@ -48,11 +48,10 @@ Out, and where it goes:
 
 Ruled by the owner during design, in order.
 
-1. **Modellers install from a GitHub Release asset.** The repository is private, and so
-   is the package: the release workflow attaches the wheel and sdist to the `vX.Y.Z`
-   GitHub release, which only people with access to the repository can see. Publishing
-   to PyPI would make the package open source, so it waits; when it comes, it is one
-   more step after the smoke test.
+1. **Modellers install from a GitHub Release asset.** The release workflow attaches the
+   wheel and sdist to the `vX.Y.Z` GitHub release. The repository was private when this
+   was ruled; it is public now, so anyone can download a release without signing in.
+   Publishing to PyPI waits; when it comes, it is one more step after the smoke test.
 2. **The bare minimum of published projects.** One distribution, `tz-ps-composer`, and
    no others. The workspace's libs stay separate for development and are not
    published one by one.
@@ -245,22 +244,18 @@ is how the workflow itself, and any packaging change, is exercised from a branch
 releasing: a dispatch from a branch runs that branch's copy of the workflow, though
 GitHub offers a workflow for dispatch only once it exists on the default branch.
 
-**Installing a release.** The repository is private, so a release asset needs a GitHub
-account with read access to the repository. The [GitHub CLI](https://cli.github.com),
-logged in with `gh auth login`, downloads it:
+**Installing a release.** The repository is public, so a release asset downloads with no
+GitHub account and no GitHub CLI:
 
 ```bash
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 ```
 
-`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+`uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
 fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl` into
-a virtualenv works too. A private repository's asset URL
-(`https://github.com/.../releases/download/...`) answers 404 even to a request carrying a
-token, and the API's asset endpoint needs an `Accept` header no installer sends, so
-`uv tool install <URL>` waits for a public home: PyPI, or a public repository.
+way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl` into
+a virtualenv works too.
 
 ### Nightly releases
 
@@ -290,7 +285,7 @@ with the same `build-wheel.yml` as a release, so the build and smoke test exist 
 3. **Publish.** `gh release create vX.Y.Z-nightly.YYYYMMDD --prerelease` with the wheel
    and sdist, as a release is: no `--draft`, so a failed upload leaves no draft behind
    and no tag. A pre-release is never the repository's latest release, so
-   `gh release download` with no tag still answers the newest `vX.Y.Z`.
+   `…/releases/latest` still answers the newest `vX.Y.Z`.
 4. **Prune.** Once tonight's is published, each nightly in `prune` is deleted with
    `gh release delete --cleanup-tag`, which removes its tag too.
 
@@ -301,8 +296,8 @@ the newest nightly.
 A nightly installs like a release, from its tag:
 
 ```bash
-gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z-nightly.YYYYMMDD/tz_ps_conductor-X.Y.Z.devYYYYMMDD-py3-none-any.whl
+uv tool install ./tz_ps_conductor-X.Y.Z.devYYYYMMDD-py3-none-any.whl
 ```
 
 ## Previews

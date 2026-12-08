@@ -54,8 +54,37 @@
 .icon-bulb-glow {
 	opacity: 0;
 }
+.icon-line {
+	stroke-dasharray: 1;
+	stroke-dashoffset: 1;
+	opacity: 0;
+}
+/* Written left page then right, top line then bottom; un-written on leave. */
+.icon-line:nth-child(4) {
+	--write: 0.12s;
+}
+.icon-line:nth-child(5) {
+	--write: 0.24s;
+}
+.icon-line:nth-child(6) {
+	--write: 0.36s;
+}
+:is(a, button):hover > svg .icon-line {
+	stroke-dashoffset: 0;
+	opacity: 1;
+}
 
 @media (prefers-reduced-motion: no-preference) {
+	.icon-line {
+		transition:
+			stroke-dashoffset 0.22s ease-out,
+			opacity 0s 0.22s;
+	}
+	:is(a, button):hover > svg .icon-line {
+		transition:
+			stroke-dashoffset 0.22s ease-out var(--write, 0s),
+			opacity 0s var(--write, 0s);
+	}
 	:is(a, button):hover > svg {
 		.icon-needle {
 			animation: icon-needle 0.9s ease-in-out;
@@ -78,6 +107,9 @@
 		}
 		:is(.icon-tl, .icon-tr, .icon-br, .icon-bl) {
 			animation: icon-square 0.55s cubic-bezier(0.45, 0, 0.25, 1);
+		}
+		&.lucide-messages-square {
+			animation: icon-wiggle 0.6s ease-in-out;
 		}
 		&.lucide-custom-folder {
 			animation: icon-tilt 0.5s ease-in-out;
@@ -154,5 +186,16 @@
 @keyframes icon-turn-back {
 	to {
 		rotate: -360deg;
+	}
+}
+@keyframes icon-wiggle {
+	25% {
+		rotate: -12deg;
+	}
+	55% {
+		rotate: 9deg;
+	}
+	80% {
+		rotate: -4deg;
 	}
 }

@@ -41,6 +41,7 @@ from tz_ps_conductor.project import Project
 _CHILD = "tests.support.workflow_child"
 _PACKAGE_CHILD = "tests.support.workflow_package_child"
 _RUN_FROM_CHILD = "tests.support.workflow_run_from_child"
+_RUN_SECONDS = 300.0
 _PASS_3_GAS_MW = 70.0
 _GAS = ComponentKey(component_type="Generator", name="gas")
 _HEARTBEAT_SECONDS = 0.2

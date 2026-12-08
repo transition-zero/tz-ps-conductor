@@ -29,7 +29,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
+import {
+	cellControl,
+	isOpeningClick,
+	OWN_CLICK,
+} from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -160,6 +164,10 @@ export interface DataGridProps<TRow> {
 	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
+	// The column filters, by column id. Set, they replace those the grid holds.
+	filters?: DataGridFilters | null;
+	// The column filters as a whole, each time a person sets or clears one.
+	onFiltersChange?: (filters: DataGridFilters) => void;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A row shown but left out of `onShownChange`'s count and out of every export.
@@ -169,6 +177,13 @@ export interface DataGridProps<TRow> {
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
+	// Held under the other rows whatever the sort or filter, as a total is, and left out
+	// of the count. The grid shrinks to its rows and these, up to the space it has, so
+	// they follow the last row, and stay in view while the rows scroll.
+	pinnedBottomRows?: TRow[];
+	// Every column's id in its new order, once a header has been dragged to a new place.
+	// Columns move only with it.
+	onColumnOrderChange?: (colIds: string[]) => void;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
@@ -176,6 +191,9 @@ export interface DataGridProps<TRow> {
 	// so the foot follows them rather than the bottom of the space, and with no rows and
 	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
 	foot?: ReactNode;
+	// Something floating over the grid, such as a selection bar: while the rows reach
+	// under it, the grid gets scroll room enough to scroll the last row clear of it.
+	clearOf?: HTMLElement | null;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// A row that details the one above it, such as one of its cells: it has no tick box,
 	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
@@ -205,14 +223,17 @@ export interface DataGridProps<TRow> {
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
 	// changed, which is when a model update follows. A write still in flight answers
-	// with a promise; the grid selects once it settles, unless the range has moved on.
+	// with a promise, which may name the cells the write kept in place of `cells`; the
+	// grid selects once it settles, unless the range or focus has moved on.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
 	) =>
 		| {
 				cells: readonly { rowId: string; colId: string }[];
-				wrote: boolean | Promise<boolean>;
+				wrote:
+					| boolean
+					| Promise<boolean | readonly { rowId: string; colId: string }[]>;
 		  }
 		| undefined;
 	// A paste on one cell, by key or menu, with no block selected, that the page takes
@@ -254,6 +275,10 @@ function choose<TRow>(api: GridApi<TRow>, id: string | null) {
 	else api.deselectAll();
 }
 
+// Pixels between the last row and what floats over the grid once scrolled clear. It
+// covers the 8px a selection bar is still sliding in when it is first measured.
+const CLEAR_GAP = 16;
+
 // AG Grid's own width for a column that sets none, which Reset column widths restores.
 const DEFAULT_WIDTH = 200;
 
@@ -278,6 +303,30 @@ function focusOn<TRow>(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
+/**
+ * A column's filter in the grid's own model: `filterType` names the filter, `type` its
+ * option, and `filter` and `filterTo` what was entered.
+ */
+export interface DataGridColumnFilter {
+	filterType?: string;
+	type?: string | null;
+	filter?: string | number | null;
+	filterTo?: string | number | null;
+}
+
+export type DataGridFilters = Record<string, DataGridColumnFilter>;
+
+// Undefined leaves the grid's own filters alone.
+function applyFilters<TRow>(
+	api: GridApi<TRow>,
+	filters: DataGridFilters | null | undefined,
+) {
+	if (filters === undefined) return;
+	if (JSON.stringify(api.getFilterModel()) === JSON.stringify(filters ?? {}))
+		return;
+	api.setFilterModel(filters);
+}
+
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -296,14 +345,19 @@ export function DataGrid<TRow>({
 	onShownChange,
 	fitContent = false,
 	rowFilter,
+	filters,
+	onFiltersChange,
 	rowClasses,
 	uncounted,
 	onRowOpen,
 	sort,
 	sortOnClient = false,
 	onSortChange,
+	pinnedBottomRows,
+	onColumnOrderChange,
 	noRows,
 	foot,
+	clearOf,
 	onSelectionChange,
 	detailRow,
 	onShownSelectionChange,
@@ -327,9 +381,9 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const scope = useId();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
-	const openerOf = (colId: string) =>
-		leafColumns(identified).find((column) => columnId(column) === colId)
-			?.onOpen;
+	const leafOf = (colId: string) =>
+		leafColumns(identified).find((column) => columnId(column) === colId);
+	const openerOf = (colId: string) => leafOf(colId)?.onOpen;
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -357,6 +411,8 @@ export function DataGrid<TRow>({
 	useLayoutEffect(() => {
 		latestTakePaste.current = takePaste;
 	});
+	// Counts the pastes, so one whose write settles after a later paste's selects nothing.
+	const pastes = useRef(0);
 	// A menu Paste takes its target when the menu opens and lays out its cells once
 	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
@@ -378,6 +434,7 @@ export function DataGrid<TRow>({
 			}
 			const written = onPaste(cells, dropped);
 			if (written === undefined) return;
+			const pasted = ++pastes.current;
 			const { wrote } = written;
 			if (typeof wrote === "boolean") {
 				range.select(written.cells, wrote);
@@ -385,8 +442,14 @@ export function DataGrid<TRow>({
 			}
 			const before = JSON.stringify(range.current());
 			void wrote.then((landed) => {
-				if (JSON.stringify(range.current()) === before)
-					range.select(written.cells, landed);
+				if (
+					pasted !== pastes.current ||
+					JSON.stringify(range.current()) !== before ||
+					root.current?.contains(document.activeElement) !== true
+				)
+					return;
+				if (typeof landed === "boolean") range.select(written.cells, landed);
+				else range.select(landed, landed.length > 0);
 			});
 		});
 	const editorContext = useMemo(
@@ -551,6 +614,10 @@ export function DataGrid<TRow>({
 			},
 		[rowFilter],
 	);
+	useEffect(() => {
+		const api = grid.current?.api;
+		if (api) applyFilters(api, filters);
+	}, [filters]);
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
@@ -568,7 +635,8 @@ export function DataGrid<TRow>({
 		},
 		[attach],
 	);
-	const sizesToRows = foot !== undefined && !fitRows;
+	const pinned = pinnedBottomRows?.length ?? 0;
+	const sizesToRows = (foot !== undefined || pinned > 0) && !fitRows;
 	const [rowsHeight, setRowsHeight] = useState<number>();
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
@@ -612,10 +680,45 @@ export function DataGrid<TRow>({
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		setRowsHeight(header.offsetHeight + body + scrollbar);
+		const below =
+			root.current?.querySelector<HTMLElement>(
+				".ag-grid-pinned-bottom-rows-container",
+			)?.offsetHeight ?? 0;
+		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);
 	latestFit.current = fitToRows;
+
+	const floating = useRef(clearOf);
+	floating.current = clearOf;
+	// Clearing the padding clamps a view scrolled into it, so the scroll position is put
+	// back.
+	const fitRoom = useCallback(() => {
+		const viewport =
+			root.current?.querySelector<HTMLElement>(".ag-grid-viewport");
+		if (!viewport) return;
+		const top = viewport.scrollTop;
+		viewport.style.paddingBottom = "";
+		const over = floating.current?.getBoundingClientRect();
+		const under = viewport.getBoundingClientRect();
+		const reach =
+			over && over.left < under.right && under.left < over.right
+				? under.bottom - over.top
+				: 0;
+		if (reach > 0) viewport.style.paddingBottom = `${reach + CLEAR_GAP}px`;
+		viewport.scrollTop = top;
+	}, []);
+	useEffect(() => {
+		const element = root.current;
+		if (!element || !clearOf) {
+			fitRoom();
+			return;
+		}
+		const observer = new ResizeObserver(fitRoom);
+		observer.observe(element);
+		fitRoom();
+		return () => observer.disconnect();
+	}, [clearOf, fitRoom]);
 
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
@@ -774,7 +877,19 @@ export function DataGrid<TRow>({
 							: gridTheme
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
-				suppressMovableColumns={look === "sheet"}
+				suppressMovableColumns={look === "sheet" && !onColumnOrderChange}
+				// A header dragged out of the grid would otherwise hide its column for good.
+				suppressDragLeaveHidesColumns
+				onColumnMoved={
+					onColumnOrderChange &&
+					(({ api, finished }) => {
+						if (finished)
+							onColumnOrderChange(
+								api.getAllGridColumns().map((column) => column.getColId()),
+							);
+					})
+				}
+				pinnedBottomRowData={pinnedBottomRows}
 				// Only a rendered header can be measured to fit its column.
 				suppressColumnVirtualisation={fitContent ? true : undefined}
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
@@ -795,13 +910,18 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
 					fitToRows(api);
+					fitRoom();
 					range.shownChanged();
 					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
-				onFilterChanged={range.clear}
+				onFilterChanged={(event) => {
+					range.clear();
+					if (event.source === "columnFilter")
+						onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+				}}
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
@@ -835,6 +955,7 @@ export function DataGrid<TRow>({
 				onGridReady={({ api }) => {
 					api.setGridAriaProperty("label", label);
 					api.setGridOption("popupParent", popupParent());
+					applyFilters(api, filters);
 				}}
 				rowSelection={
 					onSelectionChange
@@ -913,9 +1034,22 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onCellClicked={({ column, data, event }) => {
+					const leaf = leafOf(column.getColId());
+					const click = event as MouseEvent | null | undefined;
+					if (
+						!leaf?.openOnClick ||
+						data == null ||
+						click == null ||
+						!isOpeningClick(click)
+					)
+						return;
+					leaf.onOpen?.(data);
+				}}
 				onCellDoubleClicked={({ column, data, event }) => {
 					const target = event?.target;
 					if (
+						leafOf(column.getColId())?.openOnClick ||
 						data === undefined ||
 						data === null ||
 						(target instanceof Element && target.closest(OWN_CLICK))

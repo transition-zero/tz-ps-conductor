@@ -211,6 +211,13 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
+    has_curve_reach_rule: ClassVar[bool] = False
+    """Whether the last breakpoint of a curve in ``curve_scaled_by`` must be 1 or more."""
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {}
+    """For each capacity in ``curve_scaled_by``, the yes/no attribute that leaves it to the
+    solve, which a curve scaled by it does not allow."""
+
     capacities: ClassVar[frozenset[str]] = frozenset()
     """Attributes that state a capacity or a bound on one, which a person is likely
     mistyping when one is below zero. Empty on the framework-neutral base; a
@@ -272,6 +279,11 @@ class ComponentModel(NamedModel):
     """Set while a ``NetworkModel`` holds the component under its key, which a new
     ``name`` would leave stale."""
 
+    _series_names: frozenset[str] | None = PrivateAttr(default=None)
+    """What ``_series_field_names`` last answered, or None where it must work the answer out
+    again. Every write that could change the answer clears this; nothing keeps it up to
+    date, so a new write path must clear it too."""
+
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
 
@@ -297,8 +309,15 @@ class ComponentModel(NamedModel):
         copied._set_held_arrays_read_only()
         return copied
 
+    def __delattr__(self, name: str) -> None:
+        self._series_names = None
+        super().__delattr__(name)
+
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
+        # A state written before this field existed holds no answer for it, and pydantic
+        # leaves such a private attribute unset, where every read of it then raises.
+        self._series_names = None
         self._set_held_arrays_read_only()
 
     def _set_held_arrays_read_only(self) -> None:
@@ -382,9 +401,10 @@ class ComponentModel(NamedModel):
         # it must be series-capable (the component's own ``series_fields``), and
         # an empty one means "no series", so it clears the field.
         #
-        # Everything else here is bookkeeping, and all of it happens *after* the
-        # write: pydantic validates during the write, so doing it first would let
-        # a rejected assignment take the attribute's previous value with it.
+        # Everything else here is bookkeeping, and all of it but the cache clear below
+        # happens *after* the write: pydantic validates during the write, so doing it
+        # first would let a rejected assignment take the attribute's previous value with
+        # it.
         if name.startswith("_"):
             super().__setattr__(name, value)
             return
@@ -432,6 +452,11 @@ class ComponentModel(NamedModel):
             self._validate_attribute_spelling(name)
         if self._is_an_attribute_name(name) and name not in type(self).model_fields:
             value = normalise_metadata_value(value)
+        # Before the write, which is the one piece of bookkeeping that cannot wait: a
+        # validator can remove the attribute and then refuse the value, as
+        # ``Link._validate_each_port_attribute`` does, which leaves a cleared cache right
+        # and a kept one naming an attribute the component no longer holds.
+        self._series_names = None
         super().__setattr__(name, value)
         self._release_explicit_slot(name)
 
@@ -938,16 +963,28 @@ class ComponentModel(NamedModel):
             )
         self.set_parameter(parameter, check_capability=False)
 
-    def _series_field_names(self) -> list[str]:
+    def list_series_attributes(self) -> list[str]:
+        """Every attribute whose value in force is a per-timestep series."""
+        return list(self._series_field_names())
+
+    def _series_field_names(self) -> frozenset[str]:
         """The attributes whose current value is a series."""
+        if self._series_names is None:
+            self._series_names = self._build_series_field_names()
+        return self._series_names
+
+    def _build_series_field_names(self) -> frozenset[str]:
         names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
         names += [k for k, v in extra.items() if is_series_value(v)]
-        return names
+        return frozenset(names)
 
     def _list_set_fields(self) -> list[str]:
-        # An unset field holds its default, which is never a series.
-        return [f for f in self.__pydantic_fields_set__ if f in type(self).model_fields]
+        # An unset field holds its default, which is never a series. ``model_fields`` is
+        # read once: it is a class property, so reading it inside the loop costs one call
+        # for each field of each component.
+        declared = type(self).model_fields
+        return [f for f in self.__pydantic_fields_set__ if f in declared]
 
     def _store_series(self, attribute: str, values: FloatArray) -> None:
         # An empty series means "no series": clear the field.
@@ -972,6 +1009,7 @@ class ComponentModel(NamedModel):
         # an extra (undeclared) attribute, which pydantic does not validate.
         # ``value`` None means "unset the field" (remove series / revert to no
         # scalar); a scalar reverts to a static; an array stores a series.
+        self._series_names = None
         if attribute in type(self).model_fields:
             self.__dict__[attribute] = value
             if value is None:
@@ -1098,6 +1136,9 @@ class StandardType(BaseModel):
 
 
 class TypeGlyph(StrEnum):
+    """A vocabulary every framework shares, because a client ships a drawing for each. A new
+    framework uses the members there are, and ``GENERIC`` where none fits."""
+
     NODE = "node"
     LINE = "line"
     LINK = "link"
@@ -1127,6 +1168,8 @@ class TypeVisibility(StrEnum):
 
 
 class TypeSection(StrEnum):
+    """Shared by every framework, as ``TypeGlyph`` is, with ``OTHER`` where none fits."""
+
     NODES = "nodes"
     BRANCHES = "branches"
     SUPPLY_AND_DEMAND = "supply_and_demand"
@@ -1212,6 +1255,14 @@ class ComponentType(NamedModel):
 
     display: ComponentTypeDisplay = Field(
         default=_UNDESCRIBED_DISPLAY, description="How a client draws and lists the type"
+    )
+
+    has_resolved_attributes: bool = Field(
+        default=False,
+        description="Whether an attribute can read as something other than the component's "
+        "own value or the declared default, such as one inherited from another component. A "
+        "values query grouped by an attribute then reads it through the framework's "
+        "``ValueLookup``, not from storage",
     )
 
     @model_validator(mode="after")

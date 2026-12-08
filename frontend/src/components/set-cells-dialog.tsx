@@ -47,7 +47,14 @@ export type SetCellsColumn =
 			isNameRequired?: boolean;
 			check?: Check;
 	  }
-	| { kind: "text"; label?: string; defaultText?: string };
+	| {
+			kind: "text";
+			label?: string;
+			defaultText?: string;
+			// Refuses a paste the one-line input would change, such as text over several
+			// lines, which it would join.
+			pasteCheck?: Check;
+	  };
 
 export interface SetCellsTarget {
 	cells: number;
@@ -159,6 +166,7 @@ function SetCellsForm({
 								setRefusal(undefined);
 								field.handleChange(text);
 							}}
+							onRefuse={setRefusal}
 						/>
 						{refusal !== undefined && (
 							<p
@@ -204,16 +212,29 @@ interface ControlProps {
 	invalid: boolean;
 	describedBy: string | undefined;
 	onText: (text: string) => void;
+	onRefuse: (why: string) => void;
 	onEscape: () => void;
 }
 
-function SetCellsControl({ column, onEscape, ...props }: ControlProps) {
+function SetCellsControl({
+	column,
+	onEscape,
+	onRefuse,
+	...props
+}: ControlProps) {
 	if (column.kind === "bool") return <BoolControl {...props} />;
 	if (column.kind === "choices")
 		return (
 			<ChoicesControl {...props} onEscape={onEscape} choices={column.choices} />
 		);
-	return <TextControl {...props} numeric={column.kind === "number"} />;
+	return (
+		<TextControl
+			{...props}
+			numeric={column.kind === "number"}
+			pasteCheck={column.kind === "text" ? column.pasteCheck : undefined}
+			onRefuse={onRefuse}
+		/>
+	);
 }
 
 function BoolControl({
@@ -223,7 +244,7 @@ function BoolControl({
 	invalid,
 	describedBy,
 	onText,
-}: Omit<ControlProps, "column" | "onEscape" | "placeholder">) {
+}: Omit<ControlProps, "column" | "onEscape" | "onRefuse" | "placeholder">) {
 	return (
 		<Switch
 			id={id}
@@ -245,7 +266,12 @@ function TextControl({
 	onText,
 	numeric,
 	placeholder,
-}: Omit<ControlProps, "column" | "onEscape"> & { numeric: boolean }) {
+	pasteCheck,
+	onRefuse,
+}: Omit<ControlProps, "column" | "onEscape"> & {
+	numeric: boolean;
+	pasteCheck: Check | undefined;
+}) {
 	return (
 		<Input
 			id={id}
@@ -257,6 +283,12 @@ function TextControl({
 			placeholder={placeholder}
 			className={cn("tabular-nums", numeric && "text-end")}
 			onChange={(event) => onText(event.target.value)}
+			onPaste={(event) => {
+				const why = pasteCheck?.(event.clipboardData.getData("text/plain"));
+				if (why === undefined) return;
+				event.preventDefault();
+				onRefuse(why);
+			}}
 		/>
 	);
 }
@@ -273,7 +305,7 @@ function ChoicesControl({
 	onEscape,
 	choices,
 	placeholder,
-}: Omit<ControlProps, "column"> & {
+}: Omit<ControlProps, "column" | "onRefuse"> & {
 	choices: readonly string[] | undefined;
 }) {
 	const { t } = useLingui();

@@ -23,6 +23,12 @@ PART_VALUE_COUNT = 1_000_000
 """The values one statement gives DuckDB, so a write holds one part's copy of the values
 and not a copy of them all."""
 
+STORED_PARQUET_OPTIONS = "FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 1"
+"""How a version's series files are written. ZSTD at its lowest level is the codec, not
+DuckDB's default Snappy: the git stage copies each file without compressing it, so its
+time follows the bytes. A file written before this reads as it stands, because each
+parquet file records its own codec."""
+
 _IDENTITIES = "series_identities"
 _NO_VALUES = "series_without_values"
 _PART = "series_part"
@@ -90,7 +96,7 @@ def _build_series_by_group(
 ) -> dict[int, list[SeriesIdentity]]:
     grouped: dict[int, list[SeriesIdentity]] = {}
     for identity in identities:
-        group = group_plan.find_group(identity) or 0 if group_plan is not None else 0
+        group = group_plan.get_group_or_zero(identity) if group_plan is not None else 0
         grouped.setdefault(group, []).append(identity)
     return grouped
 
@@ -142,7 +148,7 @@ def _write_named_part(connection: duckdb.DuckDBPyConnection, part: _Columns, fil
         f"COPY (SELECT {_NAMES}.component_name, {_PART}.timestep_index, "
         f"CASE WHEN {_PART}.is_nan THEN 'NaN'::DOUBLE ELSE {_PART}.value END AS value "
         f"FROM {_PART} JOIN {_NAMES} USING (series_id)) "
-        f"TO {encode_sql_literal(file.as_posix())} (FORMAT PARQUET)"
+        f"TO {encode_sql_literal(file.as_posix())} ({STORED_PARQUET_OPTIONS})"
     )
     connection.unregister(_PART)
 

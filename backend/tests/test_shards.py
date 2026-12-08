@@ -12,6 +12,7 @@ _SUITE = "tests/test_python_versions.py"
 _WORKFLOWS = REPOSITORY / ".github" / "workflows"
 _BACKEND_TESTS = _WORKFLOWS / "backend-tests.yml"
 _CALLS_BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
+_CALLS_READS_THE_LAST_RELEASE_DATA = "./.github/workflows/backend-reads-the-last-release-data.yml"
 _PYTEST_ARGS = re.compile(r"uv run pytest(?P<args>.*?) -n logical")
 
 
@@ -46,6 +47,17 @@ def _load_jobs(workflow: str) -> dict[str, Any]:
         "jobs"
     ]
     return jobs
+
+
+def _find_the_callers(called: str) -> list[tuple[str, str]]:
+    """Every workflow file is read, so a `uses:` added anywhere fails the test that says
+    one caller runs this workflow."""
+    return sorted(
+        (workflow.name, name)
+        for workflow in sorted(_WORKFLOWS.glob("*.yml"))
+        for name, job in _load_jobs(workflow.name).items()
+        if job.get("uses") == called
+    )
 
 
 def _read_pytest_arguments(job: dict[str, Any]) -> list[str]:
@@ -86,9 +98,9 @@ def test_the_ci_shards_together_collect_each_test_of_the_suite_once() -> None:
     assert sorted(test for tests in shards.values() for test in tests) == sorted(whole.result())
 
 
-def _list_memory_inputs(workflow: str) -> list[object]:
+def _list_inputs(workflow: str, name: str) -> list[object]:
     return [
-        job["with"].get("memory", False)
+        job["with"].get(name, False)
         for job in _load_jobs(workflow).values()
         if job.get("uses") == _CALLS_BACKEND_TESTS
     ]
@@ -100,8 +112,34 @@ def test_only_the_nightly_runs_the_memory_tests() -> None:
 
     # Assert
     assert memory["if"] == "inputs.memory"
-    assert _list_memory_inputs("backend.yml") == [False, False, False]
-    assert _list_memory_inputs("nightly-release.yml") == [True, True, True]
+    assert _list_inputs("backend.yml", "memory") == [False, False, False]
+    assert _list_inputs("nightly-release.yml", "memory") == [True, True, True]
+
+
+def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
+    """The job installs the last release's wheel, which costs minutes, so no pull request
+    runs it and only the nightly does (owner, 2026-12-03). It has a workflow of its own, so
+    no caller can turn it on by accident."""
+    # Act
+    callers = _find_the_callers(_CALLS_READS_THE_LAST_RELEASE_DATA)
+
+    # Assert
+    assert list(_load_jobs("backend-reads-the-last-release-data.yml")) == [
+        "reads-the-last-release-data"
+    ]
+    assert callers == [("nightly-release.yml", "reads-the-last-release-data")]
+
+
+def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() -> None:
+    """The seeding runs the release's own code, so a night that cannot fill a root must
+    say so without holding tonight's release back."""
+    # Act
+    jobs = _load_jobs("nightly-release.yml")
+
+    # Assert
+    assert "reads-the-last-release-data" not in jobs["build"]["needs"]
+    assert "reads-the-last-release-data" in jobs["tracking-issue"]["needs"]
+    assert "reads-the-last-release-data" in jobs["alert"]["needs"]
 
 
 def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:
