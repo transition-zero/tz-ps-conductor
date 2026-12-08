@@ -206,18 +206,26 @@ export function CustomisePanel(props: CustomiseProps) {
 	const solved = network.results_run_id != null;
 	const onApplyFormula = (expression: string, named: string, unit: string) => {
 		const formula = writtenFormula(expression, named, unit);
-		const choice = formulaChoice(
+		// Only the same bare measure call can still be read across the ticked types.
+		const across =
+			expression.trim() === settings.value?.expression.trim()
+				? settings.componentTypes
+				: undefined;
+		const found = formulaChoice(
 			formula,
 			catalogue.descriptions,
 			catalogue.measures,
 			catalogue.builtIns,
-		) ?? {
-			label: formula.name,
-			formula,
-			result: readsResults(formula.expression, catalogue.descriptions),
-			types: [settings.componentType],
-			shape: { components: true, time: settings.x === "time" },
-		};
+		);
+		const choice = found
+			? { ...found, types: across ? [...across] : found.types }
+			: {
+					label: formula.name,
+					formula,
+					result: readsResults(formula.expression, catalogue.descriptions),
+					types: [settings.componentType],
+					shape: { components: true, time: settings.x === "time" },
+				};
 		// A formula over one other type the network holds moves the card to it.
 		const [only, ...more] = choice.types;
 		const moved =
@@ -227,7 +235,7 @@ export function CustomisePanel(props: CustomiseProps) {
 			catalogue.types.some(({ component_type }) => component_type === only);
 		onChange({
 			...valueChange(i18n, settings, catalogue.descriptions, solved, choice),
-			componentTypes: undefined,
+			componentTypes: across,
 			...(moved && { componentType: only }),
 		});
 	};
@@ -503,11 +511,12 @@ function CustomiseOptions({
 				components: true,
 				time: answer?.varies_over_time ?? x === "time",
 			},
-		answer?.component_types.length
-			? answer.component_types
-			: value && ticked.length === 1
-				? typesRead(value.expression)
-				: ticked,
+		settings.componentTypes ??
+			(answer?.component_types.length
+				? answer.component_types
+				: value && ticked.length === 1
+					? typesRead(value.expression)
+					: ticked),
 	);
 	const eligible = resolutionsFor(network.timesteps ?? [], window);
 	const colourItems = [none, ...axes.groupings].filter(

@@ -1487,6 +1487,55 @@ test("ticking a type that does not hold the Value clears it", async () => {
 	]);
 });
 
+test("renaming a measure read across several types keeps the types and the grouping", async () => {
+	// Arrange
+	solvedWithStores();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await toggleTypes(popover, "Stores");
+	await valueOptions(popover);
+	await pick("Supply· MWh");
+	await choose(popover, "X axis", "Component type");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Name" }),
+		"Shared supply",
+	);
+	await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+
+	// Assert
+	expect(within(popover).getByLabelText("X axis")).toHaveTextContent(
+		"Component type",
+	);
+	await waitFor(() =>
+		expect(sent("supply()").at(-1)).toMatchObject({
+			component_types: ["Generator", "Store"],
+			group_by: ["component_type"],
+		}),
+	);
+});
+
+test("the ticked types, not the types an answer holds, decide the groupings", async () => {
+	// Arrange
+	solvedWithStores();
+	respond = (body) => ({ ...answer(body), component_types: ["Generator"] });
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await toggleTypes(popover, "Stores");
+	await valueOptions(popover);
+
+	// Act
+	await pick("Supply· MWh");
+	await waitFor(() => expect(sent("supply()")).not.toHaveLength(0));
+
+	// Assert
+	expect(await selectOptions(popover, "Colour by")).toContain("Component type");
+});
+
 test("clearing the Value keeps an X axis of None for the next Value", async () => {
 	// Arrange
 	solvedWithStores();
