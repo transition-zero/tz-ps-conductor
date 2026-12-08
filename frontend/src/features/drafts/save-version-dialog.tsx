@@ -92,6 +92,7 @@ import {
 	trackVersionSaved,
 } from "@/features/drafts/track-save";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useGoToCell } from "@/features/drafts/use-go-to-cell";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
@@ -374,6 +375,7 @@ function SaveVersionDialogBody({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const goToCell = useGoToCell();
 	const record = useDraftRecord(project, name);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const framework = network.data?.framework ?? "";
@@ -1185,19 +1187,14 @@ function SaveVersionDialogBody({
 		return { ...written, created: true };
 	};
 
-	const goTo = (refusal: BatchRefusal) => {
-		useSaveVersion.getState().goTo({
+	const goTo = (refusal: BatchRefusal) =>
+		goToCell({
 			project,
 			name,
 			type: refusal.entry.type,
 			key: refusal.entry.name,
 			field: refusal.field ?? "name",
 		});
-		void navigate({
-			to: "/projects/$project/networks/$name/components/$type",
-			params: { project, name, type: refusal.entry.type },
-		});
-	};
 
 	const unchangedSinceRefusal =
 		outcome?.kind === "refused" &&

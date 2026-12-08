@@ -1131,6 +1131,39 @@ test("Go to cell clears the filter that hides its row", async () => {
 	);
 });
 
+test.each([
+	["keeps a column filter that shows its row", "wind", "wind"],
+	["clears a column filter that hides its row", "gas", undefined],
+])(
+	"Go to cell on the type already open %s, and drops Only",
+	async (_, hidden, left) => {
+		// Arrange
+		refuses();
+		const filter = (value: string) => ({ carrier: { not: [value] } });
+		const { router } = await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators?only=Z1%20gas&only=Z2%20wind&filter=${encodeURIComponent(JSON.stringify(filter(hidden)))}`,
+		});
+		await screen.findByRole("button", { name: "Remove the carrier filter" });
+
+		// Act
+		await refuseAndGoTo();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+			).toHaveFocus(),
+		);
+		await waitFor(() => expect(router.state.status).toBe("idle"));
+		expect(router.state.location.search).toEqual(
+			left === undefined ? {} : { filter: filter(left) },
+		);
+		expect(router.history.location.search).toBe(
+			router.state.location.searchStr,
+		);
+	},
+);
+
 test("Go to cell shows the hidden column it names", async () => {
 	// Arrange
 	localStorage.setItem(

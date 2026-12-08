@@ -18,10 +18,13 @@ export function ColumnFilterChips({
 	const { t } = useLingui();
 	if (chips.length === 0) return null;
 	return (
-		<>
+		<div
+			data-slot="column-filters"
+			className="no-scrollbar scroll-fade-x flex min-w-24 items-center gap-1.5 overflow-x-auto"
+		>
 			<ul
 				aria-label={t`Column filters`}
-				className="no-scrollbar scroll-fade-x flex min-w-24 items-center gap-1.5 overflow-x-auto"
+				className="flex shrink-0 items-center gap-1.5"
 			>
 				{chips.map(({ key, label, text }) => (
 					<li
@@ -65,6 +68,6 @@ export function ColumnFilterChips({
 					{t`Clear all`}
 				</Button>
 			)}
-		</>
+		</div>
 	);
 }

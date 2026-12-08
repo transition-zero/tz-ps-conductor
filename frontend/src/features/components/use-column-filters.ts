@@ -156,7 +156,7 @@ export function useColumnFilters({
 		chips,
 		unknown: Object.keys(held).length - Object.keys(filters).length,
 		remove: without,
-		clear: (replace = false) => change(() => NO_FILTERS, replace),
+		clear: () => change(() => NO_FILTERS),
 		dropUnknown: () =>
 			change(
 				(all) =>

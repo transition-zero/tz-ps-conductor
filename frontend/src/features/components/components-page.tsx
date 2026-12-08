@@ -1724,7 +1724,7 @@ export function ComponentsPageCard({
 										<ColumnFilterChips
 											chips={columnFilters.chips}
 											onRemove={columnFilters.remove}
-											onClear={() => columnFilters.clear()}
+											onClear={columnFilters.clear}
 											onEmptied={focusPastChips}
 										/>
 									</>
@@ -1887,7 +1887,7 @@ export function ComponentsPageCard({
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
 									onFocusCellHidden={(rowId) => {
-										if (hidden.has(rowId)) columnFilters.clear(true);
+										if (hidden.has(rowId)) columnFilters.clear();
 									}}
 									outputs={outputValues}
 									{...(results && {

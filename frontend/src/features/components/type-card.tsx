@@ -126,9 +126,11 @@ export function TypeCardHeader({
 	return (
 		<div
 			ref={toolbar}
-			className="@container/toolbar flex min-h-12 shrink-0 items-center gap-3 border-b px-3 py-2"
+			className="@container/toolbar flex min-h-12 shrink-0 items-center gap-3 gap-y-2 border-b px-3 py-2 has-data-[slot=column-filters]:flex-wrap"
 		>
-			<div className="-ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1">
+			{/* The basis is the room every control needs, so the actions wrap under the column
+			filters rather than clip them. */}
+			<div className="-ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1 has-data-[slot=column-filters]:basis-160 @max-4xl/toolbar:has-data-[slot=column-filters]:basis-90">
 				<div
 					className={cn(
 						"flex items-center gap-3 self-stretch max-lg:hidden",
