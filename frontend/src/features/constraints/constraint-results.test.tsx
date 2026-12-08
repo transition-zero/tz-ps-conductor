@@ -17,6 +17,7 @@ import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -895,6 +896,47 @@ test.each([
 		expect(screen.getByText(chip)).toBeVisible();
 	},
 );
+
+test("the address's filter on binding hides nothing and survives a reveal until the results are read", async () => {
+	// Arrange
+	solved([WIND, BATTERY], []);
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await held;
+			return results(SINGLE.slice(0, 1));
+		}),
+	);
+	const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
+	const { router } = await renderWithRouter({ initialLocation: path });
+	await screen.findByRole("button", { name: /^Remove the binding/ });
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().goTo({
+			project: "gb",
+			name: "zonal",
+			type: "custom_constraints",
+			key: "wind_share",
+			field: "name",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("wind_share", "name")).toHaveFocus());
+	expect(router.history.location.href).toBe(path);
+	expect(shownRows()).toEqual(["wind_share", "battery_ratio"]);
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() => expect(shownRows()).toEqual(["wind_share"]));
+	expect(router.history.location.href).toBe(path);
+});
 
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange

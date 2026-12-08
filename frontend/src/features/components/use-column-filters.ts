@@ -87,7 +87,8 @@ export function useColumnFilters({
 			new Map(
 				Object.entries(filters).map(([colId, filter]) => {
 					const keeps = filterKeeps(filter);
-					const cell = columns.get(colId)?.cell;
+					const column = columns.get(colId);
+					const cell = column?.pending ? undefined : column?.cell;
 					return [
 						colId,
 						new Set(

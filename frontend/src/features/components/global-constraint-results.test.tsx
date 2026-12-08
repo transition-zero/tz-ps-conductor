@@ -13,6 +13,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { editorPopupClass } from "@/components/data-grid";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -784,7 +785,7 @@ test.each([
 	["shown", showMu],
 	["hidden by the view", hideMu],
 ])(
-	"the address's filter on binding, with mu %s, is kept while the results are read",
+	"the address's filter on binding, with mu %s, hides nothing and survives a reveal until the results are read",
 	async (_, choose) => {
 		// Arrange
 		solved();
@@ -802,6 +803,21 @@ test.each([
 		const path = filteredBinding();
 		const { router } = await renderWithRouter({ initialLocation: path });
 		await screen.findByRole("button", { name: /^Remove the binding/ });
+
+		// Act
+		act(() =>
+			useSaveVersion.getState().goTo({
+				project: "gb",
+				name: "zonal",
+				type: "global_constraints",
+				key: "co2_limit",
+				field: "name",
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(cell("co2_limit", "name")).toHaveFocus());
+		expect(router.history.location.href).toBe(path);
 
 		// Act
 		answer();

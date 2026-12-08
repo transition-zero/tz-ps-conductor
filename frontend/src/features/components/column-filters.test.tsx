@@ -1089,6 +1089,41 @@ describe("a reveal", () => {
 		expect(filterIn(router)).toEqual({ carrier: { not: ["coal"] } });
 	});
 
+	test("of a row just added under Only drops both, one step of Back each", async () => {
+		// Arrange
+		const filter = { carrier: { notKind: ["empty"] } };
+		const { router } = await open(withFilter(filter, "&only=Z1%20coal"));
+		await shows("Z1 coal");
+		const before = router.history.location.href;
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add a row" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(document.activeElement).toHaveTextContent("New generator 1"),
+		);
+		expect(router.history.location.href).toBe(PAGE);
+		expect(router.history.location.state.__TSR_index).toBe(2);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		expect(filterIn(router)).toEqual(filter);
+		expect(readOnlyNames(router.history.location.search)).toEqual([]);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal");
+		expect(router.history.location.href).toBe(before);
+	});
+
 	test("of a row just added clears the filter that hides it, in one step Back undoes", async () => {
 		// Arrange
 		const { router } = await open(

@@ -124,16 +124,17 @@ export function useGlobalConstraintResults({
 		);
 		return { [BESIDE]: columns };
 	}, [t, ownResult, hints]);
+	const pending = data === undefined && loading;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
 				[columnOf("binding")]: bindingFilter((row) => {
 					const result = ownResult(row);
 					return result?.is_applied === true ? result.binding : null;
-				}),
+				}, pending),
 			},
 		}),
-		[ownResult],
+		[ownResult, pending],
 	);
 	const besideFields = useMemo(
 		() =>

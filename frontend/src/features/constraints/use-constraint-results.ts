@@ -133,6 +133,7 @@ export function useConstraintResults({
 				: byName(row.key),
 		[byName],
 	);
+	const pending = data === undefined && loading;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
@@ -143,10 +144,10 @@ export function useConstraintResults({
 						: result?.kind === "one"
 							? result.figures.binding
 							: null;
-				}),
+				}, pending),
 			},
 		}),
-		[resultOf],
+		[resultOf, pending],
 	);
 	const openCells = useRef(onOpenCells);
 	useEffect(() => {
