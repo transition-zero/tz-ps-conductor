@@ -15,13 +15,14 @@ export function settleTable(px: number) {
 }
 
 /**
- * The smallest zoom at which one world still fills a map `width` pixels wide, so no
- * space is left beside it. A pane narrower than one world needs a zoom below 0.
+ * The smallest zoom at which one world still fills a map pane `width` pixels wide, so
+ * no space is left beside it. A pane narrower than one world needs a zoom below 0, and
+ * MapLibre takes no zoom below `MIN_ZOOM`.
  * @example
- * worldFitZoom(1440); // 1.49
- * worldFitZoom(256); // -1
+ * minZoomForPaneWidth(1440); // 1.49
+ * minZoomForPaneWidth(256); // -1
  */
-export function worldFitZoom(width: number) {
+export function minZoomForPaneWidth(width: number) {
 	return Math.max(MIN_ZOOM, Math.log2(width / WORLD_PX));
 }
 

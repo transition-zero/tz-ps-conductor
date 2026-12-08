@@ -301,6 +301,7 @@ test("the map stops the zoom out where one world fills the pane", async () => {
 		value: 2048,
 		configurable: true,
 	});
+	mapDouble.camera.zoom = 0;
 
 	// Act
 	act(() => {
@@ -309,6 +310,7 @@ test("the map stops the zoom out where one world fills the pane", async () => {
 
 	// Assert
 	expect(mapDouble.instance.setMinZoom).toHaveBeenLastCalledWith(2);
+	expect(mapDouble.camera.zoom).toBe(2);
 	expect(mapDouble.props?.renderWorldCopies).not.toBe(false);
 });
 

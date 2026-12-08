@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { MIN_ZOOM, TABLE_PX, WORLD_PX } from "@/features/map/constants";
-import { settleTable, worldFitZoom } from "@/features/map/utils";
+import { minZoomForPaneWidth, settleTable } from "@/features/map/utils";
 
 describe("settleTable", () => {
 	test("a table let go below the closing height closes, and opens next at the default", () => {
@@ -16,21 +16,21 @@ describe("settleTable", () => {
 	});
 });
 
-describe("worldFitZoom", () => {
-	test("one world fills a pane two tiles wide at zoom 1", () => {
-		expect(worldFitZoom(WORLD_PX * 2)).toBe(1);
-		expect(worldFitZoom(WORLD_PX * 4)).toBe(2);
+describe("minZoomForPaneWidth", () => {
+	test("a pane 1024 pixels wide stops at zoom 1, and 2048 pixels at zoom 2", () => {
+		expect(minZoomForPaneWidth(WORLD_PX * 2)).toBe(1);
+		expect(minZoomForPaneWidth(WORLD_PX * 4)).toBe(2);
 	});
 
 	test("a pane the width of a window stops part way between the two", () => {
-		expect(worldFitZoom(1440)).toBeCloseTo(1.49, 2);
+		expect(minZoomForPaneWidth(1440)).toBeCloseTo(1.49, 2);
 	});
 
 	test("a pane narrower than one world stops below zoom 0", () => {
-		expect(worldFitZoom(WORLD_PX / 2)).toBe(-1);
+		expect(minZoomForPaneWidth(WORLD_PX / 2)).toBe(-1);
 	});
 
 	test("a pane of no width stops at the lowest zoom MapLibre takes", () => {
-		expect(worldFitZoom(0)).toBe(MIN_ZOOM);
+		expect(minZoomForPaneWidth(0)).toBe(MIN_ZOOM);
 	});
 });

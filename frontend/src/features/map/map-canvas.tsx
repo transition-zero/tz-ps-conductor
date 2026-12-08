@@ -24,7 +24,7 @@ import type { drawZoom } from "@/features/map/draw-zoom";
 import { INTERACTIVE } from "@/features/map/map-hits";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import type { MapHover } from "@/features/map/map-tooltip";
-import { worldFitZoom } from "@/features/map/utils";
+import { minZoomForPaneWidth } from "@/features/map/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 
 const mapLib = import("maplibre-gl").then((lib) => {
@@ -117,7 +117,9 @@ export function MapCanvas({
 	const capZoomOutToPane = useCallback(() => {
 		const instance = map.current?.getMap();
 		if (instance === undefined) return;
-		instance.setMinZoom(worldFitZoom(instance.getContainer().clientWidth));
+		instance.setMinZoom(
+			minZoomForPaneWidth(instance.getContainer().clientWidth),
+		);
 		onZoom(Math.round(instance.getZoom()));
 	}, [map, onZoom]);
 	const attach = useCallback(
