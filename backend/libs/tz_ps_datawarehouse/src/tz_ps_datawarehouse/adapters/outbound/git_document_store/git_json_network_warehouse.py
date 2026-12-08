@@ -2472,6 +2472,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 _git.RUN_VALUES_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
                 _git.QUERY_ANSWERS_REFS_PREFIX,
+                _git.AGGREGATES_REFS_PREFIX,
             )
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
@@ -2541,6 +2542,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 _git.RUN_VALUES_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
                 _git.QUERY_ANSWERS_REFS_PREFIX,
+                _git.AGGREGATES_REFS_PREFIX,
             )
             # Before any ref is acted on: a rename stopped before its ref transaction still
             # holds them under the old name, and its roll-forward expects every one.
@@ -2652,7 +2654,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         answers = _git.list_query_answers_refs_naming(
             refs.list_under(_git.QUERY_ANSWERS_REFS_PREFIX), shas
         )
-        return [*attempts, *(ref for ref, _ in [*added, *figures, *answers])]
+        aggregates = _git.list_aggregates_refs_naming(
+            refs.list_under(_git.AGGREGATES_REFS_PREFIX), shas
+        )
+        return [*attempts, *(ref for ref, _ in [*added, *figures, *answers, *aggregates])]
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _build_segments(key)

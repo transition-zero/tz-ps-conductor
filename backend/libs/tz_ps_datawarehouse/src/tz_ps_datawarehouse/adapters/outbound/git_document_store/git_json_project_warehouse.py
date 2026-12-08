@@ -488,7 +488,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def _list_refs_naming(self, name: str) -> list[str]:
         """Every ref the project, its networks and its workflows hold, and every attempt
-        ref, run values ref, figures ref and query answers ref naming one of their versions.
+        ref, run values ref, figures ref, query answers ref and aggregates ref naming one of
+        their versions.
 
         A workflow ref is listed here as well as deleted with its document, because a ref
         can outlive one: a write that failed part way, or a move made under
@@ -502,6 +503,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             _git.RUN_VALUES_REFS_PREFIX,
             _git.FIGURES_REFS_PREFIX,
             _git.QUERY_ANSWERS_REFS_PREFIX,
+            _git.AGGREGATES_REFS_PREFIX,
         )
         listed = _git.list_refs(
             self._root,
@@ -515,10 +517,11 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         added = _git.list_run_values_refs_naming(listed, shas)
         figures = _git.list_figures_refs_naming(listed, shas)
         answers = _git.list_query_answers_refs_naming(listed, shas)
+        aggregates = _git.list_aggregates_refs_naming(listed, shas)
         return (
             [ref for ref, _ in held]
             + [ref for ref, sha in listed if ref.startswith(attempts_prefix) and sha in shas]
-            + [ref for ref, _ in [*added, *figures, *answers]]
+            + [ref for ref, _ in [*added, *figures, *answers, *aggregates]]
         )
 
     def exists(self, name: str) -> bool:

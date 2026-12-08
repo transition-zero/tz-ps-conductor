@@ -119,6 +119,10 @@ FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
 """A version's figures added after its commit (#2801): a blob of the JSON object whose
 keys are metadata keys. A commit is written once, so a figure the write could not work
 out arrives here."""
+AGGREGATES_REFS_PREFIX = f"{REF_ROOT}/aggregates/"
+"""A version's series aggregates worked out after its commit: the blob of the parquet file
+a commit written by a later release holds as ``AGGREGATES_FILE``. A commit is written once,
+so a version an earlier release wrote gains its aggregates here."""
 QUERY_ANSWERS_REFS_PREFIX = f"{REF_ROOT}/query-answers/"
 """A version's query answers: a blob of the JSON object whose keys are request digests. It is
 read on demand and never merged into a version's document, unlike the figures ref beside it,
@@ -1601,6 +1605,20 @@ def extract_blob(root: Path, blob_sha: str, destination: Path) -> Path:
 def find_aggregates_sha(
     root: Path, commit_sha: str, *, reader: GitReader | None = None
 ) -> str | None:
+    """An empty file in the ref answers as no file: a write that could not group the
+    version's values writes one to say that it tried."""
+    in_tree = _find_aggregates_tree_sha(root, commit_sha, reader=reader)
+    if in_tree is not None:
+        return in_tree
+    held = find_aggregates_ref_sha(root, commit_sha, reader=reader)
+    if held == UNBORN or _read_object_size(root, held) == 0:
+        return None
+    return held
+
+
+def _find_aggregates_tree_sha(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> str | None:
     return next(
         (
             entry.sha
@@ -1609,6 +1627,12 @@ def find_aggregates_sha(
         ),
         None,
     )
+
+
+def _read_object_size(root: Path, sha: str) -> int:
+    """Asked of git rather than read off the object, which holds a row for every series
+    of the version."""
+    return int(_run_git(["cat-file", "-s", sha], cwd=root).strip())
 
 
 def find_aggregates(
@@ -1683,6 +1707,38 @@ def list_figures_refs_naming(
         for ref, sha in refs
         if ref.startswith(FIGURES_REFS_PREFIX)
         and ref.removeprefix(FIGURES_REFS_PREFIX) in commit_shas
+    ]
+
+
+def build_aggregates_ref(commit_sha: str) -> str:
+    return f"{AGGREGATES_REFS_PREFIX}{commit_sha}"
+
+
+def write_aggregates_ref(
+    root: Path, commit_sha: str, blob_sha: str, *, expected: str, writer: GitWriter | None = None
+) -> None:
+    """Points the version's aggregates ref at ``blob_sha``, a parquet file git already
+    holds. Raises GitCommandError when the ref no longer holds ``expected``, which the
+    caller read before it worked the aggregates out."""
+    update_refs(
+        root, [RefUpdate(build_aggregates_ref(commit_sha), blob_sha, expected)], writer=writer
+    )
+
+
+def find_aggregates_ref_sha(root: Path, commit_sha: str, *, reader: GitReader | None = None) -> str:
+    """The blob the version's aggregates ref holds, or ``UNBORN`` where it holds none."""
+    return find_ref_sha(root, build_aggregates_ref(commit_sha), reader=reader) or UNBORN
+
+
+def list_aggregates_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the aggregates of one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(AGGREGATES_REFS_PREFIX)
+        and ref.removeprefix(AGGREGATES_REFS_PREFIX) in commit_shas
     ]
 
 
@@ -2523,9 +2579,10 @@ def _list_refs_a_recreated_network_replaces(
     added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
     figures = list_figures_refs_naming(list_refs(root, FIGURES_REFS_PREFIX), shas)
     answers = list_query_answers_refs_naming(list_refs(root, QUERY_ANSWERS_REFS_PREFIX), shas)
+    aggregates = list_aggregates_refs_naming(list_refs(root, AGGREGATES_REFS_PREFIX), shas)
     return [
         RefUpdate(ref, UNBORN, sha)
-        for ref, sha in [*versions, *attempts, *added, *figures, *answers]
+        for ref, sha in [*versions, *attempts, *added, *figures, *answers, *aggregates]
     ]
 
 
