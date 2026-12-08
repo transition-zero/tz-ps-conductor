@@ -38,6 +38,8 @@ class ValueFilter(BaseModel):
 
 
 class TimeWindowBody(BaseModel):
+    # The qualified name keeps the published component name; a title does not.
+    __qualname__ = "TimeWindow"
     model_config = ConfigDict(extra="forbid")
 
     offset: Annotated[int, Field(ge=0)] = 0
@@ -46,6 +48,7 @@ class TimeWindowBody(BaseModel):
 
 
 class GroupLimitBody(BaseModel):
+    __qualname__ = "GroupLimit"
     model_config = ConfigDict(extra="forbid")
 
     count: Annotated[int, Field(ge=1)]
