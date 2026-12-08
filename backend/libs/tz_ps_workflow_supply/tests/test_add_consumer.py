@@ -16,10 +16,9 @@ from tz_ps_workflow_supply import (
     DuplicateNodeComponentError,
     NoContractedGeneratorError,
     NodeComponentNotFoundError,
-    Technology,
     TimeVaryingCostError,
-    add_consumer,
 )
+from tz_ps_workflow_supply.steps import Technology, add_consumer
 
 from tz_ps_composer import Network
 
@@ -49,8 +48,11 @@ def test_the_consumer_gets_its_own_bus_its_contracted_bus_and_its_certificate_bu
 
     buses = {bus.name for bus in with_consumer.list_components("Bus")}
 
-    expected = {STUDY_CONSUMER, f"{STUDY_CONSUMER} contracted", f"{STUDY_CONSUMER} certificates"}
-    assert expected <= buses
+    assert {
+        STUDY_CONSUMER,
+        f"{STUDY_CONSUMER} contracted",
+        f"{STUDY_CONSUMER} certificates",
+    } <= buses
 
 
 def test_each_link_that_carries_clean_supply_reaches_the_certificate_bus(

@@ -539,6 +539,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   last kind out. `add_step` checks none of these, so a workflow can be built and written
   before its package is installed. `tz_ps_testing` announces `tz_ps_testing.workflow_steps`,
   and the workflow tests install a package of their own with `install_step_package`.
+- **A step package does not re-export its steps, or a step Enum, from its root.** A
+  generated module imports a name from the shortest module that holds it
+  (`_modules.find_public_module`), and the parser admits only a module that a
+  `tz_ps_workflow.steps` entry point announces. A root that re-exports `Technology`
+  makes the generator write `from tz_ps_workflow_supply import Technology`, and every run of
+  that workflow fails before its first step with `NotGeneratedCodeError`.
+  `tz_ps_workflow` keeps its own steps out of its root for the same reason.
 - **`@step` wraps the function**, and `functools.wraps` keeps the `__module__` and
   `__name__` the generated module imports it by. A call with `id=` is a step of the active
   run, and one outside a run raises `StepOutsideRunError`; a call with no `id` is a plain

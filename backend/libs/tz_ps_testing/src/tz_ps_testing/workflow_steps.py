@@ -13,6 +13,7 @@ from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
 from tz_ps_composer import Network, Project
+from tz_ps_composer.save_refusal import set_save_refusal
 
 
 class Fuel(StrEnum):
@@ -120,10 +121,15 @@ def save(net: Network, title: str, description: str | None = None) -> None:
 
 @step(name="testing.save_another_version", version=1, recovery=Recovery.RECOMPUTE)
 def save_another_version(net: Network, title: str) -> Network:
-    """Another writer saves a new version of the network while the run goes on."""
+    """Another writer saves a new version of the network while the run goes on.
+
+    It stands in for a second process, which no step's save refusal reaches, so it lifts
+    the refusal that the engine sets around every step. A study's own step must not.
+    """
     held = Project.get(net.project_name).get_network(net.name)
     held.description = title
-    held.save(title=title)
+    with set_save_refusal(None):
+        held.save(title=title)
     return net
 
 

@@ -10,7 +10,8 @@ from tz_ps_testing.supply_study import (
     STUDY_TARGET,
 )
 from tz_ps_workflow import HourlySeries, TimestepsMismatchError
-from tz_ps_workflow_supply import ConsumerNotFoundError, Technology, add_consumer, set_import_share
+from tz_ps_workflow_supply import ConsumerNotFoundError
+from tz_ps_workflow_supply.steps import Technology, add_consumer, set_import_share
 
 from tz_ps_composer import Network
 

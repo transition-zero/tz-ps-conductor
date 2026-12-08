@@ -21,10 +21,9 @@ from tz_ps_testing.supply_study import (
     solve_into_network,
 )
 from tz_ps_workflow import HourlySeries
-from tz_ps_workflow_supply import (
-    ConsumerNotFoundError,
+from tz_ps_workflow_supply import ConsumerNotFoundError, UnreportablePremiumError
+from tz_ps_workflow_supply.steps import (
     Technology,
-    UnreportablePremiumError,
     add_consumer,
     calculate_consumer_results,
     calculate_import_share,
