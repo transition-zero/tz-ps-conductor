@@ -15,8 +15,8 @@ import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	MAP_FONT_BOLD,
+	MAPLIBRE_MIN_ZOOM,
 	MAX_ZOOM,
-	MIN_ZOOM,
 	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
 import { clusterIndex } from "@/features/map/draw-zoom";
@@ -316,6 +316,10 @@ test("the map stops the zoom out where one world fills the pane", async () => {
 
 test("the map caps the zoom out as soon as it attaches", async () => {
 	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(2048);
 	serveMap(AURELIA);
 
 	// Act
@@ -323,7 +327,19 @@ test("the map caps the zoom out as soon as it attaches", async () => {
 	await screen.findByTestId("map");
 
 	// Assert
-	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(MIN_ZOOM);
+	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(2);
+});
+
+test("a pane of no width caps the zoom out at the lowest zoom MapLibre takes", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(MAPLIBRE_MIN_ZOOM);
 });
 
 test("in dark mode the map opens on the dark basemap", async () => {

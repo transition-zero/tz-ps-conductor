@@ -9,7 +9,7 @@ import {
 	Map as MapLibre,
 	type MapRef,
 } from "@vis.gl/react-maplibre";
-import type { FitBoundsOptions } from "maplibre-gl";
+import type { FitBoundsOptions, Map as MapLibreMap } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo } from "react";
 import { drawGlyph, quietBasemap } from "@/features/map/basemap";
@@ -70,6 +70,10 @@ function readInk(): MapInk {
 	};
 }
 
+function capZoomOutToPane(instance: MapLibreMap) {
+	instance.setMinZoom(minZoomForPaneWidth(instance.getContainer().clientWidth));
+}
+
 export function MapCanvas({
 	map,
 	basemap,
@@ -114,20 +118,13 @@ export function MapCanvas({
 	const dark = useDarkMode();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
 	const ink = useMemo(readInk, [dark]);
-	const capZoomOutToPane = useCallback(() => {
-		const instance = map.current?.getMap();
-		if (instance === undefined) return;
-		instance.setMinZoom(
-			minZoomForPaneWidth(instance.getContainer().clientWidth),
-		);
-		onZoom(Math.round(instance.getZoom()));
-	}, [map, onZoom]);
 	const attach = useCallback(
 		(ref: MapRef | null) => {
 			map.current = ref;
 			if (ref === null) return;
 			const instance = ref.getMap();
-			capZoomOutToPane();
+			capZoomOutToPane(instance);
+			onZoom(Math.round(instance.getZoom()));
 			instance.keyboard.disableRotation();
 			instance.touchZoomRotate.disableRotation();
 			const controls = instance
@@ -147,7 +144,7 @@ export function MapCanvas({
 				controls?.removeEventListener("contextmenu", keepBrowserMenu);
 			};
 		},
-		[map, capZoomOutToPane],
+		[map, onZoom],
 	);
 	return (
 		<MapLibre
@@ -202,7 +199,11 @@ export function MapCanvas({
 			onLoad={onLoad}
 			onError={onError}
 			onResize={() => {
-				capZoomOutToPane();
+				const instance = map.current?.getMap();
+				if (instance !== undefined) {
+					capZoomOutToPane(instance);
+					onZoom(Math.round(instance.getZoom()));
+				}
 				onResize?.();
 			}}
 		>
