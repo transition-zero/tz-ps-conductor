@@ -754,10 +754,10 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: |
             What the version answered holds that a solve may not expect.
-            `part-year-investment`, located at `snapshot_weightings.objective`: the
-            objective weighting sums to less than a year's 8760 hours while a
-            component holds an `overnight_cost`, so a solve charges that cost for
-            those hours only.
+            `part-year-investment`, located at `snapshot_weightings.<name>`, the
+            weighting that counts money: it sums to less than a year's 8760 hours
+            while a component holds an investment cost that the framework charges
+            for those hours only.
 
     NetworkSeriesWrite:
       type: object
@@ -830,7 +830,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files, mcp_server]
+      required: [network_history, run_measures, network_files, workflow_runs, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -856,6 +856,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        workflow_runs:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server installs a workflow engine. When it does not, no workflow
+            run can run here: a start is accepted, the run waits queued while this server
+            lives, and the first server that takes the run over records it failed. The run
+            routes still answer for the runs that the server holds.
         mcp_server:
           $ref: '#/components/schemas/Capability'
           description: >-
@@ -965,7 +972,9 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures, invalid-config]
+          enum:
+            [configured, git-not-installed, storage-keeps-no-measures, invalid-config,
+             workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -975,6 +984,9 @@ components:
             nowhere to keep a run's measures yet. `invalid-config`: the server
             could not start the capability as its configuration sets it, so it
             started without it; `detail` names the error.
+            `workflow-engine-not-installed`: no installed package announces a
+            workflow engine, or the one that does failed to load, so a workflow
+            run that starts on this server waits and never runs.
         detail:
           type: string
           description: >-
@@ -2644,12 +2656,17 @@ components:
 
     CheckedDerivedValue:
       type: object
-      required: [name, problems]
+      required: [name, problems, unit]
       properties:
         name: {type: string}
         problems:
           type: array
           items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        unit:
+          type: [string, 'null']
+          description: |
+            The unit a values query of the expression answers; null where none can be
+            worked out.
 
     ConstraintCheckProblem:
       type: object
@@ -2795,11 +2812,10 @@ components:
         offset: {type: integer}
 
     ExtendedFloat:
-      description: A numeric field that can also carry an unbounded or unset sentinel. A plain
-        JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
-        an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
-        convention for these fields) -- null is reserved for genuinely absent fields elsewhere
-        in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+      description: >-
+        A number that may be infinite or NaN. A finite value is a JSON number, and
+        any other is the string "Infinity", "-Infinity" or "NaN". What such a
+        value means, such as no limit or unset, depends on the field.
       oneOf:
       - type: number
       - type: string
@@ -3021,11 +3037,10 @@ components:
             write created, changed or renamed, and those that name a
             component the write deleted. One an earlier version already held
             is not listed again.
-            A component the write created or changed that sets a capacity or a
-            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
-            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
-            as `negative-capacity`, located at the attribute. The value is saved
-            as sent.
+            A component the write created or changed that sets below zero an
+            attribute its framework declares as a capacity, or a bound on one, is
+            listed as `negative-capacity`, located at the attribute. The value is
+            saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -3606,10 +3621,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         allowed_values:
           type: [array, 'null']
-          items: {type: string}
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
           description: >-
-            The values the option may take, or null for any value of its type. Empty
-            when the machine offers none.
+            The values the option may take, each with what a client shows for it, or
+            null for any value of its type. Empty when the machine offers none.
         minimum:
           type: [number, 'null']
           description: The least number the option may take, inclusive.
@@ -3628,6 +3643,22 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionChoice:
+      type: object
+      required: [value]
+      description: One value an option may take.
+      properties:
+        value:
+          type: string
+          description: What a run's `solve_params` holds to choose it.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the value. Null when nothing names it, and the client
+            shows `value`. A deployment that installs TransitionZero's HiGHS build labels
+            the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must
+            not assume a fixed name for a value.
 
     SolveOptionGroup:
       type: object
@@ -3683,12 +3714,12 @@ components:
 
     MethodPrecondition:
       type: string
-      enum: [has_results, fixed_capacities, no_cyclic_storage]
       description: >-
-        What a version must hold for a method to run on it. `has_results`: the
-        version holds the results of a run, or a run against it wrote some.
-        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
-        is cyclic.
+        What a version must hold for a method to run on it, a fixed slug to match on.
+        `has_results`: the version holds the results of a run, or a run against it wrote
+        some. Each framework may declare others, such as Calliope's `fixed_capacities`,
+        where no capacity is left free, and `no_cyclic_storage`, where no storage is
+        cyclic.
 
     NetworkMethodPage:
       type: object
@@ -4167,11 +4198,12 @@ components:
     RunWarningType:
       type: string
       description: >-
-        What a warning is about, which a client matches on. `pf-not-converged`: some
-        timesteps of a power flow did not converge, which `detail` names, and the version
-        the run wrote names every one in its metadata under `pf_not_converged`.
-      enum:
-        - pf-not-converged
+        What a warning is about, a fixed slug to match on, which the run's framework
+        declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not
+        converge, which `detail` names, and the version the run wrote names every one in
+        its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest
+        error of a sub-network at a timestep where that sub-network converged, and is
+        absent when there is none or it is not a finite number.
 
     FailureReason:
       type: string
@@ -4219,10 +4251,11 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
-            attempt restarted after a recovery, or how many lines the cap dropped.
+            What wrote the line. `solver` is the solver's own output. `conductor` marks a
+            line Conductor wrote itself: that the attempt restarted after a recovery, or
+            how many lines the cap dropped. Any other is the library that wrote the line,
+            as the framework's solver names it, such as `pypsa` or `linopy`.
         text: {type: string}
 
     RunLogAttempt:
@@ -5368,9 +5401,9 @@ components:
         unit:
           type: string
           description: >-
-            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
-            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
-            no units. The server never converts the values.
+            The unit the run's framework declares for the measure, such as `MWh`,
+            or the quantity, such as `energy`, where the framework fixes no units.
+            The server never converts the values.
         dimensions:
           type: array
           items:
@@ -6782,8 +6815,9 @@ paths:
       description: |
         Checks each derived value sent against the network's current version, as a
         save would, and answers, per derived value, its errors and warnings with
-        their positions. A save refuses a derived value holding an error and keeps
-        one holding only warnings. Nothing is written.
+        their positions, and the unit a values query of it would answer. A save
+        refuses a derived value holding an error and keeps one holding only
+        warnings. Nothing is written.
       requestBody:
         required: true
         content:
@@ -6871,6 +6905,13 @@ paths:
           description: >-
             The body is not valid, or a draft's operation is one its batch would
             refuse with 422.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7229,6 +7270,13 @@ paths:
             `expressions` together,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8545,6 +8593,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/results/series:
     parameters:
@@ -8993,9 +9048,9 @@ paths:
         document is parsed once for all of them, and `aggregate` reads the version once
         more.
 
-        `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
-        do, and the type must be one `type` names. An attribute is named as the attributes
-        of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+        `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+        `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+        attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
         values are read as that attribute's own value type, as `ColumnValue` describes. A
         `port_family` adds each member a component of the page holds as a column of its
         own, named as the member is.
@@ -9285,10 +9340,10 @@ paths:
             `<component_type>.<name>.<attribute>`, and `detail` gives the number
             of problems. A value kind the framework contradicts, a wrong value
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
-            one strong entity-tag is refused here too. A piecewise curve must
-            not start above 0; one along a fraction of a capacity must
-            also reach 1, and that capacity must be a fixed positive
-            number.
+            one strong entity-tag is refused here too. A piecewise curve along a
+            fraction of a capacity needs that capacity to be a positive number.
+            On PyPSA, that capacity must also be fixed and the curve must reach 1,
+            and no curve may start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9665,9 +9720,9 @@ paths:
       summary: List the options a run of a network on this framework may choose.
       description: |
         In the order the framework declares them. A run chooses among them in
-        `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
-        offers only what this deployment can solve with.
+        `solve_params` (create_run); an option left out takes its `default`. Some
+        frameworks narrow a choice that depends on the machine, such as the solver,
+        to what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
@@ -9974,10 +10029,12 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). An objective weighting of
-            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
-            `errors` entry for each such snapshot, up to 20, located as
-            `objective[<index>]` from 0 and naming the snapshot's label.
+            param, located as `body.solve_params.<name>`). Where the framework
+            refuses it, for a method that has an objective, a 0 at any snapshot in
+            the weighting that counts money is
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each
+            such snapshot, up to 20, located as `<weighting>[<index>]` from 0 and
+            naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10073,6 +10130,13 @@ paths:
           description: >-
             The body is not valid, such as fewer than two runs, a run named
             twice, or a measure no compared run's framework declares.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10245,6 +10309,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}/derived-values:calculate:
     parameters:
@@ -10290,6 +10361,13 @@ paths:
             A validation error (`validation-failed`): the body names no derived
             values, or names another field, a name is blank or repeated ignoring case,
             an expression is empty, or a derived value names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10809,6 +10887,41 @@ paths:
       responses:
         '200':
           description: The workflow run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: Workflow run not found (`workflow-run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    post:
+      tags: [workflow-runs]
+      operationId: cancel_workflow_run
+      summary: Cancel a workflow run.
+      description: |
+        Cancels a queued or running workflow run. The run stops before its next step, and
+        a solve it runs now is asked to stop: the step reads the mark about once a second,
+        and the solver stops when it next reads the request. A step that is not a solve
+        runs to its end and keeps its output.
+
+        A solve that began to write its results runs to its end and keeps its result. The
+        run waits for that solve, and then stops before its next step.
+
+        A run that no live process holds reads `cancelled` at once, so a run waiting for a
+        process with its step package does not hold its workflow for good. No process is
+        then left to ask its solve to stop, so a solve that another process still runs
+        ends on its own.
+
+        Cancelling a run that has ended changes nothing, and answers the run as it ended.
+      responses:
+        '202':
+          description: >-
+            The run as it now stands: marked to stop, cancelled, or as it ended.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowRun'}

@@ -529,6 +529,21 @@ non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` 
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
+**An image with another step package:** a workflow run uses only the steps the image
+installs. The image installs the release wheel alone, so it carries the built-in steps. To
+add a package of your own, build an image from this one:
+
+```dockerfile
+FROM tz-ps-conductor:<version>
+USER root
+RUN pip install --no-cache-dir my-cost-steps==1.2.0
+USER 10001:10001
+```
+
+A workflow whose code calls a step the server does not install is refused when a run
+starts, with 422 `step-not-available`, before anything runs. Such a workflow can only come
+from a save in Python, or from an image that lost a package.
+
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
 with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
 `deploy/config.postgresql.json`, names no database, so the container stops at start until
@@ -848,12 +863,26 @@ reason `retries_exhausted`.
   happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
   paused process reports. That process logs the run as failed with
   `DBOSWorkflowConflictIDError`.
-- **Run a single process.** A SQLite system database is a file on one machine, so
-  the process that owns it must be the only one launching DBOS — `--workers 1`.
-  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
-  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
-  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
-  future webhook or queue consumer reporting outcomes need not share that database.
+- **Run a single process.** Four things stop a second process from serving the same
+  storage root, with a `POSTGRESQL` warehouse too:
+  - **The root lock.** `start_root_lock()` takes an exclusive lock on
+    `<root_path>/state/conductor.lock` for every warehouse kind. A second process raises
+    `StorageRootInUseError`, and `serve` exits with code 4.
+  - **The DBOS system database.** With a warehouse other than `POSTGRESQL`, it is a SQLite
+    file on one machine. Only the process that owns it can launch DBOS, so use
+    `--workers 1`.
+  - **The object store.** It is a local folder under `root_path`.
+  - **An uploaded import file.** `ImportStagingSpace` keeps it under `root_path`, and the
+    reader opens it by its path. Only the process that received the upload can finish that
+    import.
+
+  DBOS itself does not stop a second process. Each launch makes a new random executor id,
+  and each process beats in the jobs database. A live process takes over the work of an
+  executor whose beat lapsed. It recovers the solves and imports through DBOS, and it takes
+  each workflow run with `record_takeover` onto its own run queue. Decision 29 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records the plan for more than one
+  process. Completion travels the runner's inbound seam, not `DBOS.recv`, so a future
+  webhook or queue consumer that reports outcomes need not share the DBOS database.
 - **Results are the network version the run wrote**, so a run that finished before a
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has

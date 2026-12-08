@@ -16,7 +16,6 @@ from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
-    LogSource,
     Outcome,
     RecordResult,
     Run,
@@ -121,9 +120,7 @@ def build_job(row: Row[Any]) -> Job:
 
 
 def build_log_line(row: Row[Any]) -> RunLogLine:
-    return RunLogLine(
-        seq=row.seq, at=parse_time(row.at), source=LogSource(row.source), text=row.text
-    )
+    return RunLogLine(seq=row.seq, at=parse_time(row.at), source=row.source, text=row.text)
 
 
 def build_job_attempt(row: Row[Any] | None) -> JobAttempt | None:

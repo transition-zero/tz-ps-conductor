@@ -13,13 +13,10 @@ The cases are ``tz_ps_testing.expression_catalogue.list_cases``, which is the sa
 catalogue the correctness suite of #3135 answers, plus the hourly availability charts
 #3136 names over a day, a week and the whole year.
 
-A refusal is a result, not a failure. A read past ``MAX_EXPRESSION_CELLS`` answers
-``QueryTooLargeError``, and the table records the refusal and its type: a reading that
-starts to refuse, or stops refusing, is a change in what a user can ask for.
-
-**At the published shape every read the engine answers over a time-varying attribute is
-refused, so this script times none of them.** The design document's "What the build
-changed" says why, and names the reads this leaves unmeasured.
+A refusal is a result, not a failure. A read whose answer holds more numbers than one
+query may answer gives ``QueryTooLargeError``, and the table records the refusal and its
+type: a reading that starts to refuse, or stops refusing, is a change in what a user can
+ask for.
 
 **This script installs an OpenTelemetry tracer provider**, so the three spans
 ``tz_ps_datawarehouse.phases`` names can be read. A provider cannot be replaced once it is

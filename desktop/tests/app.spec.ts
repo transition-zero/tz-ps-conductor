@@ -184,7 +184,12 @@ async function launch(
 	{
 		userData = path.join(scratch, "user-data"),
 		welcomeShown = true,
-	}: { userData?: string | null; welcomeShown?: boolean } = {},
+		preferences = {},
+	}: {
+		userData?: string | null;
+		welcomeShown?: boolean;
+		preferences?: Record<string, unknown>;
+	} = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	if (userData !== null) {
@@ -194,6 +199,7 @@ async function launch(
 			JSON.stringify({
 				...(welcomeShown ? { welcomeShown } : {}),
 				...(packaged === undefined ? {} : { productTipsNoticeShown: true }),
+				...preferences,
 			}),
 		);
 	}
@@ -902,6 +908,91 @@ test("serves the next launch from the same origin, so the page keeps its storage
 	await second.app.close();
 });
 
+test("opens the main window where it was closed", async () => {
+	// Arrange
+	const first = await launch();
+	const moved = await first.app.evaluate(({ BrowserWindow, screen }) => {
+		const area = screen.getPrimaryDisplay().workArea;
+		const bounds = {
+			x: area.x + 20,
+			y: area.y + 20,
+			width: 1000,
+			height: 700,
+		};
+		BrowserWindow.getAllWindows()[0]?.setBounds(bounds);
+		return BrowserWindow.getAllWindows()[0]?.getBounds();
+	});
+	await first.app.close();
+	const { mainWindow } = JSON.parse(
+		readFileSync(path.join(first.userData, "preferences.json"), "utf8"),
+	);
+
+	// Act
+	const second = await launch({}, { preferences: { mainWindow } });
+	const reopened = await second.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await second.app.close();
+
+	// Assert
+	expect(reopened).toEqual(moved);
+});
+
+test("opens the main window at its saved size when its title bar was under a bar at the top of the display", async () => {
+	// Arrange
+	const probe = await launch();
+	const { bounds, workArea } = await probe.app.evaluate(({ screen }) =>
+		screen.getPrimaryDisplay(),
+	);
+	await probe.app.close();
+	test.skip(
+		workArea.y === bounds.y,
+		"The primary display has no menu bar or taskbar at its top",
+	);
+	const mainWindow = {
+		x: workArea.x + 20,
+		y: bounds.y + Math.floor((workArea.y - bounds.y) / 2),
+		width: 1000,
+		height: 700,
+	};
+
+	// Act
+	const reopened = await launch({}, { preferences: { mainWindow } });
+	const opened = await reopened.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await reopened.app.close();
+
+	// Assert
+	expect(opened?.width).toBe(mainWindow.width);
+});
+
+test("opens the main window at the default size when its title bar was off every display", async () => {
+	// Arrange
+	const probe = await launch();
+	const { area, top } = await probe.app.evaluate(({ screen }) => ({
+		area: screen.getPrimaryDisplay().workArea,
+		top: Math.min(...screen.getAllDisplays().map(({ bounds }) => bounds.y)),
+	}));
+	await probe.app.close();
+	const mainWindow = {
+		x: area.x + 20,
+		y: top - 300,
+		width: 1000,
+		height: 700,
+	};
+
+	// Act
+	const reopened = await launch({}, { preferences: { mainWindow } });
+	const bounds = await reopened.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await reopened.app.close();
+
+	// Assert
+	expect(bounds?.width).not.toBe(mainWindow.width);
+});
+
 test("a packaged app keeps its projects in the PostgreSQL database its config names, and solves with DuckDB downloading nothing", async () => {
 	// desktop.yml sets it to the runner's own server, with PGPASSWORD beside it.
 	const url = process.env.DESKTOP_POSTGRESQL_URL;
@@ -1138,6 +1229,32 @@ test("a second launch focuses the first window", async () => {
 			}),
 		)
 		.toEqual({ count: 1, minimized: false });
+	await app.close();
+});
+
+test("the Dock icon opens the main window again after it closes while Settings stays open", async () => {
+	test.skip(
+		process.platform !== "darwin",
+		"Only macOS keeps the app running with no main window",
+	);
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({});
+	const home = page.url();
+	await openSettings(app);
+	const mainUrls = () =>
+		app.evaluate(({ BrowserWindow }) =>
+			BrowserWindow.getAllWindows()
+				.map((shown) => shown.webContents.getURL())
+				.filter((url) => !url.startsWith("file:")),
+		);
+	await page.close();
+	await expect.poll(mainUrls).toEqual([]);
+
+	// Act
+	await app.evaluate(({ app }) => app.emit("activate"));
+
+	// Assert
+	await expect.poll(mainUrls).toEqual([home]);
 	await app.close();
 });
 
@@ -1685,7 +1802,7 @@ async function openSettings(
 		| "Solving"
 		| "Diagnostics"
 		| "Advanced"
-		| "AI clients" = "Storage",
+		| "AI Agents" = "Storage",
 ): Promise<Page> {
 	const known = new Set(app.windows());
 	await app.evaluate(({ Menu }) =>
@@ -1786,7 +1903,7 @@ test("Settings… opens one settings window, and opening it again focuses that w
 		"Solving",
 		"Diagnostics",
 		"Advanced",
-		"AI clients",
+		"AI Agents",
 	]);
 	await expect(settings.getByRole("tab", { name: "Storage" })).toHaveAttribute(
 		"aria-selected",
@@ -2939,12 +3056,12 @@ test("a folder other than the default says where the settings are kept, and Show
 	await app.close();
 });
 
-test("Let AI clients connect writes mcp.enabled, and turning it off writes it false", async () => {
+test("Let AI agents connect writes mcp.enabled, and turning it off writes it false", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
-	const settings = await openSettings(app, "AI clients");
+	const settings = await openSettings(app, "AI Agents");
 	const clients = settings.getByRole("checkbox", {
-		name: "Let AI clients connect",
+		name: "Let AI agents connect",
 	});
 
 	// Act
@@ -2955,9 +3072,9 @@ test("Let AI clients connect writes mcp.enabled, and turning it off writes it fa
 	expect(readSettingsFile()).toEqual({ mcp: { enabled: true } });
 
 	// Act
-	const again = await openSettings(app, "AI clients");
+	const again = await openSettings(app, "AI Agents");
 	await again
-		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.getByRole("checkbox", { name: "Let AI agents connect" })
 		.uncheck();
 	await saveSettings(app, again);
 
@@ -2966,51 +3083,65 @@ test("Let AI clients connect writes mcp.enabled, and turning it off writes it fa
 	await app.close();
 });
 
-test("AI clients shows the running backend's MCP address in each client's snippet", async () => {
+test("AI Agents shows the running backend's MCP address in one setup prompt, and copies it", async () => {
 	// Arrange
 	const { app, page } = await launchOnFakeBackend({ mcp: { enabled: true } });
 	const url = `${new URL(page.url()).origin}/api/mcp`;
+	const prompt = `Add an MCP server named \`conductor\` that uses the Streamable HTTP transport at ${url}, then list my Conductor projects.`;
 
 	// Act
-	const settings = await openSettings(app, "AI clients");
+	const settings = await openSettings(app, "AI Agents");
 
 	// Assert
 	await expect(settings.locator("#mcp-url")).toHaveText(url);
-	await expect(settings.locator("#claude-code-snippet")).toHaveText(
-		`claude mcp add --scope user --transport http conductor ${url}`,
-	);
-	expect(
-		JSON.parse((await settings.locator("#cursor-snippet").textContent()) ?? ""),
-	).toEqual({
-		mcpServers: { conductor: { url } },
-	});
-	expect(
-		JSON.parse(
-			(await settings.locator("#claude-desktop-snippet").textContent()) ?? "",
-		),
-	).toEqual({
-		mcpServers: {
-			conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
-		},
-	});
-	await expect(settings.locator("#codex-snippet")).toHaveText(
-		`codex mcp add conductor --url ${url}`,
-	);
+	await expect(settings.locator("#mcp-prompt")).toHaveText(prompt);
+	for (const host of ["Claude", "Cursor", "Codex"]) {
+		await expect(settings.locator("#panel-ai")).not.toContainText(host);
+	}
 	await expect(
-		settings.getByText("Save and apply to let clients connect."),
+		settings.getByText("Save and apply to let agents connect."),
 	).toBeHidden();
+
+	// Act
+	await settings.getByRole("button", { name: "Copy" }).click();
+
+	// Assert
+	await expect(settings.getByRole("button", { name: "Copied" })).toBeVisible();
+	expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
+		prompt,
+	);
 	await app.close();
 });
 
-test("AI clients says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
+test("AI Agents says when the prompt cannot be copied, and keeps Copy to try again", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({ mcp: { enabled: true } });
+	const settings = await openSettings(app, "AI Agents");
+	await settings.evaluate(() => {
+		navigator.clipboard.writeText = () =>
+			Promise.reject(new DOMException("Denied", "NotAllowedError"));
+	});
+
+	// Act
+	await settings.getByRole("button", { name: "Copy" }).click();
+
+	// Assert
+	await expect(settings.getByRole("alert")).toHaveText(
+		"The prompt could not be copied. Select it and copy it yourself, or try again.",
+	);
+	await expect(settings.getByRole("button", { name: "Copy" })).toBeVisible();
+	await app.close();
+});
+
+test("AI Agents says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
 	// Arrange
 	const { app, backendPids } = await launchOnFakeBackend(
 		{},
 		{ FAKE_BACKEND_RUNS: "running" },
 	);
-	const settings = await openSettings(app, "AI clients");
+	const settings = await openSettings(app, "AI Agents");
 	await settings
-		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.getByRole("checkbox", { name: "Let AI agents connect" })
 		.check();
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await settings
@@ -3021,18 +3152,18 @@ test("AI clients says the address waits for a deferred restart, and drops the hi
 	await settings.close();
 
 	// Act
-	const waiting = await openSettings(app, "AI clients");
+	const waiting = await openSettings(app, "AI Agents");
 
 	// Assert
 	await expect(
-		waiting.getByText("Clients can connect once the saved settings apply."),
+		waiting.getByText("Agents can connect once the saved settings apply."),
 	).toBeVisible();
 
 	// Act
 	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
 	await expect.poll(() => backendPids().length).toBe(2);
 	await waiting.close();
-	const applied = await openSettings(app, "AI clients");
+	const applied = await openSettings(app, "AI Agents");
 
 	// Assert
 	await expect(applied.locator("#mcp-url")).toBeVisible();

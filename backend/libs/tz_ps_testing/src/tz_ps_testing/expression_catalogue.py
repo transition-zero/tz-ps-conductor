@@ -116,7 +116,7 @@ fixture's declared numbers. None where the cell holds no value."""
 
 @dataclass(frozen=True)
 class Reference:
-    """How to calculate a case's expected answer without the planner or the engine."""
+    """How to calculate a case's expected answer without the planner or the compiled SQL."""
 
     cell: CellReference
     components: Sequence[str]

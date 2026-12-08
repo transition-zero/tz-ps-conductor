@@ -1761,8 +1761,9 @@ export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
 /**
  * Checks each derived value sent against the network's current version, as a
  * save would, and answers, per derived value, its errors and warnings with
- * their positions. A save refuses a derived value holding an error and keeps
- * one holding only warnings. Nothing is written.
+ * their positions, and the unit a values query of it would answer. A save
+ * refuses a derived value holding an error and keeps one holding only
+ * warnings. Nothing is written.
  * @summary Check derived values against a network, writing nothing.
  */
 export const checkNetworkDerivedValues = async (project: string,
@@ -1819,8 +1820,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Checks each derived value sent against the network's current version, as a
  * save would, and answers, per derived value, its errors and warnings with
- * their positions. A save refuses a derived value holding an error and keeps
- * one holding only warnings. Nothing is written.
+ * their positions, and the unit a values query of it would answer. A save
+ * refuses a derived value holding an error and keeps one holding only
+ * warnings. Nothing is written.
  * @summary Check derived values against a network, writing nothing.
  */
 export const useCheckNetworkDerivedValues = <TError = ErrorType<Error>,

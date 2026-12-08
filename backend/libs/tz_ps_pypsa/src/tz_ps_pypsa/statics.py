@@ -810,6 +810,21 @@ def _build_untyped_refusal(
     return InvalidNetworkFileError(problems, detail)
 
 
+_DROP_THE_INVESTMENT_PERIODS = (
+    "The file's snapshots carry an investment period as well as a timestep. Write them as "
+    "one flat list of timesteps, which drops the investment periods, then import the file "
+    "again. Conductor does not yet solve PyPSA models with more than one investment period."
+)
+
+
+def _build_structured_timesteps_problem(
+    pypsa_network: Any, structured: StructuredTimestepsError
+) -> LocatedMessage:
+    if isinstance(pypsa_network.snapshots, pd.MultiIndex):
+        return build_structured_timesteps_problem(str(structured), _DROP_THE_INVESTMENT_PERIODS)
+    return build_structured_timesteps_problem(str(structured))
+
+
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
     if name is None:
         name = _get_name(pypsa_network, "PyPSA.Network")
@@ -834,7 +849,7 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     except StructuredTimestepsError as structured:
         # Every series would look misaligned against a time axis the network could not
         # take, so the step stops here with the problems it already found.
-        kept.add_first(build_structured_timesteps_problem(str(structured)))
+        kept.add_first(_build_structured_timesteps_problem(pypsa_network, structured))
         raise InvalidNetworkFileError(kept.list_problems()) from structured
     except (ValueError, TypeError) as failure:
         # Only the types the import job already reads as a file fault. Anything else is a

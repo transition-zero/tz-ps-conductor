@@ -261,6 +261,7 @@ const NO_MEASURES: Capabilities = {
 		detail: "",
 		formats: [],
 	},
+	workflow_runs: { is_available: true, reason: "configured", detail: "" },
 	mcp_server: { is_available: false, reason: "configured", detail: "" },
 };
 
@@ -552,7 +553,7 @@ beforeEach(() => {
 			}),
 		),
 		getCheckNetworkDerivedValuesMockHandler({
-			derived_values: [{ name: "formula", problems: [] }],
+			derived_values: [{ name: "formula", problems: [], unit: null }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -1063,13 +1064,13 @@ test("a card sends the request its settings describe, and prints its caption and
 	// Assert
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 	);
 	expect(sent("Generator.p_nom").map(({ body }) => body)).toContainEqual({
 		expression: "Generator.p_nom",
 		group_by: ["bus", "carrier"],
 		aggregate: "sum",
-		limits: { bus: { count: GROUPS_KEPT[6] } },
+		limits: { bus: { count: GROUPS_KEPT[12] } },
 		split_by_sign: true,
 	});
 	expect(
@@ -1765,7 +1766,7 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	).toBeNull();
 });
 
-test("at most two chart requests run at once, in list order", async () => {
+test("each card sends its own request, all five at once, in list order", async () => {
 	// Arrange
 	const releases: (() => void)[] = [];
 	respond = async (body) => {
@@ -1777,16 +1778,18 @@ test("at most two chart requests run at once, in list order", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await waitFor(() => expect(bodies).toHaveLength(2));
-	await delay(50);
+	await waitFor(() => expect(bodies).toHaveLength(5));
 	expect(bodies.map(({ body }) => body.group_by)).toEqual([
 		["carrier"],
 		["bus", "carrier"],
+		["carrier"],
+		["carrier"],
+		["time", "carrier"],
 	]);
-	await act(async () => releases.shift()?.());
-	await waitFor(() => expect(bodies).toHaveLength(3));
 	for (const release of releases) release();
-	await waitFor(() => expect(bodies).toHaveLength(5));
+	await within(await card("Capital cost by carrier")).findByRole("img", {
+		name: "Capital cost by carrier",
+	});
 });
 
 test("a card sends the filter its applied rows describe, for its type, and says it in its title and caption", async () => {
@@ -2210,7 +2213,7 @@ test("a new Markdown card is typed into in place, with no settings panel, and Ad
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "markdown",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		markdown: "# Capacity and prices\n\nBuilt in **2030**",
 	});
@@ -2661,6 +2664,32 @@ test("a metric's formula over another component drops the filter its old compone
 	});
 });
 
+test("a unit given to a metric's written formula is saved with it", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom / 1000",
+	);
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"GW",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		source: {
+			value: { expression: "Generator.p_nom / 1000", unit: "GW" },
+		},
+	});
+});
+
 test("Escape from a metric's formula gives the focus back to Value", async () => {
 	// Arrange
 	const panel = await writeMetricFormula();
@@ -2673,6 +2702,87 @@ test("Escape from a metric's formula gives the focus back to Value", async () =>
 	await waitFor(() =>
 		expect(within(panel).getByLabelText("Value")).toHaveFocus(),
 	);
+});
+
+test("a metric's written formula opens again from Edit formula, holding its text", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+	await waitFor(() =>
+		expect(within(panel).getByLabelText("Value")).toHaveTextContent("· MW"),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(panel).findByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+	).toHaveValue("Generator.p_nom * 2");
+});
+
+test("renaming a metric's statistic makes it the card's own formula, keeping its unit and its trend", async () => {
+	// Arrange
+	const expression = "Generator.p_nom * 2";
+	serve([
+		{
+			...FILTERED_METRIC,
+			trend: true,
+			source: {
+				...FILTERED_METRIC.source,
+				value: {
+					id: "statistic:doubled",
+					name: expression,
+					expression,
+					unit: "%",
+				},
+			},
+		} as Card,
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("figure", { name: "Capacity" });
+	await userEvent.click(
+		screen.getByRole("button", { name: "Capacity actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Name" }),
+		"Doubled",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		trend: true,
+		source: {
+			value: {
+				id: `formula:${expression}`,
+				name: "Doubled",
+				expression,
+				unit: "%",
+			},
+		},
+	});
 });
 
 test("the Objective figure no longer sits above the cards, and the badges still do", async () => {
@@ -3013,7 +3123,7 @@ test("Width from the menu saves the new width once, and Taller and Shorter chang
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
-	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 7 });
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
 	await user.keyboard("{Escape}{Escape}");
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	act(() =>
@@ -3025,16 +3135,16 @@ test("Width from the menu saves the new width once, and Taller and Shorter chang
 	const again = await screen.findByRole("menu");
 	act(() => within(again).getByRole("menuitem", { name: "Taller" }).focus());
 	await user.keyboard("{Enter}");
-	expect(slot).toHaveAttribute("data-rows", "8");
-	await user.keyboard("{Enter}");
 	expect(slot).toHaveAttribute("data-rows", "9");
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "10");
 	act(() => within(again).getByRole("menuitem", { name: "Shorter" }).focus());
 	await user.keyboard("{Enter}");
-	expect(slot).toHaveAttribute("data-rows", "8");
+	expect(slot).toHaveAttribute("data-rows", "9");
 	await waitFor(() =>
 		expect(savedCard("installed-capacity")).toMatchObject({
 			cols: 8,
-			rows: 8,
+			rows: 9,
 		}),
 	);
 });
@@ -3642,9 +3752,9 @@ test("Remove says which card went, and Undo puts it back in its place with its i
 				rows,
 			]),
 		).toEqual([
-			["installed-capacity", 6, 7],
+			["installed-capacity", 12, 8],
 			["kept", 4, 9],
-			["capital-cost", 6, 7],
+			["capital-cost", 12, 8],
 		]),
 	);
 	await waitFor(() =>
@@ -4420,6 +4530,58 @@ test("Download SVG saves the chart drawn light, under its title and a subtitle o
 	expect(document.querySelector(".light[inert]")).toBeNull();
 });
 
+test("Download SVG of a treemap holds its tiles and their labels", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity", { type: "treemap" })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_nom by carrier");
+	await within(chart).findByRole("img", {
+		name: "p_nom by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const texts = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(texts).toEqual([
+		"p_nom by carrier",
+		"Generators · Sum of p_nom by carrier",
+		"carrier a",
+		"100%",
+	]);
+	expect(root.querySelectorAll("svg.ts-chart rect")).toHaveLength(1);
+});
+
+test.each(["pie", "treemap"] as const)(
+	"Download CSV of a %s gives the same rows",
+	async (type) => {
+		// Arrange
+		serve([presetCard("installed-capacity", { type })]);
+		await renderWithRouter({ initialLocation: PAGE });
+		const chart = await card("p_nom by carrier");
+		await within(chart).findByRole("img", {
+			name: "p_nom by carrier",
+		});
+
+		// Act
+		await exportAs(chart, "Download CSV");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await downloads[0]?.text).toBe(
+			"carrier,Sum p_nom MW\r\ncarrier a,10",
+		);
+	},
+);
+
 test("Download SVG of a chart over time names its date range on a line of its own", async () => {
 	// Arrange
 	current = { ...current, results_run_id: "run-1" };
@@ -4501,7 +4663,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 	);
 
 	// Act
@@ -4518,7 +4680,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	);
 	expect(lines).toEqual(
 		expect.arrayContaining([
-			"Generators · Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+			"Generators · Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 			"Largest 1 of 13 by carrier",
 		]),
 	);
@@ -6272,6 +6434,7 @@ test("a formula written again under another name is not added twice", async () =
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await tableEditor();
 	await userEvent.click(
@@ -6376,6 +6539,39 @@ test("a written formula's column opens again in Edit formula, and the edit repla
 			},
 		],
 	});
+});
+
+test("a unit given to a written formula's column is saved with it, and Edit formula shows it again", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Unit" }),
+		"currency",
+	);
+
+	// Act
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [{}, {}, { ...RATIO, unit: "currency" }],
+	});
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	expect(await screen.findByRole("textbox", { name: "Unit" })).toHaveValue(
+		"currency",
+	);
 });
 
 test("Edit formula refuses a formula another column already has, and keeps Apply off", async () => {
@@ -6786,7 +6982,7 @@ test("a new table is written on Add once it has a column, sorted by its first fo
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "table",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		title: null,
 		component_type: "Generator",

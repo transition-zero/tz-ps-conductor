@@ -254,7 +254,7 @@ class DeclaredSolvedGenerator:
     bus: str
     capacity: float
     """``p_nom``. A read of it on a solved network answers ``optimal_capacity`` below,
-    because the engine reads a variable's solved value from ``<variable>_opt``."""
+    because a variable's solved value is read from ``<variable>_opt``."""
     optimal_capacity: float
     """``p_nom_opt``, a result of no time axis."""
     dispatch: tuple[float, ...]

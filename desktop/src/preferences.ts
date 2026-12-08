@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Rectangle } from "electron";
 import {
 	channelOf,
 	isUpdateChannel,
@@ -14,6 +15,7 @@ interface Stored {
 	productTipsNoticeShown?: boolean;
 	welcomeShown?: boolean;
 	refusedUpdates?: string[];
+	mainWindow?: Rectangle;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -72,6 +74,14 @@ export class Preferences {
 		this.#write({ welcomeShown });
 	}
 
+	get mainWindow(): Rectangle | undefined {
+		return this.#stored.mainWindow;
+	}
+
+	set mainWindow(mainWindow: Rectangle) {
+		this.#write({ mainWindow });
+	}
+
 	get refusedUpdates(): readonly string[] {
 		return this.#stored.refusedUpdates ?? [];
 	}
@@ -116,6 +126,12 @@ function read(file: string): Stored {
 		value.refusedUpdates.every((refused) => typeof refused === "string")
 	) {
 		stored.refusedUpdates = value.refusedUpdates;
+	}
+	const window = value.mainWindow as Record<string, unknown> | undefined;
+	if (
+		["x", "y", "width", "height"].every((key) => Number.isFinite(window?.[key]))
+	) {
+		stored.mainWindow = window as unknown as Rectangle;
 	}
 	return stored;
 }

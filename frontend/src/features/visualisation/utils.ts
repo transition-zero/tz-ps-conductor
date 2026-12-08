@@ -32,6 +32,7 @@ import {
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
+	PART_OF_WHOLE,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
@@ -193,23 +194,32 @@ export function limitTexts(i18n: I18n, keys: readonly GroupKey[]): string[] {
 		});
 }
 
+type Looks = ReadonlyMap<string, { label?: string; colour?: string }>;
+
+/** Each group key whose values have a label or a colour of their own, with those. */
+export type LooksByKey = ReadonlyMap<string, Looks>;
+
+export function lookOf(color: unknown, label: unknown) {
+	const colour = cssColour(color);
+	return {
+		label: typeof label === "string" && label !== "" ? label : undefined,
+		colour: colour === undefined ? undefined : calmColour(colour),
+	};
+}
+
 export function carrierLooks(
 	carriers: readonly ComponentBody[],
 ): Map<string, { label?: string; colour?: string }> {
 	return new Map(
-		carriers.map((carrier) => {
-			const colour = cssColour(carrier.color);
-			const label = carrier.nice_name;
-			return [
-				carrier.name,
-				{
-					label: typeof label === "string" && label !== "" ? label : undefined,
-					colour: colour === undefined ? undefined : calmColour(colour),
-				},
-			];
-		}),
+		carriers.map((carrier) => [
+			carrier.name,
+			lookOf(carrier.color, carrier.nice_name),
+		]),
 	);
 }
+
+export const byCarrier = (carriers: Looks): LooksByKey =>
+	new Map([["carrier", carriers]]);
 
 /** The resolution an answer's buckets are at; as modelled for one point per snapshot. */
 export function answeredResolution(
@@ -276,18 +286,15 @@ function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 }
 
 // The legend toggles entries by label, so a label two groups share names its group.
-/** A grouping's values as a chart labels them: a carrier by its name, no value as "—". */
+/** A grouping's values as a chart labels them: by their own label, no value as "—". */
 export function groupLabels(
 	i18n: I18n,
 	key: GroupKey,
-	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+	looks: LooksByKey,
 ): string[] {
 	const other = i18n._(msg`Other`);
 	const labels = key.values.map((value) =>
-		value === null
-			? "—"
-			: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
-				value),
+		value === null ? "—" : (looks.get(key.by)?.get(value)?.label ?? value),
 	);
 	const counts = new Map<string, number>();
 	for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -320,14 +327,15 @@ const BARS = new Set<ChartSettings["type"]>([
 
 /**
  * The route's answer as the chart system's props: the only place that knows which key
- * is the x axis, which the colour and which the panel. A pie's slices are its x axis.
+ * is the x axis, which the colour and which the panel. A pie's slices, or a treemap's
+ * tiles, are its x axis.
  */
 export function chartView(
 	i18n: I18n,
 	given: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
-	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+	looks: LooksByKey,
 ): ChartView {
 	const answer = laidOut(given, settings);
 	const overTime = settings.x === "time";
@@ -337,14 +345,14 @@ export function chartView(
 		facet: facetKey,
 		index: groupIndex,
 	} = keyRoles(answer, settings);
-	const labelsOf = (key: GroupKey) => groupLabels(i18n, key, carriers);
+	const labelsOf = (key: GroupKey) => groupLabels(i18n, key, looks);
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;
 		const palette = entryColours(count, key?.has_other ?? false);
 		return palette.map(
 			(colour, index) =>
-				(key?.by === "carrier" && index < key.values.length
-					? carriers.get(key.values[index] ?? "")?.colour
+				(key && index < key.values.length
+					? looks.get(key.by)?.get(key.values[index] ?? "")?.colour
 					: undefined) ?? colour,
 		);
 	};
@@ -375,7 +383,7 @@ export function chartView(
 				drawn(series.negative?.[index]);
 		});
 
-	if (settings.type === "pie" && along) {
+	if (PART_OF_WHOLE.has(settings.type) && along) {
 		const labels = labelsOf(along);
 		const colours = coloursOf(along);
 		const values = numbers(answer.series[0]?.values ?? [], labels.length);
@@ -399,10 +407,11 @@ export function chartView(
 
 	const entryLabels = colourKey ? labelsOf(colourKey) : [""];
 	const colours = coloursOf(colourKey);
-	// With no colour key, each bar along a carrier axis takes its carrier's colour.
-	const carrierColours =
-		!colourKey && along?.by === "carrier" && BARS.has(settings.type)
-			? along.values.map((value) => carriers.get(value ?? "")?.colour)
+	// With no colour key, each bar takes its own group's colour, where its key gives one.
+	const alongLooks = along && looks.get(along.by);
+	const ownColours =
+		!colourKey && alongLooks && BARS.has(settings.type)
+			? along.values.map((value) => alongLooks.get(value ?? "")?.colour)
 			: undefined;
 	const panelLabels = facetKey ? labelsOf(facetKey) : [""];
 	const panels = panelLabels.map(() => new Map<number, ChartEntry>());
@@ -416,8 +425,8 @@ export function chartView(
 		const entry: ChartEntry = {
 			label: entryLabels[colour] ?? "",
 			colour: colours[colour] ?? "",
-			...(carrierColours && {
-				colours: carrierColours.map((each) => each ?? colours[colour] ?? ""),
+			...(ownColours && {
+				colours: ownColours.map((each) => each ?? colours[colour] ?? ""),
 			}),
 			values: series.negative
 				? values
@@ -495,6 +504,7 @@ export function dataTable(
 ): DataTable {
 	const answer = laidOut(given, settings);
 	const { along, colour, facet, index } = keyRoles(answer, settings);
+	const looks = byCarrier(carriers);
 	const time = answer.time;
 	const starts = time?.starts;
 	const end = window ? window.offset + window.length : Infinity;
@@ -507,12 +517,12 @@ export function dataTable(
 					? [{ at, name: period[start] ?? String(start) }]
 					: [],
 			)
-		: (along ? groupLabels(i18n, along, carriers) : [""]).map((name, at) => ({
+		: (along ? groupLabels(i18n, along, looks) : [""]).map((name, at) => ({
 				at,
 				name,
 			}));
-	const colourLabels = colour ? groupLabels(i18n, colour, carriers) : [""];
-	const facetLabels = facet ? groupLabels(i18n, facet, carriers) : [""];
+	const colourLabels = colour ? groupLabels(i18n, colour, looks) : [""];
+	const facetLabels = facet ? groupLabels(i18n, facet, looks) : [""];
 	const cells = new Map<string, (number | null)[]>();
 	for (const series of answer.series)
 		cells.set(
@@ -601,15 +611,25 @@ function readsKnown(
 /** Whether a formula was written in the formula panel rather than picked from a list. */
 export const authored = (formula: Formula) => formula.id.startsWith("formula:");
 
+/** The statistic picked, unless it was edited since the card saved it: the card's own formula is then the one to read. */
+export const currentChoice = (
+	picked: ValueChoice | undefined,
+	value: Formula | null,
+) => (picked?.formula.expression === value?.expression ? picked : undefined);
+
 /** A formula written in the formula panel, named by its text where it is given no name. */
-export function writtenFormula(expression: string, named: string): Formula {
+export function writtenFormula(
+	expression: string,
+	named: string,
+	unit = "",
+): Formula {
 	// Line breaks only: spaces inside a quoted name tell components apart.
 	const text = expression.replace(/\s*\n\s*/g, " ").trim();
 	return {
 		id: `formula:${text}`,
 		name: named.trim() || text,
 		expression,
-		unit: null,
+		unit: unit.trim() || null,
 	};
 }
 

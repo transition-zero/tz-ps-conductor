@@ -33,10 +33,10 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
-    MethodPrecondition,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    NumberRow,
     ObjectKey,
     OverTime,
     ParameterGroup,
@@ -416,6 +416,8 @@ class ConstraintCheck(BaseModel):
 class CheckedDerivedValue(BaseModel):
     name: str
     problems: list[ConstraintCheckProblem]
+    unit: str | None
+    """The unit a values query of the expression answers; null where none can be worked out."""
 
 
 class DerivedValueCheck(BaseModel):
@@ -935,6 +937,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    workflow_runs: Capability
     mcp_server: Capability
 
 
@@ -997,7 +1000,7 @@ class RunMethod(BaseModel):
     name: str
     label: str
     description: OptInDescription = None
-    preconditions: list[MethodPrecondition]
+    preconditions: list[str]
     writes: MethodWrites
     has_objective: bool
     options: list[SolveOption]
@@ -1010,7 +1013,7 @@ class RunMethodPage(BaseModel):
 class NetworkMethod(BaseModel):
     name: str
     is_available: bool
-    reason: MethodPrecondition | None
+    reason: str | None
     detail: str
 
 
@@ -1648,6 +1651,8 @@ class GroupedSeries(BaseModel):
     @field_validator("values", "negative", mode="before")
     @classmethod
     def _encode_non_finite(cls, values: object) -> object:
+        if isinstance(values, NumberRow):
+            values = values.list_numbers()
         if not isinstance(values, list | tuple):
             return values
         return [normalise_extended_float(value) for value in values]

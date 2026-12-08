@@ -823,3 +823,52 @@ because splitting it in two would build each fixture network twice.
 `is_shape_answerable_in_storage` reads the request's shape. The formula half was
 `_is_compiled_only`, which states the opposite of what it answers: every case it admits is
 one the engine answers as well.
+
+## What merging `main` changed
+
+This work was written while a value query had two paths: the compiled aggregate in storage
+and the Python engine in the service. `main` then took the engine off that route (#3041,
+"Work every formula out in SQL"). Storage now answers every value query, either as one
+number the compiled aggregate works out, or as one figure for each group that
+`_find_grouped_plan` asks for. A formula no plan compiles is refused, where the engine used
+to answer it.
+
+Every point below replaces what the sections above say.
+
+**Each case runs once, not twice.** The second pass refused every compiled plan so that the
+engine answered the case. With no engine, that pass refuses the request instead. The test
+that counts the cases the compiled aggregate answers stays, so the suite still cannot pass
+with every case on the other plan.
+
+**The compiled aggregate answers 36 of the 43 correctness cases, not 35.** `main` taught the
+SQL subset the run-level built-ins, so `built-in-curtailment` compiles. The seven it still
+refuses are `scalar-count-available-cells`, `total-timestep-weight`,
+`availability-by-carrier`, `availability-by-time-and-carrier`, `available-cost-in-a-window`,
+`availability-in-buckets` and `solved-objective`.
+
+**The request-shape half of the storage test is `is_shape_answerable_as_one_number`.** It
+was `is_shape_answerable_in_storage`, which now reads as the whole decision: every shape is
+answerable in storage, and this one names the shape the compiled aggregate answers as one
+number. Its window clause is gone, because a window over an answer with no time axis reaches
+the plan already applied to the values it reads.
+
+**The limit the grouped read is held to is the numbers its answer holds
+(`grouped_values.MAX_ANSWER_NUMBERS`), not the cells of a grid
+(`MAX_EXPRESSION_CELLS`).** The engine held one number for each component and timestep, and
+the cell limit bounded that grid. Storage groups the components inside DuckDB and answers
+one row for each group and timestep, so the answer grows with the groups and the horizon,
+not with the components. The correctness suite asserts the refusal through the new limit.
+
+**The git extraction phase is absent from a read the JSON mirror serves.** `main` has the
+git warehouse read a version's parquet where the mirror holds it, and copy blobs out of the
+commit only otherwise (`_read_catalogs`). The benchmark still names all three spans and
+records each one it sees, so a mirrored read reports two phases and a read of an older
+version reports three.
+
+**Whether the elec-scale chart reads can be timed is now open, and the first nightly
+answers it.** The section above says they cannot, because the engine built a grid of 234.8
+million cells for each and the cell limit refused it. That grid no longer exists: an hourly
+chart over the year asks for one row for each of the 8,760 snapshots. No run at the
+published shape has been made since the merge, so this is not measured. The benchmark
+reports a refusal as a refusal and a timing as a timing, so the first nightly says which it
+is, and neither answer fails the leg.

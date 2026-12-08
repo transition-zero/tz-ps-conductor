@@ -16,6 +16,8 @@ import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networ
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { nameInUse, nextNewName } from "@/features/forms/names";
 import { NETWORKS_PAGE_SIZE, SEEDED_AT } from "@/features/networks/constants";
@@ -24,7 +26,7 @@ import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { resetPath } from "@/lib/query-client";
+import { resetPath, updateListItems } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 export function resetNetworkPath(
@@ -43,6 +45,34 @@ export function resetNetworkPath(
  * page reads the network again behind what it draws: an import carries the version it
  * wrote, which a save in another tab leaves behind.
  */
+/** Call this after a rename this tab made, before the caller invalidates. */
+export async function renameInLists(
+	queryClient: QueryClient,
+	{ project, from, to }: { project: string; from: string; to: string },
+) {
+	const paths = [
+		getListAllNetworksQueryKey()[0],
+		getListNetworksQueryKey(project)[0],
+	];
+	const write = () => {
+		for (const path of paths)
+			updateListItems<NetworkSummary>(queryClient, path, (item) =>
+				item.project === project && item.name === from
+					? { ...item, name: to }
+					: item,
+			);
+	};
+	// Write first: a cancel answers a read in flight with the state it finds, so a read
+	// cancelled after the write answers the new name instead of the old one.
+	write();
+	await Promise.all(
+		paths.map((path) => queryClient.cancelQueries({ queryKey: [path] })),
+	);
+	// Write again: a read the cancel is too late for holds the old name, and writes it
+	// after the first write.
+	write();
+}
+
 export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
 	queryClient.setQueryData(
 		getGetNetworkQueryKey(network.project, network.name),

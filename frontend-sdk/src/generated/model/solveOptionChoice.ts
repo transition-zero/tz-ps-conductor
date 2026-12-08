@@ -54,14 +54,14 @@
  */
 
 /**
- * What wrote the line. `conductor` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped.
+ * One value an option may take.
  */
-export type RunLogLineSource = typeof RunLogLineSource[keyof typeof RunLogLineSource];
-
-
-export const RunLogLineSource = {
-  solver: 'solver',
-  pypsa: 'pypsa',
-  linopy: 'linopy',
-  conductor: 'conductor',
-} as const;
+export interface SolveOptionChoice {
+  /** What a run's `solve_params` holds to choose it. */
+  value: string;
+  /**
+     * What a client shows for the value. Null when nothing names it, and the client shows `value`. A deployment that installs TransitionZero's HiGHS build labels the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must not assume a fixed name for a value.
+     * @nullable
+     */
+  label?: string | null;
+}

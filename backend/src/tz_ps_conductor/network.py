@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import tempfile
 import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -19,7 +20,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
+from tz_ps_datawarehouse import (
+    DuckdbLimits,
+    ReadCells,
+    RunRequest,
+    StorageConfig,
+    build_held_aggregate_reader,
+)
 from tz_ps_datawarehouse.solved_network import (
     HandoverRunValues,
     find_handover_run_values,
@@ -30,10 +37,11 @@ from tz_ps_datawarehouse.solved_network import (
 from tz_ps_expressions import (
     Expression,
     ValueSource,
-    calculate_derived_value,
+    VersionValues,
     parse_derived_value,
 )
 from tz_ps_models import (
+    HAS_RESULTS,
     OBJECTIVE,
     AttributeFailure,
     ComponentKey,
@@ -101,7 +109,10 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
 )
-from tz_ps_conductor.derived_value_results import build_network_values
+from tz_ps_conductor.derived_value_results import (
+    build_network_values,
+    read_derived_value_cells,
+)
 from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -128,6 +139,7 @@ from tz_ps_conductor.network_file_formats import (
     validate_framework_has_a_reader,
 )
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
@@ -386,8 +398,7 @@ class Network:
         each series holds one value per timestep and each constant one, that each
         value's kind matches what the framework declares, and that each curve can be
         solved. For a loaded network whose framework is not registered, it checks only
-        the counts and the one curve rule that needs no framework: that a curve does not
-        start above 0.
+        the counts.
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
@@ -562,7 +573,18 @@ class Network:
         # Before the result check, so that a misspelt attribute is refused as a name.
         validate_expression_names(parsed, self._model)
         self._validate_results_are_held(parsed, values, expression)
-        return calculate_derived_value(parsed, values, self._model.framework)
+        return read_derived_value_cells(
+            parsed, values, self._build_held_reader(values), self._read_limits
+        )
+
+    @property
+    def _read_limits(self) -> ReadLimits:
+        return ReadLimits() if self._projects is None else self._projects.read_limits
+
+    def _build_held_reader(self, values: VersionValues) -> ReadCells:
+        if self._projects is None:
+            return build_held_aggregate_reader(values, _UNHELD_NETWORK_LIMITS)
+        return self._projects.build_held_aggregate_reader(values)
 
     def _validate_results_are_held(
         self, parsed: Expression, values: ValueSource, expression: str
@@ -1411,7 +1433,7 @@ class Network:
         against that method's options, raising InvalidSolveParamsError, and checks that
         the version it solves meets the method's preconditions, raising
         MethodNotApplicableError. No ``method`` is the framework's default method. For a
-        method with an objective, an objective weighting of 0 at any snapshot raises
+        method with an objective, a weighting ``validate_money_weighting`` refuses raises
         InvalidSnapshotWeightingsError."""
         resolved_method = self._validate_solve(method, params, runner)
         if self.has_unsaved_changes:
@@ -1504,7 +1526,7 @@ class Network:
         resolved = framework.default_method if method is None else method
         found = framework.get_method(resolved)
         if found.has_objective:
-            self._model.validate_objective_weighting()
+            self._model.validate_money_weighting()
         if params:
             options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
             options.validate_params(params)
@@ -1527,7 +1549,7 @@ class Network:
         return MethodAvailability(method=method.name)
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
-        if precondition is MethodPrecondition.HAS_RESULTS:
+        if precondition.name == HAS_RESULTS.name:
             return not self.has_unsaved_changes and self.has_results()
         return framework.is_precondition_met(precondition, self._model)
 
@@ -1559,6 +1581,10 @@ class Network:
 
 def _build_shared_handover(keys: HandoverKeys) -> NetworkHandover:
     return NetworkHandover.build_from_record(keys, get_object_store())
+
+
+_UNHELD_NETWORK_LIMITS = DuckdbLimits.build_default(Path(tempfile.gettempdir()))
+"""What a formula over a network no project holds runs within, so that it reads no config."""
 
 
 def _read_duckdb_limits() -> DuckdbLimits:

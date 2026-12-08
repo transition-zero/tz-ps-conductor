@@ -29,7 +29,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
+import {
+	cellControl,
+	isOpeningClick,
+	OWN_CLICK,
+} from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -323,6 +327,15 @@ function applyFilters<TRow>(
 	api.setFilterModel(filters);
 }
 
+// How long a tap's click may follow its release.
+const TAP_CLICK_MS = 500;
+
+function rowOf(target: EventTarget | null) {
+	return target instanceof Element
+		? (target.closest(".ag-row[row-id]")?.getAttribute("row-id") ?? null)
+		: null;
+}
+
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -377,9 +390,9 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const scope = useId();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
-	const openerOf = (colId: string) =>
-		leafColumns(identified).find((column) => columnId(column) === colId)
-			?.onOpen;
+	const leafOf = (colId: string) =>
+		leafColumns(identified).find((column) => columnId(column) === colId);
+	const openerOf = (colId: string) => leafOf(colId)?.onOpen;
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -623,6 +636,27 @@ export function DataGrid<TRow>({
 	}, [rowFilter]);
 
 	const root = useRef<HTMLDivElement | null>(null);
+	// A press on a cell's own control whose release lands elsewhere, such as when a
+	// refetch re-renders the cell mid-click, is clicked on the cell, not the control. The
+	// press waits for its click, which lands in the same row, until `end`.
+	const press = useRef<{ row: string | null; end: () => void } | null>(null);
+	useEffect(() => () => press.current?.end(), []);
+	// Marked as they arrive, as AG Grid can hand a click on after the press has ended.
+	const [fromOwnControl] = useState(() => new WeakSet<Event>());
+	// A click with no press, such as a screen reader's, has no `detail` and is never marked.
+	const markIfPressed = (event: {
+		nativeEvent: MouseEvent;
+		target: EventTarget;
+	}) => {
+		if (
+			press.current !== null &&
+			event.nativeEvent.detail > 0 &&
+			rowOf(event.target) === press.current.row
+		)
+			fromOwnControl.add(event.nativeEvent);
+	};
+	const isFromOwnControl = (event: Event | null | undefined) =>
+		event != null && fromOwnControl.has(event);
 	const attach = range.attach;
 	const attachRoot = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -815,9 +849,44 @@ export function DataGrid<TRow>({
 			data-grid=""
 			data-grid-scope={scope}
 			ref={attachRoot}
-			onPointerDownCapture={() =>
-				root.current?.removeAttribute("data-revealed")
-			}
+			onPointerDownCapture={(event) => {
+				root.current?.removeAttribute("data-revealed");
+				press.current?.end();
+				if (
+					event.button !== 0 ||
+					!(event.target instanceof Element) ||
+					event.target.closest(OWN_CLICK) === null
+				)
+					return;
+				const owner = event.currentTarget.ownerDocument;
+				const { pointerId, pointerType } = event;
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const pressed = {
+					row: rowOf(event.target),
+					end: () => {
+						owner.removeEventListener("pointerup", release, true);
+						owner.removeEventListener("pointercancel", release, true);
+						clearTimeout(timer);
+						if (press.current === pressed) press.current = null;
+					},
+				};
+				// Only this pointer's release ends the press, after its click: a mouse's click
+				// runs in the release's own task, a tap's comes later. A click with no press
+				// after that, such as a screen reader's, is not marked.
+				const release = (up: PointerEvent) => {
+					if (up.pointerId !== pointerId) return;
+					if (up.type === "pointercancel") return pressed.end();
+					timer = setTimeout(
+						pressed.end,
+						pointerType === "mouse" ? 0 : TAP_CLICK_MS,
+					);
+				};
+				press.current = pressed;
+				owner.addEventListener("pointerup", release, true);
+				owner.addEventListener("pointercancel", release, true);
+			}}
+			onClickCapture={markIfPressed}
+			onDoubleClickCapture={markIfPressed}
 			onBlurCapture={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
 					event.currentTarget.removeAttribute("data-revealed");
@@ -1023,6 +1092,7 @@ export function DataGrid<TRow>({
 								: undefined;
 						if (
 							data !== undefined &&
+							!isFromOwnControl(event) &&
 							!(target instanceof Element && target.closest(OWN_CLICK)) &&
 							(colId == null || openerOf(colId) === undefined)
 						) {
@@ -1030,9 +1100,24 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onCellClicked={({ column, data, event }) => {
+					const leaf = leafOf(column.getColId());
+					const click = event as MouseEvent | null | undefined;
+					if (
+						!leaf?.openOnClick ||
+						data == null ||
+						click == null ||
+						isFromOwnControl(click) ||
+						!isOpeningClick(click)
+					)
+						return;
+					leaf.onOpen?.(data);
+				}}
 				onCellDoubleClicked={({ column, data, event }) => {
 					const target = event?.target;
 					if (
+						leafOf(column.getColId())?.openOnClick ||
+						isFromOwnControl(event) ||
 						data === undefined ||
 						data === null ||
 						(target instanceof Element && target.closest(OWN_CLICK))

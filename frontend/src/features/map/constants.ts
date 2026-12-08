@@ -91,6 +91,10 @@ export const BASEMAP_FALLBACK = {
 };
 
 export const FIT_MAX_ZOOM = 8;
+// MapLibre draws one world 512 pixels wide at zoom 0, whatever size the tiles are.
+export const WORLD_PX = 512;
+// setMinZoom throws below this.
+export const MAPLIBRE_MIN_ZOOM = -2;
 export const FLY_DURATION_MS = 450;
 export const MAX_ZOOM = 14;
 

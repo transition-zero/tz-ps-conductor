@@ -17,13 +17,12 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict
 from functools import partial
 from operator import attrgetter
-from threading import Lock
 from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
+import anyio
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -63,12 +62,10 @@ from tz_ps_models import (
     ConstraintCheck,
     ConstraintsNotSupportedError,
     CopiedFrom,
-    CurveSupport,
     CustomConstraint,
     DerivedValue,
     Dimension,
     FailureReason,
-    FieldReference,
     Figure,
     FilterCondition,
     FilterOperator,
@@ -94,19 +91,16 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    ParameterType,
     PartYearInvestment,
     PreviewTable,
     ProjectRecord,
     ReferenceStrength,
     Run,
     RunInput,
-    RunMethod,
     SavedStepOutput,
     SeriesAggregate,
     SeriesIdentity,
     SeriesIndex,
-    SolveOption,
     StepPreview,
     StepRecord,
     StorableText,
@@ -125,7 +119,6 @@ from tz_ps_models import (
     WorkflowRecord,
     WorkflowRunRecord,
     build_run_facts,
-    list_incoming_references,
     query_body,
     validate_storable_text,
 )
@@ -148,7 +141,7 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
-    build_run_handle,
+    WorkflowRunHandles,
     list_saved_versions_in,
 )
 from tz_ps_workflow.graph import (
@@ -196,10 +189,14 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
     get_object_store,
+    get_parsed_networks,
+    get_planned_reads,
+    get_read_budget,
+    get_read_limits,
     get_workflow_run_store,
+    read_takeover_seconds,
 )
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
@@ -209,11 +206,15 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.value_queries import PlannedRead, PlannedValues
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -240,6 +241,7 @@ from tz_ps_http.derived_value_results import (
     build_derived_value_results,
     build_expression_preview,
 )
+from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST, run_until_disconnected
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -251,6 +253,15 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.framework_bodies import (
+    build_component_type_description,
+    build_component_type_summary_page,
+    build_constraint_vocabulary,
+    build_run_method_page,
+    build_solve_option,
+    build_standard_type_page,
+)
+from tz_ps_http.grouped_values_json import serialize_grouped_values
 from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
@@ -352,17 +363,35 @@ SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging
 def build_projects_dependency(
     warehouse: WarehouseDep,
     staging_space: SeriesStagingSpaceDep,
-    evaluation_lock: Annotated[Lock, Depends(get_evaluation_lock)],
+    parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
+    planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
+    read_limits: Annotated[ReadLimits, Depends(get_read_limits)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space, evaluation_lock)
+    return Project.build_factory(
+        warehouse, staging_space, parsed_networks, planned_reads, read_limits
+    )
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
+ReadBudgetDep = Annotated[ReadBudget, Depends(get_read_budget)]
 ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
 WorkflowRunStoreDep = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
 ObjectStoreDep = Annotated[ObjectStore, Depends(get_object_store_dependency)]
+
+
+def build_workflow_run_handles_dependency(
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    projects: ProjectsDep,
+) -> WorkflowRunHandles:
+    return WorkflowRunHandles(store, object_store, projects, read_takeover_seconds())
+
+
+WorkflowRunHandlesDep = Annotated[
+    WorkflowRunHandles, Depends(build_workflow_run_handles_dependency)
+]
 
 
 def build_network_imports_dependency(
@@ -1014,7 +1043,7 @@ def _build_checked_constraint(
     description=(
         "Check a list of derived values against the network's current version, as a save "
         "would, and write nothing. Each derived value answers its errors and warnings with "
-        "their positions."
+        "their positions, and the unit a values query of it would answer."
     ),
 )
 def check_network_derived_values(
@@ -1024,7 +1053,7 @@ def check_network_derived_values(
     projects: ProjectsDep,
 ) -> schemas.DerivedValueCheck:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    problems = projects.get(project).list_derived_value_problems(name, sent)
+    checked = projects.get(project).list_checked_derived_values(name, sent)
     return schemas.DerivedValueCheck(
         derived_values=[
             schemas.CheckedDerivedValue(
@@ -1037,10 +1066,10 @@ def check_network_derived_values(
                         end=problem.end,
                     )
                     for problem in problems
-                    if problem.index == index
                 ],
+                unit=unit,
             )
-            for index, held in enumerate(sent)
+            for held, (problems, unit) in zip(sent, checked, strict=True)
         ]
     )
 
@@ -1049,7 +1078,7 @@ def check_network_derived_values(
     "/projects/{project}/networks/{name}/expressions:preview",
     operation_id="preview_network_expression",
     response_model=schemas.ExpressionPreview,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["networks"],
     description=(
         "What the first reference in `reference` reads on the network, as an editor shows "
@@ -1099,7 +1128,7 @@ def _build_draft_network(
     "/projects/{project}/networks/{name}/values:query",
     operation_id="query_network_values",
     response_model=schemas.GroupedValues,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["networks"],
     description=(
         "Works `expression` out on the version, combines the components of each group inside "
@@ -1110,16 +1139,43 @@ def _build_draft_network(
         "nothing."
     ),
 )
-def query_network_values(
+async def query_network_values(
     project: ProjectSegment,
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
-    response: Response,
+    read_budget: ReadBudgetDep,
+    request: Request,
     version: VersionQuery = None,
-) -> schemas.GroupedValues:
+) -> Response:
+    query = _build_value_query(body)
+
+    def read_plan() -> tuple[Project, PlannedValues]:
+        owner = projects.get(project)
+        return owner, owner.read_value_plan(name, query, version_id=version)
+
+    owner, planned = await anyio.to_thread.run_sync(read_plan)
+
+    def read_and_write() -> tuple[bytes, str]:
+        # Under the read's bytes, because the JSON holds every number again.
+        grouped = owner.read_planned_values(planned)
+        return serialize_grouped_values(grouped), grouped.version_id
+
+    # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
+    answered = await run_until_disconnected(
+        request, lambda: read_budget.run_read(planned.reservation_bytes, read_and_write)
+    )
+    if answered is None:
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
+    written_body, version_id = answered
+    written = Response(written_body, media_type="application/json")
+    _set_etag(written, version_id)
+    return written
+
+
+def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
     window = body.time or schemas.TimeWindow()
-    query = ValueQuery(
+    return ValueQuery(
         expression=body.expression,
         group_by=tuple(body.group_by),
         aggregate=body.aggregate,
@@ -1141,9 +1197,6 @@ def query_network_values(
         page_conditions=_build_filter_conditions(body.page_conditions),
         expressions=tuple(body.expressions or ()),
     )
-    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
-    _set_etag(response, grouped.version_id)
-    return schemas.GroupedValues.model_validate(asdict(grouped))
 
 
 def _build_filter_conditions(
@@ -3239,10 +3292,10 @@ def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
         "column holding one entry per component, in the order of that type's `name`. One "
         "read answers every type a caller draws, so the stored document is parsed once "
         "for all of them, and `aggregate` reads the version once more. "
-        "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
-        "do, and the type must be one `type` names. A `port_family` must be one the type "
-        "declares, and adds each member a component of the page holds as a column of its "
-        "own, named as the member is.\n\n"
+        "`attribute` and `port_family` each name their type, as `{type}.{attribute}` and "
+        "`{type}.{family}`, and the type must be one `type` names. A `port_family` must "
+        "be one the type declares, and adds each member a component of the page holds as a "
+        "column of its own, named as the member is.\n\n"
         "Each entry is the component's own value, read as the attribute's own value type. "
         "A component holding a shape a column cannot carry answers a sentinel instead: "
         "`Series` where it holds the attribute as a series, `Curve` where it holds a "
@@ -3347,7 +3400,7 @@ def _parse_qualified_name(value: str, declared: Mapping[str, ComponentType]) -> 
     token, _, field = value.partition(".")
     if not field or token not in declared:
         raise UnknownComponentTypeError(
-            f"{value!r} must name a type this read answers and a field of it, as 'buses.x' does"
+            f"{value!r} must name a type this read answers and a field of it, as 'type.field'"
         )
     return token, field
 
@@ -3786,7 +3839,7 @@ def get_network_output_series_item(
     "/projects/{project}/networks/{name}/results/derived-values",
     operation_id="get_network_derived_value_results",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["networks"],
     description=(
         "The version's own derived values, worked out from the results of the solve "
@@ -4007,13 +4060,7 @@ def list_framework_component_types(
     descriptions: DescriptionsQuery = False,
 ) -> schemas.ComponentTypeSummaryPage | Response:
     found = _get_installed_framework(framework)
-    declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
-    body = schemas.ComponentTypeSummaryPage(
-        items=[
-            _build_component_type_summary(component_type, descriptions)
-            for component_type in declared
-        ]
-    )
+    body = build_component_type_summary_page(found, descriptions)
     etag = _build_described_etag(found.revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -4038,7 +4085,7 @@ def get_framework_component_type(
 ) -> schemas.ComponentTypeDescription | Response:
     found = _get_installed_framework(framework)
     declared = _get_declared_component_type(found, component_type)
-    body = _build_component_type_description(declared, found.component_types, descriptions)
+    body = build_component_type_description(declared, found.component_types, descriptions)
     etag = _build_described_etag(found.revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -4062,12 +4109,7 @@ def list_framework_standard_types(
 ) -> schemas.StandardTypePage | Response:
     found = _get_installed_framework(framework)
     declared = _get_declared_component_type(found, component_type)
-    body = schemas.StandardTypePage(
-        items=[
-            schemas.StandardType(name=standard_type.name, values=standard_type.values)
-            for standard_type in found.list_standard_types(declared.name)
-        ]
-    )
+    body = build_standard_type_page(found, declared)
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
@@ -4098,9 +4140,9 @@ def list_framework_view_presets(
     tags=["registry"],
     description=(
         "The options a run of a network on this framework may choose in `solve_params`, "
-        "in the order the framework declares them. A choice that depends on the machine, "
-        "such as the solver or the HiGHS algorithm, offers only what this deployment can "
-        "solve with. Each option's description is left out unless `descriptions=true`."
+        "in the order the framework declares them. Some frameworks narrow a choice that "
+        "depends on the machine, such as the solver, to what this deployment can solve "
+        "with. Each option's description is left out unless `descriptions=true`."
     ),
 )
 def list_framework_solve_options(
@@ -4113,7 +4155,7 @@ def list_framework_solve_options(
     found = _get_installed_framework(framework)
     options = runner.build_solve_options(found.name)
     body = schemas.SolveOptionPage(
-        items=[_build_solve_option(option, descriptions) for option in options.options]
+        items=[build_solve_option(option, descriptions) for option in options.options]
     )
     revision = _hash_revisions([found.revision, options.revision])
     etag = _build_described_etag(revision, descriptions)
@@ -4143,31 +4185,10 @@ def list_framework_methods(
 ) -> schemas.RunMethodPage | Response:
     found = _get_installed_framework(framework)
     methods = runner.list_methods(found.name)
-    body = schemas.RunMethodPage(
-        items=[_build_run_method(method, descriptions) for method in methods]
-    )
+    body = build_run_method_page(methods, descriptions)
     revision = _hash_revisions([found.revision, *(method.options.revision for method in methods)])
     etag = _build_described_etag(revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
-
-
-def _build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMethod:
-    return schemas.RunMethod(
-        name=method.name,
-        label=method.label,
-        description=method.description if descriptions else None,
-        preconditions=list(method.preconditions),
-        writes=method.writes,
-        has_objective=method.has_objective,
-        options=[_build_solve_option(option, descriptions) for option in method.options.options],
-    )
-
-
-def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.SolveOption:
-    held = option.model_dump()
-    return schemas.SolveOption.model_validate(
-        {**held, "description": held["description"] if descriptions else None}
-    )
 
 
 @router.get(
@@ -4186,12 +4207,7 @@ def get_framework_constraint_vocabulary(
     framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.ConstraintVocabulary | Response:
     found = _get_installed_framework(framework)
-    body = schemas.ConstraintVocabulary.model_validate(
-        {
-            **found.constraint_vocabulary.model_dump(mode="json"),
-            "measure_keys": [*found.measure_keys],
-        }
-    )
+    body = build_constraint_vocabulary(found)
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
@@ -4283,110 +4299,6 @@ def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
             None if measure.component_types is None else sorted(measure.component_types)
         ),
     )
-
-
-def _build_component_type_summary(
-    component_type: ComponentType, descriptions: bool
-) -> schemas.ComponentTypeSummary:
-    return schemas.ComponentTypeSummary(
-        component_type=component_type.name,
-        url_token=component_type.url_token,
-        description=component_type.description if descriptions else None,
-        field_count=len(component_type.parameter_types),
-        display=_build_component_type_display(component_type),
-    )
-
-
-def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
-    display = component_type.display
-    return schemas.ComponentTypeDisplay(
-        glyph=display.glyph,
-        rank=display.rank,
-        visibility=display.visibility,
-        section=schemas.ComponentTypeSection(slug=display.section.slug, rank=display.section.rank),
-        parent=display.parent,
-    )
-
-
-def _build_component_type_description(
-    component_type: ComponentType, declared: tuple[ComponentType, ...], descriptions: bool
-) -> schemas.ComponentTypeDescription:
-    return schemas.ComponentTypeDescription(
-        component_type=component_type.name,
-        url_token=component_type.url_token,
-        description=component_type.description if descriptions else None,
-        display=_build_component_type_display(component_type),
-        fields=[
-            _build_field_description(field, descriptions)
-            for field in component_type.parameter_types
-        ],
-        port_families=[
-            schemas.PortFamily(
-                name=family.name,
-                base=family.base,
-                input=family.input,
-                pattern=family.pattern,
-                members=family.members,
-                references=_build_field_reference(family.references),
-            )
-            for family in component_type.port_families
-        ],
-        referenced_by=_list_incoming_references(component_type, declared),
-    )
-
-
-def _list_incoming_references(
-    target: ComponentType, declared: tuple[ComponentType, ...]
-) -> list[schemas.IncomingReference]:
-    return [
-        schemas.IncomingReference(
-            component_type=incoming.component_type,
-            field=incoming.field,
-            pattern=incoming.pattern,
-        )
-        for incoming in list_incoming_references(target, declared)
-    ]
-
-
-def _build_field_description(
-    parameter_type: ParameterType, descriptions: bool
-) -> schemas.FieldDescription:
-    return schemas.FieldDescription(
-        name=parameter_type.name,
-        display_name=parameter_type.display_name,
-        description=parameter_type.description if descriptions else None,
-        value_type=parameter_type.value_type,
-        unit=parameter_type.unit,
-        default=parameter_type.default,
-        required=parameter_type.required,
-        series_support=parameter_type.series_support,
-        is_output=parameter_type.is_output_field,
-        kind=parameter_type.kind,
-        curve=_build_curve_support(parameter_type.curve),
-        references=_build_field_reference(parameter_type.references),
-        default_rank=parameter_type.default_rank,
-        group=parameter_type.group,
-        paired_input=parameter_type.paired_input,
-    )
-
-
-def _build_field_reference(reference: FieldReference | None) -> schemas.FieldReference | None:
-    if reference is None:
-        return None
-    return schemas.FieldReference(
-        kind=reference.kind,
-        component_types=list(reference.component_types),
-        type_from_field=reference.type_from_field,
-        component_type=reference.component_type,
-        strength=reference.strength,
-        also_catalogue=reference.also_catalogue,
-    )
-
-
-def _build_curve_support(curve: CurveSupport | None) -> schemas.CurveSupport | None:
-    if curve is None:
-        return None
-    return schemas.CurveSupport(x=curve.x, scaled_by=curve.scaled_by, one_sign=curve.one_sign)
 
 
 def _validate_component_type_matches(declared: ComponentType, discriminator: str | None) -> None:
@@ -4795,7 +4707,7 @@ def list_network_methods(
             schemas.NetworkMethod(
                 name=availability.method,
                 is_available=availability.is_available,
-                reason=availability.reason,
+                reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
             )
             for availability in network.list_method_availability()
@@ -5041,7 +4953,7 @@ def _read_run_measures(
     "/runs/{id}/derived-values",
     operation_id="get_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["runs"],
     description=(
         "The network's current derived values, worked out from the results of the run, "
@@ -5062,7 +4974,7 @@ def get_run_derived_values(
     "/runs/{id}/derived-values:calculate",
     operation_id="calculate_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["runs"],
     description=(
         "The derived values sent, worked out from the results of the run as "
@@ -5114,7 +5026,7 @@ def _calculate_run_derived_values(
     "/runs:compare",
     operation_id="compare_runs",
     response_model=schemas.RunComparison,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["runs"],
     description=(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
@@ -5272,6 +5184,35 @@ def get_workflow_run(
     return build_workflow_run_resource(store.get(run_id))
 
 
+@router.post(
+    "/workflow-runs/{id}/cancel",
+    operation_id="cancel_workflow_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.WorkflowRun,
+    responses=schemas.build_problem_responses(404),
+    tags=["workflow-runs"],
+    description=(
+        "Cancels a queued or running workflow run. The run stops before its next step, and "
+        "a solve it runs now is asked to stop: the step reads the mark about once a second, "
+        "and the solver stops when it next reads the request. A step that is not a solve "
+        "runs to its end and keeps its output. A solve that began to write its results runs "
+        "to its end and keeps its result. The run waits for that solve, and then stops "
+        "before its next step. A run that no live process holds reads `cancelled` at once, "
+        "so a run waiting for a process with its step package does not hold its workflow "
+        "for good. No process is then left to ask its solve to stop, so a solve that "
+        "another process still runs ends on its own. Cancelling a run that has ended "
+        "changes nothing, and answers the run as it ended."
+    ),
+)
+def cancel_workflow_run(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    handles: WorkflowRunHandlesDep,
+) -> schemas.WorkflowRun:
+    handles.get(run_id).cancel()
+    return build_workflow_run_resource(store.get(run_id))
+
+
 @router.get(
     "/workflow-runs/{id}/steps",
     operation_id="list_workflow_run_steps",
@@ -5373,12 +5314,10 @@ def list_workflow_run_nodes(
 )
 def get_workflow_run_step_preview(
     run_id: WorkflowRunIdSegment,
-    store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
+    handles: WorkflowRunHandlesDep,
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
-    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    run = handles.get(run_id)
     with _validate_readable_run():
         return _build_step_preview(run.get_step_preview(step))
 
@@ -5404,13 +5343,11 @@ def get_workflow_run_step_preview(
 )
 def save_workflow_run_step_output(
     run_id: WorkflowRunIdSegment,
-    store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
+    handles: WorkflowRunHandlesDep,
     response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
-    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    run = handles.get(run_id)
     with _validate_readable_run():
         saved = run.save_step_output(
             body.step_key,

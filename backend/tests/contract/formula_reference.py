@@ -1,16 +1,15 @@
 """Every catalogue case answered through ``values:query`` and compared with a reference
 calculated by hand (#3135).
 
-The two production paths, the compiled aggregate and the Python engine, are compared with
-each other elsewhere. Agreement between them says nothing about a fault they share, such
-as a mean that divides by the snapshot count or a component that stores no series being
-left out. The expected answers here come from ``tz_ps_testing.expression_reference``,
-which reads the fixture's declared numbers and imports neither path.
+Storage answers every value query, either as one number the compiled aggregate works out
+or as one figure for each group. Both read the same stored numbers through the same SQL,
+so agreement between them says nothing about a fault they share, such as a mean that
+divides by the snapshot count or a component that stores no series being left out. The
+expected answers here come from ``tz_ps_testing.expression_reference``, which reads the
+fixture's declared numbers and imports neither plan.
 
-Each case runs twice: once as the route decides the path, and once with every compiled plan
-refused, so the engine answers it. A third test sends the cases the route answers in storage
-and asserts that the compiled aggregate ran, because the suite would otherwise pass with
-every case on the engine.
+A second test sends the cases the compiled aggregate answers as one number and asserts
+that it ran, because the suite would otherwise pass with every case on the grouped plan.
 """
 
 from __future__ import annotations
@@ -71,10 +70,7 @@ from tests.steps.api_client import (
     network_url,
     patch,
 )
-from tests.support.value_queries import (
-    refuse_every_aggregate_plan,
-    write_snapshot_weightings,
-)
+from tests.support.value_queries import write_snapshot_weightings
 from tz_ps_conductor import grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_warehouse
 
@@ -86,13 +82,13 @@ _OBJECTIVE_KEY = "objective"
 
 _CARRIER = "carrier"
 
-_GRID_CASE = "availability-by-carrier"
-"""A read the compiled aggregate refuses and no plain measure answers, so the engine builds
-its grid and the cell limit guards it."""
+_GROUPED_CASE = "availability-by-carrier"
+"""A read the compiled aggregate cannot answer as one number, so the grouped plan answers
+a figure for each carrier and the answer limit guards it."""
 
 _TOO_LARGE = "query-too-large"
 
-_COMPILED_COUNT = 35
+_COMPILED_COUNT = 36
 """How many catalogue cases the compiled aggregate answers. It is the count and not a
 floor, so a change that moves any case onto the engine fails here and is read rather than
 absorbed."""
@@ -234,7 +230,7 @@ def _query(client: TestClient, body: Mapping[str, Any]) -> Any:
 
 def _is_formula_answerable_in_storage(case: ExpressionCase) -> bool:
     """Whether the compiled aggregate can answer the case's formula. The request's shape is
-    the other half, which ``is_shape_answerable_in_storage`` answers."""
+    the other half, which ``is_shape_answerable_as_one_number`` answers."""
     return find_unsupported_part(parse_derived_value(case.expression), _FRAMEWORK) is None
 
 
@@ -385,28 +381,15 @@ def test_a_catalogue_case_answers_the_reference(
     _expect_the_reference(client, case)
 
 
-@pytest.mark.parametrize("case", _CASES, ids=[case.case_id for case in _CASES])
-def test_a_catalogue_case_answers_the_reference_with_every_plan_refused(
-    request: pytest.FixtureRequest, case: ExpressionCase, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The engine answers each case, including the scalar formulas storage would compile."""
-    # Arrange
-    client = request.getfixturevalue(case.fixture.value)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_aggregate_plan)
-
-    # Act and assert
-    _expect_the_reference(client, case)
-
-
-def _is_answered_in_storage(case: ExpressionCase) -> bool:
+def _is_answered_as_one_number(case: ExpressionCase) -> bool:
     """The route's own two conditions, called rather than copied: a second copy of them
     would drift, and the list it builds would then name the wrong cases."""
-    return _is_formula_answerable_in_storage(case) and value_queries.is_shape_answerable_in_storage(
-        case.request.build_query(case.expression)
-    )
+    return _is_formula_answerable_in_storage(
+        case
+    ) and value_queries.is_shape_answerable_as_one_number(case.request.build_query(case.expression))
 
 
-_COMPILED_CASES = [case for case in _CASES if _is_answered_in_storage(case)]
+_COMPILED_CASES = [case for case in _CASES if _is_answered_as_one_number(case)]
 
 
 def test_the_catalogue_holds_the_cases_the_compiled_aggregate_answers() -> None:
@@ -434,15 +417,15 @@ def test_a_scalar_case_is_answered_by_the_compiled_aggregate(
     assert count_reads() == 1, f"{case.case_id} was answered by the engine"
 
 
-def test_a_grid_case_is_refused_rather_than_read_past_the_cell_limit(
+def test_a_grouped_case_is_refused_rather_than_answered_past_the_number_limit(
     small_inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A case the compiled aggregate cannot answer reads a component by timestep grid, and
-    the cell limit is what stops that grid growing without bound. One case proves the
-    guard: a measure read and a run-level read never reach the check."""
+    """A case the compiled aggregate cannot answer as one number answers a figure for each
+    group, and the answer limit is what stops that answer growing without bound. One case
+    proves the guard."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
-    case = _get_case(_GRID_CASE)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 0)
+    case = _get_case(_GROUPED_CASE)
 
     # Act
     response = _query(small_inputs, case.request.build_body(case.expression))

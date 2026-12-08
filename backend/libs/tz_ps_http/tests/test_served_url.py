@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 
 import pytest
@@ -61,7 +60,6 @@ def test_a_record_that_cannot_be_removed_is_logged_not_raised(
     assert "was not removed" in caplog.text
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows trusts every record's pid")
 def test_a_record_whose_pid_is_too_large_for_a_process_is_not_found(tmp_path: Path) -> None:
     # Arrange
     state = tmp_path / "state"

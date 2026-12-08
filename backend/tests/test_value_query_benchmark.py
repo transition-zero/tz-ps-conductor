@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse import ANSWER_SQL_SPAN, GIT_EXTRACTION_SPAN, SERIES_VALIDATION_SPAN
+from tz_ps_datawarehouse import ANSWER_SQL_SPAN, SERIES_VALIDATION_SPAN
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS
@@ -33,10 +33,11 @@ _SHAPE = ("--buses", "4", "--generators", "11", "--loads", "2", "--snapshots", "
 shorter axis refuses it."""
 
 _COMPILED_CASE = "scalar-mean-availability"
-"""A scalar whose formula states its own reduction, so the compiled aggregate answers it
-and the three phase spans are opened. An engine case opens none."""
+"""A scalar whose formula states its own reduction, so the compiled aggregate answers it as
+one number."""
 
-_ENGINE_CASE = "chart-hourly-day"
+_GROUPED_CASE = "chart-hourly-day"
+"""A read that answers one figure for each timestep, which the grouped plan answers."""
 
 _TAG = "v9.9.9"
 
@@ -57,7 +58,7 @@ def measured(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             "1",
             "--only",
             _COMPILED_CASE,
-            _ENGINE_CASE,
+            _GROUPED_CASE,
         ],
     )
     held: dict[str, Any] = json.loads(timings.read_text())
@@ -124,17 +125,19 @@ def _build_history_from(measured: dict[str, Any], tmp_path: Path) -> Path:
 def test_the_benchmark_answers_every_case_it_was_given(measured: dict[str, Any]) -> None:
     # Arrange / Act in the fixture
     # Assert
-    for case_id in (_COMPILED_CASE, _ENGINE_CASE):
+    for case_id in (_COMPILED_CASE, _GROUPED_CASE):
         case = _get_case(measured, case_id)
         assert case["first"]["outcome"] == "answered"
         assert case["first"]["seconds"] > 0.0
 
 
-def test_the_benchmark_reads_the_three_phase_spans(measured: dict[str, Any]) -> None:
+def test_the_benchmark_reads_the_phase_spans_the_read_opened(measured: dict[str, Any]) -> None:
+    """A read the JSON mirror serves copies no blob out of the commit, so it opens two of
+    the three spans. The third stands for a read of a version the mirror does not hold."""
     # Arrange / Act in the fixture
     # Assert
     spans = {phase["span"] for phase in _get_case(measured, _COMPILED_CASE)["first"]["phases"]}
-    assert spans == {GIT_EXTRACTION_SPAN, SERIES_VALIDATION_SPAN, ANSWER_SQL_SPAN}
+    assert spans == {SERIES_VALIDATION_SPAN, ANSWER_SQL_SPAN}
 
 
 def test_the_run_records_the_machine_and_the_settings(measured: dict[str, Any]) -> None:
@@ -319,7 +322,7 @@ def test_a_reading_the_reference_refused_and_this_run_answered_is_reported_as_ne
     nothing. It must still be told apart from a reading no reference ever timed."""
     # Arrange
     refused = deepcopy(measured)
-    case = _get_case(refused, _ENGINE_CASE)
+    case = _get_case(refused, _GROUPED_CASE)
     case["first"]["outcome"] = "QueryTooLargeError"
     for reading in case["repeats"]:
         reading["outcome"] = "QueryTooLargeError"
@@ -354,7 +357,7 @@ def test_a_release_refusal_from_another_network_says_nothing_about_this_run(
     read that became possible tonight."""
     # Arrange
     refused = deepcopy(measured)
-    case = _get_case(refused, _ENGINE_CASE)
+    case = _get_case(refused, _GROUPED_CASE)
     case["first"]["outcome"] = "QueryTooLargeError"
     for reading in case["repeats"]:
         reading["outcome"] = "QueryTooLargeError"

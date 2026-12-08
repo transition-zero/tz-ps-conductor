@@ -466,7 +466,7 @@ beforeEach(() => {
 			}),
 		),
 		getCheckNetworkDerivedValuesMockHandler({
-			derived_values: [{ name: "formula", problems: [] }],
+			derived_values: [{ name: "formula", problems: [], unit: null }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -713,7 +713,7 @@ test("Show all N changes the request and is saved with the card", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
 	await within(chart).findByText(
-		new RegExp(` · largest ${GROUPS_KEPT[6]} of 852$`),
+		new RegExp(` · largest ${GROUPS_KEPT[12]} of 852$`),
 	);
 
 	// Act
@@ -913,23 +913,26 @@ test("a change of options shows loading, not the last answer, until its own arri
 	await act(async () => release());
 });
 
-test("a pie offers and sends its X axis alone", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Capacity by bus, coloured by carrier");
+test.each(["Pie", "Treemap"])(
+	"a %s offers and sends its X axis alone",
+	async (type) => {
+		// Arrange
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Capacity by bus, coloured by carrier");
 
-	// Act
-	await choose(popover, "Chart type", "Pie");
+		// Act
+		await choose(popover, "Chart type", type);
 
-	// Assert
-	expect(within(popover).queryByLabelText("Colour by")).toBeNull();
-	expect(within(popover).queryByLabelText("Facet by")).toBeNull();
-	await waitFor(() =>
-		expect(sent("Generator.p_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["bus"] }),
-		),
-	);
-});
+		// Assert
+		expect(within(popover).queryByLabelText("Colour by")).toBeNull();
+		expect(within(popover).queryByLabelText("Facet by")).toBeNull();
+		await waitFor(() =>
+			expect(sent("Generator.p_nom")).toContainEqual(
+				expect.objectContaining({ group_by: ["bus"] }),
+			),
+		);
+	},
+);
 
 test("an X axis of None sends the colour alone, for one stacked column", async () => {
 	// Arrange
@@ -1007,6 +1010,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -1142,7 +1146,7 @@ test("a failed Show all keeps the way back to the largest groups", async () => {
 	// Act
 	await userEvent.click(
 		within(chart).getByRole("button", {
-			name: `Show the top ${GROUPS_KEPT[6]}`,
+			name: `Show the top ${GROUPS_KEPT[12]}`,
 		}),
 	);
 
@@ -1220,22 +1224,25 @@ test("a change of time resolution shows loading, not the answer at the old one",
 	await act(async () => release());
 });
 
-test("a pie over time moves to Each component and offers no Time", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Availability over time by carrier");
+test.each(["Pie", "Treemap"])(
+	"a %s over time moves to Each component and offers no Time",
+	async (type) => {
+		// Arrange
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Availability over time by carrier");
 
-	// Act
-	await choose(popover, "Chart type", "Pie");
+		// Act
+		await choose(popover, "Chart type", type);
 
-	// Assert
-	await waitFor(() =>
-		expect(sent("Generator.p_max_pu")).toContainEqual(
-			expect.objectContaining({ group_by: ["component"] }),
-		),
-	);
-	expect(await selectOptions(popover, "X axis")).not.toContain("Time");
-});
+		// Assert
+		await waitFor(() =>
+			expect(sent("Generator.p_max_pu")).toContainEqual(
+				expect.objectContaining({ group_by: ["component"] }),
+			),
+		);
+		expect(await selectOptions(popover, "X axis")).not.toContain("Time");
+	},
+);
 
 test("a statistic of measures alone groups by its type's groupings", async () => {
 	// Arrange
@@ -1318,38 +1325,41 @@ test("a reference with a selection is not taken for a plain one", async () => {
 	);
 });
 
-test("a value with no component axis turns a pie into the chart its shape takes, and offers no pie", async () => {
-	// Arrange
-	current = {
-		...current,
-		derived_values: [
-			{
-				name: "Total availability",
-				expression: "sum(Generator.p_max_pu, over=components)",
-			},
-		],
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Installed capacity by carrier");
-	await choose(popover, "Chart type", "Pie");
+test.each(["Pie", "Treemap"])(
+	"a value with no component axis turns a %s into the chart its shape takes, and offers none",
+	async (type) => {
+		// Arrange
+		current = {
+			...current,
+			derived_values: [
+				{
+					name: "Total availability",
+					expression: "sum(Generator.p_max_pu, over=components)",
+				},
+			],
+		};
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Installed capacity by carrier");
+		await choose(popover, "Chart type", type);
 
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Value"));
-	await pick(/Total availability/);
+		// Act
+		await userEvent.click(within(popover).getByLabelText("Value"));
+		await pick(/Total availability/);
 
-	// Assert
-	await waitFor(() =>
-		expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
-			expect.objectContaining({ group_by: ["time"] }),
-		),
-	);
-	await expectSaved({ id: "installed-capacity", type: "line" });
-	await userEvent.click(within(popover).getByLabelText("Chart type"));
-	expect(await screen.findByRole("option", { name: "Pie" })).toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
-});
+		// Assert
+		await waitFor(() =>
+			expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
+				expect.objectContaining({ group_by: ["time"] }),
+			),
+		);
+		await expectSaved({ id: "installed-capacity", type: "line" });
+		await userEvent.click(within(popover).getByLabelText("Chart type"));
+		expect(await screen.findByRole("option", { name: type })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
+	},
+);
 
 test("a statistic with a list value's formula is its own choice", async () => {
 	// Arrange
@@ -1656,6 +1666,7 @@ test("a built-in worked out from stored measures is not offered where the server
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -1720,7 +1731,7 @@ test("a chart saved with the retired Others as one bar asks for its largest grou
 	await within(chart).findByRole("img", { name: "Line capacity" });
 	expect(sent("Line.s_nom")).toContainEqual(
 		expect.objectContaining({
-			limits: { component: { count: GROUPS_KEPT[6] } },
+			limits: { component: { count: GROUPS_KEPT[12] } },
 		}),
 	);
 });
@@ -2008,6 +2019,148 @@ test("a written formula is named by its expression and labelled with the unit th
 	expect(await within(chart).findByText("MW")).toBeTruthy();
 });
 
+test("a unit given to a written formula labels the chart over the server's, and Edit formula shows it again", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"kW",
+	);
+
+	// Act
+	await apply(panel, "Generator.p_nom * 1000");
+
+	// Assert
+	const chart = await card("Generator.p_nom * 1000 by carrier");
+	expect(await within(chart).findByText("kW")).toBeTruthy();
+	expect(within(chart).queryByText("MW")).toBeNull();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(within(panel).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"kW",
+	);
+});
+
+test("clearing a written formula's unit brings the server's unit back", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"kW",
+	);
+	await apply(panel, "Generator.p_nom * 1000");
+	const chart = await card("Generator.p_nom * 1000 by carrier");
+	await within(chart).findByText("kW");
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.clear(within(panel).getByRole("textbox", { name: "Unit" }));
+	await userEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+
+	// Assert
+	expect(await within(chart).findByText("MW")).toBeTruthy();
+	expect(within(chart).queryByText("kW")).toBeNull();
+});
+
+test("Edit formula on a custom statistic shows the unit its author gave it", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Capacity in GW",
+				expression: "Generator.p_nom / 1000",
+				unit: "GW",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Capacity in GW/);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(within(popover).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"GW",
+	);
+});
+
+test("Edit formula on a built-in value leaves the Unit field empty, so a changed expression takes the unit worked out for it", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/^Curtailment/);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("curtailment(Generator)");
+	expect(within(popover).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"",
+	);
+});
+
+test("the Unit field's placeholder is the unit the check works out, and No unit where it works out none", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const { derived_values } = (await request.json()) as {
+				derived_values: { expression: string }[];
+			};
+			const reads = derived_values[0]?.expression ?? "";
+			return {
+				derived_values: [
+					{
+						name: "formula",
+						problems: [],
+						unit: reads.endsWith(")") ? "MW" : null,
+					},
+				],
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	const unit = within(panel).getByRole("textbox", { name: "Unit" });
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"sum(Generator.p_nom)",
+	);
+
+	// Assert
+	await waitFor(() => expect(unit).toHaveAttribute("placeholder", "MW"));
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		" * 2",
+	);
+
+	// Assert
+	await waitFor(() => expect(unit).toHaveAttribute("placeholder", "No unit"));
+});
+
 test("on an earlier version the Value list offers no Write a formula…, and View formula shows it read-only with no Apply", async () => {
 	// Arrange
 	solved();
@@ -2256,6 +2409,7 @@ test("a formula the server's check finds an error in keeps Apply off and says wh
 							end: 16,
 						},
 					],
+					unit: null,
 				},
 			],
 		}),
@@ -2291,6 +2445,7 @@ test("a formula the check only warns about can be applied", async () => {
 							end: null,
 						},
 					],
+					unit: null,
 				},
 			],
 		}),

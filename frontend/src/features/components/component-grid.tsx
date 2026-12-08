@@ -77,8 +77,8 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { cssColour } from "@/features/networks/utils";
 import {
-	type SeriesCardContext,
 	SeriesHoverCard,
+	type SeriesHoverCardContext,
 } from "@/features/series/series-hover-card";
 import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
@@ -159,7 +159,7 @@ export interface ComponentGridProps
 	// The server check's problems with a row's expression, drawn on its cell.
 	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
-	seriesCard?: SeriesCardContext;
+	seriesCard?: SeriesHoverCardContext;
 	// Offers "Add series" on an empty cell of a field that takes one.
 	onAddSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// Whether a series cell's chip opens it; false keeps the chip as text.
@@ -351,7 +351,7 @@ const SeriesOpensContext = createContext<
 	((row: DraftRow, field: FieldDescription) => boolean) | undefined
 >(undefined);
 
-const SeriesCardSource = createContext<SeriesCardContext | undefined>(
+const SeriesCardSource = createContext<SeriesHoverCardContext | undefined>(
 	undefined,
 );
 
