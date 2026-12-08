@@ -262,6 +262,7 @@ export * from './panel.ts';
 export * from './panelDisplay.ts';
 export * from './panelQuery.ts';
 export * from './panelQueryAggregate.ts';
+export * from './panelQueryLimits.ts';
 export * from './panelQueryOverTime.ts';
 export * from './parameterGroup.ts';
 export * from './portFamily.ts';
