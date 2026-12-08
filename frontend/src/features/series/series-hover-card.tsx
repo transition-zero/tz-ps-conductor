@@ -11,12 +11,11 @@ import {
 } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import type { DraftRow } from "@/features/drafts/draft";
-import { SeriesChart } from "@/features/series/series-chart";
+import { SeriesCard } from "@/features/series/series-card";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/ui/hover-card";
-import { Skeleton } from "@/ui/skeleton";
 
-export interface SeriesCardContext {
+export interface SeriesHoverCardContext {
 	project: string;
 	network: string;
 	// The version the grid shows, which the card reads at.
@@ -30,10 +29,12 @@ export interface SeriesCardContext {
 	timesteps: readonly string[] | undefined;
 	// Why that axis could not be read.
 	axisError?: unknown;
+	// The solve that wrote the outputs; undefined while it is read, null when unknown.
+	run?: string | null;
 }
 
 export interface SeriesHoverCardProps {
-	context: SeriesCardContext;
+	context: SeriesHoverCardContext;
 	field: FieldDescription;
 	row: DraftRow;
 	// The series' length at the shown version; undefined for a series only the draft holds.
@@ -165,7 +166,7 @@ export function SeriesHoverCard({
 				align="start"
 				className="w-70 p-3"
 			>
-				<SeriesCard
+				<FieldSeriesCard
 					context={context}
 					field={field}
 					row={row}
@@ -180,16 +181,24 @@ export function SeriesHoverCard({
 	);
 }
 
-function SeriesCard({
+function FieldSeriesCard({
 	context,
 	field,
 	row,
 	savedSteps,
 	onOpen,
 }: Omit<SeriesHoverCardProps, "children">) {
-	const { t, i18n } = useLingui();
-	const { project, network, version, earlier, type, timesteps, axisError } =
-		context;
+	const { t } = useLingui();
+	const {
+		project,
+		network,
+		version,
+		earlier,
+		type,
+		timesteps,
+		axisError,
+		run,
+	} = context;
 	const {
 		axisChanged,
 		read,
@@ -210,14 +219,9 @@ function SeriesCard({
 		savedSteps,
 		timesteps,
 		readOnly: earlier || field.is_output,
+		run,
 	});
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
-	const figure = (value: number | undefined) =>
-		value === undefined
-			? "—"
-			: i18n.number(value, { maximumSignificantDigits: 3 });
-	const low = figure(statistics?.min);
-	const high = figure(statistics?.max);
 	const failed =
 		read.isError || (savedSteps === undefined && axisError !== undefined);
 	const loading =
@@ -227,76 +231,40 @@ function SeriesCard({
 	const name = row.body.name;
 
 	return (
-		<div
-			data-slot="series-card"
-			aria-busy={loading || undefined}
-			className="flex flex-col"
-		>
-			<button
-				type="button"
-				onClick={(event) => {
-					// The card renders inside the grid cell's tree, which a click would reach.
-					event.stopPropagation();
-					onOpen();
-				}}
-				className="self-start rounded-sm text-start font-medium text-primary text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-			>
-				{name}
-			</button>
-			{!failed && !stale && (
-				<dl className="m-0 mt-0.5 flex items-center gap-3 text-xs">
-					<div className="flex items-center gap-1">
-						<dt className="text-foreground-secondary">{t`Mean`}</dt>
-						<dd className="m-0 tabular-nums">
-							{loading ? (
-								<Skeleton shimmer className="h-3 w-8 bg-foreground/10" />
-							) : (
-								figure(statistics?.mean)
-							)}
-						</dd>
-					</div>
-					<div className="flex items-center gap-1">
-						<dt className="text-foreground-secondary">{t`Range`}</dt>
-						<dd className="m-0 tabular-nums">
-							{loading ? (
-								<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
-							) : statistics?.min === undefined ? (
-								"—"
-							) : (
-								t`${low} – ${high}`
-							)}
-						</dd>
-					</div>
-				</dl>
-			)}
-			{failed ? (
-				<div className="mt-3 text-destructive text-xs">
-					{t`Could not read the series.`}
-				</div>
-			) : stale ? (
-				<p className="mt-3 text-foreground-secondary text-xs">
-					{axisChanged
+		<SeriesCard
+			heading={
+				<button
+					type="button"
+					onClick={(event) => {
+						// The card renders inside the grid cell's tree, which a click would reach.
+						event.stopPropagation();
+						onOpen();
+					}}
+					className="self-start rounded-sm text-start font-medium text-primary text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{name}
+				</button>
+			}
+			statistics={statistics}
+			loading={loading}
+			failed={failed}
+			notice={
+				!stale
+					? undefined
+					: axisChanged
 						? t`Your draft holds this series on another time axis. Move your changes to the latest version to see it.`
-						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
-				</p>
-			) : loading ? (
-				<Skeleton shimmer className="mt-2 h-24 w-63.5 bg-foreground/10" />
-			) : (
-				shown !== undefined &&
-				labels !== undefined && (
-					<div className="mt-2">
-						<SeriesChart
-							title={t`${field.name} of ${name}`}
-							unit={null}
-							labels={labels}
-							series={chartSeries}
-							width={254}
-							height={96}
-							compact
-						/>
-					</div>
-				)
-			)}
-		</div>
+						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`
+			}
+			chart={
+				shown === undefined || labels === undefined
+					? null
+					: {
+							title: t`${field.name} of ${name}`,
+							unit: null,
+							labels,
+							series: chartSeries,
+						}
+			}
+		/>
 	);
 }

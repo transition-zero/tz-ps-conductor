@@ -20,9 +20,11 @@ const clamp = (value: number, low: number, high: number) =>
 export function ChartOverviewStrip({
 	labels,
 	silhouette,
+	minLength = MIN_ZOOM,
 }: {
 	labels: readonly string[];
 	silhouette: readonly number[];
+	minLength?: number;
 }) {
 	const { t, i18n } = useLingui();
 	const timeWindow = useChartStore((state) => state.window);
@@ -39,8 +41,8 @@ export function ChartOverviewStrip({
 	const [start, end] = windowBounds(timeWindow, count);
 	const last = end - 1;
 	const hour = (snapshotStep(labels) ?? DAY) < DAY;
-	const startMax = Math.max(0, last - MIN_ZOOM + 1);
-	const endMin = Math.min(count - 1, start + MIN_ZOOM - 1);
+	const startMax = Math.max(0, last - minLength + 1);
+	const endMin = Math.min(count - 1, start + minLength - 1);
 
 	const path = useMemo(() => {
 		const high = silhouette.reduce((top, value) => Math.max(top, value), 0);
@@ -64,11 +66,11 @@ export function ChartOverviewStrip({
 			const first = clamp(from + by, 0, count - 1 - (to - from));
 			set(first, first + (to - from));
 		} else if (edge === "start") {
-			set(clamp(from + by, 0, Math.max(0, to - MIN_ZOOM + 1)), to);
+			set(clamp(from + by, 0, Math.max(0, to - minLength + 1)), to);
 		} else {
 			set(
 				from,
-				clamp(to + by, Math.min(count - 1, from + MIN_ZOOM - 1), count - 1),
+				clamp(to + by, Math.min(count - 1, from + minLength - 1), count - 1),
 			);
 		}
 	};

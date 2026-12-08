@@ -186,8 +186,6 @@ tz_ps_ports.streams:SeekableBinaryStream.close
 tz_ps_ports.streams:SeekableBinaryStream.seek
 tz_ps_ports.streams:SeekableBinaryStream.tell
 tz_ps_ports.streams:WritableBinaryStream.close
-tz_ps_pypsa.constraint_import:_describe
-tz_ps_pypsa.constraint_import:_warn
 tz_ps_pypsa.constraints:_declares
 tz_ps_pypsa.invalid_values:show_value
 tz_ps_files_calliope._netcdf:decode_attributes

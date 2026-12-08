@@ -24,12 +24,13 @@ from tz_ps_models import (
     SeriesSelection,
 )
 from tz_ps_models.expressions import Cells
-from tz_ps_models.network import list_component_keys
+from tz_ps_models.network import NetworkModel, list_component_keys
 
 from tz_ps_expressions._parser import parse_derived_value
 from tz_ps_expressions._tree import Expression
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
 from tz_ps_expressions.evaluation import FigureAnswer, calculate_figure
+from tz_ps_expressions.figure_inputs import REFUSALS, ChangedInputs, find_figure_inputs
 from tz_ps_expressions.figures import list_framework_figures
 from tz_ps_expressions.reads import (
     has_a_measure_read,
@@ -52,10 +53,10 @@ _TIMESTEPS = "timesteps"
 
 
 def _build_refusals() -> tuple[type[BaseException], ...]:
-    """What a figure no write can answer raises: the engine's own refusals and a value the
-    source does not hold are ValueError and RuntimeError, and a measure read that outgrows
-    its memory limit is DuckDB's. Each one answers the same on the next pass, so the entry
-    is stored as worked out and holds no value. A refusal never fails the write.
+    """What a figure no write can answer raises: a declaration no pass can read raises
+    ``figure_inputs.REFUSALS``, and a measure read that outgrows its memory limit raises
+    DuckDB's. Each one answers the same on the next pass, so the entry is stored as worked
+    out and holds no value. A refusal never fails the write.
 
     DuckDB is imported here, not at module level: building a warehouse must load no driver,
     which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds. An `except`
@@ -66,8 +67,8 @@ def _build_refusals() -> tuple[type[BaseException], ...]:
     try:
         import duckdb
     except ModuleNotFoundError:
-        return (ValueError, RuntimeError)
-    return (ValueError, RuntimeError, duckdb.OutOfMemoryException)
+        return REFUSALS
+    return (*REFUSALS, duckdb.OutOfMemoryException)
 
 
 def _build_read_failures() -> tuple[type[BaseException], ...]:
@@ -103,7 +104,9 @@ def find_stored_figure(text: str, *, is_grouped: bool = False) -> StoredFigure |
     """
     try:
         held = json.loads(text)
-    except (TypeError, ValueError):
+    except (TypeError, *REFUSALS):
+        # RecursionError, under RuntimeError, is what the decoder raises for a text of
+        # deeply nested lists. A write reads this answer, so no stored text may fail it.
         return None
     if not isinstance(held, Mapping) or not isinstance(held.get("hash"), str):
         return None
@@ -231,6 +234,7 @@ def build_document_with_figures(
     read_run_values: RunValuesReader | None,
     fills_results: bool,
     computed_measures: frozenset[str] | None = None,
+    network: NetworkModel | None = None,
 ) -> dict[str, Any]:
     """``document`` with each figure its framework provides in its metadata, as the stored
     network document the version will hold.
@@ -241,6 +245,8 @@ def build_document_with_figures(
 
     A None reader is a write that cannot read what it names: a figure that needs it is
     stored as not worked out, for the filling job to answer.
+
+    ``network`` is the model ``document`` was serialized from, where the caller holds it.
     """
     built = dict(document)
     metadata = {
@@ -251,6 +257,7 @@ def build_document_with_figures(
             read_run_values=read_run_values,
             fills_results=fills_results,
             computed_measures=computed_measures,
+            network=network,
         ),
     }
     built[_METADATA] = metadata
@@ -262,6 +269,7 @@ def _find_version_values(
     read_series: SeriesValuesReader | None,
     read_run_values: RunValuesReader | None,
     fills_results: bool,
+    network: NetworkModel | None,
 ) -> VersionValues | None:
     """None where no figure can be worked out from this document.
 
@@ -276,6 +284,7 @@ def _find_version_values(
             read_series or _read_no_series,
             read_run_values or _read_no_run_values,
             is_solved=fills_results,
+            network=network,
         )
     except _build_refusals() as refusal:
         logger.warning("no figure is worked out for this version: %s", refusal)
@@ -289,6 +298,7 @@ def build_figure_metadata(
     read_run_values: RunValuesReader | None,
     fills_results: bool,
     computed_measures: frozenset[str] | None = None,
+    network: NetworkModel | None = None,
 ) -> dict[str, str]:
     """One metadata entry for each figure this write fills.
 
@@ -298,10 +308,13 @@ def build_figure_metadata(
     none stores "not worked out" for the filling job to answer.
     """
     framework = str(document.get(_FRAMEWORK_NAME) or "")
-    wanted = list_framework_figures(framework)
-    if not wanted:
+    # Read before the values, because building those parses the whole document.
+    outstanding = list_outstanding_figures(
+        document.get(_METADATA) or {}, framework, fills_results=fills_results
+    )
+    if not outstanding:
         return {}
-    values = _find_version_values(document, read_series, read_run_values, fills_results)
+    values = _find_version_values(document, read_series, read_run_values, fills_results, network)
     if values is None:
         # The framework answers no value lookup for this document, as a host without that
         # framework installed does. A figure the document already answers is kept, as
@@ -310,9 +323,7 @@ def build_figure_metadata(
             build_figure_key(figure.name): StoredFigure(
                 None, 0, figure.hash_definition()
             ).serialize()
-            for figure in wanted
-            if fills_results or not figure.is_result_figure
-            if not _holds_figure(document, figure)
+            for figure in outstanding
         }
     sources = _FigureSources(
         document,
@@ -325,31 +336,75 @@ def build_figure_metadata(
     counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
     built: dict[str, str] = {}
-    for figure in wanted:
-        if figure.is_result_figure and not fills_results:
-            continue
-        if _holds_figure(document, figure):
-            # Decision 24 of #2801: the document this write stores already answers the
-            # figure under the same hash, so nothing is worked out and nothing replaces it.
-            continue
+    for figure in outstanding:
         stored = _calculate_figure_entry(figure, sources, framework, steps, counts)
         built[build_figure_key(figure.name)] = stored.serialize()
     return built
 
 
-def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
-    """Whether the document already answers the figure, so this write keeps its entry.
+def list_outstanding_figures(
+    metadata: Mapping[str, Any], framework_name: str, *, fills_results: bool
+) -> list[Figure]:
+    """Each figure of the framework that this write must work out.
+
+    Decision 24 of #2801: an entry the metadata already holds under the same definition
+    hash answers its figure, so nothing is worked out and nothing replaces it. A caller
+    reads this before it reads the version's values, because a write with nothing
+    outstanding must read none of them.
+    """
+    return [
+        figure
+        for figure in list_framework_figures(framework_name)
+        if fills_results or not figure.is_result_figure
+        if not _holds_figure_answer(metadata, figure)
+    ]
+
+
+def build_carried_figures(
+    parent_metadata: Mapping[str, Any], framework_name: str, changed: ChangedInputs
+) -> dict[str, str]:
+    """The figure entries of ``parent_metadata`` that ``changed`` cannot have moved, for
+    the document of the change to carry."""
+    carried = {}
+    for figure in list_framework_figures(framework_name):
+        if not _holds_figure_value(parent_metadata, figure):
+            continue
+        inputs = find_figure_inputs(figure, framework_name)
+        if inputs is None or inputs.is_moved_by(changed):
+            continue
+        key = build_figure_key(figure.name)
+        carried[key] = str(parent_metadata[key])
+    return carried
+
+
+def _holds_figure_answer(metadata: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the metadata already answers the figure, so this write keeps its entry.
 
     A marker left by a write that could not read the figure's inputs is not an answer: a
     write that can read them works it out instead of carrying the marker forward.
     """
-    held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
+    return _find_held_figure(metadata, figure) is not None
+
+
+def _holds_figure_value(metadata: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the metadata holds a number for the figure, which a child may carry.
+
+    An entry that holds no number is a refusal of the version that wrote it, such as a
+    reference naming nothing. The child may hold what that version refused, so it works
+    the figure out rather than keeping the refusal for ever.
+    """
+    stored = _find_held_figure(metadata, figure)
+    return stored is not None and stored.value is not None
+
+
+def _find_held_figure(metadata: Mapping[str, Any], figure: Figure) -> StoredFigure | None:
+    held = metadata.get(build_figure_key(figure.name))
     if not isinstance(held, str):
-        return False
+        return None
     stored = find_stored_figure(held, is_grouped=figure.is_grouped)
     if stored is None or stored.is_fillable:
-        return False
-    return stored.definition_hash == figure.hash_definition()
+        return None
+    return stored if stored.definition_hash == figure.hash_definition() else None
 
 
 def _read_no_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArray]:
@@ -601,8 +656,10 @@ __all__ = [
     "FigureRow",
     "OtherRows",
     "StoredFigure",
+    "build_carried_figures",
     "build_document_with_figures",
     "build_figure_key",
     "build_figure_metadata",
     "find_stored_figure",
+    "list_outstanding_figures",
 ]

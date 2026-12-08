@@ -10,10 +10,10 @@ import {
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
-import { delay, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RunSummary } from "@/features/visualisation/run-summary";
-import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
+import { renderWithQuery, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
 
 let run: Run;
@@ -55,9 +55,7 @@ beforeEach(() => {
 	);
 });
 
-const figure = (label: string) => screen.findByRole("figure", { name: label });
-
-test("a version with results shows its run and its objective", async () => {
+test("a version with results shows its run's badges, and no figure of its own", async () => {
 	// Act
 	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
@@ -67,8 +65,8 @@ test("a version with results shows its run and its objective", async () => {
 	expect(screen.getByText("Solved 5m ago")).toBeInTheDocument();
 	expect(screen.getByText("Solve time 3m 26s")).toBeInTheDocument();
 	expect(screen.getByText("24 snapshots")).toBeInTheDocument();
-	expect(await figure("Objective")).toHaveTextContent("4.716 × 106");
-	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(screen.queryByRole("figure")).toBeNull();
+	expect(screen.queryByText("Objective")).toBeNull();
 	expect(bodies).toEqual([]);
 });
 
@@ -89,88 +87,10 @@ test("the run summary has no accessibility violations", async () => {
 	const { container } = renderWithQuery(
 		<RunSummary runId="run-1" network={network} />,
 	);
-	await waitFor(async () =>
-		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
-	);
+	await screen.findByText("Succeeded");
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
-});
-
-test("Objective shows loading, not a dash, while the run is read", async () => {
-	// Arrange
-	server.use(
-		getGetRunMockHandler(async () => {
-			await delay("infinite");
-			return run;
-		}),
-	);
-
-	// Act
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-
-	// Assert
-	const objective = await figure("Objective");
-	expect(objective.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-	expect(objective).not.toHaveTextContent("—");
-});
-
-test("an objective whose leading figure rounds up to ten moves to the next power", async () => {
-	// Arrange
-	run = { ...run, objective: 9_999_999 };
-
-	// Act
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await figure("Objective")).toHaveTextContent(/^Objective1 × 107$/),
-	);
-});
-
-test("an objective is rounded once, so 9,999,500 never shows as ten", async () => {
-	// Arrange
-	run = { ...run, objective: 9_999_500 };
-
-	// Act
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await figure("Objective")).toHaveTextContent(
-			/^Objective(9\.999 × 106|1 × 107)$/,
-		),
-	);
-});
-
-test("an objective too small for two decimals shows in powers of ten, not as zero", async () => {
-	// Arrange
-	run = { ...run, objective: 0.0012 };
-
-	// Act
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await figure("Objective")).toHaveTextContent(
-			/^Objective1\.2 × 10-3$/,
-		),
-	);
-});
-
-test("an objective at the bottom of the number range shows in powers of ten, not as infinity", async () => {
-	// Arrange
-	run = { ...run, objective: Number.MIN_VALUE };
-
-	// Act
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await figure("Objective")).toHaveTextContent(
-			/^Objective4\.941 × 10-324$/,
-		),
-	);
 });
 
 test("a run that cannot be read says so, with Try again", async () => {
@@ -204,17 +124,4 @@ test("a run that cannot be read says so, with Try again", async () => {
 	// Assert
 	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
 	expect(screen.queryByText("The store is down.")).not.toBeInTheDocument();
-});
-
-test("Objective has an ⓘ that says what it is", async () => {
-	// Arrange
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "About Objective" }),
-	);
-
-	// Assert
-	expect(await screen.findByText("Total system cost")).toBeInTheDocument();
 });

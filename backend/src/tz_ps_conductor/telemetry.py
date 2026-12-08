@@ -57,9 +57,7 @@ _PROXY_LOGGER_PROVIDER = "ProxyLoggerProvider"
 class TelemetryConfig(Config):
     key: ClassVar[str] = "telemetry"
 
-    # An endpoint can carry a password, and pydantic otherwise repeats the raw input in
-    # every validation error, which then reaches the startup error and the log.
-    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     endpoint: HttpUrl | None = None

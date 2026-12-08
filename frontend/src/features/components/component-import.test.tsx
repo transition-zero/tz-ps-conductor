@@ -157,7 +157,7 @@ function dropOnWindow(files: File[]) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: { op: string; name: string }[] }
 		| undefined;
@@ -939,6 +939,171 @@ test("a row naming a generator the draft deletes, or a cell that is not a number
 	]);
 });
 
+test("a row naming a generator held under a reserved name is left out, not written over it", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [...GENERATORS, generator(".", { bus: "Z1", p_nom: 5 })],
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(["name,p_nom", ".,10"].join("\n"));
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(reasons(dialog)).toEqual([
+		"1 row has a name a component can't takeLeft out",
+	]);
+});
+
+test("a generator stored with a byte order mark is not matched by the name without it", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [...GENERATORS, generator("\uFEFFSolar", { bus: "Z1" })],
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(["name,bus,p_nom", "Solar,Z1,5"].join("\n"));
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+});
+
+test("a name the file guards against a spreadsheet matches the generator holding it exactly", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				...GENERATORS,
+				generator("\tSolar", { bus: "Z1", p_nom: 2 }),
+				generator("Solar", { bus: "Z1", p_nom: 1 }),
+			],
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(`name,bus,p_nom\n"'\tSolar",Z1,9\n`);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			expect.objectContaining({ op: "update", name: "\tSolar" }),
+		]),
+	);
+});
+
+test("a text cell holding only a guarded tab writes the tab, as any other text", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(`name,carrier\nZ1 gas,"'\t"\n`);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			expect.objectContaining({
+				op: "update",
+				name: "Z1 gas",
+				patch: { carrier: "\t" },
+			}),
+		]),
+	);
+});
+
+// A create the draft renamed keeps the name it was created under as its key.
+const RENAMED_CREATE = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "create",
+			type: "generators",
+			name: "New A",
+			body: { name: "Other", bus: "Z1" },
+		},
+	],
+	series: {},
+};
+
+test("a row naming a generator the draft created and renamed is told the draft renames it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, RENAMED_CREATE);
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,5\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(reasons(dialog)).toEqual([
+		"1 row names a component your draft renamesLeft out",
+	]);
+});
+
+test("Rename adds a copy of a name the draft created and renamed away under a free name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, RENAMED_CREATE);
+	await open();
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,5\n");
+	await dialog.findByRole("status");
+
+	// Act
+	await chooseRename(dialog);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			(await stored())?.entries
+				.filter((each) => each.op === "create")
+				.map((each) => each.name),
+		).toEqual(["New A", "New A 2"]),
+	);
+});
+
+test("a reserved name given twice is refused as reserved, not as a shared name", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,p_nom", "..,Z1,1", "..,Z1,2", "New A,Z1,3"].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"2 rows have a name a component can't takeLeft out",
+	]);
+});
+
 test("a file with no name column is refused, and Change takes another", async () => {
 	// Arrange
 	await open();
@@ -1513,7 +1678,7 @@ test("a name the draft still holds under an entry is left out, not dropped", asy
 	]);
 });
 
-test("an import adds no row whose name another tab's rename took meanwhile", async () => {
+test("an import over another tab's write it has not heard of adds no row and keeps that write", async () => {
 	// Arrange
 	await open();
 	const dialog = await upload(CSV);
@@ -1538,11 +1703,8 @@ test("an import adds no row whose name another tab's rename took meanwhile", asy
 	);
 
 	// Assert
-	const entries = (await stored())?.entries ?? [];
-	expect(entries).toContainEqual(theirs);
-	expect(
-		entries.filter((each) => each.op === "create").map((each) => each.name),
-	).toEqual(["New C"]);
+	await act(async () => draftsSettled());
+	expect((await stored())?.entries).toEqual([theirs]);
 });
 
 test("the dialog keeps its file while the network moves past the rows, and Import waits for them", async () => {
@@ -1899,7 +2061,7 @@ test("a reference read that fails again after it answered keeps the review", asy
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			predicate: ({ queryKey: [key] }) =>
 				typeof key === "string" && key.endsWith("/components/buses"),
@@ -2332,7 +2494,7 @@ test("a closed import keeps its plan and asks for no reference listing", async (
 	const before = asked;
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(asked).toBe(before);

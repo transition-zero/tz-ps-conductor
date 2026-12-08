@@ -842,7 +842,7 @@ test("a draft another tab moves onto another base is never read at that base", a
 			`${API}/versions/v8`,
 		),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		urls.filter((url) => url.searchParams.get("version") === "v8"),
 	).toEqual([]);
@@ -893,7 +893,7 @@ test("while a Save is in flight and Current moves on, the draft stays picked but
 
 	// Act
 	current = { ...current, version_id: "v8" };
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(table().queryByText("1 change")).toBeNull());

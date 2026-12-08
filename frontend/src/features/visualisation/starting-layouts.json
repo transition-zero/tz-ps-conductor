@@ -1,0 +1,56 @@
+{
+	"pypsa": {
+		"default": [
+			{ "preset": "total-capacity", "cols": 3, "rows": 2 },
+			{ "preset": "total-storage-energy", "cols": 3, "rows": 2 },
+			{ "preset": "total-line-capacity", "cols": 3, "rows": 2 },
+			{ "preset": "peak-demand", "cols": 3, "rows": 2 },
+			{ "preset": "installed-capacity", "cols": 4, "rows": 8 },
+			{ "preset": "capacity-by-bus", "cols": 8, "rows": 8 },
+			{ "preset": "demand-by-bus", "cols": 12, "rows": 8 },
+			{ "preset": "availability", "cols": 12, "rows": 8 },
+			{ "preset": "generator-assumptions", "cols": 6, "rows": 6 },
+			{
+				"preset": "storage-by-carrier",
+				"cols": 6,
+				"rows": 6,
+				"sort": { "column": 1, "descending": true },
+				"total": true
+			},
+			{ "preset": "line-capacity", "cols": 6, "rows": 8 },
+			{ "preset": "link-capacity", "cols": 6, "rows": 8 }
+		],
+		"results": [
+			{ "fact": "objective", "cols": 3, "rows": 3 },
+			{ "preset": "co2", "cols": 3, "rows": 3, "trend": true },
+			{ "preset": "total-curtailment", "cols": 3, "rows": 3, "trend": true },
+			{ "preset": "peak-line-loading", "cols": 3, "rows": 3 },
+			{ "preset": "generation-by-bus", "cols": 12, "rows": 14 },
+			{ "preset": "demand-by-bus", "cols": 6, "rows": 9 },
+			{ "preset": "nodal-prices", "cols": 6, "rows": 9 },
+			{ "preset": "installed-capacity", "cols": 6, "rows": 7 },
+			{ "preset": "investment-cost", "cols": 6, "rows": 7 },
+			{ "preset": "capture-price", "cols": 8, "rows": 8 },
+			{ "preset": "curtailment-by-bus", "cols": 4, "rows": 8 },
+			{ "preset": "line-energy-flow", "cols": 6, "rows": 9 },
+			{ "preset": "link-energy-flow", "cols": 6, "rows": 9 },
+			{ "preset": "line-flows", "cols": 12, "rows": 9 },
+			{ "preset": "price-spread-by-bus", "cols": 8, "rows": 8 },
+			{ "preset": "generation-share", "cols": 4, "rows": 8 },
+			{
+				"preset": "generation-by-carrier",
+				"cols": 12,
+				"rows": 7,
+				"sort": { "column": 2, "descending": true },
+				"total": true
+			}
+		]
+	},
+	"calliope": {
+		"default": [],
+		"results": [
+			{ "fact": "objective", "cols": 3, "rows": 2 },
+			{ "fact": "solve_seconds", "cols": 3, "rows": 2 }
+		]
+	}
+}

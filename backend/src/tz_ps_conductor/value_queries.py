@@ -17,6 +17,7 @@ from tz_ps_expression_sql import (
     build_aggregate_plan,
 )
 from tz_ps_expressions import (
+    COMPONENTS,
     Call,
     Comparison,
     Expression,
@@ -30,6 +31,7 @@ from tz_ps_expressions import (
     calculate_cell_count,
     calculate_derived_value,
     find_declared,
+    find_derived_hours,
     is_one_name,
     iterate_calls,
     iterate_references,
@@ -49,6 +51,7 @@ from tz_ps_models import (
     FilterCondition,
     FilterMatch,
     Framework,
+    GroupedColumn,
     GroupedSeries,
     Measure,
     NetworkDocument,
@@ -74,8 +77,8 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
-from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
@@ -90,11 +93,11 @@ from tz_ps_conductor.expression_checks import (
 from tz_ps_conductor.grouped_values import (
     Groups,
     build_grouped_values,
+    build_shared_groups,
+    build_window,
     validate_cell_count,
     validate_value_query,
 )
-
-_BUS_KEY = "bus"
 
 _NAME_KEY = "name"
 
@@ -115,9 +118,11 @@ _COMPARISONS = frozenset(
 
 _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
 
-_INHERITING_FRAMEWORKS = frozenset({"calliope"})
-"""Where a component's attribute can come from another component, as a Calliope TechNode
-reads its Tech's, which storage does not."""
+_UNIT_KEEPING = frozenset({"sum", "mean", "min", "max", "abs"})
+_UNIT_CHANGING_HOURS = {"sum": 0, "mean": 1}
+"""What each reduction over time must not be given, as ``find_derived_hours`` counts it: a
+sum weights a power by its hours into an energy, and a mean divides an energy by them into
+a power."""
 
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
@@ -131,15 +136,86 @@ def read_grouped_values(
     read_aggregate: ReadAggregate,
 ) -> GroupedValues:
     validate_value_query(query)
+    if not query.expressions:
+        return _read_one_formula(stored, values, query, evaluation_lock, read_aggregate)
+    answers = [
+        _read_one_of_several(stored, values, query, position, evaluation_lock, read_aggregate)
+        for position in range(len(query.expressions))
+    ]
+    keys, laid_out = build_shared_groups(
+        [Groups(answer.time, answer.keys, answer.series) for answer in answers]
+    )
+    return replace(
+        answers[0],
+        results_run_id=next(
+            (answer.results_run_id for answer in answers if answer.results_run_id is not None),
+            None,
+        ),
+        varies_over_time=any(answer.varies_over_time for answer in answers),
+        time=next((answer.time for answer in answers if answer.time is not None), None),
+        keys=keys,
+        series=laid_out[0],
+        ignored_page_keys=tuple(
+            sorted({key for answer in answers for key in answer.ignored_page_keys})
+        ),
+        columns=tuple(
+            GroupedColumn(
+                answer.expression, answer.unit, answer.component_types, series, answer.time
+            )
+            for answer, series in zip(answers, laid_out, strict=True)
+        ),
+    )
+
+
+def _read_one_of_several(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    position: int,
+    evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
+) -> GroupedValues:
+    """One after another, so the evaluation lock holds one formula's grid at a time."""
+    alone = replace(query, expression=query.expressions[position], expressions=())
+    try:
+        return _read_one_formula(stored, values, alone, evaluation_lock, read_aggregate)
+    except InvalidFormulaError as refusal:
+        raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
+
+
+def _read_one_formula(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
+) -> GroupedValues:
     record = stored.record
     framework = record.framework_name
     if not query.expression and query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
-        return _build_filter_count(query.filter.component_type, kept, values, query, record)
+        component_type = query.filter.component_type
+        paged, ignored = _read_names_the_page_keeps(
+            component_type, query.page_conditions, values, framework
+        )
+        counted = _build_filter_count(
+            component_type, kept if paged is None else kept & paged, values, query, record
+        )
+        return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
+    # A filter, a page or a window narrows what is read, never the unit.
+    unit = _find_query_unit(expression, query, values, framework)
+    # A window over an answer with no time axis narrows the snapshots the formula reads.
+    is_windowed = not shape.has_time and query.time != TimeWindow()
+    if is_windowed:
+        start, stop, _ = build_window(query.time, values.timestep_count, by_time=False)
+        values = values.build_windowed(start, stop)
+        query = replace(query, time=TimeWindow())
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
         expression = _build_filtered_expression(expression, query.filter.component_type, kept)
+    page = _Page(query.page_conditions, values, framework)
+    expression = _build_paged_expression(expression, page)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -150,11 +226,14 @@ def read_grouped_values(
         )
     if not is_solved:
         values = values.build_without_results()
-    compiled = _find_aggregate_plan(expression, values, query)
+    if query.page_conditions:
+        values = values.build_narrowed(page.read_kept_names)
+    # The stored aggregate and a plain measure read the whole period from storage.
+    compiled = None if is_windowed else _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
     measure = (
         None
-        if compiled is not None
+        if compiled is not None or is_windowed
         else _find_plain_measure(expression, query, selection, record, shape, values.framework)
     )
     if measure is None and compiled is None:
@@ -180,7 +259,6 @@ def read_grouped_values(
             # Its traceback's frames hold the grid, which must go before the lock does.
             raise refusal.with_traceback(None)  # noqa: B904
     run_id = record.metadata.get(RESULTS_RUN_ID)
-    is_count = query.aggregate is Aggregate.COUNT
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=run_id
@@ -189,13 +267,14 @@ def read_grouped_values(
         and has_result_reference(expression, values, values.framework)
         else None,
         expression=query.expression,
-        unit=None if is_count else _find_unit(expression, values, framework),
+        unit=unit,
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
         time=groups.time,
         keys=groups.keys,
         series=groups.series,
+        ignored_page_keys=page.list_ignored_keys(),
     )
 
 
@@ -243,7 +322,8 @@ def _calculate_groups(
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The groups, the types and whether the formula varies over time. The grid goes when
     this returns, so a caller holding the evaluation lock holds one grid at most."""
-    cells = _calculate_cells(expression, values, query.filter is not None)
+    is_narrowed = query.filter is not None or bool(query.page_conditions)
+    cells = _calculate_cells(expression, values, is_narrowed)
     types = tuple(sorted(set(cells.component_types)))
     if query.aggregate is Aggregate.COUNT:
         if cells.components is None:
@@ -351,18 +431,14 @@ def _read_condition_matches(
     values: VersionValues,
     framework: str,
 ) -> frozenset[str]:
-    found = _find_key(component_type, condition.key, values, framework)
-    parameter = None if found is None else found.parameter
-    if (
-        found is None
-        or found.facts.is_over_time
-        or (parameter is not None and parameter.is_output_field)
-    ):
+    found = _find_condition_key(component_type, condition.key, values, framework)
+    if found is None:
         raise InvalidValueQueryError(
             f"{field}.key",
             f"{component_type} components hold no {condition.key!r} as one input value; a key "
             "is an attribute or one step through a reference",
         )
+    parameter = found.parameter
     is_number = parameter is not None and parameter.value_type in _NUMBERS
     if condition.operator not in (_COMPARISONS if is_number else _MEMBERSHIPS):
         raise InvalidValueQueryError(
@@ -386,6 +462,79 @@ def _read_condition_matches(
         unheld = read_matches(FilterOperator.NOT_IN, ()) - read_matches(FilterOperator.LIKE, ("*",))
         matched = matched | unheld if condition.operator is FilterOperator.IN else matched - unheld
     return matched
+
+
+def _find_condition_key(
+    component_type: str, key: str, values: VersionValues, framework: str
+) -> _Key | None:
+    """None unless the type holds the key as one input value."""
+    found = _find_key(component_type, key, values, framework)
+    if found is None or found.facts.is_over_time:
+        return None
+    if found.parameter is not None and found.parameter.is_output_field:
+        return None
+    return found
+
+
+def _read_names_the_page_keeps(
+    component_type: str,
+    conditions: Sequence[FilterCondition],
+    values: VersionValues,
+    framework: str,
+) -> tuple[frozenset[str] | None, set[str]]:
+    """The components of one type that meet every page condition whose key the type holds,
+    or None where it holds none of the keys, and the keys it does not hold."""
+    matched = []
+    ignored = set()
+    for index, condition in enumerate(conditions):
+        if _find_condition_key(component_type, condition.key, values, framework) is None:
+            ignored.add(condition.key)
+            continue
+        matched.append(
+            _read_condition_matches(
+                component_type, condition, f"page_conditions.{index}", values, framework
+            )
+        )
+    return (frozenset[str].intersection(*matched) if matched else None), ignored
+
+
+class _Page:
+    """A query's page conditions, read for each component type as the formula reaches it:
+    a type a reference names, and a type a measure called with no selection holds a value
+    for, which only its read can say."""
+
+    def __init__(
+        self, conditions: Sequence[FilterCondition], values: VersionValues, framework: str
+    ) -> None:
+        self._conditions = conditions
+        self._values = values
+        self._framework = framework
+        self._kept: dict[str, frozenset[str] | None] = {}
+        self._ignored: set[str] = set()
+
+    def read_kept_names(self, component_type: str) -> frozenset[str] | None:
+        """None keeps the type whole: it holds none of the keys."""
+        if component_type not in self._kept:
+            kept, left_out = _read_names_the_page_keeps(
+                component_type, self._conditions, self._values, self._framework
+            )
+            self._kept[component_type] = kept
+            self._ignored |= left_out
+        return self._kept[component_type]
+
+    def list_ignored_keys(self) -> tuple[str, ...]:
+        """Call once the formula is worked out. Every key, where it read no component."""
+        ignored = self._ignored if self._kept else {held.key for held in self._conditions}
+        return tuple(sorted(ignored))
+
+
+def _build_paged_expression(expression: Expression, page: _Page) -> Expression:
+    read = dict.fromkeys(reference.component_type for reference in iterate_references(expression))
+    for component_type in read:
+        kept = page.read_kept_names(component_type)
+        if kept is not None:
+            expression = _build_with_filter(expression, component_type, _build_name_filter(kept))
+    return expression
 
 
 def _is_one_number(held: Sequence[str | None]) -> bool:
@@ -430,8 +579,11 @@ def _build_filtered_expression(
         raise InvalidValueQueryError(
             "filter.component_type", f"the formula reads no {component_type}"
         )
-    kept = Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
-    return _build_with_filter(expression, component_type, kept)
+    return _build_with_filter(expression, component_type, _build_name_filter(names))
+
+
+def _build_name_filter(names: frozenset[str]) -> Filter:
+    return Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
 
 
 def _build_with_filter(node: Expression, component_type: str, kept: Filter) -> Expression:
@@ -538,12 +690,12 @@ def _find_plain_measure(
 ) -> Measure | None:
     """The measure a formula of one measure call reads, which storage groups, unless storage
     would answer otherwise than the engine, or would make a Python float of every value.
-    Storage sums a group's rows before a sign split, reads a branch's ``bus`` at each port,
+    Storage sums a group's rows before a sign split, reads a ``location_key`` at each port,
     reads a yes/no attribute as null, and keeps a component one name selects."""
     if (
         query.aggregate is not Aggregate.SUM
         or query.split_by_sign
-        or _BUS_KEY in query.group_by
+        or framework.location_key in query.group_by
         or any("." in key for key in query.group_by)
     ):
         return None
@@ -552,12 +704,14 @@ def _find_plain_measure(
         return None
     if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
         return None
-    attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
-    if attribute_keys and record.framework_name.strip().lower() in _INHERITING_FRAMEWORKS:
-        return None
     types = (
         _list_component_types(measure, record) if selection is None else (selection.component_type,)
     )
+    attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
+    if attribute_keys and any(
+        _has_resolved_attributes(component_type, record.framework_name) for component_type in types
+    ):
+        return None
     if any(_is_yes_no(key, types, record.framework_name) for key in _list_keys(query)):
         return None
     return measure
@@ -567,6 +721,12 @@ def _is_read_by_step(measure: Measure, query: ValueQuery) -> bool:
     return measure.is_over_time and (
         TIME_KEY in query.group_by or query.time != TimeWindow() or query.over_time is OverTime.MEAN
     )
+
+
+def _has_resolved_attributes(component_type: str, framework: str) -> bool:
+    spellings = ComponentTypeSpellings.build_for_framework(framework)
+    declared = spellings.find_declared_type(component_type)
+    return declared is not None and declared.has_resolved_attributes
 
 
 def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool:
@@ -680,14 +840,16 @@ def _read_measure_groups(
         grid = np.vstack([grid, np.full((len(held), grid.shape[1]), np.nan)])
         for column, key in enumerate(keys):
             key_values[key].extend(combination[column] for combination in held)
-    weighting = OBJECTIVE_WEIGHTING if measure.is_money else values.energy_weighting_name
+    weighting = (
+        values.framework.money_weighting_name if measure.is_money else values.energy_weighting_name
+    )
     cells = Cells(
         grid,
         ~np.isnan(grid),
         None,
         has_time=by_step,
         hours=1 if by_step else None,
-        weighting=Weighting(weighting, values.build_snapshot_weighting(weighting))
+        weighting=Weighting(weighting, values.build_snapshot_weighting(weighting), measure.is_money)
         if by_step
         else None,
     )
@@ -778,10 +940,51 @@ def _get_group_key(key: str, component_type: str, values: VersionValues, framewo
     return found
 
 
+def find_formula_unit(text: str, values: VersionValues, framework: str) -> str | None:
+    """The unit a values query of ``text`` answers; None for a formula the language refuses.
+    Reads no series."""
+    try:
+        expression, _ = _parse_checked(text, values)
+    except InvalidFormulaError:
+        return None
+    return _find_unit(expression, values, framework)
+
+
+def _find_query_unit(
+    expression: Expression, query: ValueQuery, values: VersionValues, framework: str
+) -> str | None:
+    if query.aggregate is Aggregate.COUNT:
+        return None
+    if query.over_time is not None and _is_unit_changed(query.over_time, expression, values):
+        return None
+    return _find_unit(expression, values, framework)
+
+
+def _is_unit_changed(reduction: str, reduced: Expression, values: VersionValues) -> bool:
+    """Whether ``reduction`` over time answers ``reduced`` in another unit than its own."""
+    changed = _UNIT_CHANGING_HOURS.get(reduction)
+    if changed is None:
+        return False
+    try:
+        return find_derived_hours(reduced, values, values.framework) == changed
+    except ConstraintCheckError:
+        # A condition, as in `mean(X > 0)`, is refused on its own and has no unit to keep.
+        return True
+
+
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
     measure = _find_measure_call(expression, values.framework, with_built_ins=True)
     if measure is not None:
         return measure.unit
+    if isinstance(expression, Negation):
+        return _find_unit(expression.operand, values, framework)
+    if isinstance(expression, Call) and expression.function in _UNIT_KEEPING:
+        argument = expression.arguments[0]
+        if expression.over != COMPONENTS and _is_unit_changed(
+            expression.function, argument, values
+        ):
+            return None
+        return _find_unit(argument, values, framework)
     if not isinstance(expression, Quantity):
         return None
     parameter = _find_parameter(_find_owner(expression, values), expression.attribute, framework)

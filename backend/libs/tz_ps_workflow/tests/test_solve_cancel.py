@@ -1,4 +1,4 @@
-"""A cancel of a workflow run stops the solve that the run waits on (decision 6 of #1439).
+"""A cancel of a workflow run stops the solve that the run waits on.
 
 The stand-in runner answers the three calls that awaiting a `SolveRun` makes, so the test
 names no solver and runs no solve.
@@ -203,7 +203,7 @@ def test_a_cancel_the_store_cannot_answer_leaves_the_solve_running(
 
 def test_a_solve_that_began_to_write_its_results_runs_to_its_end() -> None:
     """The run refuses the cancel, so the step waits for the solve and keeps its result; the
-    run stops before its next step, as decision 29 of #956 left it."""
+    run stops before its next step."""
     # Arrange
     runner = _StandInRunner(refusal=RunWritingResultsError(_RUN))
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, ClassVar, Literal
 
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, model_validator
 from tz_ps_models.component import (
     MEMOISED_NAME_LIMIT,
     ComponentKey,
@@ -29,6 +29,7 @@ from tz_ps_models.parameter import (
     ValueKind,
     ValueType,
 )
+from tz_ps_models.values import normalise_series
 
 
 def _build_parameter_type(
@@ -340,6 +341,21 @@ class _SeriesCapable(ComponentModel):
     """A subclass declaring per-attribute series capability, as generated models do."""
 
     series_fields = frozenset({"marginal_cost", "p_max_pu"})
+
+
+class _PortLikeRefusal(ComponentModel):
+    """A subclass whose validator takes the attribute away before it refuses the value,
+    as ``Link._validate_each_port_attribute`` does for a port attribute."""
+
+    series_fields = frozenset({"extra_port"})
+
+    @model_validator(mode="after")
+    def _validate_the_extra_port(self) -> _PortLikeRefusal:
+        extras = self.__pydantic_extra__ or {}
+        if isinstance(extras.get("extra_port"), str):
+            del extras["extra_port"]
+            raise ValueError("extra_port must not hold text")
+        return self
 
 
 def test_base_component_model_declares_no_series_capability() -> None:
@@ -747,3 +763,157 @@ class TestPairedInput:
             "spores",
             "results",
         ]
+
+
+class TestTheSeriesNameCache:
+    """``_series_field_names`` answers from a cache. Each test here changes a component by
+    one path and reads the answer before and after, so a path that does not clear the cache
+    fails."""
+
+    @staticmethod
+    def _build_component() -> _SeriesCapable:
+        component = _SeriesCapable(name="gas", component_type="Generator")
+        component.p_max_pu = (0.1, 0.2)
+        return component
+
+    def test_a_series_written_over_a_static_is_answered(self) -> None:
+        # Arrange
+        component = _SeriesCapable(name="gas", component_type="Generator")
+        assert component._series_field_names() == frozenset()
+
+        # Act
+        component.p_max_pu = (0.1, 0.2)
+
+        # Assert
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_static_written_over_a_series_is_answered(self) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        component.p_max_pu = 0.5
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_series_cleared_by_an_empty_one_is_answered(self) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        component.p_max_pu = ()
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_removed_parameter_is_answered(self) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        component.remove_parameter("p_max_pu")
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_series_held_as_an_extra_and_then_deleted_is_answered(self) -> None:
+        # ``_drop_every_output`` deletes an output an extra holds, which no parameter store
+        # sees.
+        # Arrange
+        component = ComponentModel(name="gas", component_type="Generator")
+        component._write_field("p", normalise_series((1.0, 2.0)))
+        assert component._series_field_names() == frozenset({"p"})
+
+        # Act
+        delattr(component, "p")
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_metadata_extra_written_over_a_series_extra_is_answered(self) -> None:
+        # Arrange
+        component = ComponentModel(name="gas", component_type="Generator")
+        component._write_field("p", normalise_series((1.0, 2.0)))
+        assert component._series_field_names() == frozenset({"p"})
+
+        # Act
+        component.p = "offline"
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_model_built_by_construct_starts_with_no_answer_of_its_own(self) -> None:
+        # ``model_construct`` runs no validator, so nothing fills the cache on the way in.
+        # Act
+        component = _SeriesCapable.model_construct(
+            name="gas", component_type="Generator", p_max_pu=normalise_series((0.1, 0.2))
+        )
+
+        # Assert
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_copy_updated_to_a_static_answers_for_itself_and_leaves_the_source_alone(
+        self,
+    ) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        copied = component.model_copy(update={"p_max_pu": 0.5})
+
+        # Assert
+        assert copied._series_field_names() == frozenset()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_copy_that_drops_the_series_answers_for_itself(self) -> None:
+        # Arrange
+        component = self._build_component()
+        copied = component.model_copy()
+        assert copied._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        copied.remove_parameter("p_max_pu")
+
+        # Assert
+        assert copied._series_field_names() == frozenset()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_component_restored_from_a_state_without_the_cache_is_answered(self) -> None:
+        """A state written before the cache existed holds no answer for it, so a read of
+        the field raises until the restore clears it."""
+        # Arrange
+        component = self._build_component()
+        state = component.__getstate__()
+        private = dict(state["__pydantic_private__"] or {})
+        private.pop("_series_names", None)
+        restored = _SeriesCapable.__new__(_SeriesCapable)
+
+        # Act
+        restored.__setstate__({**state, "__pydantic_private__": private})
+
+        # Assert
+        assert restored._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_an_assignment_a_validator_refuses_after_it_removes_the_series_is_answered(
+        self,
+    ) -> None:
+        """A validator can take the attribute away and then refuse the value, which
+        ``Link._validate_each_port_attribute`` does for a port attribute. The component
+        no longer holds the series, so the answer must not name it."""
+        # Arrange
+        component = _PortLikeRefusal(name="gas", component_type="Generator")
+        component.extra_port = (0.1, 0.2)
+        assert component._series_field_names() == frozenset({"extra_port"})
+
+        # Act
+        with pytest.raises(ValidationError):
+            component.extra_port = "refused"
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+        assert [parameter.attribute for parameter in component.parameters] == []

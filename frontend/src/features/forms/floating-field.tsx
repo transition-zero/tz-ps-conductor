@@ -5,7 +5,10 @@ import { AsteriskIcon } from "@/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // A piece of the outline's top edge, whose background breaks the border behind it.
-const NOTCH = "pointer-events-auto flex items-center bg-card px-1.5";
+// A 14px line box, enough for the 12px text's descenders and still clear of a control
+// centred in the outline.
+const NOTCH =
+	"pointer-events-auto flex items-center bg-card px-1.5 leading-3.5";
 
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.
@@ -48,10 +51,11 @@ export function FloatingField({
 			)}
 		</>
 	);
-	// Coloured while the control has focus, not while `end`'s ⓘ does.
+	// Coloured while the control has focus, not while `end`'s ⓘ does. Disabled, the
+	// text fades rather than the label: a faded notch lets the outline show through.
 	const start = cn(
 		NOTCH,
-		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand",
+		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand group-data-[disabled=true]/field:text-foreground-faint group-data-[disabled=true]/field:opacity-100",
 	);
 	const labelElement = plain ? (
 		<span id={labelId} className={start}>

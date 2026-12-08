@@ -4,6 +4,7 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
+	ConstraintVocabulary,
 	ExpressionPreviewRequest,
 	FieldDescription,
 	NetworkConstraints,
@@ -580,14 +581,18 @@ function renderChecked(
 		hold = {},
 		at,
 		network,
+		vocabulary,
 	}: {
 		matches?: Record<string, string[]>;
 		hold?: Record<string, Promise<void>>;
 		at?: number;
 		network?: typeof NETWORK;
+		vocabulary?: ConstraintVocabulary;
 	} = {},
 ) {
 	serveRegistry();
+	if (vocabulary !== undefined)
+		server.use(getGetFrameworkConstraintVocabularyMockHandler(vocabulary));
 	const previewed = servePreview(matches, hold);
 	const rendered = renderWithQuery(
 		<CheckedEditor initial={initial} at={at} network={network} />,
@@ -1754,15 +1759,26 @@ test("on a Calliope network, an unknown component type is named in Calliope's wo
 		() => [],
 		() => later.held,
 	);
+	const keys = ["name", "nodes", "techs", "carriers"];
 
 	// Act
 	renderChecked("sum(Gen.p) <= 1", {
 		network: { ...NETWORK, framework: "calliope" },
+		vocabulary: {
+			quantities: [
+				{ name: "TechNode.flow_cap", kind: "variable", filter_keys: keys },
+				{ name: "Tech.flow_cap", kind: "variable", filter_keys: keys },
+			],
+			filter_keys: keys,
+			measure_keys: [],
+		},
 	});
 
 	// Assert
 	expect(
-		await screen.findByText("Calliope has no component type `Gen`."),
+		await screen.findByText(
+			"Calliope has no quantity on `Gen`. Use `TechNode` or `Tech`.",
+		),
 	).toBeVisible();
 });
 

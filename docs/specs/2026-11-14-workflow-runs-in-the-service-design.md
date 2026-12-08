@@ -556,6 +556,15 @@ workflow for good.
 the runner already does it for a network run. `backend/CLAUDE.md` records the old rule under
 **Workflow runs**, and this milestone rewrites that sentence.
 
+A cancel can also land after the engine read the mark, and it then ends a run that this
+process still runs. So `record_steps` answers `CONFLICT` for a run that ended, and the
+engine runs no step whose write gets that answer. Without the answer, a process that
+stalled past its beat would run its next step beside the process that holds the run now,
+and a `workflow.save` step would write a version of a network minutes after the modeller
+read the run as `cancelled`. A run that another process took over but did not end is live,
+so the answer is `APPLIED` and this guard does not reach it; the guard for that is the
+executor's own id on each step write, which no part of this milestone builds.
+
 ### 7. How the service gets a step package — **Decided**
 
 A person in the browser cannot install a step library (#956, "Goal and scope"). The image

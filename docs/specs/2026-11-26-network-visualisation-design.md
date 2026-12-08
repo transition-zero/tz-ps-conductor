@@ -87,10 +87,16 @@ So time is acceptable and memory is the cost. A formula over every generator for
 
 - **One list of cards.** No Pre-solve, Post-solve or All switch. Result charts come first, then input charts.
 - **A run summary leads the tab** when the version has results: the run's status, solver, when it was solved, solve time and snapshot count, then four figures: Objective, CO₂, Curtailment and Peak line loading. The last three are formulas.
+
+  > **Replaced on 2 December 2026.** The four figures become metric cards on the network's default dashboard, and the badges stay. See `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 - **A version with no results** shows input charts only, and one line says how many result charts are hidden.
 - **Add chart** ends the list. It appends a blank card, scrolls to it and opens Customise on Component.
 - **A card is 100% or 50% wide.** Two half-width cards share a row where the list is wide enough. Cards are reordered by dragging, or with Move up and Move down.
 - **The list is kept in the browser, per network.** A chart always reads the version being viewed.
+
+  > **Replaced on 2 December 2026**, with the line above it. Cards sit in a twelve-column grid, and a network's dashboards are kept on the server. See `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 - **A card fetches and mounts when it nears the viewport,** two requests at a time.
 
 ### A card
@@ -136,6 +142,8 @@ The charts themselves are #2577: the eight chart types, values below zero, the l
 - **A Columns option** for facets, **Undo** after Remove, a run picker, chart export, click-through to a component, reference lines, and charts on other screens.
 - **Charting unsaved changes.** A notice says charts show the saved version.
 - **Saving the card list on the server.**
+
+  > **Replaced on 2 December 2026.** No longer out of scope: see `docs/specs/2026-12-02-composable-dashboards-design.md`.
 
 ### What every sub-issue shares
 

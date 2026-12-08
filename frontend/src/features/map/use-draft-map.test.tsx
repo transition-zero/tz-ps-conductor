@@ -165,7 +165,7 @@ test("on an earlier version the draft is not read", async () => {
 
 	// Act
 	const { result } = await render(false);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Assert
 	expect(result.current).toEqual({ status: "saved" });
@@ -221,7 +221,7 @@ test("a draft whose base map failed turns stale once another tab saves", async (
 
 	// Act
 	serveNetworkAt("v3");
-	await act(() =>
+	await act(async () =>
 		client.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -331,7 +331,7 @@ const NETWORK_KEY = getGetNetworkQueryKey("gb", "zonal");
 
 async function failNetworkRefetch(client: QueryClient) {
 	server.use(http.get("*/projects/:project/networks/:name", unavailable));
-	await act(() => client.invalidateQueries({ queryKey: NETWORK_KEY }));
+	await act(async () => client.invalidateQueries({ queryKey: NETWORK_KEY }));
 	await waitFor(() =>
 		expect(client.getQueryState(NETWORK_KEY)?.status).toBe("error"),
 	);
@@ -377,7 +377,7 @@ test("a drawn rename stays drawn when a type's refetch fails", async () => {
 	);
 
 	// Act
-	await act(() => client.invalidateQueries({ queryKey }));
+	await act(async () => client.invalidateQueries({ queryKey }));
 	await waitFor(() =>
 		expect(client.getQueryState(queryKey)?.status).toBe("error"),
 	);

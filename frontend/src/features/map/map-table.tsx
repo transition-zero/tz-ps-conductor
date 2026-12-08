@@ -9,7 +9,9 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import type {
@@ -25,6 +27,7 @@ import { ComponentGrid } from "@/features/components/component-grid";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { useColumnViews } from "@/features/components/use-column-views";
+import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import { useTypeSeries } from "@/features/components/use-type-series";
@@ -34,7 +37,6 @@ import {
 	gridFields,
 	referenceFields,
 } from "@/features/components/utils";
-import { ViewPicker } from "@/features/components/view-picker";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -208,8 +210,10 @@ export function MapTable({
 		enabled: open,
 	});
 	// Read only while the table is open.
-	const { types, description, typeItems, componentType, tokens } =
-		useTypeReferences(open ? "pypsa" : "", type);
+	const { types, description, typeItems, tokens } = useTypeReferences(
+		open ? "pypsa" : "",
+		type,
+	);
 	const live = useDraft(
 		project,
 		name,
@@ -293,24 +297,24 @@ export function MapTable({
 		description.data === undefined ||
 		(drafted && typeItems === undefined) ||
 		seriesIndex.data === undefined;
-	// The views' identity columns and statistics need the types on every version.
+	// The views' identity columns need the types on every version.
 	const viewsReady = !loading && !error && typeItems !== undefined;
 	const {
 		shownFields,
 		shownSeries,
 		listed: chosen,
-		columnFields,
 		visible,
 		choose,
-		shownOutputs,
+		outputValues,
 		picker,
+		axis,
+		axisError,
 	} = useColumnViews({
 		project,
 		name,
 		version: pinned,
 		framework: "pypsa",
 		type,
-		componentType,
 		description: description.data,
 		typeItems,
 		fields,
@@ -339,6 +343,23 @@ export function MapTable({
 	const stale = useStaleDraft(project, name, pinned === undefined);
 	const editing =
 		stale === undefined && heldDraft === undefined ? scope : undefined;
+	const start = useStartingValues(editing);
+	// Counts each change of scope, the table closing and the page closing, so an add
+	// whose listings were read across one writes nothing.
+	const scopeGeneration = useRef(0);
+	const scopeKey = useRef(`${open}|${editing?.key}`);
+	useLayoutEffect(() => {
+		const key = `${open}|${editing?.key}`;
+		if (scopeKey.current === key) return;
+		scopeKey.current = key;
+		scopeGeneration.current += 1;
+	});
+	useLayoutEffect(
+		() => () => {
+			scopeGeneration.current += 1;
+		},
+		[],
+	);
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -351,11 +372,14 @@ export function MapTable({
 		rowId: string;
 		colId: string;
 	}>();
-	const addRow = () => {
+	const addRow = async () => {
 		if (editing === undefined) return;
 		onClearFilter();
 		const base = noun.one;
-		const added = editing.addRow(t`New ${base}`);
+		const generation = scopeGeneration.current;
+		const starting = await start();
+		if (scopeGeneration.current !== generation) return;
+		const added = editing.addRow(t`New ${base}`, starting);
 		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 	};
 	const { one } = noun;
@@ -436,19 +460,16 @@ export function MapTable({
 				</ToggleGroup>
 				<div className="min-w-2 flex-1 @max-xl/toolbar:min-w-0" />
 				{open && (
-					<ViewPicker
-						{...picker}
-						disabled={!viewsReady}
-						disabledReason={
-							typeItems === undefined && types.error
-								? t`Couldn't read the component types.`
-								: undefined
-						}
-						crowded
-					/>
-				)}
-				{open && (
 					<ColumnChooser
+						views={{
+							...picker,
+							disabled: !viewsReady,
+							disabledReason:
+								typeItems === undefined && types.error
+									? t`Couldn't read the component types.`
+									: undefined,
+						}}
+						crowded
 						fields={chosen}
 						visible={visible}
 						disabled={loading || Boolean(error)}
@@ -550,13 +571,16 @@ export function MapTable({
 							) : (
 								<ComponentGrid
 									ref={registerGrid}
+									type={type}
 									label={typeLabel(type)}
-									fields={columnFields}
+									fields={shownFields}
 									visible={visible}
 									rows={listed}
 									series={shownSeries}
 									draftSeries={draftSeries}
-									outputs={shownOutputs}
+									timesteps={axis}
+									timestepsFailed={axisError !== undefined}
+									outputs={outputValues}
 									identity={IDENTITY}
 									editing={editing}
 									rowMenuItems={rowMenuItems}

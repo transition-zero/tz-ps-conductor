@@ -12,7 +12,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { resetPath } from "@/lib/query-client";
 import { mapHandlers, networkMap } from "@/test/network-map";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -45,6 +47,7 @@ const BUSES = {
 } as const;
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getListFrameworkComponentTypesMockHandler({ items: [BUSES] }),
 		getGetFrameworkComponentTypeMockHandler({
@@ -88,7 +91,7 @@ function selectedTabs() {
 		.map((link) => link.textContent);
 }
 
-test("a network's map shows with Map selected among five tabs", async () => {
+test("a network's map shows with Map selected among six tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
@@ -100,7 +103,14 @@ test("a network's map shows with Map selected among five tabs", async () => {
 		tabs()
 			.getAllByRole("link")
 			.map((link) => link.textContent),
-	).toEqual(["Overview", "Map", "Components", "Visualisation", "History"]);
+	).toEqual([
+		"Overview",
+		"Map",
+		"Components",
+		"Statistics",
+		"Visualisation",
+		"History",
+	]);
 	expect(selectedTabs()).toEqual(["Map"]);
 });
 
@@ -250,7 +260,9 @@ test("the redirect reads the network afresh, not a current version cached earlie
 	);
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v2/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v2/map` }),
+	);
 
 	// Assert
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions/v2/map`);
@@ -290,4 +302,53 @@ test("the not-found's Go to Home leads home", async () => {
 	expect(
 		await screen.findByRole("link", { name: "Go to Home" }),
 	).toHaveAttribute("href", "/");
+});
+
+function deferred() {
+	let settle: () => void = () => {};
+	const promise = new Promise<void>((resolve) => {
+		settle = resolve;
+	});
+	return { promise, settle };
+}
+
+test("a reset of a network's path while the route waits still shows the network", async () => {
+	// Arrange
+	const asked = deferred();
+	const held = deferred();
+	let waited = false;
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "fresh" && !waited) {
+				waited = true;
+				asked.settle();
+				await held.promise;
+			}
+			return getGetNetworkResponseMock({ name, version_id: "v2" });
+		}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+
+	// Act
+	const landed = act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/map",
+			params: { project: "gb", name: "fresh" },
+		}),
+	);
+	await asked.promise;
+	await resetPath(queryClient, "/projects/gb/networks/fresh");
+	held.settle();
+	await landed;
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/fresh/map",
+	);
 });

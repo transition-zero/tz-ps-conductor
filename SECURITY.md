@@ -42,9 +42,8 @@ Reports we particularly want:
   not ask for.
 - A path through the desktop shell that lets the page in the window reach the file system
   or start a process.
-- A credential in a place another person reads: the PostgreSQL password from `PGPASSWORD`,
-  or the GitHub token that the release check takes from the GitHub CLI, in a log file, an
-  API response or an exported file.
+- A credential in a place another person reads, such as the PostgreSQL password from
+  `PGPASSWORD`, in a log file, an API response or an exported file.
 - A dependency vulnerability that Conductor is exposed to through the way it calls that
   dependency.
 

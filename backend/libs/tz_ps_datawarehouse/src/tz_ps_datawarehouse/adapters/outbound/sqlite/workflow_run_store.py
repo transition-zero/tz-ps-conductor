@@ -185,17 +185,18 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         with self._engine.begin() as connection:
             # Takes the write lock before the read, because pysqlite emits BEGIN for DML only,
             # so a cancel could otherwise end the run between that read and the insert.
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             if _get_run(connection, run_id).status.is_terminal:
                 logger.info("workflow run %r ended, so its late steps are not written", run_id)
-                return
+                return RecordResult.CONFLICT
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+        return RecordResult.APPLIED
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         with self._engine.connect() as connection:

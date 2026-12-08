@@ -53,17 +53,18 @@ test("a change to a component whose name cannot wrap stays inside the Discard di
 	);
 	const main = page.getByRole("main");
 	await main
-		.getByRole("button", { name: "Add a constraint", exact: true })
+		.getByRole("button", { name: "More ways to add custom constraints" })
 		.click();
-	const panel = page.getByRole("region", { name: "New custom constraint" });
+	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
+	const panel = page.getByRole("form", { name: "Add custom constraints" });
 	await panel
-		.getByLabel("Name")
+		.getByLabel("Name", { exact: true })
 		.fill("Levenmouth_demonstration_turbine_Fife_Energy_Park_wind_output_cap");
 	await panel
-		.getByRole("textbox", { name: "Expression" })
+		.getByRole("textbox", { name: "expression" })
 		.fill('sum(Generator[carrier="wind"].p) <= 150');
 	await expect(panel.getByText("Checks out")).toBeVisible();
-	await panel.getByRole("button", { name: "Apply to draft" }).click();
+	await panel.getByRole("button", { name: "Add to draft" }).click();
 
 	// Act
 	await main.getByRole("button", { name: "Discard", exact: true }).click();

@@ -292,6 +292,37 @@ test("a column chart over long names keeps its end labels centred", () => {
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });
 
+test("a narrow column chart over many groups drops labels evenly, keeping the first and the last", () => {
+	// Arrange
+	const names = Array.from({ length: 25 }, (_, index) => `GB${index}`);
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 280,
+		entries: [
+			{
+				...WIND,
+				values: names.map((_, index) => 1000 * (index + 1)),
+				negative: names.map(() => 0),
+			},
+		],
+		positions: { kind: "groups", names },
+	});
+
+	// Assert
+	const shown = tickTexts(container).filter((text) => text?.startsWith("GB"));
+	expect(shown.length).toBeLessThan(names.length);
+	expect(shown.length).toBeGreaterThan(2);
+	expect(shown[0]).toBe("GB0");
+	expect(shown.at(-1)).toBe("GB24");
+	const xs = [...plot(container).querySelectorAll("text")]
+		.filter((text) => text.textContent?.startsWith("GB"))
+		.map((text) => Number(text.getAttribute("x")));
+	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual(24);
+});
+
 test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 168 }, (_, index) => ({

@@ -18,7 +18,9 @@ import {
 	type RefObject,
 	useState,
 } from "react";
+import { takeOverDraft } from "@/features/drafts/draft-lock";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
@@ -27,6 +29,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useNameBeingSaved } from "@/features/networks/use-name-being-saved";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -280,10 +283,12 @@ export function ProjectCrumb({
 function NetworkList({
 	project,
 	name,
+	savingTo,
 	query,
 }: {
 	project: string;
 	name: string;
+	savingTo?: string;
 	query: string;
 }) {
 	const { t } = useLingui();
@@ -295,6 +300,10 @@ function NetworkList({
 		}),
 	);
 	if (data === undefined) return null;
+	// The list holds the old name until the rename writes the new one in.
+	const current = data.items.some((network) => network.name === name)
+		? name
+		: savingTo;
 	const listed = data.items.filter((network) => matches(network.name, query));
 	if (listed.length === 0) {
 		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
@@ -307,7 +316,7 @@ function NetworkList({
 					render={<Link {...placeLink(project, network.name, null, place)} />}
 				>
 					<span className="min-w-0 flex-1 truncate">{network.name}</span>
-					{network.name === name && <CheckIcon />}
+					{network.name === current && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
 		</>
@@ -316,7 +325,7 @@ function NetworkList({
 
 export function NetworkCrumb({
 	project,
-	name,
+	name: inUrl,
 	container,
 }: {
 	project: string;
@@ -325,6 +334,8 @@ export function NetworkCrumb({
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
+	const savingTo = useNameBeingSaved(project, inUrl);
+	const name = savingTo ?? inUrl;
 	return (
 		<>
 			<Switcher
@@ -348,7 +359,12 @@ export function NetworkCrumb({
 					},
 				]}
 			>
-				<NetworkList project={project} name={name} query={query} />
+				<NetworkList
+					project={project}
+					name={inUrl}
+					savingTo={savingTo}
+					query={query}
+				/>
 			</Switcher>
 			<Slash />
 		</>
@@ -492,6 +508,7 @@ function DraftBlock({
 	staleLine?: string;
 }) {
 	const { t } = useLingui();
+	const reads = useDraftAccess() === "reader";
 	const title =
 		staleLine === undefined
 			? t`${plural(count, {
@@ -525,13 +542,21 @@ function DraftBlock({
 					</span>
 					<CheckIcon className="size-4 shrink-0" />
 				</div>
-				{staleLine !== undefined && (
+				{staleLine !== undefined && !reads && (
 					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
 						{t`Move them to the latest version, or discard them.`}
 					</p>
 				)}
 				<div className="flex items-center gap-1 ps-4.5">
-					{staleLine !== undefined && (
+					{reads && (
+						<DropdownMenuItem
+							onClick={() => void takeOverDraft(project, name)}
+							className="h-8 w-auto border bg-card px-2.5"
+						>
+							{t`Take over`}
+						</DropdownMenuItem>
+					)}
+					{staleLine !== undefined && !reads && (
 						<DropdownMenuItem
 							onClick={() => useReapplyDraft.getState().open({ project, name })}
 							className="h-8 w-auto border bg-card px-2.5"
@@ -541,12 +566,14 @@ function DraftBlock({
 								: t`Move changes to v${number}`}
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem
-						onClick={() => useDiscardDraft.getState().open({ project, name })}
-						className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
-					>
-						{t`Discard`}
-					</DropdownMenuItem>
+					{!reads && (
+						<DropdownMenuItem
+							onClick={() => useDiscardDraft.getState().open({ project, name })}
+							className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
+						>
+							{t`Discard`}
+						</DropdownMenuItem>
+					)}
 				</div>
 			</div>
 			<DropdownMenuSeparator className="-mx-2 mb-1.5" />

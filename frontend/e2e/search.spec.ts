@@ -58,7 +58,7 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 	const other = await network(request, `Offshore ${token}`);
 	await page.goto(`${path}/map`);
 	await page.getByRole("button", { name: "Split" }).click();
-	await page.getByRole("button", { name: "Columns" }).click();
+	await page.getByRole("button", { name: /^Columns/ }).click();
 	const field = page.getByRole("searchbox", { name: "Search columns" });
 	await field.fill("v_n");
 

@@ -48,3 +48,5 @@ export function panelFields(
 		};
 	});
 }
+
+export const panelFieldId = (field: string) => `add-panel-${field}`;

@@ -348,6 +348,68 @@ test("Whole period is disabled while no window is set", async () => {
 	).toBe(true);
 });
 
+test("a chart with a window of its own to return to offers it in place of the whole period", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(
+		{ offset: 2, length: 10 },
+		{ offset: 6, length: 12 },
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Page window" }));
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 6, length: 12 });
+	expect(screen.queryByRole("button", { name: "Whole period" })).toBeNull();
+});
+
+test("a chart with a window to return to still widens to the whole period when it is picked", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(
+		{ offset: 2, length: 10 },
+		{ offset: 6, length: 12 },
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-01T00:00", "2011-01-02T23:00");
+
+	// Assert
+	expect(store.getState().window).toBeNull();
+});
+
+test("a chart widened to the whole period away from its window to return to can still go back to it", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(null, { offset: 6, length: 12 });
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	expect(screen.getByRole("button", { name: "Reset zoom" })).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Page window" }));
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 6, length: 12 });
+});
+
 test("a chart over groups has no time window", () => {
 	// Act
 	renderChart({

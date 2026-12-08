@@ -236,33 +236,19 @@ def test_ci_lists_the_changes_from_the_merge_base_to_the_pr_head() -> None:
     assert "ci_changes.py" in select["run"]
 
 
-def test_ci_builds_the_desktop_app_unsigned_with_only_the_token_it_needs() -> None:
+def test_ci_builds_the_desktop_app_unsigned_with_no_secret() -> None:
     [name] = [name for name, workflow in _suite_jobs().items() if workflow == "desktop.yml"]
     job = _ci_jobs()[name]
 
     assert job["with"] == {"version": "", "wheel_version": "", "sign": False}
-    assert {key: _compact(value) for key, value in job["secrets"].items()} == {
-        "TZ_HIGHS_TOKEN": "${{secrets.TZ_HIGHS_TOKEN}}"
-    }
+    assert "secrets" not in job
 
 
-_DRAFT_GUARD = "!github.event.pull_request.draft||github.event.pull_request.base.ref=='main'"
-_HEAD_REPOSITORY = "github.event.pull_request.head.repo.full_name"
-
-
-def test_a_fork_pr_runs_only_the_desktop_job_that_needs_no_secret() -> None:
+def test_a_fork_pr_packages_the_desktop_app_like_any_other_pr() -> None:
     jobs = _load("desktop.yml")["jobs"]
-    fork_checks = jobs["fork-checks"]
 
-    assert _compact(jobs["package"]["if"]) == (
-        f"(github.event_name!='pull_request'||{_DRAFT_GUARD})"
-        f"&&(github.event_name!='pull_request'||{_HEAD_REPOSITORY}==github.repository)"
-    )
-    assert _compact(fork_checks["if"]) == (
-        f"github.event_name=='pull_request'&&{_HEAD_REPOSITORY}!=github.repository"
-        f"&&({_DRAFT_GUARD})"
-    )
-    assert "secrets." not in json.dumps(fork_checks)
+    assert "head.repo" not in _compact(jobs["package"]["if"])
+    assert not [name for name in jobs if "fork" in name]
 
 
 def test_the_tests_gate_waits_for_every_suite_whatever_their_result() -> None:

@@ -8,11 +8,11 @@ import threading
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-import httpx
+import httpx2
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
@@ -160,11 +160,7 @@ class _SupersededNetworks:
 
 def _superseding_warehouse() -> Warehouse:
     real = get_warehouse()
-    return Warehouse(
-        networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
-        projects=real.projects,
-        workflows=real.workflows,
-    )
+    return replace(real, networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)))
 
 
 def _unknown_project(client: TestClient) -> Response:
@@ -706,7 +702,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(problem_context: ProblemContext, case: str) -> None:
     served = problem_context.server
     assert served is not None, "no API is served by uvicorn"
-    with httpx.Client(base_url=served.url) as client:
+    with httpx2.Client(base_url=served.url) as client:
         problem_context.response = _REQUEST_BY_CASE[case](cast(TestClient, client))
     # uvicorn logs an escaped exception after it has answered, and stops once it has.
     served.stop()

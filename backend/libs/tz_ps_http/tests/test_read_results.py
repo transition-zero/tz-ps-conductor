@@ -105,7 +105,7 @@ def test_the_summary_answers_the_objective_the_constraints_and_each_group_s_tota
     assert by_name["each_p"]["top_rows"][0] == {
         "component_type": "Generator",
         "component": "sa_solar",
-        "bus": "SA",
+        "location": "SA",
         "binding_count": 2,
     }
     generators = _group(summary, "generators")
@@ -319,7 +319,33 @@ def test_each_constraint_cell_equals_the_cell_the_results_hold(
     # Assert
     assert cells["timesteps"] == ["t0", "t1", "t2"]
     assert {row["component"]: row["cells"]["value"] for row in cells["rows"]} == expected
-    assert {row["bus"] for row in cells["rows"]} == {"SA", "VIC"}
+    assert {row["location"] for row in cells["rows"]} == {"SA", "VIC"}
+
+
+@pytest.mark.parametrize(
+    ("location_key", "solar_location"), [("carrier", "solar"), (None, None)], ids=["other", "none"]
+)
+def test_a_constraint_row_s_location_is_read_by_the_framework_s_key(
+    call_tool: CallTool,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    location_key: str | None,
+    solar_location: str | None,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(tz_ps_pypsa.PyPSAFramework, "location_key", location_key)
+
+    # Act
+    cells = _content(_read_cells(call_tool, solved))
+    summary = _content(call_tool("get_results_summary", {**_NETWORK, "version_id": solved}))
+
+    # Assert
+    (row,) = [row for row in cells["rows"] if row["component"] == "sa_solar"]
+    each_p = next(
+        held for held in _group(summary, "custom_constraints")["rows"] if held["name"] == "each_p"
+    )
+    assert row["location"] == solar_location
+    assert each_p["top_rows"][0]["location"] == solar_location
 
 
 def test_only_binding_keeps_the_timesteps_at_which_a_row_read_binds(
@@ -383,7 +409,7 @@ def test_a_constraint_read_of_a_version_with_no_results_is_refused(
     call_tool: CallTool, solved: str
 ) -> None:
     # Arrange
-    unsolved = _content(call_tool("list_versions", _NETWORK))["versions"][0]["version_id"]
+    unsolved = _content(call_tool("list_versions", _NETWORK))["versions"][-1]["version_id"]
 
     # Act
     result = _read_cells(call_tool, unsolved)

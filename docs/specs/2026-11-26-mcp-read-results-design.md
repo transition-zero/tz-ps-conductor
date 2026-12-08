@@ -150,7 +150,7 @@ A constraint with a row for each cell returns three facts in place of its cells:
 - `binding_count`: how many cells bind.
 - `top_rows`: the 5 rows with the most cells that bind.
 
-One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and bus, gives all three.
+One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and the framework's `location_key` (`bus` on PyPSA), gives all three.
 Value is the left-hand side as stored, constants included. Slack is positive for an inequality that holds.
 A binding flag does not show a dual that is not zero. A dual can be absent for a MILP.
 Older results can hold no value or slack. A GlobalConstraint also returns `is_applied` and `detail`.
@@ -172,7 +172,7 @@ It reads `Project.read_run_values` once for each field in `fields`, with:
 
 - `names`: the one constraint;
 - `filters`: `component_type` and `component_names`;
-- `group_by`: component type, component and bus;
+- `group_by`: component type, component and the framework's `location_key`, answered as `location`;
 - `is_over_time=True`.
 
 Each group is then one row of the constraint, so the sum over a group is the stored cell.
@@ -183,7 +183,7 @@ The query returns every timestep of the selected rows, and the tool keeps the wi
 At 20 rows, 4 fields and 8,760 timesteps, that is 700,800 numbers in the server for one call.
 `only_binding=True` keeps only the timesteps at which a selected row binds, and `offset` then counts those timesteps.
 The response holds the timestep labels and indexes once, then one array for each row and field.
-A row with no stored bus reads its component's bus, as `RunValuesQuery` does.
+A row with no stored place reads its component's field of that key, as `RunValuesQuery` does. A framework with no `location_key` answers a null `location`.
 Each dual stays at its cell. The tools return no sum of duals as a shadow price.
 
 ### Response limits
@@ -211,6 +211,7 @@ For example, 20 components permit 150 timesteps in one call.
 The tool never changes the window that the agent asked for.
 The byte cap then returns fewer complete rows, and `next_offset` moves by the count returned.
 The cap measures the complete response, and it also holds for `list_runs`, `list_components` and `summarise_series`.
+Since #3015 it holds for `list_projects`, `list_networks`, `list_versions` and `compare_versions` too.
 If one row does not fit, the tool refuses and asks for a narrower request.
 The tool never leaves out a component that the agent named, and never rounds a number.
 The tools do not call `Project.get_results`, `Runner.get_result` or `Network.build_frame` and cut the answer afterwards.
@@ -222,9 +223,12 @@ Each page holds its rows under a named key, with `total`, `offset` and `next_off
 `next_offset` is `null` on the last page.
 A page repeats the selected version, so the next call changes only `offset`.
 This part adds `next_offset` to the two pages of #2812, `ComponentPage` and `SeriesSummaryPage`.
+#3015 gives `list_projects`, `list_networks`, `list_versions` and `compare_versions` a page of the same shape, with a `limit` of 50 by default and 200 at most.
+`compare_versions` holds its rows under `changes`, and its `counts` cover every change, whatever the page.
 A log page keeps `next_after`, because its cursor is a `seq` and not an offset.
 `list_runs` reads `RunStore.list` and `read_count`, which take the window in the query.
 These are two reads, so a run that is submitted between them moves `total` and `next_offset` by one.
+`list_versions` lists newest first, so a version that is saved between two page reads moves each row down by one, and the next page repeats one version.
 
 ### Waits
 
@@ -296,8 +300,21 @@ The server instructions hold this guidance, apart from result values and from te
 2. Use the weights and the declared units for a weighted quantity. Do not assume hourly timesteps or equal weights.
 3. Keep an absent value apart from zero. A constraint that binds can hold a dual of zero.
 4. Do not read a sum of duals as a shadow price.
+5. Show the user at most ten rows of a listing, with the count from `total`, and offer the rest.
 
 ## Decisions
+
+Decided by the owner on 2026-12-04, after the review of #3015:
+
+- One constant, `MAX_PAGE_LIMIT` in `tz_ps_http/schemas.py`, holds the page limit of the HTTP listings and of the MCP listings.
+- The server instructions tell the agent to show the user at most ten rows of a listing. They name no order, so the agent reads no more pages.
+
+Decided by the owner on 2026-12-02, for the four listings that #3015 pages:
+
+- `list_networks` returns flat network rows, each with its project.
+- `compare_versions` returns one paged list of changes, with counts by group.
+- Each `limit` is 50 by default and 200 at most.
+- `list_versions` returns the newest version first.
 
 Decided by the owner on 2026-12-01:
 

@@ -74,6 +74,7 @@ from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.view_warehouse import AsyncViewWarehouse, ViewWarehouse
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
@@ -114,6 +115,7 @@ class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    views: ViewWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
@@ -124,6 +126,7 @@ class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
     workflows: AsyncWorkflowWarehouse
+    views: AsyncViewWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
@@ -751,9 +754,10 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """Put the input series of one stored version into ``target``, as one parquet
-        object in ``SERIES_COLUMNS``, and answer that version's record.
+        object in ``SERIES_COLUMNS``, and answer that version's record beside the series
+        it wrote.
 
         Every input series the selection keeps is written, whether the version holds it
         in its document or apart from it; an output a solve wrote is written only where
@@ -762,6 +766,11 @@ class NetworkWarehouse(Protocol):
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
         with no rows.
+
+        The selection's timestep window narrows what reaches ``target``: an implementer
+        writes only the rows the window names. The answered series are the ones the
+        selection keeps, sorted by identity whichever implementer answers them, each with
+        its own length, so a series the window empties is named with no row in ``target``.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -799,8 +808,8 @@ class NetworkWarehouse(Protocol):
         of a stored number becomes a Python object, and answers the aggregates alone, never
         a value. It aggregates the series ``get_series_index`` lists, and, where the
         selection includes results, those ``get_output_series_index`` lists as well; never a
-        constant and never a curve. Each aggregate covers the series' whole length, so there
-        is no window.
+        constant and never a curve. Each aggregate covers the series' whole length, so the
+        selection's timestep window is ignored here.
 
         A series the version does not hold, or the selection does not keep, is absent from
         the answer. An aggregate that is not a finite number answers None, because a series
@@ -852,7 +861,7 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """``write_input_series`` for the series a solve wrote: every output series the
         selection keeps, and no input. A series is an output exactly when
         ``write_input_series`` leaves it out as one, so the two reads never share a series.
@@ -1278,7 +1287,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1304,7 +1313,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None

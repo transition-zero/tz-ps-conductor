@@ -167,8 +167,8 @@ def _register_installed_frameworks() -> None:
             "no framework packages found under %r: stored networks will load with "
             "every component degraded to a generic one and no value kind checked, "
             "and any series written afterwards will be refused as not "
-            "series-capable. Install a framework package; the 'pypsa' extra "
-            "installs the default one.",
+            "series-capable. Install the package of each framework "
+            "your networks use.",
             FRAMEWORK_ENTRY_POINT_GROUP,
         )
 
@@ -234,10 +234,12 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return _start_runner(submits_the_backfills=True)
+    return start_runner(submits_the_backfills=True)
 
 
-def _start_runner(*, submits_the_backfills: bool) -> Runner:
+def start_runner(*, submits_the_backfills: bool) -> Runner:
+    """``submits_the_backfills`` counts only on the call that builds the runner; a runner
+    already started is answered as it is."""
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -256,7 +258,7 @@ def run_measures_backfill() -> list[MeasuresWritten]:
     answers what each run gained. A runner this starts queues no backfill of its own, so
     the one this waits for is the one that does the work. On a runner already started,
     it waits for the one that lists the runs after the call."""
-    _start_runner(submits_the_backfills=False)
+    start_runner(submits_the_backfills=False)
     return get_measures_backfill_result(submit_measures_backfill())
 
 
@@ -411,7 +413,7 @@ def build_runner(*, submits_the_backfills: bool = True) -> Runner:
 def build_object_store(storage: StorageConfig) -> ObjectStore:
     """The one store the warehouse, the runner and every solver read and write through.
 
-    This is the only package that may name an object store adapter (#208 §5).
+    This is the only package that may name an object store adapter.
     """
     return LocalObjectStore(storage.object_store_path)
 
@@ -579,7 +581,7 @@ def _is_git_fallback(storage: StorageConfig) -> bool:
 
 
 def build_capabilities(
-    *, serves_mcp: bool = False, mcp_own_port: int | None = None
+    *, serves_mcp: bool = False, mcp_own_port: int | None = None, mcp_failure: str | None = None
 ) -> Capabilities:
     reason = (
         CapabilityReason.GIT_NOT_INSTALLED
@@ -591,7 +593,7 @@ def build_capabilities(
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
-        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port),
+        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port, mcp_failure),
     )
 
 

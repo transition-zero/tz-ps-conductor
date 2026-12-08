@@ -22,7 +22,7 @@ from tz_ps_expression_sql import (
     build_empty_measures_select,
     build_empty_series_select,
 )
-from tz_ps_models import SeriesIdentity
+from tz_ps_models import WHOLE_AXIS, SeriesIdentity, TimestepWindow
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._sql import encode_sql_literal
@@ -37,6 +37,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     _create_wanted_table,
     _open_connection,
+    normalise_timestep_index,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension import load_postgres
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -180,12 +181,16 @@ def write_handover_objects(
 
 
 def copy_series(
-    attachment: PostgresqlAttachment, target: StoredObject, row_ids: Sequence[int]
+    attachment: PostgresqlAttachment,
+    target: StoredObject,
+    row_ids: Sequence[int],
+    window: TimestepWindow = WHOLE_AXIS,
 ) -> None:
-    """The series value rows ``row_ids`` as one parquet object in ``SERIES_COLUMNS``."""
+    """The series value rows ``row_ids`` as one parquet object in ``SERIES_COLUMNS``,
+    holding the timesteps ``window`` names alone."""
     with _open_attached(attachment, target) as connection:
         connection.execute(
-            f"COPY ({_build_series_rows_query(row_ids)}) "
+            f"COPY ({_build_series_rows_query(row_ids, window)}) "
             f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
         )
 
@@ -208,7 +213,7 @@ def read_expression_aggregate(
 def _create_expression_views(connection: duckdb.DuckDBPyConnection, row_ids: Sequence[int]) -> None:
     """Each array is unnested over its own length, so a gap arrives as a row holding no
     number, which is what the series table declares."""
-    rows = _build_series_rows_query(row_ids) if row_ids else build_empty_series_select()
+    rows = _build_series_rows_query(row_ids, WHOLE_AXIS) if row_ids else build_empty_series_select()
     connection.execute(f"CREATE VIEW {SERIES_TABLE} AS {rows}")
     connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {build_empty_measures_select()}")
 
@@ -223,18 +228,33 @@ def _open_attached_without_parquet(
         yield connection
 
 
-def _build_series_rows_query(row_ids: Sequence[int]) -> str:
-    """Each row id is an int, so the list it makes is safe inside the literal."""
+def _build_series_rows_query(row_ids: Sequence[int], window: TimestepWindow) -> str:
+    """The database sends the window's numbers alone, as a slice of the stored array, and
+    the index each number had comes back by adding the window's start to the slice's own.
+    Each row id and each bound is an int, so the text they make is safe inside the literal.
+    """
     held = (
-        'SELECT component_type, component_name, attribute, "values" FROM value '
+        f"SELECT component_type, component_name, attribute, {_build_sliced_values(window)} "
+        "FROM value "
         f"WHERE row_id = ANY('{{{','.join(str(int(row_id)) for row_id in row_ids)}}}'::bigint[])"
     )
     return (
         "SELECT component_type, component_name, attribute, "
-        'CAST(unnest(range(len("values"))) AS INTEGER) AS timestep_index, '
+        f'CAST(unnest(range(len("values"))) + '
+        f"{normalise_timestep_index(window.start)} AS INTEGER) AS timestep_index, "
         'unnest("values") AS value '
         f"FROM postgres_query({encode_sql_literal(ATTACHED)}, {encode_sql_literal(held)})"
     )
+
+
+def _build_sliced_values(window: TimestepWindow) -> str:
+    """PostgreSQL numbers an array from 1 and takes an inclusive upper bound, so the
+    half-open pair ``(start, stop)`` is the slice ``[start + 1:stop]``."""
+    if window.is_whole_axis:
+        return '"values"'
+    lower = normalise_timestep_index(int(window.start) + 1)
+    upper = "" if window.stop is None else str(normalise_timestep_index(window.stop))
+    return f'"values"[{lower}:{upper}] AS "values"'
 
 
 @contextmanager

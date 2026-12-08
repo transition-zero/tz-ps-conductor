@@ -139,9 +139,9 @@ export function renderNotices(notices: readonly Notice[]): string {
 	return `${sections.join("\n\n---\n\n")}\n`;
 }
 
-/** Writes THIRD_PARTY_NOTICES.txt into the build output, and fails the build on a
- * bundled package without a licence file. */
-export function thirdPartyNotices(): Plugin[] {
+/** Writes `fileName` into the build output, and fails the build on a bundled package
+ * without a licence file. */
+export function thirdPartyNotices(fileName = NOTICES_FILE): Plugin[] {
 	const nodeModules = path.join(import.meta.dirname, "..", "node_modules");
 	const moduleIds = new Set<string>();
 	let notices: Notice[] = [];
@@ -174,7 +174,7 @@ export function thirdPartyNotices(): Plugin[] {
 			generateBundle() {
 				this.emitFile({
 					type: "asset",
-					fileName: NOTICES_FILE,
+					fileName,
 					source: renderNotices(notices),
 				});
 			},

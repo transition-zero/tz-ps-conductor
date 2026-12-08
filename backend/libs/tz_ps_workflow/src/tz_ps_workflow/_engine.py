@@ -62,8 +62,8 @@ class StepInvocation:
 
 @dataclass(frozen=True)
 class CurrentStep:
-    """``is_cancel_requested`` lets a long step, such as a solve, stop the work it waits on
-    (decision 6 of #1439)."""
+    """``is_cancel_requested`` lets a long step, such as a solve, stop the work it waits
+    on."""
 
     workflow_run_id: str
     step_key: str
@@ -71,6 +71,10 @@ class CurrentStep:
     object_store: ObjectStore
     workflow_run_store: WorkflowRunStore
     is_cancel_requested: Callable[[], bool]
+
+
+# None where the step records no status, so no write of it can report an ended run.
+type StepWriter = Callable[[], Awaitable[RecordResult | None]]
 
 
 @dataclass(frozen=True)
@@ -141,7 +145,7 @@ class _ActiveRun:
         write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
         try:
-            await write_steps()
+            await self._validate_run_is_live(write_steps, step_key)
             output = await self._run_step_function(step_key, invocation)
         except StepNotRecordedError:
             raise
@@ -175,13 +179,21 @@ class _ActiveRun:
         if await _run_in_a_thread(self.run_id, self.report.is_cancel_requested):
             raise RunCancelledError(f"the run was cancelled before the step {step_key!r}")
 
-    def _build_step_writer(self, definition: StepDefinition) -> Callable[[], Awaitable[None]]:
+    async def _validate_run_is_live(self, write_steps: StepWriter, step_key: str) -> None:
+        """A cancel that lands after ``_validate_not_cancelled`` read the store ends an unheld
+        run, and the step's own write is where this process learns that. It must learn it
+        there: another process may hold the run, so a step that ran on would write a version
+        of a network beside that process."""
+        if await write_steps() is RecordResult.CONFLICT:
+            raise RunCancelledError(f"the run ended before the step {step_key!r}")
+
+    def _build_step_writer(self, definition: StepDefinition) -> StepWriter:
         if definition.recovery is Recovery.RECORD:
             return self._write_steps
         return _write_no_steps
 
-    async def _write_steps(self) -> None:
-        await _run_in_a_thread(self.run_id, self.report.write_steps)
+    async def _write_steps(self) -> RecordResult:
+        return await _run_in_a_thread(self.run_id, self.report.write_steps)
 
     def _write_preview(self, step_key: str, output: object) -> None:
         """A step that answered must not fail because its preview could not be built or
@@ -287,8 +299,9 @@ async def _run_invocation(invocation: StepInvocation, run_id: str) -> object:
     return await _run_in_a_thread(run_id, partial(function, *arguments, **keywords))
 
 
-async def _write_no_steps() -> None:
+async def _write_no_steps() -> RecordResult | None:
     """A RECOMPUTE step leaves its status in the batch, for the next write."""
+    return None
 
 
 _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")

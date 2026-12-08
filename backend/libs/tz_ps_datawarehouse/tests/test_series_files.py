@@ -6,16 +6,20 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     BYTES_PER_VALUE,
     TARGET_FILE_BYTES,
+    GroupPlan,
     build_document_group_plan,
     build_group_file_name,
     calculate_group,
     calculate_group_count,
     find_group_file,
     is_laid_out_in_groups,
+    list_group_files_holding,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_view import PART_VALUE_COUNT
 from tz_ps_models import SeriesIdentity
 
 _VALUES_FOR_ONE_FILE = TARGET_FILE_BYTES // BYTES_PER_VALUE
+_GAS_SERIES = SeriesIdentity("Generator", "gas", "p_max_pu")
 
 
 def _parameter(component_name: str, length: int) -> dict[str, object]:
@@ -42,6 +46,9 @@ class TestHowManyFilesAPartitionIsWrittenAs:
 
     def test_no_partition_asks_for_more_files_than_it_holds_series(self) -> None:
         assert calculate_group_count(series_count=3, value_count=_VALUES_FOR_ONE_FILE * 40) == 3
+
+    def test_the_shipped_target_does_not_exceed_one_write_part(self) -> None:
+        assert TARGET_FILE_BYTES <= PART_VALUE_COUNT * BYTES_PER_VALUE
 
 
 class TestWhichFileASeriesGoesIn:
@@ -115,6 +122,18 @@ class TestWhetherAPartitionIsSplitIntoFiles:
         assert not is_laid_out_in_groups(names, {0, 1}, 3)
 
 
+class TestTheGroupAWriteUses:
+    def test_a_series_the_plan_names_keeps_its_group(self) -> None:
+        plan = GroupPlan(groups={_GAS_SERIES: 2}, counts={("Generator", "p_max_pu"): 3})
+
+        assert plan.get_group_or_zero(_GAS_SERIES) == 2
+
+    def test_a_series_the_plan_does_not_name_goes_in_group_zero(self) -> None:
+        plan = GroupPlan(groups={_GAS_SERIES: 2}, counts={("Generator", "p_max_pu"): 3})
+
+        assert plan.get_group_or_zero(SeriesIdentity("Generator", "wind", "p_max_pu")) == 0
+
+
 class TestTheGroupPlanOfADocument:
     def test_a_series_the_document_holds_inline_is_left_out(self) -> None:
         document = {
@@ -143,3 +162,40 @@ class TestTheGroupPlanOfADocument:
 
         assert len(groups) > 1
         assert max(groups) < 8
+
+
+class TestTheFilesThatHoldASeries:
+    def test_a_split_partition_gives_the_files_of_the_wanted_group(self) -> None:
+        # Arrange
+        group = calculate_group("g1", 4)
+        names = [build_group_file_name(number, 4, part) for number in range(4) for part in (0, 1)]
+
+        # Act
+        found = list_group_files_holding(names, ["g1"])
+
+        # Assert
+        assert found == [build_group_file_name(group, 4, 0), build_group_file_name(group, 4, 1)]
+
+    def test_the_count_comes_from_the_file_names(self) -> None:
+        """g2 lies in group 4 of 5 and in group 1 of 2, so a count of the files present
+        picks the other file."""
+        names = [build_group_file_name(4, 5, 0), build_group_file_name(1, 5, 0)]
+
+        found = list_group_files_holding(names, ["g2"])
+
+        assert found == [build_group_file_name(4, 5, 0)]
+
+    def test_a_partition_stored_before_this_layout_gives_every_file(self) -> None:
+        names = ["data_0.parquet", "data_1.parquet"]
+
+        assert list_group_files_holding(names, ["g1"]) == names
+
+    def test_a_partition_mixing_two_layouts_gives_every_file(self) -> None:
+        names = ["data_0.parquet", build_group_file_name(0, 2, 0), build_group_file_name(1, 2, 0)]
+
+        assert list_group_files_holding(names, ["g1"]) == names
+
+    def test_files_of_two_counts_give_every_file(self) -> None:
+        names = [build_group_file_name(0, 2, 0), build_group_file_name(1, 3, 0)]
+
+        assert list_group_files_holding(names, ["g1"]) == names

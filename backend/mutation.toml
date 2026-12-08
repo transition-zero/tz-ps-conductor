@@ -4,7 +4,7 @@
 [run]
 # Runs a command in the project's environment; the kit asks it for the project's Python.
 command = ["uv", "run", "--no-sync"]
-install = "uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras"
+install = "uv sync --locked --all-packages --all-extras"
 # The coverage run takes over three hours whole, so the workflow runs it in parts.
 coverage_shards = 4
 workers = 2
@@ -90,6 +90,10 @@ path = "libs/tz_ps_duckdb_filesystem"
 [[packages]]
 name = "tz_ps_durable_runner"
 path = "libs/tz_ps_durable_runner"
+
+[[packages]]
+name = "tz_ps_expression_sql"
+path = "libs/tz_ps_expression_sql"
 
 [[packages]]
 name = "tz_ps_expressions"

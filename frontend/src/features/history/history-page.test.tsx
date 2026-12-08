@@ -45,6 +45,7 @@ import {
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { deleteInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	cleanup,
@@ -93,6 +94,7 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	// A row from today shows a time rather than its date, so no fixture may fall on today.
 	vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
 	vi.setSystemTime(new Date(2027, 0, 15, 12));
@@ -758,7 +760,7 @@ async function settle() {
 	runs = [{ ...(runs[0] as Run), status: "succeeded" }];
 	versions = upTo(8);
 	current = { ...current, version_id: "v8" };
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 	await waitFor(async () => expect(await rows()).toHaveLength(8));
 }
 
@@ -887,7 +889,7 @@ test("a picked version that leaves the list keeps its id in the URL", async () =
 
 	// Act
 	versions = upTo(7).filter((each) => each.version_id !== "v5");
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(async () => expect(await rows()).toHaveLength(6));
 
 	// Assert
@@ -1597,7 +1599,7 @@ test("a pair shown sends versions_compared once", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
 	await expectPair("v5", "v6");
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
 	expect(compared(track)).toHaveLength(1);
@@ -1618,7 +1620,7 @@ test("picking a pair again sends versions_compared again", async () => {
 	await expectPair("v6", "v5");
 	await swap();
 	await expectPair("v5", "v6");
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
 	expect(compared(track)).toHaveLength(3);
@@ -1638,7 +1640,7 @@ test("a comparison that cannot be read sends no versions_compared", async () => 
 
 	// Assert
 	expect(await screen.findByText("Compare is down.")).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(compared(track)).toEqual([]);
 });
 
@@ -2734,7 +2736,7 @@ test("once the list holds Current, a dropped draft token leaves the default pair
 
 	// Act
 	versions = upTo(7);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await expectPair("v6", "v7");
@@ -2798,7 +2800,7 @@ test("a draft URL the arrival could not check, whose list then leaves Current ou
 
 	// Act
 	versions = upTo(7);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await expectPair("v6", "v7");
@@ -2815,7 +2817,7 @@ test("a picked draft kept beside another Base moves Base to the draft's base", a
 	await draftButton();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/versions",
 			params: { project: "gb", name: "zonal" },

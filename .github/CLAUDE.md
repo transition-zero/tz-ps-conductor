@@ -39,11 +39,11 @@ what it does.
 - **A PR runs the backend's tests on Linux with the floor Python only.** Windows, macOS
   and the newer Pythons run nightly, and gate the nightly release (owner, 2026-10-26). A
   PR from this repository labelled `windows` or `macos` adds that leg, beside the Linux
-  one. Every backend test
-  job is defined once, in `backend-tests.yml`, which `backend.yml` and
-  `nightly-release.yml` call; no workflow names a Python version, which comes from
-  `versions`. Only a real nightly from `main` touches the `nightly-tests` issue, never a
-  dry run.
+  one. Every backend test job a pull request can run is defined once, in
+  `backend-tests.yml`, which `backend.yml` and `nightly-release.yml` call; no workflow
+  names a Python version, which comes from `versions`. Only a real nightly from `main`
+  touches the `nightly-tests` issue, never a dry run. The last bullet of this list holds
+  the one exception to the single definition, a nightly leg no pull request may run.
 - **A PR runs the PostgreSQL scenarios, the Calliope tests and each drift check only when
   it changes what they test** (owner, 2026-12-02). `backend/ci_scripts/ci_areas.py` holds
   the paths, and a `postgresql` or `calliope` label opts a PR in. A push to main runs
@@ -56,3 +56,12 @@ what it does.
 - **The `memory` tests run nightly and the `mutation_kit` tests weekly, never on a PR**
   (owner, 2026-11-05). A test that bounds what an operation holds in memory takes the
   `memory` mark; only a caller of `backend-tests.yml` that passes `memory: true` runs them.
+- **The tests that read a storage root the last published release filled run nightly, in a
+  leg the nightly release does not wait on** (owner, 2026-12-03). They are the one backend
+  test job outside `backend-tests.yml`: they install a published release's wheel, which
+  costs minutes and reaches the network, so no pull request may run them, and their own
+  workflow `backend-reads-the-last-release-data.yml` cannot be turned on by a caller of the
+  shared one. Filling the root runs the release's own code, so `build` leaves this leg out
+  of its `needs` and a night that cannot fill a root still releases; the tracking issue and
+  the Slack alert report the leg either way. `backend/tests/test_shards.py` fails when a
+  second workflow calls it, or when `build` waits on it.

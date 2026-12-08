@@ -12,9 +12,14 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { holdNetwork } from "@/features/drafts/draft-lock";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { useChartLists } from "@/features/visualisation/use-chart-lists";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	heldIndexedDbRequests,
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -26,6 +31,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const problem = (status: number, detail: string) =>
 	HttpResponse.json(
@@ -291,10 +297,10 @@ test("a search whose wait ends while another page opens leaves the person going 
 	});
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseProjects();
-	await act(() => going);
+	await act(async () => going);
 
 	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
@@ -484,11 +490,10 @@ test("ticking three and deleting them removes all three at once, and the pager's
 
 const anyDraft = { baseVersion: "v1", entries: [], series: {} };
 
-test("deleting a network forgets its draft and charts, and an untouched neighbour keeps its own", async () => {
+test("deleting a network forgets its draft, and an untouched neighbour keeps its own", async () => {
 	// Arrange
 	for (const name of ["n001", "n002"])
 		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", name), anyDraft);
-	useChartLists.setState({ lists: { gb: { n001: [], n002: [] } } });
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
 			networks = networks.filter((n) => n.name !== params.name);
@@ -503,14 +508,13 @@ test("deleting a network forgets its draft and charts, and an untouched neighbou
 
 	// Assert
 	await screen.findByText("Deleted 1 network");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n001")),
 	).toBeUndefined();
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n002")),
 	).toBeDefined();
-	expect(useChartLists.getState().lists).toEqual({ gb: { n002: [] } });
 });
 
 test("a network already gone counts as deleted, with no error, and its draft goes, but only the one the server deleted is sent", async () => {
@@ -534,7 +538,7 @@ test("a network already gone counts as deleted, with no error, and its draft goe
 	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
 	expect(screen.queryByText(/Could not delete/)).toBeNull();
 	await waitFor(() => expect(rowNames()).not.toContain("gb/n003"));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n003")),
 	).toBeUndefined();
@@ -594,11 +598,142 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 			"Could not delete n003: A run of this network is still solving.",
 		),
 	).toBeVisible();
-	expect(screen.getByText("Deleted 2 networks")).toBeVisible();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
 	await waitFor(() =>
 		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
 	);
 	expect(await screen.findByText("1–50 of 118")).toBeVisible();
+});
+
+test("a bulk delete leaves a network another tab has open, says so, and deletes the rest", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/n003");
+	holdElsewhere("conductor.draft/gb/n004");
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n004", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(4);
+
+	// Assert
+	expect(
+		await screen.findByText("n003, n004 were left: other tabs have them open."),
+	).toBeVisible();
+	expect(screen.queryByText("Another tab has n003 open.")).toBeNull();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	expect(deleted.sort()).toEqual(["n001", "n005"]);
+	await waitFor(() =>
+		expect(rowNames().slice(0, 4)).toEqual([
+			"gb/n002",
+			"gb/n003",
+			"gb/n004",
+			"gb/n006",
+		]),
+	);
+});
+
+test("a bulk delete keeps a network's lock until its draft is deleted", async () => {
+	// Arrange
+	let release = () => {};
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			release = holdIndexedDbWrites();
+			onTestFinished(release);
+		}),
+	);
+	const locked = async () =>
+		((await navigator.locks.query()).held ?? []).some(
+			({ name }) => name === "conductor.draft/gb/n001",
+		);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+
+	// Act
+	await confirmDelete(1);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+	// Assert
+	expect(await locked()).toBe(true);
+	release();
+	await waitFor(async () => expect(await locked()).toBe(false));
+});
+
+test("a bulk delete leaves a network whose lock the browser refuses, says so, and deletes the rest", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	const request = navigator.locks.request.bind(navigator.locks) as (
+		...args: unknown[]
+	) => Promise<unknown>;
+	const refuse = vi
+		.spyOn(navigator.locks, "request")
+		.mockImplementation(((name: string, ...rest: unknown[]) =>
+			name === "conductor.draft/gb/n003"
+				? Promise.reject(new DOMException("Not active.", "InvalidStateError"))
+				: request(name, ...rest)) as typeof navigator.locks.request);
+	onTestFinished(() => refuse.mockRestore());
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(3);
+
+	// Assert
+	expect(await screen.findByText("n003 was left. Try again.")).toBeVisible();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	expect(deleted.sort()).toEqual(["n001", "n005"]);
+});
+
+test("a bulk delete leaves a network a write in this tab still holds, and says it is still being saved", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	let finish = () => {};
+	void holdNetwork(
+		"gb",
+		"n003",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	onTestFinished(() => finish());
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(2);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"n003 was left: it is still being saved here. Try again.",
+		),
+	).toBeVisible();
+	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
+	expect(deleted).toEqual(["n001"]);
 });
 
 test("a refused delete whose page was read again meanwhile does not come back a second time", async () => {

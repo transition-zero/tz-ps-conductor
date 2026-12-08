@@ -98,7 +98,7 @@ for (const [route, version] of [
 			const { router } = await renderWithRouter({ initialLocation: base });
 
 			// Act
-			await act(() =>
+			await act(async () =>
 				router.navigate(
 					componentTypeLink("gb", "zonal", version, "links", name),
 				),
