@@ -20,18 +20,25 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import (
+    ComponentModel,
     ComponentTypeDisplay,
     ComponentTypeSection,
+    InvalidNetworkValuesError,
+    NetworkModel,
     TypeGlyph,
     TypeSection,
     TypeVisibility,
 )
 from tz_ps_models.parameter import Parameter, SeriesSupport, ValueKind
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.models import (
     Bus,
     Generator,
+    Line,
     Link,
     Process,
+    StorageUnit,
+    Store,
     Transformer,
     TransformerType,
 )
@@ -737,3 +744,94 @@ class TestTheOrderOfAWrittenCurve:
                 bus2="c",
                 efficiency2={0.0: 0.0, 1.0: 0.5, "1.0": 0.9},
             )
+
+
+def _list_curve_messages(
+    component: ComponentModel, attribute: str, x_values: tuple[float, float]
+) -> list[str]:
+    component.set_parameter(
+        Parameter(
+            attribute=attribute, value_kind=ValueKind.CURVE, x_values=x_values, values=(0.5, 0.6)
+        )
+    )
+    buses = [Bus(name=name) for name in ("a", "b", "c")]
+    network = NetworkModel(name="n", framework_name=PyPSAFramework().name)
+    network.set_components([*buses, component])
+    try:
+        network.validate_values()
+    except InvalidNetworkValuesError as error:
+        return [problem.message for problem in error.problems]
+    return []
+
+
+_AT_A_BUS = {"name": "x", "bus": "a"}
+_BRANCH = {"name": "x", "bus0": "a", "bus1": "b"}
+
+
+@pytest.mark.parametrize(
+    "component_type", [Generator, Line, Link, Process, StorageUnit, Store, Transformer]
+)
+def test_a_curve_on_each_type_starts_at_0(component_type: type[ComponentModel]) -> None:
+    ports = _AT_A_BUS if component_type in (Generator, StorageUnit, Store) else _BRANCH
+
+    (message,) = _list_curve_messages(
+        component_type.model_validate(ports), "capital_cost", (100.0, 500.0)
+    )
+
+    assert "start at 0" in message
+
+
+def test_a_curve_on_a_component_stored_with_an_undeclared_field_starts_at_0() -> None:
+    network = NetworkModel.model_validate(
+        {
+            "name": "n",
+            "framework_name": PyPSAFramework().name,
+            "components": [
+                {
+                    "component_type": "Generator",
+                    "name": "x",
+                    "my_field": 1.0,
+                    "parameters": [
+                        {
+                            "attribute": "capital_cost",
+                            "value_kind": "curve",
+                            "x_values": [100.0, 500.0],
+                            "values": [0.0, 4.0],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+    assert type(network.components[0]) is ComponentModel
+    with pytest.raises(InvalidNetworkValuesError, match="start at 0"):
+        network.validate_values()
+
+
+@pytest.mark.parametrize(
+    ("component_type", "attribute", "fields", "capacity"),
+    [
+        (Generator, "marginal_cost", _AT_A_BUS, "p_nom"),
+        (Generator, "efficiency", _AT_A_BUS, "p_nom"),
+        (StorageUnit, "marginal_cost", _AT_A_BUS, "p_nom"),
+        (Store, "marginal_cost", _AT_A_BUS, "e_nom"),
+        (Link, "efficiency", _BRANCH, "p_nom"),
+        (Link, "efficiency2", {**_BRANCH, "bus2": "c"}, "p_nom"),
+        (Process, "rate0", _BRANCH, "p_nom"),
+        (Process, "rate2", {**_BRANCH, "bus2": "c"}, "p_nom"),
+    ],
+)
+def test_a_curve_along_a_capacity_reaches_1_and_needs_that_capacity_fixed(
+    component_type: type[ComponentModel], attribute: str, fields: dict[str, str], capacity: str
+) -> None:
+    def list_messages(is_extendable: bool, reach: float) -> list[str]:
+        held = {**fields, capacity: 100.0, f"{capacity}_extendable": is_extendable}
+        return _list_curve_messages(component_type.model_validate(held), attribute, (0.0, reach))
+
+    (short,) = list_messages(is_extendable=False, reach=0.8)
+    (free,) = list_messages(is_extendable=True, reach=1.0)
+
+    assert "reach 1" in short
+    assert f"{capacity!r} must be fixed" in free
+    assert list_messages(is_extendable=False, reach=1.0) == []

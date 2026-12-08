@@ -71,6 +71,10 @@ class PyPSAFramework(Framework):
         return ENERGY_WEIGHTING_NAME
 
     @property
+    def has_curve_start_rule(self) -> bool:
+        return True
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 

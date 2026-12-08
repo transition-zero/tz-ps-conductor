@@ -43,8 +43,6 @@ class Link(ComponentModel):
         {"capital_cost", "efficiency", "marginal_cost"}
     )
 
-    has_curve_start_rule: ClassVar[bool] = True
-
     curve_scaled_by: ClassVar[Mapping[str, str]] = {"efficiency": "p_nom", "marginal_cost": "p_nom"}
 
     has_curve_reach_rule: ClassVar[bool] = True

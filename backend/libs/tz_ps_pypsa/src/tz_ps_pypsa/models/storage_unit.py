@@ -43,8 +43,6 @@ class StorageUnit(ComponentModel):
 
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost", "marginal_cost"})
 
-    has_curve_start_rule: ClassVar[bool] = True
-
     curve_scaled_by: ClassVar[Mapping[str, str]] = {"marginal_cost": "p_nom"}
 
     has_curve_reach_rule: ClassVar[bool] = True

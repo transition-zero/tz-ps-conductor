@@ -1098,16 +1098,19 @@ class _Scaled(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
     curve_fields = frozenset({"p_max_pu"})
     curve_scaled_by = {"p_max_pu": "p_nom"}
-    has_curve_start_rule = True
     has_curve_reach_rule = True
     curve_capacity_switches = {"p_nom": "is_p_nom_free"}
 
 
-class _Unruled(ComponentModel):
-    """A component whose framework declares no start or reach rule and no switch."""
-
+class _ScaledWithoutRules(ComponentModel):
     curve_fields = frozenset({"p_max_pu"})
     curve_scaled_by = {"p_max_pu": "p_nom"}
+
+
+class _StartingFramework(_RegisteredFramework):
+    @property
+    def has_curve_start_rule(self) -> bool:
+        return True
 
 
 class _SignConstrained(ComponentModel):
@@ -1186,9 +1189,10 @@ class TestACurveOnAPerUnitAxis:
         self,
         x_values: tuple[float, ...] = (0.0, 1.0),
         holder: type[ComponentModel] = _Scaled,
+        framework: type[Framework] = _StartingFramework,
         **generator: float | bool,
     ) -> NetworkModel:
-        Framework.register(_RegisteredFramework())
+        Framework.register(framework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
         component = holder(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
         network.set_components([component])
@@ -1235,24 +1239,35 @@ class TestACurveOnAPerUnitAxis:
             network.validate_values()
 
     @pytest.mark.parametrize(
-        ("x_values", "is_free", "said"),
+        ("framework", "holder", "expected"),
         [
-            ((0.5, 1.0), False, "start at 0"),
-            ((0.0, 0.8), False, "reach 1"),
-            ((0.0, 1.0), True, "must be fixed"),
+            (_StartingFramework, _ScaledWithoutRules, ["start at 0"]),
+            (_RegisteredFramework, _Scaled, ["reach 1", "must be fixed"]),
+            (_RegisteredFramework, _ScaledWithoutRules, []),
         ],
+        ids=["start-only", "model-only", "none"],
     )
-    def test_a_curve_is_refused_by_the_rules_its_model_declares_and_no_other(
-        self, x_values: tuple[float, ...], is_free: bool, said: str
+    def test_a_curve_is_refused_by_each_rule_declared_and_no_other(
+        self, framework: type[Framework], holder: type[ComponentModel], expected: list[str]
     ) -> None:
-        ruled = self._network(x_values, p_nom=100.0, is_p_nom_free=is_free)
-        unruled = self._network(
-            x_values, _Unruled, p_nom=100.0, is_p_nom_free=is_free, p_nom_extendable=True
+        # Arrange
+        network = self._network(
+            (0.5, 0.8), holder, framework, p_nom=100.0, is_p_nom_free=True, p_nom_extendable=True
         )
 
-        unruled.validate_values()
-        with pytest.raises(InvalidNetworkValuesError, match=said):
-            ruled.validate_values()
+        # Act
+        try:
+            network.validate_values()
+            messages = []
+        except InvalidNetworkValuesError as error:
+            messages = [problem.message for problem in error.problems]
+
+        # Assert
+        assert len(messages) == len(expected)
+        assert all(part in held for part, held in zip(expected, messages, strict=True))
+
+    def test_a_switch_that_is_off_allows_the_curve(self) -> None:
+        self._network(p_nom=100.0, is_p_nom_free=False).validate_values()
 
     def test_a_missing_capacity_is_refused(self) -> None:
         with pytest.raises(InvalidNetworkValuesError, match="p_nom"):

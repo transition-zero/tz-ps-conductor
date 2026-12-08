@@ -943,13 +943,12 @@ class NetworkModel(NamedModel):
             )
         return _build_problem(key, parameter, message)
 
-    @staticmethod
     def _list_curve_problems(
-        key: ComponentKey, component: ComponentModel, parameter: Parameter
+        self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
-        """A curve has to describe the component's whole operating range, and one
-        on a per-unit axis is scaled by a capacity when the solver builds its
-        model, so that capacity must be fixed, positive and finite.
+        """The rules the framework and the component's model declare. A curve on a
+        per-unit axis is scaled by a capacity when the solver builds its model, so that
+        capacity must be positive and finite whatever they declare.
 
         Checked here rather than left to the solver: save calls this, so without
         it a network stores and then cannot be solved.
@@ -970,14 +969,15 @@ class NetworkModel(NamedModel):
                 )
             ]
         found: list[Inconsistency | None] = []
-        if holder.has_curve_start_rule:
+        framework = self._find_framework()
+        if framework is not None and framework.has_curve_start_rule:
             found.append(NetworkModel._find_curve_start_problem(key, parameter))
         if holder.has_one_sign_rule(parameter.attribute):
             found.append(NetworkModel._find_curve_sign_problem(key, parameter))
         nominal = holder.find_scaling_capacity(parameter.attribute)
-        if nominal is not None and holder.has_curve_reach_rule:
-            found.append(NetworkModel._find_curve_reach_problem(key, parameter, nominal))
         if nominal is not None:
+            if holder.has_curve_reach_rule:
+                found.append(NetworkModel._find_curve_reach_problem(key, parameter, nominal))
             found += [
                 NetworkModel._find_free_curve_capacity(key, component, parameter, nominal),
                 NetworkModel._find_unusable_curve_capacity(key, component, parameter, nominal),

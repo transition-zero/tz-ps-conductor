@@ -751,20 +751,18 @@ def _model_module(
             f"    curve_fields: ClassVar[frozenset[str]] = {_frozenset_literal(curve_fields)}"
         )
         lines.append("")
-        lines.append("    has_curve_start_rule: ClassVar[bool] = True")
-        lines.append("")
     if scaled_by:
         literal = repr(dict(sorted(scaled_by.items())))
         lines.append(f"    curve_scaled_by: ClassVar[Mapping[str, str]] = {literal}")
         lines.append("")
         lines.append("    has_curve_reach_rule: ClassVar[bool] = True")
         lines.append("")
-        names = {attr.name for attr in inputs}
         switches = {
-            capacity: f"{capacity}_extendable"
-            for capacity in sorted(set(scaled_by.values()))
-            if f"{capacity}_extendable" in names
+            capacity: f"{capacity}_extendable" for capacity in sorted(set(scaled_by.values()))
         }
+        missing = set(switches.values()) - {attr.name for attr in inputs}
+        if missing:
+            raise ValueError(f"{stem}: no input named {sorted(missing)} frees a curve's capacity")
         lines.append(f"    curve_capacity_switches: ClassVar[Mapping[str, str]] = {switches!r}")
         lines.append("")
     if one_sign:

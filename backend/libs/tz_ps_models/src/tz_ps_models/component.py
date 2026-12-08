@@ -211,9 +211,6 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
-    has_curve_start_rule: ClassVar[bool] = False
-    """Whether a curve's first breakpoint may not be above 0."""
-
     has_curve_reach_rule: ClassVar[bool] = False
     """Whether the last breakpoint of a curve in ``curve_scaled_by`` must be 1 or more."""
 

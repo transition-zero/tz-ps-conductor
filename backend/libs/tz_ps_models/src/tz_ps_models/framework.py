@@ -280,6 +280,12 @@ class Framework(Protocol):
         return None
 
     @property
+    def has_curve_start_rule(self) -> bool:
+        """Whether a curve's first breakpoint may not be above 0, on a generic component
+        too."""
+        return False
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""

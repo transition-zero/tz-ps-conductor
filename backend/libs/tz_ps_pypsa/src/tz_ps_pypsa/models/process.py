@@ -44,8 +44,6 @@ class Process(ComponentModel):
         {"capital_cost", "marginal_cost", "rate0", "rate1"}
     )
 
-    has_curve_start_rule: ClassVar[bool] = True
-
     curve_scaled_by: ClassVar[Mapping[str, str]] = {
         "marginal_cost": "p_nom",
         "rate0": "p_nom",
