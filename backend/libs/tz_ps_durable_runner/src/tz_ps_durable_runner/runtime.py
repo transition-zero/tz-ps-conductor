@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
+from dbos import DBOS, DBOSConfig, Queue, ScheduleInput, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     ExportOutcome,
@@ -33,6 +33,7 @@ from tz_ps_ports import (
     ExportSteps,
     ImportSteps,
     Published,
+    ScheduledJob,
     ScheduledJobs,
     SolveAttempt,
     SolveSteps,
@@ -107,7 +108,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 29: write_missing_measures_durably and write_missing_figures_durably go, so a process on
 #     29 is never offered one of them that a process on 28 left behind.
 # 30: run_next_part_of_scheduled_job joins, which a process on 29 has not registered.
-APPLICATION_VERSION = "30"
+# 31: run_scheduled_job records a step before its first part, which a process on 30 matches to
+#     another step. The job re-finds its own work, so a stranded firing costs nothing.
+APPLICATION_VERSION = "31"
 
 _SUFFIX_LENGTH = 8
 
@@ -116,6 +119,10 @@ _IMPORT_OUTCOME_ATTEMPTS: Final = 4
 _RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
 
 _SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
+
+_SCHEDULE_PREFIX: Final = "sched-"
+
+_TRIGGER_MARK: Final = "trigger-"
 
 _FIRST_PART: Final = 1
 
@@ -413,19 +420,27 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
 def _save_schedules(providers: tuple[ScheduledJobs, ...]) -> None:
     if not providers:
         return
-    DBOS.apply_schedules(
-        [
-            {
-                "schedule_name": job.name,
-                "workflow_fn": run_scheduled_job,
-                "schedule": job.cron,
-                "context": job.name,
-                "queue_name": SCHEDULED_JOB_QUEUE_NAME,
-            }
-            for provider in providers
-            for job in provider.list_scheduled_jobs()
-        ]
-    )
+    jobs = [job for provider in providers for job in provider.list_scheduled_jobs()]
+    DBOS.apply_schedules([_build_schedule_of(job) for job in jobs])
+    _trigger_the_jobs_due_at_start(jobs)
+
+
+def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
+    return {
+        "schedule_name": job.name,
+        "workflow_fn": run_scheduled_job,
+        "schedule": job.cron,
+        "context": job.name,
+        "queue_name": SCHEDULED_JOB_QUEUE_NAME,
+    }
+
+
+def _trigger_the_jobs_due_at_start(jobs: list[ScheduledJob]) -> None:
+    """After apply_schedules, because trigger_schedule raises for a schedule the system
+    database does not hold yet."""
+    for job in jobs:
+        if job.is_due_at_start:
+            DBOS.trigger_schedule(job.name)
 
 
 def build_run_queue_name(executor_id: str) -> str:
@@ -728,6 +743,8 @@ def run_workflow_durably(run_id: str) -> None:
 @DBOS.workflow()
 def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
     """DBOS passes the time the schedule fired first and the schedule's context second."""
+    if _a_newer_firing_waits(job_name, scheduled_at):
+        return
     _run_part_and_submit_the_next(job_name, scheduled_at, _FIRST_PART)
 
 
@@ -766,6 +783,46 @@ def _build_scheduled_part_workflow_id(job_name: str, scheduled_at: datetime, par
     """The firing and the part, so a part submitted again after a recovery is the workflow
     DBOS already holds and runs once."""
     return f"{_SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
+
+
+@DBOS.step()
+def _a_newer_firing_waits(job_name: str, scheduled_at: datetime) -> bool:
+    """A step, not a bare read, because a workflow must replay the same answer."""
+    return any(
+        _is_a_later_firing(workflow_id, job_name, scheduled_at)
+        for workflow_id in _list_waiting_firings(job_name)
+    )
+
+
+def _list_waiting_firings(job_name: str) -> list[str]:
+    """The id of every firing of this schedule that waits on the queue."""
+    return [
+        found.workflow_id
+        for found in DBOS.list_workflows(
+            schedule_name=job_name,
+            status=WorkflowStatusString.ENQUEUED.value,
+            load_input=False,
+            load_output=False,
+        )
+    ]
+
+
+def _is_a_later_firing(workflow_id: str, job_name: str, scheduled_at: datetime) -> bool:
+    fired_at = _read_firing_time(workflow_id, job_name)
+    return fired_at is not None and fired_at > scheduled_at
+
+
+def _read_firing_time(workflow_id: str, job_name: str) -> datetime | None:
+    """DBOS names a cron firing ``sched-<job>-<time>`` and a start-up firing
+    ``sched-<job>-trigger-<time>``, and an id of another shape names no firing time."""
+    prefix = f"{_SCHEDULE_PREFIX}{job_name}-"
+    if not workflow_id.startswith(prefix):
+        return None
+    stamp = workflow_id.removeprefix(prefix).removeprefix(_TRIGGER_MARK)
+    try:
+        return datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
 
 
 @DBOS.step()

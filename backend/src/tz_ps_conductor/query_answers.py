@@ -69,8 +69,8 @@ class QueryAnswers:
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
         return [
-            ScheduledJob(QUERY_ANSWERS_JOB, _EVERY_FIFTH_MINUTE),
-            ScheduledJob(SERIES_AGGREGATES_JOB, _EVERY_FIFTH_MINUTE),
+            ScheduledJob(QUERY_ANSWERS_JOB, _EVERY_FIFTH_MINUTE, is_due_at_start=True),
+            ScheduledJob(SERIES_AGGREGATES_JOB, _EVERY_FIFTH_MINUTE, is_due_at_start=True),
         ]
 
     def run_scheduled_job(self, name: str) -> bool:

@@ -31,6 +31,7 @@ from tz_ps_ports import NetworkHandover, UnknownScheduledJobError
 from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolverError
 
 from tests.support.waits import wait_until
+from tz_ps_conductor import measures_backfill
 from tz_ps_conductor.dependencies import (
     get_config,
     get_object_store,
@@ -268,6 +269,44 @@ def test_one_part_fills_one_version(
     assert answered is True
     filled = [name for name in ("old", imported_version) if _list_stored_measures(runner, name)]
     assert len(filled) == 1
+
+
+def _list_filled(runner: Runner, imported_version: str) -> list[str]:
+    return [name for name in ("old", imported_version) if _list_stored_measures(runner, name)]
+
+
+def test_a_firing_stops_once_its_time_budget_is_spent(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    imported_version: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both versions lack measures, and a firing with time left fills both."""
+    # Arrange
+    monkeypatch.setattr(measures_backfill, "FIRING_SECONDS", 0.0)
+
+    # Act
+    _run_the_job(backfill)
+
+    # Assert
+    assert len(_list_filled(runner, imported_version)) == 1
+
+
+def test_the_firing_after_a_spent_one_fills_what_is_left(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    imported_version: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(measures_backfill, "FIRING_SECONDS", 0.0)
+    _run_the_job(backfill)
+
+    # Act
+    _run_the_job(backfill)
+
+    # Assert
+    assert len(_list_filled(runner, imported_version)) == 2
 
 
 def test_a_part_of_an_unknown_name_is_refused(backfill: MeasuresBackfill) -> None:

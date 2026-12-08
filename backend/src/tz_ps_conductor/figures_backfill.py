@@ -25,7 +25,7 @@ from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 logger = logging.getLogger(__name__)
 
-FIGURES_JOB = ScheduledJob("write-missing-figures", "0 */5 * * * *")
+FIGURES_JOB = ScheduledJob("write-missing-figures", "0 */5 * * * *", is_due_at_start=True)
 
 
 class FiguresWritten(NamedTuple):
