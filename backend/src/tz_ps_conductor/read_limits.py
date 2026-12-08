@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 import anyio
 import anyio.to_thread
@@ -64,10 +66,8 @@ class ReadBudget:
 
     A read waits until its bytes are free, with no time limit and holding no thread. Reads
     start in the order they asked, so a small read never starts ahead of a large one that
-    waits, and the large one is never starved. Use it from one event loop only.
-
-    A cancel through an AnyIO cancel scope keeps a running read's bytes until its thread
-    ends, but a bare ``asyncio`` ``Task.cancel`` frees them at once."""
+    waits, and the large one is never starved. Use it from one ``asyncio`` event loop only.
+    A cancelled read gives its bytes back only when its thread ends."""
 
     def __init__(self, total_bytes: int) -> None:
         self._total_bytes = total_bytes
@@ -84,10 +84,17 @@ class ReadBudget:
         ``ReadLimits.validate_read_size`` holds."""
         assert size_bytes <= self._total_bytes, "a read larger than the budget never starts"
         await self._add_reservation(size_bytes)
-        try:
-            return await anyio.to_thread.run_sync(read)
-        finally:
-            self._remove_reservation(size_bytes)
+        running = asyncio.ensure_future(anyio.to_thread.run_sync(read))
+        running.add_done_callback(partial(self._remove_finished_read, size_bytes))
+        # Shielded, so a cancelled caller stops waiting but the bytes stay held until the
+        # thread ends.
+        return await asyncio.shield(running)
+
+    def _remove_finished_read(self, size_bytes: int, running: asyncio.Future[object]) -> None:
+        if not running.cancelled():
+            # Taken here, so the error of a read whose caller left is not logged as lost.
+            running.exception()
+        self._remove_reservation(size_bytes)
 
     async def _add_reservation(self, size_bytes: int) -> None:
         if not self._waiting and size_bytes <= self._free_bytes:

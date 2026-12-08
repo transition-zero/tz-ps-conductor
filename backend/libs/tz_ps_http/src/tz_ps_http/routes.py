@@ -246,6 +246,7 @@ from tz_ps_http.derived_value_results import (
     build_derived_value_results,
     build_expression_preview,
 )
+from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST, run_until_disconnected
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -1128,6 +1129,7 @@ async def query_network_values(
     body: schemas.ValueQuery,
     projects: ProjectsDep,
     read_budget: ReadBudgetDep,
+    request: Request,
     version: VersionQuery = None,
 ) -> Response:
     query = _build_value_query(body)
@@ -1138,9 +1140,15 @@ async def query_network_values(
 
     owner, planned = await anyio.to_thread.run_sync(read_plan)
     # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
-    grouped = await read_budget.run_read(
-        planned.reservation_bytes, lambda: owner.read_planned_values(planned)
+    # A page drops the reads of the cards it no longer shows, which must not keep a place.
+    grouped = await run_until_disconnected(
+        request,
+        lambda: read_budget.run_read(
+            planned.reservation_bytes, lambda: owner.read_planned_values(planned)
+        ),
     )
+    if grouped is None:
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
     written = Response(
         await anyio.to_thread.run_sync(write_grouped_values_json, grouped),
         media_type="application/json",

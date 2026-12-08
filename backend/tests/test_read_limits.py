@@ -193,6 +193,31 @@ def test_a_read_cancelled_through_anyio_keeps_its_bytes_until_its_thread_ends() 
     assert answers == ["second"]
 
 
+def test_a_read_cancelled_by_asyncio_keeps_its_bytes_until_its_thread_ends() -> None:
+    async def run_scenario() -> tuple[bool, str]:
+        budget = ReadBudget(100)
+        held = _HeldRead()
+        first = asyncio.create_task(budget.run_read(60, held))
+        await anyio.to_thread.run_sync(wait_until, lambda: held.is_running)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = asyncio.create_task(budget.run_read(60, lambda: "second"))
+        await anyio.to_thread.run_sync(
+            wait_until, lambda: second.done() or budget.waiting_reads == 1
+        )
+        was_waiting = not second.done()
+        held.release.set()
+        return was_waiting, await second
+
+    # Act
+    was_waiting, answer = asyncio.run(run_scenario())
+
+    # Assert
+    assert was_waiting
+    assert answer == "second"
+
+
 def test_a_read_reserves_the_duckdb_limit_and_its_numbers() -> None:
     # Arrange
     limits = ReadLimits(budget_bytes=10_000, duckdb_memory_limit_bytes=1_000)

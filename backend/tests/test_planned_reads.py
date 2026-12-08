@@ -57,7 +57,7 @@ def _build_document(
 
 
 def _find(held: PlannedReads[_Plan], stored: NetworkDocument, query: ValueQuery = _QUERY) -> _Plan:
-    return held.find_read(stored, query, _Plan)
+    return held.read_plan(stored, query, _Plan)
 
 
 def test_a_query_asked_again_of_one_version_answers_the_plan_it_made() -> None:
@@ -119,8 +119,8 @@ def test_a_plan_that_cannot_be_kept_is_made_on_every_request() -> None:
         return _Plan(is_kept=False)
 
     # Act
-    first = held.find_read(_build_document(), _QUERY, _plan)
-    second = held.find_read(_build_document(), _QUERY, _plan)
+    first = held.read_plan(_build_document(), _QUERY, _plan)
+    second = held.read_plan(_build_document(), _QUERY, _plan)
 
     # Assert
     assert first is not second

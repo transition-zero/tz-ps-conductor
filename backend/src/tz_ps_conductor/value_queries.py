@@ -39,6 +39,7 @@ from tz_ps_expressions import (
     iterate_references,
     list_built_in_expansions,
     list_derived_form_problems,
+    list_measure_reads,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -199,12 +200,13 @@ class PlannedRead(NamedTuple):
     unit: str | None
     has_result_reference: bool
     ignored_page_keys: tuple[str, ...]
+    has_measure_read: bool
 
     def can_be_kept(self) -> bool:
         """A measure backfill adds rows to a version's run values under the same id, and
-        the plan lists the components those rows name."""
+        the plan lists the components those rows name or holds their numbers."""
         plan = self.compiled if self.grouped is None else self.grouped.plan
-        return plan is not None and not any(leaf.is_measure for leaf in plan.stored)
+        return plan is not None and not self.has_measure_read
 
 
 class _PlannedFormula(NamedTuple):
@@ -247,7 +249,7 @@ def _build_planned_formula(
         if not query.expression and query.filter is not None:
             return _PlannedFormula(position, query, None)
         stored, values, plans = source
-        planned = plans.find_read(stored, query, lambda: _build_formula_plan(stored, values, query))
+        planned = plans.read_plan(stored, query, lambda: _build_formula_plan(stored, values, query))
         if planned.grouped is not None:
             _validate_grouped_answer_size(planned.grouped, planned.query)
         return _PlannedFormula(position, query, planned)
@@ -353,6 +355,7 @@ def _build_formula_plan(
         None if query.aggregate is Aggregate.COUNT else _find_unit(expression, values, framework),
         is_solved and has_result_reference(expression, values, values.framework),
         page.list_ignored_keys(),
+        bool(list_measure_reads(expression, values.framework)),
     )
 
 

@@ -194,7 +194,12 @@ class ReadCatalogs:
                 return None
             self._catalogs.move_to_end(key)
             self._readers[catalog] += 1
-        if catalog.is_current():
+        try:
+            is_current = catalog.is_current()
+        except BaseException:
+            self._remove_reader(catalog)
+            raise
+        if is_current:
             return catalog
         with self._lock:
             self._remove_catalog(catalog)

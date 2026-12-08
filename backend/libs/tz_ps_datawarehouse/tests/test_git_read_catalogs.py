@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._read_catalogs imp
     CatalogKey,
     CatalogSource,
     ReadCatalog,
+    ReadCatalogs,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -352,3 +353,41 @@ def test_two_reads_in_two_threads_at_once_each_answer_their_own_formula(
     assert found["gas"] == [pytest.approx(_calculate_sum(1.0, ("gas",)))] * _ROUNDS
     assert found["wind"] == [pytest.approx(_calculate_sum(1.0, ("wind",)))] * _ROUNDS
     assert len(catalogs.built) == 1
+
+
+class _UncheckableCatalog:
+    """A catalog whose check of its files raises once ``is_failing`` is set, as a publish
+    ref that names a missing blob does."""
+
+    def __init__(self) -> None:
+        self.is_failing = False
+        self.is_stopped = False
+
+    def is_current(self) -> bool:
+        if self.is_failing:
+            raise OSError("the publish ref names a missing blob")
+        return True
+
+    def stop(self) -> None:
+        self.is_stopped = True
+
+
+def test_a_catalog_whose_check_raises_is_still_stopped_when_the_catalogs_stop() -> None:
+    # Arrange
+    held = ReadCatalogs()
+    catalog = _UncheckableCatalog()
+    key = CatalogKey("abc", None, CatalogSource.MIRROR)
+    with held.open_catalog(key, lambda: cast("ReadCatalog", catalog)):
+        pass
+    catalog.is_failing = True
+
+    # Act
+    with (
+        pytest.raises(OSError, match="missing blob"),
+        held.open_catalog(key, lambda: cast("ReadCatalog", catalog)),
+    ):
+        pass
+    held.stop()
+
+    # Assert
+    assert catalog.is_stopped

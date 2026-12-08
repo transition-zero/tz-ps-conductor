@@ -43,7 +43,7 @@ class PlannedReads(Generic[_Read]):
         self._largest_count = largest_count
         self._held: tuple[_PlanKey, dict[str, _Read]] | None = None
 
-    def find_read(
+    def read_plan(
         self, stored: NetworkDocument, query: ValueQuery, plan: Callable[[], _Read]
     ) -> _Read:
         version = _build_plan_key(stored)

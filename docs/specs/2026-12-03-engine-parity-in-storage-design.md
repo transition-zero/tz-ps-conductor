@@ -982,6 +982,10 @@ option 1 of issue #3013.
   document read and the plan, because the route needs the plan to know the size. The plan
   holds the parsed model, which `ParsedNetworks` shares between the requests of one
   version.
+- **A query whose client disconnects stops waiting, and its read never starts.** The page
+  aborts the queries of the cards it no longer shows, and without this each would keep its
+  place in the queue. The route answers `499` to nobody. A read already running holds its
+  bytes until its thread ends, whatever cancelled it.
 - **The MCP chart tool takes the same path,** because it runs the same value query.
 - **The JSON write runs in a thread of the default pool, outside the reservation.** It
   reads no storage, and on the event loop it would stop every other request while it

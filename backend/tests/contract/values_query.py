@@ -22,6 +22,8 @@ from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_expressions import parse_derived_value
+from tz_ps_http import routes
+from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST
 from tz_ps_models import (
     TIME_KEY,
     Aggregate,
@@ -4346,12 +4348,22 @@ def test_a_query_asked_again_after_an_edit_answers_the_new_version(inputs: TestC
     assert after["series"][0]["values"][gas] == pytest.approx(17.0)
 
 
+@pytest.mark.parametrize(
+    ("expression", "group_by"),
+    [("supply(Generator)", ["carrier"]), ('supply(Generator["sa_solar"])', [])],
+    ids=["read-by-storage", "one-component"],
+)
 def test_a_formula_that_reads_a_measure_is_planned_on_every_request(
-    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    expression: str,
+    group_by: list[str],
 ) -> None:
-    """A measure backfill adds rows to the version's run values under the same id."""
+    """A measure backfill adds rows to the version's run values under the same id. A
+    measure of one component is read into the plan itself."""
     # Arrange
-    body = {"expression": "supply(Generator)", "group_by": ["carrier"]}
+    body = {"expression": expression, "group_by": group_by}
     parsed = _count_parses(monkeypatch)
 
     # Act
@@ -4359,7 +4371,7 @@ def test_a_formula_that_reads_a_measure_is_planned_on_every_request(
     _answer(client, body)
 
     # Assert
-    assert parsed == ["supply(Generator)", "supply(Generator)"]
+    assert parsed == [expression, expression]
 
 
 def test_an_answer_past_the_cap_is_refused_before_any_statement_runs(
@@ -4616,6 +4628,24 @@ def test_a_read_of_more_numbers_takes_more_of_the_read_budget(
     # Assert
     assert running_while_waiting == 1
     assert statuses == [200, 200]
+
+
+def test_a_value_query_whose_client_has_gone_runs_no_read(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    async def leave(request: object, work: object) -> None:
+        return None
+
+    monkeypatch.setattr(routes, "run_until_disconnected", leave)
+    answered = _record_statements(monkeypatch)
+
+    # Act
+    response = _query(inputs, _CAPACITY_BY_CARRIER)
+
+    # Assert
+    assert response.status_code == CLIENT_CLOSED_REQUEST
+    assert answered == []
 
 
 def test_a_value_query_holds_no_thread_from_the_pool_while_it_waits_for_its_bytes(
