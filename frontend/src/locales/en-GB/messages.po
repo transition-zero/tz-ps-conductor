@@ -3326,10 +3326,6 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Check again"
 msgstr "Check again"
 
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "Checking whether this network has buses…"
-msgstr "Checking whether this network has buses…"
-
 #: src/features/expressions/expression-problems.tsx
 msgid "Checks out"
 msgstr "Checks out"
@@ -3838,10 +3834,6 @@ msgstr "Could not check on the import. It may still be running."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not check the latest version. Your draft is kept."
 msgstr "Could not check the latest version. Your draft is kept."
-
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "Could not check whether this network has buses"
-msgstr "Could not check whether this network has buses"
 
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."

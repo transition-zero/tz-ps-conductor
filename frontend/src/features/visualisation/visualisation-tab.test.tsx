@@ -2125,7 +2125,7 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 	]);
 });
 
-test("Add card says when it could not check whether the network has buses", async () => {
+test("Add card offers Map when it could not check whether the network has buses", async () => {
 	// Arrange
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => {
@@ -2141,7 +2141,7 @@ test("Add card says when it could not check whether the network has buses", asyn
 	// Assert
 	expect(
 		await screen.findByRole("menuitem", { name: /Map/ }),
-	).toHaveTextContent("Could not check whether this network has buses");
+	).not.toHaveAttribute("aria-disabled", "true");
 });
 
 test("Chart opens the editor on a new card at its own address, and Cancel leaves the dashboard as it was", async () => {

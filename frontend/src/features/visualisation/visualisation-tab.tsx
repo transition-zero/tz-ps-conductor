@@ -700,17 +700,11 @@ function VisualisationTabCharts({
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
-	// Gated as the Map tab is: Map waits for the framework's types, and is refused where
-	// they declare no buses.
-	const refusedKinds = !summaries.data
-		? {
-				map: summaries.isError
-					? t`Could not check whether this network has buses`
-					: t`Checking whether this network has buses…`,
-			}
-		: summaries.data.items.some(({ url_token }) => url_token === "buses")
-			? undefined
-			: { map: t`Maps are for PyPSA networks only` };
+	const refusedKinds =
+		summaries.data &&
+		!summaries.data.items.some(({ url_token }) => url_token === "buses")
+			? { map: t`Maps are for PyPSA networks only` }
+			: undefined;
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
 		() => ({

@@ -440,7 +440,6 @@ export function scaleOf(
 export const scaled = ({ low, high }: Scale, value: number) =>
 	high === low ? 0 : (value - low) / (high - low);
 
-/** The id of a value, as a dashboard stores it and the editor lists it. */
 export const valueKey = (value: MapValue<string> | null) =>
 	value === null
 		? "none"
@@ -458,7 +457,6 @@ export function valueName(
 	return "view" in value ? viewName(i18n, value.view) : value.formula.name;
 }
 
-/** The layers a card draws, as its title names them when it holds none. */
 export function mapTitle(i18n: I18n, card: MapCard): string {
 	if (card.title) return card.title;
 	const parts = [
