@@ -1555,9 +1555,11 @@ def _answer_on_the_declared_plan(
     client: TestClient, body: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, Any]:
     """The answer a plan of what each attribute may hold gives, which writes the one number
-    of an input with no stored series out at every snapshot."""
+    of an input with no stored series out at every snapshot. Its plan goes in a plan store of
+    its own, so the request under test cannot answer from it."""
     with monkeypatch.context() as patched:
         patched.setattr(value_queries, "_can_take_short_plan", lambda *_: False)
+        patched.setattr(dependencies, "_planned_reads", PlannedReads())
         return _answer_in_storage(client, body, patched)
 
 
@@ -1769,21 +1771,21 @@ def test_a_generator_that_stores_no_series_answers_as_a_series_of_its_one_number
     [
         pytest.param(
             {"expression": "Generator.p_max_pu", "group_by": ["carrier"], "aggregate": "mean"},
-            [([], [1.0, 0.45, 0.4375])],
+            [([], [1.0, 0.48, 0.4375])],
             id="each-carrier",
         ),
-        pytest.param({"expression": "mean(Generator.p_max_pu)"}, [([], [15.1 / 24])], id="whole"),
+        pytest.param({"expression": "mean(Generator.p_max_pu)"}, [([], [13.9 / 21])], id="whole"),
     ],
 )
 def test_a_mean_over_the_horizon_reads_a_series_of_gaps_as_no_cell(
     inputs: TestClient, body: Mapping[str, Any], series: list[tuple[list[Any], list[float]]]
 ) -> None:
-    """Over snapshots weighing 1, 2, 3 and 2, g1 averages 3.5 / 8 = 0.4375, g3 averages
-    3.6 / 8 = 0.45 and g4 reads 1.0 throughout. g2 stores a series of nothing but gaps, so
-    wind holds g3 alone: reading g2's default would make wind 0.725. The whole formula
-    weighs each generator's cells alike, (3.5 + 3.6 + 8) / 24."""
+    """Over snapshots weighing 1, 2, 3 and 2, g1 averages 3.5 / 8 = 0.4375 and g4 reads 1.0
+    throughout. g3 holds a gap at the snapshot weighing 3, so it averages 2.4 / 5 = 0.48. g2
+    stores a series of nothing but gaps, so wind holds g3 alone. The whole formula weighs
+    each generator's cells alike, (3.5 + 2.4 + 8) / (8 + 5 + 8)."""
     # Arrange
-    gaps = {"generators": {"p_max_pu": {"g2": _GAPS}}}
+    gaps = {"generators": {"p_max_pu": {"g2": _GAPS, "g3": [0.0, 0.2, "NaN", 1.0]}}}
     _expect_ok(patch(inputs, f"{network_url()}/series", gaps))
 
     # Act
