@@ -35,8 +35,8 @@ A rule that only a change inside one package can break lives in that package's
 stays here.
 
 - `libs/tz_ps_datawarehouse/CLAUDE.md`: root exports, a folder per database kind, the
-  wrappers, the locks and their order, git, the JSON mirror, PostgreSQL rows, guarded SQL
-  writes, the log `seq`.
+  wrappers, the locks and their order, the figures a write carries, git, the JSON mirror,
+  PostgreSQL rows, guarded SQL writes, the log `seq`.
 - `libs/tz_ps_runner/CLAUDE.md`: the solve process's pipe and parent watch, the worker's
   record read, no handover for a failed solve, `memory_limit` on a Mac.
 - `libs/tz_ps_http/CLAUDE.md`: problem documents and `build_problem_responses`.

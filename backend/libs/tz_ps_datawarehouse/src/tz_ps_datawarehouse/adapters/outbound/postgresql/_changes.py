@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_expressions import build_carried_figures
 from tz_ps_models import (
     ComponentKey,
     CustomConstraint,
@@ -36,6 +37,7 @@ from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     ParentHoldings,
+    build_changed_inputs,
     build_replaced_series,
     validate_components_change,
 )
@@ -333,7 +335,15 @@ async def build_components_change(
     content: ComponentsChange,
 ) -> tuple[Change, VersionFields]:
     applied = await _read_applied_components_change(connection, parent, request, content)
-    return applied.build_change(frozenset(), None), applied.fields
+    # Only this write's whole content is the change, so only this one carries the parent's
+    # figures. A series write calls the same read and carries nothing.
+    fields = replace(
+        applied.fields,
+        metadata=build_carried_figures(
+            parent.row.metadata or {}, parent.row.framework_name, build_changed_inputs(content)
+        ),
+    )
+    return applied.build_change(frozenset(), None), fields
 
 
 async def _read_applied_components_change(

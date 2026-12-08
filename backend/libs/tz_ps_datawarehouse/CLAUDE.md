@@ -37,6 +37,14 @@ storage rules other packages can break.
 - **A new version copies its parent's parquet series by name (`SeriesToCopy`), never the
   parent's directory whole,** which holds the parent's results.
 
+## Figures
+
+Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
+
+- **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
+  that each read the change their own way can name different types for one change, and one
+  that names fewer types than the change wrote stores a stale number.
+
 ## The JSON adapters
 
 - **A version's parquet stays on local disk** (`StoredSeries.location: Path`). The

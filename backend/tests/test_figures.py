@@ -15,6 +15,7 @@ from tz_ps_expressions import (
     FigureRow,
     OtherRows,
     VersionValues,
+    build_document_with_figures,
     build_figure_key,
     build_figure_metadata,
     build_version_values,
@@ -467,6 +468,20 @@ def _build_network_with_a_carrier_for_each_generator(count: int) -> Network:
     return network
 
 
+def test_a_stored_text_too_deep_for_the_decoder_answers_no_figure() -> None:
+    """A write reads a parent's stored text to decide what it carries, so a text no
+    release of this code wrote must answer nothing rather than fail that write.
+    """
+    # Arrange
+    nested = "[" * 20000 + "]" * 20000
+
+    # Act
+    stored = find_stored_figure(nested)
+
+    # Assert
+    assert stored is None
+
+
 def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:
     """A capacity is a variable, so the engine reads ``p_nom_opt`` where the version holds
     a result. Read without the hide step, an unsolved version answers 0 with the cell
@@ -539,6 +554,31 @@ def test_a_write_that_holds_the_model_stores_the_same_figures_as_one_that_does_n
     # Assert
     assert from_the_document != {}
     assert from_the_model == from_the_document
+
+
+def test_a_write_whose_document_answers_every_figure_does_not_parse_it() -> None:
+    """A components change stores the document its parent's figures came with, so a write
+    that works out nothing must not parse the document to find that out."""
+    # Arrange
+    network = _build_pypsa_network()
+    document = build_document_with_figures(
+        network.model.serialize_with_series_lengths(),
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+    )
+    answered = [find_stored_figure(held, is_grouped=True) for held in document["metadata"].values()]
+    assert answered
+    assert all(stored is not None and not stored.is_fillable for stored in answered)
+
+    # Act
+    with _a_parse_that_refuses():
+        built = build_figure_metadata(
+            document, read_series=None, read_run_values=None, fills_results=False
+        )
+
+    # Assert
+    assert built == {}
 
 
 @contextmanager
