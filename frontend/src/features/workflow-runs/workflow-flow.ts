@@ -1,7 +1,5 @@
-import type { WorkflowBranchesNode } from "@tz-ps-composer/sdk/generated/model/workflowBranchesNode";
 import type { WorkflowConditionNode } from "@tz-ps-composer/sdk/generated/model/workflowConditionNode";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
-import type { WorkflowForEachNode } from "@tz-ps-composer/sdk/generated/model/workflowForEachNode";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
@@ -32,7 +30,6 @@ export interface WorkflowFlow {
 
 // No step id holds a colon, so these ids cannot meet a step's.
 const LOOP_INPUT = ":input";
-const BRANCH_START = ":branch-start";
 const FINISHED_WHEN = ":finished-when";
 const EMPTY = ":empty";
 
@@ -51,13 +48,6 @@ interface Scope {
 interface BuiltItem<Item extends FlowItem> {
 	item: Item;
 	links: FlowLink[];
-}
-
-interface LoopFrame {
-	id: string;
-	title: string;
-	lines: FlowLine[];
-	body: readonly WorkflowNode[];
 }
 
 export function buildWorkflowFlow(
@@ -93,56 +83,12 @@ function buildItem(node: WorkflowNode, scope: Scope): BuiltItem<FlowItem> {
 		case "step":
 			return { item: buildStep(node, scope), links: [] };
 		case "loop_until":
-			return buildLoopUntil(node, scope);
-		case "for_each":
-			return buildForEach(node, scope);
+			return buildLoop(node, scope);
 		case "condition":
 			return buildCondition(node, scope);
 		case "finished_when":
 			return { item: buildFinishedWhen(node, scope), links: [] };
-		case "branches":
-			return buildBranches(node, scope);
 	}
-}
-
-// A branch is a pass of the branches step, so it draws as a loop does, with a strip of
-// branches rather than of passes. Only the labels differ.
-function buildBranches(
-	node: WorkflowBranchesNode,
-	scope: Scope,
-): BuiltItem<FlowGroup> {
-	const start: FlowNote = {
-		kind: "note",
-		id: `${node.id}${BRANCH_START}`,
-		label: "Branch start",
-		title: "Branch start",
-	};
-	const branchesNode = findRunNode(scope.run, node.id);
-	const branches = enterLoop(scope.run, branchesNode);
-	const body = buildColumn(node.body, start, {
-		...scope,
-		loop: node.id,
-		run: branches?.body,
-	});
-	const group: FlowGroup = {
-		kind: "group",
-		id: node.id,
-		label: `Branches (${node.id})`,
-		title: "Branches",
-		aside: node.id,
-		lines: buildBranchesLines(node),
-		...(branches !== undefined && { strip: branches.strip }),
-		columns: [body.items],
-	};
-	return { item: markStatus(group, branchesNode), links: body.links };
-}
-
-function buildBranchesLines(node: WorkflowBranchesNode): FlowLine[] {
-	return [
-		...Object.entries(node.over).map(([name, values]) => line(name, values)),
-		...("start" in node ? [line("start", node.start)] : []),
-		line("max_parallel", node.max_parallel),
-	];
 }
 
 function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
@@ -167,55 +113,33 @@ function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 	return markStatus(box, findRunNode(scope.run, node.id));
 }
 
-function buildLoopUntil(
+function buildLoop(
 	node: WorkflowLoopUntilNode,
 	scope: Scope,
 ): BuiltItem<FlowGroup> {
-	const lines = [
-		line("max_passes", node.max_passes),
-		line("on_limit", node.on_limit),
-	];
-	return buildLoop(
-		{ id: node.id, title: "Loop until", lines, body: node.body },
-		scope,
-	);
-}
-
-function buildForEach(
-	node: WorkflowForEachNode,
-	scope: Scope,
-): BuiltItem<FlowGroup> {
-	const lines = [
-		...("start" in node ? [line("start", node.start)] : []),
-		line("items", node.items),
-	];
-	return buildLoop(
-		{ id: node.id, title: "For each", lines, body: node.body },
-		scope,
-	);
-}
-
-function buildLoop(loop: LoopFrame, scope: Scope): BuiltItem<FlowGroup> {
 	const input: FlowNote = {
 		kind: "note",
-		id: `${loop.id}${LOOP_INPUT}`,
+		id: `${node.id}${LOOP_INPUT}`,
 		label: "Loop input",
 		title: "Loop input",
 	};
-	const loopNode = findRunNode(scope.run, loop.id);
+	const loopNode = findRunNode(scope.run, node.id);
 	const loopPasses = enterLoop(scope.run, loopNode);
-	const body = buildColumn(loop.body, input, {
+	const body = buildColumn(node.body, input, {
 		...scope,
-		loop: loop.id,
+		loop: node.id,
 		run: loopPasses?.body,
 	});
 	const group: FlowGroup = {
 		kind: "group",
-		id: loop.id,
-		label: `${loop.title} (${loop.id})`,
-		title: loop.title,
-		aside: loop.id,
-		lines: loop.lines,
+		id: node.id,
+		label: `Loop until (${node.id})`,
+		title: "Loop until",
+		aside: node.id,
+		lines: [
+			line("max_passes", node.max_passes),
+			line("on_limit", node.on_limit),
+		],
 		...(loopPasses !== undefined && { strip: loopPasses.strip }),
 		columns: [body.items],
 	};
@@ -308,13 +232,9 @@ function readValuesOf(
 			return [node.input, ...Object.values(node.keywords ?? {})];
 		case "loop_until":
 			return [node.max_passes];
-		case "for_each":
-			return [node.start, node.items];
 		case "condition":
 			return [node.condition];
 		case "finished_when":
 			return [node.condition, node.value];
-		case "branches":
-			return [node.start, node.max_parallel];
 	}
 }

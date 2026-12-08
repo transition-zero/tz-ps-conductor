@@ -129,6 +129,18 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         validate_storable_text(report_json)
         async with self._engine.begin() as connection:
             await _get_run(connection, run_id)
+            if held_by is not None:
+                held = (
+                    await connection.execute(STATEMENTS.build_owned_run_lock(run_id, held_by))
+                ).first()
+                if held is None:
+                    logger.debug(
+                        "dropped the report of %r of workflow run %r: %r no longer holds it",
+                        step_key,
+                        run_id,
+                        held_by,
+                    )
+                    return
             written = (
                 await connection.execute(
                     STATEMENTS.build_report_upsert(run_id, step_key, report_json, held_by=held_by)
