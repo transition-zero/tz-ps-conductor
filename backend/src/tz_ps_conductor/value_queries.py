@@ -153,7 +153,7 @@ def read_value_plan(
     numbers += 0 if shared is None else math.prod(shared)
     limits.validate_read_size(numbers)
     return PlannedValues(
-        stored.record, values, query, formulas, limits.calculate_reservation_bytes(numbers)
+        stored.record, query, formulas, limits.calculate_reservation_bytes(numbers)
     )
 
 
@@ -238,7 +238,6 @@ class PlannedValues(NamedTuple):
     runs. It holds no stored document, because a query waits for its bytes holding it."""
 
     record: NetworkRecord
-    values: VersionValues
     query: ValueQuery
     formulas: tuple[_PlannedFormula, ...]
     reservation_bytes: int
@@ -260,9 +259,7 @@ def _build_planned_formula(
         stored, values, plans = source
         if not query.expression and query.filter is not None:
             counted = _read_counted_filter(stored.record, values, query)
-            _validate_formula_answer_size(
-                counted.key_values, len(counted.names), _calculate_sign_factor(query), query
-            )
+            _validate_count_answer_size(counted, query)
             return _PlannedFormula(position, query, counted)
         planned = plans.read_plan(stored, query, lambda: _build_formula_plan(stored, values, query))
         if planned.grouped is not None:
@@ -280,34 +277,38 @@ def _locate_formula(position: int | None) -> Iterator[None]:
         raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
 
 
+def _validate_count_answer_size(counted: _CountedFilter, query: ValueQuery) -> None:
+    grid = _find_grid_shape(counted.key_values, query)
+    if grid is not None:
+        _validate_grid_size(grid, query)
+        return
+    groups = _calculate_answer_groups(counted.key_values, len(counted.names), query)
+    validate_answer_size(groups, _calculate_sign_factor(query))
+
+
 def _validate_grouped_answer_size(found: _GroupedRead, query: ValueQuery) -> None:
     assert found.plan.grouping is not None, "a grouped read carries its grouping"
-    _validate_formula_answer_size(
-        found.key_values,
-        found.plan.grouping.count,
-        _calculate_answer_columns(found.plan, query),
-        query,
-    )
-
-
-def _validate_formula_answer_size(
-    key_values: KeyValues, group_count: int, column_count: int, query: ValueQuery
-) -> None:
-    grid = _find_grid_shape(key_values, query)
-    if grid is None:
-        bound = math.prod(_calculate_key_width(key_values, query, key) for key in key_values)
-        validate_answer_size(min(group_count, bound), column_count)
+    grid = _find_read_grid_shape(found, query)
+    if grid is not None:
+        _validate_grid_size(grid, query)
         return
+    groups = _calculate_answer_groups(found.key_values, found.plan.grouping.count, query)
+    validate_answer_size(groups, _calculate_answer_columns(found.plan, query))
+
+
+def _validate_grid_size(grid: tuple[int, int], query: ValueQuery) -> None:
     rows, width = grid
     validate_answer_size(rows, width * _calculate_sign_factor(query))
 
 
 def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
-    """The numbers this process holds for the formula's rows: a count of a filter holds
-    only its grid, a single aggregate one number, and a grouped read its arrays."""
+    """The numbers this process holds for the formula's rows: a count of a filter holds one
+    for each component it counts, a single aggregate one number, and a grouped read its
+    arrays."""
     planned = formula.planned
     if isinstance(planned, _CountedFilter):
-        return _calculate_grid_numbers(planned.key_values, formula.query)
+        grid = _find_grid_shape(planned.key_values, formula.query)
+        return len(planned.names) + _calculate_grid_numbers(grid, formula.query)
     if planned.grouped is None:
         return 1
     grouping = planned.grouped.plan.grouping
@@ -315,15 +316,23 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
     read = calculate_read_numbers(
         grouping.count, _build_read_axis(planned.grouped.plan, grouping).width
     )
-    return read + _calculate_grid_numbers(planned.grouped.key_values, formula.query)
+    grid = _find_read_grid_shape(planned.grouped, formula.query)
+    return read + _calculate_grid_numbers(grid, formula.query)
 
 
-def _calculate_grid_numbers(key_values: KeyValues, query: ValueQuery) -> int:
-    grid = _find_grid_shape(key_values, query)
+def _calculate_grid_numbers(grid: tuple[int, int] | None, query: ValueQuery) -> int:
     if grid is None:
         return 0
     rows, width = grid
     return rows * width * _calculate_sign_factor(query)
+
+
+def _find_read_grid_shape(found: _GroupedRead, query: ValueQuery) -> tuple[int, int] | None:
+    """A count answers only the groups that hold a value, which the plan cannot know, so
+    its grid is checked once the read answers."""
+    if query.aggregate is Aggregate.COUNT:
+        return None
+    return _find_grid_shape(found.key_values, query)
 
 
 def _find_grid_shape(key_values: KeyValues, query: ValueQuery) -> tuple[int, int] | None:
@@ -1007,6 +1016,13 @@ def _build_bucket_slices(plan: AggregatePlan) -> list[AggregatePlan]:
         slices.append(replace(plan, grouping=sliced))
         first = last
     return slices
+
+
+def _calculate_answer_groups(key_values: KeyValues, group_count: int, query: ValueQuery) -> int:
+    """The most groups the answer can hold: each key's values, cut to its limit and its
+    ``other``, crossed, and never more than the groups the read answers."""
+    bound = math.prod(_calculate_key_width(key_values, query, key) for key in key_values)
+    return min(group_count, bound)
 
 
 def _calculate_key_width(key_values: KeyValues, query: ValueQuery, key: str) -> int:

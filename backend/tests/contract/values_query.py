@@ -2433,6 +2433,44 @@ def test_a_shared_grid_over_the_cap_is_refused_before_any_statement_runs(
     assert answered == []
 
 
+_COUNT_OF_GENERATORS = {**_COUNT_BY_COMPONENT_AND_BUS, "group_by": []}
+_COUNT_OF_ONE_HELD_BY_COMPONENT_AND_BUS = {
+    "expression": "where(Generator.p_nom > 25, Generator.p_nom)",
+    "aggregate": "count",
+    "group_by": ["component", "bus"],
+}
+"""Only one of the four generators holds a value, and a count answers only the groups that
+hold one, so its answer is one number."""
+
+
+def test_the_read_cap_counts_each_component_a_count_of_a_filter_counts(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _set_largest_read(monkeypatch, 3)
+
+    # Act
+    response = _query(inputs, _COUNT_OF_GENERATORS)
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_count_is_not_refused_for_a_grid_of_the_groups_that_hold_no_value(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", grid - 1)
+    _set_largest_read(monkeypatch, 4)
+
+    # Act
+    answer = _answer(inputs, _COUNT_OF_ONE_HELD_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    assert [series["values"] for series in answer["series"]] == [[1.0]]
+
+
 def test_an_answer_of_more_numbers_than_the_cap_is_refused(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4750,6 +4788,10 @@ def test_a_read_of_more_numbers_takes_more_of_the_read_budget(
     assert statuses == [200, 200]
 
 
+class _TracedMapping(dict[str, Any]):
+    """A stored document a weak reference can follow."""
+
+
 def test_a_planned_value_query_holds_no_stored_document(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4759,10 +4801,13 @@ def test_a_planned_value_query_holds_no_stored_document(
     networks = get_warehouse().networks
     read = type(networks).get_document
     documents: list[weakref.ref[NetworkDocument]] = []
+    mappings: list[weakref.ref[Mapping[str, Any]]] = []
 
     def record(self: Any, key: NetworkKey, **options: Any) -> NetworkDocument:
-        document = read(self, key, **options)
+        stored = read(self, key, **options)
+        document = replace(stored, document=_TracedMapping(stored.document))
         documents.append(weakref.ref(document))
+        mappings.append(weakref.ref(document.document))
         return document
 
     monkeypatch.setattr(type(networks), "get_document", record)
@@ -4776,6 +4821,7 @@ def test_a_planned_value_query_holds_no_stored_document(
     assert planned.reservation_bytes > 0
     assert documents
     assert [document() for document in documents] == [None] * len(documents)
+    assert [mapping() for mapping in mappings] == [None] * len(mappings)
 
 
 def test_a_value_query_whose_client_has_gone_runs_no_read(

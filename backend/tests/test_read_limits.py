@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import weakref
 from collections.abc import Awaitable
 from concurrent.futures import Future
 from functools import partial
@@ -262,6 +263,35 @@ def test_a_read_whose_caller_leaves_before_a_thread_takes_it_never_runs() -> Non
     # Assert
     assert answer == "whole"
     assert not has_abandoned_run
+
+
+class _ReadValues:
+    pass
+
+
+class _FailedReadError(Exception):
+    pass
+
+
+def test_a_failed_read_holds_none_of_its_values_once_it_ends() -> None:
+    """Its bytes are free once it ends, so the error that reports it must not keep what the
+    read held alive."""
+    # Arrange
+    budget = ReadBudget(100)
+    held: list[weakref.ref[_ReadValues]] = []
+
+    def read() -> None:
+        values = _ReadValues()
+        held.append(weakref.ref(values))
+        raise _FailedReadError
+
+    # Act
+    with start_blocking_portal() as portal, pytest.raises(_FailedReadError) as raised:
+        portal.call(budget.run_read, 100, read)
+
+    # Assert
+    assert raised.value is not None
+    assert held[0]() is None
 
 
 def test_a_read_reserves_the_duckdb_limit_and_its_numbers() -> None:

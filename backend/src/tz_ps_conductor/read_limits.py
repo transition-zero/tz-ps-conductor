@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -143,4 +144,9 @@ class _AbandonedReadError(Exception):
 def _run_unless_abandoned[T](read: Callable[[], T], abandoned: threading.Event) -> T:
     if abandoned.is_set():
         raise _AbandonedReadError
-    return read()
+    try:
+        return read()
+    except BaseException as error:
+        # The read's bytes are free once it ends, so its error must not keep its locals.
+        traceback.clear_frames(error.__traceback__)
+        raise
