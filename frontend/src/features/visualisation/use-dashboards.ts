@@ -82,6 +82,7 @@ export function dashboardActions(
 	project: string,
 	name: string,
 	framework: string,
+	period: readonly string[],
 ) {
 	const keyOf = (id: string) => JSON.stringify([project, name, id]);
 	const listKey = getListNetworkViewsQueryKey(project, name);
@@ -161,7 +162,7 @@ export function dashboardActions(
 				for (const view of missing) {
 					const saved = {
 						...readView(
-							await createNetworkView(project, name, writeView(view)),
+							await createNetworkView(project, name, writeView(view, period)),
 						),
 						cards: view.cards,
 					};
@@ -265,7 +266,7 @@ export function dashboardActions(
 						project,
 						name,
 						id,
-						writeView(now.draft),
+						writeView(now.draft, period),
 						ifMatch(now.draft),
 					),
 				),
@@ -415,7 +416,9 @@ export function dashboardActions(
 				layout,
 			};
 			const created = {
-				...readView(await createNetworkView(project, name, writeView(sent))),
+				...readView(
+					await createNetworkView(project, name, writeView(sent, period)),
+				),
 				cards: sent.cards,
 			};
 			serve((items) => [...items, created]);
@@ -474,7 +477,7 @@ export function dashboardActions(
 							project,
 							name,
 							id,
-							writeView(sent),
+							writeView(sent, period),
 							ifMatch(held),
 						),
 					);
@@ -518,6 +521,7 @@ export function useDashboards(
 	project: string,
 	name: string,
 	framework: string,
+	period: readonly string[],
 ) {
 	const queryClient = useQueryClient();
 	const query = useQuery(dashboardsQueryOptions(project, name));
@@ -543,8 +547,8 @@ export function useDashboards(
 		[items, mine],
 	);
 	const actions = useMemo(
-		() => dashboardActions(queryClient, project, name, framework),
-		[queryClient, project, name, framework],
+		() => dashboardActions(queryClient, project, name, framework, period),
+		[queryClient, project, name, framework, period],
 	);
 	return {
 		dashboards,

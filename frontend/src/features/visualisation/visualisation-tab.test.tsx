@@ -46,6 +46,7 @@ import { blankChart, cardOf } from "@/features/visualisation/cards";
 import {
 	CARD_GAP,
 	CARD_ROW,
+	FACET_LIMIT,
 	GROUPS_KEPT,
 	PREFERRED_PLOT,
 	SAVE_PAUSE,
@@ -6913,4 +6914,61 @@ test("a chart over time whose page window holds no values says so, and keeps the
 			({ body }) => body.time?.offset === 6 && body.time.limit === 12,
 		),
 	).toBe(true);
+});
+
+// A stored answer is found only where the panel saves the very request the card sends, so
+// this compares the two rather than each against a value written here.
+test("a saved panel holds the window, the limits and the sign split its card asks for", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	};
+	serve([
+		presetCard("availability", {
+			resolution: "as-modelled",
+			facet: "bus",
+			type: "stacked-area",
+			aggregate: "sum",
+		}),
+	]);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await card(/over time/);
+	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
+
+	// Act
+	act(() => screen.getByRole("button", { name: /actions$/ }).focus());
+	await user.keyboard("{Enter}");
+	const menu = await screen.findByRole("menu");
+	act(() => within(menu).getByRole("menuitem", { name: "Width" }).focus());
+	await user.keyboard("{ArrowRight}");
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	const widths = screen.getAllByRole("menu")[1] as HTMLElement;
+	act(() => within(widths).getByRole("menuitemradio", { name: "2/3" }).focus());
+	await user.keyboard("{Enter}");
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await pastSavePause();
+
+	// Assert
+	const written = dashboards.state.sent.at(-1) as {
+		panels: { query: ValueQuery }[];
+	};
+	const saved = written.panels[0]?.query;
+	expect(saved?.time).toEqual({ offset: 0, limit: 168 });
+	expect(saved?.limits).toEqual({ bus: { count: FACET_LIMIT } });
+	expect(saved?.split_by_sign).toBe(true);
+	expect(
+		sent("Generator.p_max_pu").map(({ body }) => ({
+			time: body.time,
+			limits: body.limits,
+			split_by_sign: body.split_by_sign,
+		})),
+	).toContainEqual({
+		time: saved?.time,
+		limits: saved?.limits,
+		split_by_sign: saved?.split_by_sign,
+	});
 });

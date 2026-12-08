@@ -416,7 +416,7 @@ describe("writes to one dashboard", () => {
 				getListNetworkViewsQueryKey("gb", "zonal"),
 			)?.items ?? [];
 		return {
-			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa"),
+			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa", []),
 			queryClient,
 			listed,
 		};

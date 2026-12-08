@@ -1,7 +1,14 @@
 import type { Panel } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
-import { tableGridFilters } from "@/features/visualisation/cards";
-import type { Card, TableCard } from "@/features/visualisation/model";
+import { openingWindow, timeQuery } from "@/components/chart";
+import { settingsOf, tableGridFilters } from "@/features/visualisation/cards";
+import { FACET_LIMIT, GROUPS_KEPT } from "@/features/visualisation/constants";
+import type {
+	Card,
+	ChartCard,
+	TableCard,
+} from "@/features/visualisation/model";
+import { valueQuery } from "@/features/visualisation/utils";
 import {
 	defaultCards,
 	presetContent,
@@ -21,6 +28,10 @@ import {
 	RESULTS_CARDS,
 	TABLE_PRESETS,
 } from "@/test/dashboards";
+
+// Most of these tests read a panel back, which no window takes part in.
+const panelOf = (card: Card, period: readonly string[] = []) =>
+	writePanel(card, period);
 
 const CARDS: Card[] = [
 	presetCard("dispatch", {
@@ -103,7 +114,7 @@ const CARDS: Card[] = [
 
 test("each kind of card reads back from its panel as it was written", () => {
 	// Act
-	const read = CARDS.map((card) => readPanel(writePanel(card)));
+	const read = CARDS.map((card) => readPanel(panelOf(card)));
 
 	// Assert
 	expect(read).toEqual(CARDS);
@@ -112,7 +123,7 @@ test("each kind of card reads back from its panel as it was written", () => {
 test("a cell off the grid reads as none", () => {
 	// Arrange
 	const [card] = CARDS;
-	const panel = writePanel({ ...(card as Card), cell: { x: 0, y: 0 } });
+	const panel = panelOf({ ...(card as Card), cell: { x: 0, y: 0 } });
 	const off = (cell: unknown) =>
 		readPanel({ ...panel, display: { ...panel.display, cell } }).cell;
 
@@ -126,7 +137,7 @@ test("a cell off the grid reads as none", () => {
 test("a card saved taller than the grid can hold reads as one that cannot be drawn", () => {
 	// Arrange
 	const [card] = CARDS;
-	const panel = writePanel(card as Card);
+	const panel = panelOf(card as Card);
 
 	// Act
 	const read = readPanel({
@@ -146,7 +157,7 @@ test("each kind of card keeps its cell on the grid through a save", () => {
 	}));
 
 	// Act
-	const read = placed.map((card) => readPanel(writePanel(card)));
+	const read = placed.map((card) => readPanel(panelOf(card)));
 
 	// Assert
 	expect(read).toEqual(placed);
@@ -155,7 +166,7 @@ test("each kind of card keeps its cell on the grid through a save", () => {
 test("each kind of card reads back from its panel as the server answers it, with its unset fields null", () => {
 	// Act
 	const read = CARDS.map((card) => {
-		const panel = writePanel(card);
+		const panel = panelOf(card);
 		return readPanel({
 			...panel,
 			query: panel.query && { expressions: null, filter: null, ...panel.query },
@@ -168,7 +179,7 @@ test("each kind of card reads back from its panel as the server answers it, with
 
 test("a chart is stored as its query and a display that holds its drawing", () => {
 	// Act
-	const panel = writePanel(CARDS[0] as Card);
+	const panel = panelOf(CARDS[0] as Card);
 
 	// Assert
 	expect(panel).toEqual({
@@ -185,6 +196,8 @@ test("a chart is stored as its query and a display that holds its drawing", () =
 					{ key: "carrier", operator: "in", values: ["wind", null] },
 				],
 			},
+			limits: { bus: { count: FACET_LIMIT } },
+			split_by_sign: true,
 		},
 		display: {
 			v: 1,
@@ -207,7 +220,7 @@ test("a chart is stored as its query and a display that holds its drawing", () =
 test("a table of several formulas sends them as expressions, and a run fact no query", () => {
 	// Act
 	const [table, single, fact] = [CARDS[2], CARDS[3], CARDS[4]].map((card) =>
-		writePanel(card as Card),
+		panelOf(card as Card),
 	);
 
 	// Assert
@@ -216,12 +229,16 @@ test("a table of several formulas sends them as expressions, and a run fact no q
 		expressions: ["Generator.p_nom", "supply(Generator)"],
 		group_by: ["carrier"],
 		filter: null,
+		limits: {},
+		split_by_sign: false,
 	});
 	expect(single?.query).toEqual({
 		component_type: "Generator",
 		expression: "Generator.p_nom",
 		group_by: ["component"],
 		filter: null,
+		limits: {},
+		split_by_sign: false,
 	});
 	expect(fact).toEqual({
 		id: "objective",
@@ -240,7 +257,7 @@ test("a table of several formulas sends them as expressions, and a run fact no q
 
 test("a table's old column conditions, marked as the grid's or not, read back as grid filters without the mark", () => {
 	// Arrange
-	const panel = writePanel(CARDS[2] as Card);
+	const panel = panelOf(CARDS[2] as Card);
 	const display = {
 		...panel.display,
 		row_filter: [
@@ -294,15 +311,15 @@ const unreadable: [string, Panel][] = [
 		{
 			id: "p",
 			query: null,
-			display: (writePanel(CARDS[0] as Card).display as object) ?? {},
+			display: (panelOf(CARDS[0] as Card).display as object) ?? {},
 		},
 	],
 	[
 		"a table with a rows filter entry that is not a condition",
 		{
-			...writePanel(CARDS[2] as Card),
+			...panelOf(CARDS[2] as Card),
 			display: {
-				...(writePanel(CARDS[2] as Card).display as object),
+				...(panelOf(CARDS[2] as Card).display as object),
 				row_filter: [null],
 			},
 		},
@@ -310,9 +327,9 @@ const unreadable: [string, Panel][] = [
 	[
 		"a table whose aggregate a table cannot draw",
 		{
-			...writePanel(CARDS[2] as Card),
+			...panelOf(CARDS[2] as Card),
 			query: {
-				...(writePanel(CARDS[2] as Card).query as object),
+				...(panelOf(CARDS[2] as Card).query as object),
 				aggregate: "count",
 			},
 		},
@@ -320,7 +337,7 @@ const unreadable: [string, Panel][] = [
 	[
 		"a table whose columns do not match its formulas",
 		{
-			...writePanel(CARDS[2] as Card),
+			...panelOf(CARDS[2] as Card),
 			query: { expression: "Generator.p_nom", group_by: ["carrier"] },
 		},
 	],
@@ -334,7 +351,7 @@ const unreadable: [string, Panel][] = [
 				group_by: ["carrier"],
 			},
 			display: {
-				...(writePanel(CARDS[0] as Card).display as object),
+				...(panelOf(CARDS[0] as Card).display as object),
 				formula: null,
 			},
 		},
@@ -349,7 +366,7 @@ const unreadable: [string, Panel][] = [
 				group_by: ["carrier"],
 			},
 			display: {
-				...(writePanel(CARDS[0] as Card).display as object),
+				...(panelOf(CARDS[0] as Card).display as object),
 				formula: null,
 			},
 		},
@@ -357,9 +374,9 @@ const unreadable: [string, Panel][] = [
 	[
 		"a table grouped by two keys",
 		{
-			...writePanel(CARDS[2] as Card),
+			...panelOf(CARDS[2] as Card),
 			query: {
-				...writePanel(CARDS[2] as Card).query,
+				...panelOf(CARDS[2] as Card).query,
 				group_by: ["carrier", "bus"],
 			},
 		},
@@ -424,7 +441,7 @@ test("a Markdown panel reads and writes back unchanged", () => {
 		rows: 1,
 		markdown: "# Hi",
 	});
-	expect(writePanel(card)).toEqual(panel);
+	expect(panelOf(card)).toEqual(panel);
 });
 
 test.each(unreadable)(
@@ -435,7 +452,7 @@ test.each(unreadable)(
 
 		// Assert
 		expect(card.kind).toBe("unreadable");
-		expect(writePanel(card)).toEqual(panel);
+		expect(panelOf(card)).toEqual(panel);
 	},
 );
 
@@ -451,7 +468,7 @@ test("a card that cannot be drawn keeps its place and the label it names", () =>
 
 test("a chart saved with the retired Others as one bar reads as its largest groups", () => {
 	// Arrange
-	const panel = writePanel(CARDS[0] as Card);
+	const panel = panelOf(CARDS[0] as Card);
 
 	// Act
 	const card = readPanel({
@@ -473,7 +490,7 @@ test("a view keeps its need for results and its starting layout in its display",
 	};
 
 	// Act
-	const written = writeView(dashboard);
+	const written = writeView(dashboard, []);
 	const read = readView({ id: "v1", revision: "r1", ...written });
 
 	// Assert
@@ -508,7 +525,7 @@ test("a display of a version this build does not read is written back as it came
 		display,
 		panels: [],
 	});
-	const written = writeView({ ...read, name: "Renamed" });
+	const written = writeView({ ...read, name: "Renamed" }, []);
 
 	// Assert
 	expect(written.display).toEqual(display);
@@ -623,7 +640,7 @@ test("a table preset of means keeps its aggregate through a save", () => {
 	const content = presetContent(preset);
 
 	// Act
-	const panel = writePanel({ ...content, id: "assumptions" } as Card);
+	const panel = panelOf({ ...content, id: "assumptions" } as Card);
 
 	// Assert
 	expect(panel.query?.aggregate).toBe("mean");
@@ -771,4 +788,117 @@ test("a Calliope network starts with an empty Overview and its run's objective a
 		],
 	]);
 	expect(defaultCards("calliope", [], false)).toEqual([]);
+});
+
+const HOUR = 3_600_000;
+const HOURLY_YEAR = Array.from({ length: 8_760 }, (_, index) =>
+	new Date(Date.parse("2030-01-01T00:00Z") + index * HOUR)
+		.toISOString()
+		.slice(0, 16)
+		.replace("T", " "),
+);
+
+const OVER_TIME: Card = {
+	kind: "chart",
+	id: "over-time",
+	cols: 6,
+	rows: 7,
+	preset: null,
+	result: false,
+	component_type: "Generator",
+	value: {
+		id: "p_nom",
+		name: "Capacity",
+		expression: "Generator.p_nom",
+		unit: "MW",
+	},
+	x: "time",
+	colour: "carrier",
+	facet: null,
+	aggregate: "sum",
+	resolution: "as-modelled",
+	type: "stacked-area",
+	x_limit: "largest",
+	filter: null,
+};
+
+const BY_CARRIER: Card = {
+	...OVER_TIME,
+	id: "by-carrier",
+	cols: 3,
+	x: "carrier",
+	colour: null,
+	type: "stacked-column",
+};
+
+test("a chart over time saves the window it opens on and its sign split", () => {
+	// Act
+	const panel = panelOf(OVER_TIME, HOURLY_YEAR);
+
+	// Assert
+	expect(panel.query).toMatchObject({
+		time: { offset: 0, limit: 168 },
+		limits: {},
+		split_by_sign: true,
+	});
+});
+
+test("a chart by a category saves the group limit its width gives, and no window", () => {
+	// Act
+	const panel = panelOf(BY_CARRIER, HOURLY_YEAR);
+
+	// Assert
+	expect(panel.query).toMatchObject({
+		limits: { carrier: { count: GROUPS_KEPT[3] } },
+		split_by_sign: true,
+	});
+	expect(panel.query?.time).toBeUndefined();
+});
+
+test("a chart over a network with no snapshots saves no window", () => {
+	// Act
+	const panel = panelOf(OVER_TIME, []);
+
+	// Assert
+	expect(panel.query?.time).toBeUndefined();
+});
+
+test("a metric card saves no window and no limits", () => {
+	// Arrange
+	const metric = { ...(METRIC_PRESETS[0]?.card as Card), id: "co2" };
+
+	// Act
+	const panel = panelOf(metric, HOURLY_YEAR);
+
+	// Assert
+	expect(panel.query?.time).toBeUndefined();
+	expect(panel.query?.limits).toEqual({});
+	expect(panel.query?.split_by_sign).toBe(false);
+});
+
+test("a saved chart panel holds the three parts the card's own request sends", () => {
+	// Arrange
+	const settings = settingsOf(OVER_TIME as ChartCard);
+
+	// Act
+	const panel = panelOf(OVER_TIME, HOURLY_YEAR);
+	const sent = valueQuery(
+		settings,
+		"pypsa",
+		timeQuery(
+			HOURLY_YEAR,
+			settings.resolution,
+			openingWindow(HOURLY_YEAR),
+			Number.POSITIVE_INFINITY,
+		),
+		FACET_LIMIT,
+		GROUPS_KEPT[6],
+	);
+
+	// Assert
+	expect(panel.query).toMatchObject({
+		time: sent.time,
+		limits: sent.limits,
+		split_by_sign: sent.split_by_sign,
+	});
 });

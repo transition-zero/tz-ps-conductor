@@ -32,8 +32,10 @@ import {
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
+	openingWindow,
 	type Resolution,
 	STACKED,
+	timeQuery,
 } from "@/components/chart";
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
@@ -99,6 +101,61 @@ export interface ChartSettings {
 	filter: ChartFilter;
 }
 
+/**
+ * The three parts a saved panel must carry as well as send: the server reads them back to
+ * work out the digest its stored answer is filed under, so a panel saves what it sends.
+ */
+export interface WindowedQuery {
+	time?: TimeWindow;
+	limits: ValueQueryLimits;
+	split_by_sign: boolean;
+}
+
+export function windowedQuery(
+	settings: ChartSettings,
+	time?: TimeWindow,
+	panels = FACET_LIMIT,
+	groups = X_LIMIT,
+): WindowedQuery {
+	const { x, facet, aggregate, type, xLimit } = settings;
+	const limits: ValueQueryLimits = {};
+	if (x !== "time" && x !== "" && xLimit !== "all")
+		limits[x] = { count: groups };
+	if (facet !== null) limits[facet] = { count: panels };
+	return {
+		...(time && { time }),
+		limits,
+		split_by_sign: STACKED.has(type) && aggregate === "sum",
+	};
+}
+
+/** The window a chart over time opens on, and null for the whole period. */
+export function openingChartWindow(
+	settings: ChartSettings,
+	period: readonly string[],
+): ChartWindow | null {
+	return settings.x === "time" && settings.resolution === "as-modelled"
+		? openingWindow(period)
+		: null;
+}
+
+/**
+ * The window a chart's first request carries, which the panel saves. A chart by a category
+ * takes the page's window instead, and the page's window is never saved.
+ */
+export function openingTime(
+	settings: ChartSettings,
+	period: readonly string[],
+): TimeWindow | undefined {
+	if (settings.x !== "time" || period.length === 0) return undefined;
+	return timeQuery(
+		period,
+		settings.resolution,
+		openingChartWindow(settings, period),
+		Number.POSITIVE_INFINITY,
+	);
+}
+
 export function valueQuery(
 	settings: ChartSettings,
 	framework: string,
@@ -106,21 +163,15 @@ export function valueQuery(
 	panels = FACET_LIMIT,
 	groups = X_LIMIT,
 ): ValueQuery {
-	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
-	const limits: ValueQueryLimits = {};
-	if (x !== "time" && x !== "" && xLimit !== "all")
-		limits[x] = { count: groups };
-	if (facet !== null) limits[facet] = { count: panels };
+	const { x, colour, facet, value } = settings;
 	const filter = valueFilter(settings, framework);
 	return {
 		expression: value?.expression ?? "",
 		group_by: [x, colour, facet].filter(
 			(key): key is string => key !== null && key !== "",
 		),
-		aggregate,
-		...(time && { time }),
-		limits,
-		split_by_sign: STACKED.has(type) && aggregate === "sum",
+		aggregate: settings.aggregate,
+		...windowedQuery(settings, time, panels, groups),
 		...(filter && { filter }),
 	};
 }

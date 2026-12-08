@@ -727,7 +727,7 @@ type Stored = Pick<Dashboard, "id" | "name" | "cards"> &
 const viewOf = (dashboard: Dashboard): View => ({
 	id: dashboard.id,
 	revision: dashboard.revision,
-	...writeView(dashboard),
+	...writeView(dashboard, []),
 });
 
 /** What a view body asks for, as the tests compare it: its layout only where it has one. */
