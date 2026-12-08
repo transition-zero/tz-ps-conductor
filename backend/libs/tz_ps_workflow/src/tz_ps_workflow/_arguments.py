@@ -23,6 +23,7 @@ _KEYWORDLESS_KINDS: Final = {
     inspect.Parameter.POSITIONAL_ONLY: "a positional-only parameter",
     inspect.Parameter.VAR_POSITIONAL: "a * parameter",
 }
+_VARIADIC_KINDS: Final = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
 
 
 @dataclass(frozen=True)
@@ -196,7 +197,26 @@ def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> insp
     try:
         return signature.bind(*call.arguments, **keywords)
     except TypeError as error:
-        raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
+        name = _find_missing_parameter(signature, call, keywords)
+        if name is None:
+            raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
+        with set_refusal_place(call.step_id, name):
+            raise MissingArgumentError(
+                f"step {call.step_id!r}: the argument {name!r} has no value"
+            ) from error
+
+
+def _find_missing_parameter(
+    signature: inspect.Signature, call: StepCall, keywords: dict[str, object]
+) -> str | None:
+    """The first parameter the call gives no value and that has no default, so a refusal
+    names the field the editor must fill."""
+    given = signature.bind_partial(*call.arguments, **keywords).arguments
+    for name, parameter in signature.parameters.items():
+        is_filled = name in given or parameter.default is not inspect.Parameter.empty
+        if not is_filled and parameter.kind not in _VARIADIC_KINDS:
+            return name
+    return None
 
 
 def _iterate_bound_values(

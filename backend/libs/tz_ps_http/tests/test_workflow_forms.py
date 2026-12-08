@@ -573,11 +573,11 @@ def test_the_step_descriptions_give_the_version_label_group_and_description_of_e
 
     # Assert
     assert {name: _read_names(held) for name, held in descriptions.items()} == {
-        "workflow.load": (1, "Load", "Storage", described["workflow.load"]),
+        "workflow.load": (1, "Load", "Persistence", described["workflow.load"]),
         "workflow.check": (1, "Check", "Model", described["workflow.check"]),
         "workflow.solve": (1, "Solve", "Model", described["workflow.solve"]),
         "workflow.change": (1, "Change", "Model", described["workflow.change"]),
-        "workflow.save": (1, "Save", "Storage", described["workflow.save"]),
+        "workflow.save": (1, "Save", "Persistence", described["workflow.save"]),
     }
     assert all(description.description for description in descriptions.values())
 

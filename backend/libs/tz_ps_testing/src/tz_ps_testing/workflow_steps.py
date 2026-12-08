@@ -119,7 +119,7 @@ def calculate_component_count(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))
 
 
-@step(name="testing.save", version=1, label="Save", group="Storage")
+@step(name="testing.save", version=1, label="Save", group="Persistence")
 def save(net: Network, title: str, description: str | None = None) -> None:
     net.save(title=title, description=description or "")
 

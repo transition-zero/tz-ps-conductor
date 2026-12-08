@@ -35,13 +35,13 @@ def test_a_value_of_the_wrong_type_names_its_step_and_its_parameter() -> None:
     assert _find_place(refusal) == ("raise", "component_type")
 
 
-def test_a_missing_argument_names_its_step() -> None:
+def test_a_missing_argument_names_its_step_and_the_argument() -> None:
     workflow = _build_loaded_workflow()
 
     with pytest.raises(WorkflowError) as refusal:
         workflow.add_step("raise", update_component, name="gas")
 
-    assert _find_place(refusal) == ("raise", None)
+    assert _find_place(refusal) == ("raise", "component_type")
 
 
 def test_an_unknown_argument_names_its_step() -> None:
