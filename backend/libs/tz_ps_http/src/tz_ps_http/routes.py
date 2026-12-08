@@ -227,7 +227,6 @@ from tz_ps_conductor.version_comparison import (
     WeightingSummary,
 )
 from tz_ps_http import schemas
-from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
     get_held_component,
     list_numbers_json_cannot_carry,
@@ -4995,46 +4994,6 @@ def _calculate_run_derived_values(
         build_unavailable_measures(status.failed),
         live_limits=live_limits,
     )
-
-
-@router.post(
-    "/runs:compare",
-    operation_id="compare_runs",
-    response_model=schemas.RunComparison,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
-    tags=["runs"],
-    description=(
-        "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
-        "network's current derived values as `GET /runs/{id}/derived-values` does, then "
-        "lines them up by name, derived values ignoring case. A value one run lacks is a "
-        "gap. A measure takes the dimensions of the first run that provides it, and its "
-        "value per timestep is answered only when every run is on the same time axis and "
-        "every run that provides it gives it the same dimensions; across different axes a "
-        "derived value over time is not compared."
-    ),
-)
-def compare_runs(
-    body: schemas.RunComparisonQuery,
-    runner: RunnerDep,
-    projects: ProjectsDep,
-    live_limits: LiveEvaluationLimitsDep,
-) -> schemas.RunComparison:
-    # An unknown run answers 404 before a server that keeps no measures answers 501.
-    views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
-    authored = {run_id: _read_authored_network(run_id, runner) for run_id in body.runs}
-    validate_declared_measures(body.measures, [held.framework for held in authored.values()])
-    readings = []
-    for run_id in body.runs:
-        view = views[run_id]
-        readings.append(
-            RunReading(
-                run=_build_run_resource(view.run, view.latest_attempt),
-                framework=authored[run_id].framework_name,
-                measures=_read_run_measures(run_id, body, runner, authored[run_id]),
-                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
-            )
-        )
-    return build_run_comparison(body, readings)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {
