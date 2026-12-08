@@ -167,6 +167,29 @@ def test_a_deleted_package_leaves_the_written_lists_and_the_rest_is_named(
     assert gen.main(["--check"]) == 1
 
 
+def test_two_frameworks_that_need_one_extra_are_refused(workspace: Path) -> None:
+    for package in ("tz_ps_third", "tz_ps_third_import"):
+        _add_member(
+            workspace,
+            package,
+            f'[project.entry-points."tz_ps_conductor.frameworks"]\nx = "{package}:Third"\n',
+        )
+
+    with pytest.raises(ValueError, match="tz_ps_third_import needs an extra"):
+        gen.main([])
+
+
+def test_a_glob_over_packages_is_no_deleted_package(workspace: Path) -> None:
+    path = workspace / "pyproject.toml"
+    table = "[tool.ruff.lint.per-file-ignores]\n"
+    text = path.read_text("utf-8")
+    assert table in text
+    globbed = text.replace(table, f'{table}"libs/tz_ps_solver_*/tests/**" = ["B"]\n')
+    path.write_text(globbed, encoding="utf-8")
+
+    assert gen.main(["--check"]) == 0
+
+
 def test_an_extra_that_another_package_holds_is_refused(workspace: Path) -> None:
     _add_member(
         workspace,
@@ -174,7 +197,7 @@ def test_an_extra_that_another_package_holds_is_refused(workspace: Path) -> None
         '[project.entry-points."tz_ps_conductor.frameworks"]\ngit = "tz_ps_git:Git"\n',
     )
 
-    with pytest.raises(ValueError, match="the extra 'git' of tz-ps-git is taken"):
+    with pytest.raises(ValueError, match="the extra 'git' of tz-ps-git may hold only"):
         gen.main([])
 
 
@@ -198,7 +221,7 @@ def test_a_list_it_cannot_edit_is_refused_and_nothing_is_written(
     before = {name: (workspace / name).read_text("utf-8") for name in _FILES}
 
     # Act
-    with pytest.raises(ValueError, match="cannot edit a list|no line"):
+    with pytest.raises(ValueError, match="cannot edit a list"):
         gen.main([])
 
     # Assert

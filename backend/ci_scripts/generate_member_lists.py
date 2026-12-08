@@ -8,9 +8,11 @@ every library named there.
 
 What stays by hand: the layer of any other member, and for a framework, its extra in
 ``tz_ps_http``, how ``scripts/serve.sh`` installs it, its version pins and their Dependabot
-rules, a CI shard if its runtime is too heavy for the others, and, where it is not released,
-its packages in ``_NOT_RELEASED`` in ``tests/test_release_manifest.py``. After a package is
-deleted, this names each line written by hand that still holds its name.
+rules, a CI shard if its runtime is too heavy for the others, and what
+``tests/test_release_manifest.py`` pins: its entry points, or its packages in ``_NOT_RELEASED``.
+
+After a package is deleted, this names what else in the two files still holds its name, and
+``uv lock`` the members that do.
 
 Usage, without the project, which uv cannot load while a list names a deleted package:
     uv run --no-project python ci_scripts/generate_member_lists.py
@@ -125,6 +127,8 @@ def _build_extras(workspace: Workspace) -> dict[str, list[str]]:
         files = {f"tz_ps_files_{slug}"} & workspace.plugins[_FILES]
         solver = {f"tz_ps_solver_{slug}"} & workspace.plugins[_SOLVERS]
         name = slug.replace("_", "-")
+        if name in extras or f"{name}-import" in extras:
+            raise ValueError(f"{framework} needs an extra that another framework has")
         extras[name] = _name_distributions([framework, *files, *solver])
         extras[f"{name}-import"] = _name_distributions([framework, *files])
     return extras
@@ -136,9 +140,10 @@ def _name_distributions(packages: Iterable[str]) -> list[str]:
 
 def _split_table(text: str, start: str) -> tuple[str, str, str]:
     """The text up to the line ``start``, the rest of its table, and the text after that."""
-    line = re.search(rf"^{re.escape(start)}\n", text, re.MULTILINE)
-    if line is None:
-        raise ValueError(f"no line {start!r}")
+    lines = list(re.finditer(rf"^{re.escape(start)}\n", text, re.MULTILINE))
+    if len(lines) != 1:
+        raise ValueError(f"cannot edit a list: {len(lines)} lines are {start!r}, not one")
+    line = lines[0]
     following = re.compile(r"^\[", re.MULTILINE).search(text, line.end())
     end = following.start() if following else len(text)
     return text[: line.end()], text[line.end() : end], text[end:]
@@ -160,11 +165,13 @@ def _write_list(text: str, start: str, key: str, values: list[str]) -> str:
 
 
 def _write_extras(workspace: Workspace, text: str, current: dict[str, list[str]]) -> str:
-    for extra, distributions in _build_extras(workspace).items():
+    for extra, distributions in reversed(_build_extras(workspace).items()):
         framework = distributions[0].removeprefix("tz-ps-")
         own = {f"tz-ps-{framework}", f"tz-ps-files-{framework}", f"tz-ps-solver-{framework}"}
         if not own.issuperset(current.get(extra, [])):
-            raise ValueError(f"the extra {extra!r} of tz-ps-{framework} is taken by another")
+            raise ValueError(
+                f"the extra {extra!r} of tz-ps-{framework} may hold only its own packages"
+            )
         text = _write_list(text, "[project.optional-dependencies]", extra, distributions)
     return text
 
@@ -256,7 +263,7 @@ def _list_deleted(workspace: Workspace, held: object, at: str = "") -> list[str]
             return [found for value in held for found in _list_deleted(workspace, value, at)]
         case str():
             known = workspace.members | {_ROOT, "tz_ps_conductor_backend"}
-            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]+", held)
+            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]+\b(?!\*)", held)
             return [f"{at}: {name}" for name in names if name.replace("-", "_") not in known]
     return []
 
