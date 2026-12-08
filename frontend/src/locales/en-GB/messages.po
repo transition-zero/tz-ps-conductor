@@ -5159,6 +5159,14 @@ msgstr "Fit to network"
 msgid "Fit to the network's timesteps"
 msgstr "Fit to the network's timesteps"
 
+#: src/features/solve/run-card.tsx
+msgid "Fix optimal {last}"
+msgstr "Fix optimal {last}"
+
+#: src/features/solve/run-card.tsx
+msgid "Fix optimal {others} and {last}"
+msgstr "Fix optimal {others} and {last}"
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Fix the series cells that are not numbers to save."
 msgstr "Fix the series cells that are not numbers to save."
@@ -7815,6 +7823,10 @@ msgstr "result"
 #: src/ui/command.tsx
 msgid "Results"
 msgstr "Results"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Results and fixed inputs in"
+msgstr "Results and fixed inputs in"
 
 #: src/features/components/results-banner.tsx
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."

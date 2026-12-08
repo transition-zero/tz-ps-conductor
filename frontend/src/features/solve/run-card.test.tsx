@@ -1274,3 +1274,131 @@ test("a small number in the chips shows as entered, inside a mapping too", async
 		"solver_options primal_feasibility_tolerance=0.000000001",
 	]);
 });
+
+const AFTER_THE_SOLVE: SolveOptionGroup = {
+	slug: "after-solve",
+	label: "After the solve",
+};
+
+function withFixTicks() {
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	const tick = (name: string) =>
+		option(name, "boolean", {
+			default: false,
+			group: AFTER_THE_SOLVE,
+			writes_inputs: true,
+		});
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						tick("fix_optimal_capacities"),
+						tick("fix_optimal_dispatch"),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+}
+
+test("a run whose ticked fixes applied names them after its solver, and its outcome reads Results and fixed inputs in", async () => {
+	// Arrange
+	withFixTicks();
+	versionBodies = {
+		id5: {
+			metadata: {
+				"fix_applied:fix_optimal_capacities": "capacities",
+				"fix_applied:fix_optimal_dispatch": "dispatch",
+			},
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_dispatch: true,
+				fix_optimal_capacities: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities and dispatch·Solve options: Defaults",
+		),
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results and fixed inputs in")).toBeVisible();
+	expect(await outcome.findByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5/components",
+	);
+});
+
+test("a ticked fix the run did not apply stays among the chosen options, beside the one it applied", async () => {
+	// Arrange
+	withFixTicks();
+	versionBodies = {
+		id5: {
+			metadata: { "fix_applied:fix_optimal_capacities": "capacities" },
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_capacities: true,
+				fix_optimal_dispatch: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities·Solve options:fix_optimal_dispatch true",
+		),
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results and fixed inputs in")).toBeVisible();
+});
+
+test("a ticked run whose record names no fix reads Results in", async () => {
+	// Arrange
+	withFixTicks();
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return { metadata: {} };
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+	);
+});

@@ -63,6 +63,7 @@ import {
 	shortId,
 	solveParams,
 	solveRefusal,
+	withoutFixes,
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -345,6 +346,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
+	const offered = methods.filter((each) => each.is_offered);
 	const writes = useWritesNetwork({ project, name });
 
 	const optionsOf = (method: string) =>
@@ -454,16 +456,19 @@ function OptionsForm({
 	});
 	// Decision 8: the run the form opened on, not whichever is latest now.
 	const [seed] = useState(last);
+	// Decision 20: a fix is chosen afresh for each run.
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
-			method === seed?.method ? seed.solve_params : {},
+			method === seed?.method
+				? withoutFixes(optionsOf(method), seed.solve_params)
+				: {},
 		);
 	const [defaults] = useState(() => {
 		if (chosen !== undefined) return { method: chosen.method.name, params: {} };
 		const method =
-			methods.find((each) => each.name === last?.method)?.name ??
-			methods[0]?.name ??
+			offered.find((each) => each.name === last?.method)?.name ??
+			offered[0]?.name ??
 			"";
 		return { method, params: choiceOf(method) };
 	});
@@ -941,7 +946,10 @@ function OptionsForm({
 		const allowed = [first, second, ...others].join(", ");
 		return t`Applies only when ${name} is one of ${allowed}.`;
 	};
-	const optionField = (option: SolveOption, top = false) => (
+	const optionField = (
+		option: SolveOption,
+		shown: "top" | "tick" | "rest" = "rest",
+	) => (
 		<form.Field key={option.name} name={`params.${option.name}`}>
 			{(field) => {
 				const refusal = refusalOf(option);
@@ -957,7 +965,8 @@ function OptionsForm({
 						}
 						blocked={blockedReason(option)}
 						disabled={isBlocked(option) || locked}
-						top={top}
+						top={shown === "top"}
+						tick={shown === "tick"}
 						onValueChange={(next) => {
 							post.key = crypto.randomUUID();
 							post.unconfirmed = false;
@@ -1053,7 +1062,7 @@ function OptionsForm({
 								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 								value={values.method}
 								disabled={locked}
-								items={methods.map((each) => ({
+								items={offered.map((each) => ({
 									value: each.name,
 									label: each.label,
 								}))}
@@ -1073,8 +1082,23 @@ function OptionsForm({
 								}}
 							/>
 						</FloatingField>
-						{layout.top.map((option) => optionField(option, true))}
+						{layout.top.map((option) => optionField(option, "top"))}
 					</FieldGroup>
+				)}
+				{chosen === undefined && layout.after[0] !== undefined && (
+					<fieldset
+						aria-labelledby={`${uid}-after`}
+						className="flex flex-col gap-1 rounded-lg border border-input px-3 pt-2.5 pb-1.5"
+					>
+						<span id={`${uid}-after`} className="text-muted-foreground text-xs">
+							{layout.after[0].group.label}
+						</span>
+						{layout.after.map((option) => (
+							<div key={option.name} className="py-1.5">
+								{optionField(option, "tick")}
+							</div>
+						))}
+					</fieldset>
 				)}
 				{chosen !== undefined ||
 				layout.rest.length === 0 ? null : layout.advanced ? (

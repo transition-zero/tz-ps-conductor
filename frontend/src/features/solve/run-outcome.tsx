@@ -7,6 +7,7 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type { ReactNode } from "react";
+import { useAppliedFixes } from "@/features/runs/use-applied-fixes";
 import {
 	formatObjective,
 	formatSolveTime,
@@ -82,6 +83,7 @@ export function RunOutcome({
 	method: RunMethod | undefined;
 }) {
 	const { t, i18n } = useLingui();
+	const fixed = useAppliedFixes(run, method, project, name);
 	// A method not yet known is taken at the run's word.
 	const noObjective =
 		method === undefined
@@ -125,7 +127,9 @@ export function RunOutcome({
 						? t`Wrote`
 						: method.writes === "inputs"
 							? t`Wrote inputs to`
-							: t`Results in`
+							: fixed.length > 0
+								? t`Results and fixed inputs in`
+								: t`Results in`
 				}
 			>
 				{replaced ? (
