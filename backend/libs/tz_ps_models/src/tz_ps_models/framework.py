@@ -27,6 +27,7 @@ from tz_ps_models.errors import (
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
 from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
@@ -374,6 +375,11 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        """By group key, where its values have a colour and a label of their own."""
+        return {}
 
     @property
     def guide(self) -> FrameworkGuide:

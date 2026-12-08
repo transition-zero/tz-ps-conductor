@@ -12,6 +12,7 @@ from tz_ps_models import (
     ConstraintVocabulary,
     Figure,
     FrameworkGuide,
+    GroupLook,
     Measure,
     NetworkModel,
     RunMethod,
@@ -71,6 +72,10 @@ class PyPSAFramework(Framework):
     @property
     def view_presets(self) -> tuple[ViewPreset, ...]:
         return VIEW_PRESETS
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        return {"carrier": GroupLook("Carrier", "color", "nice_name")}
 
     @property
     def guide(self) -> FrameworkGuide:

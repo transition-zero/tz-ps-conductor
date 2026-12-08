@@ -101,6 +101,7 @@ from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
 from tz_ps_models.grouped_values import (
     MAXIMUM_EXPRESSIONS,
     TIME_KEY,
@@ -282,6 +283,7 @@ from tz_ps_models.series_table import (
 from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
     SolveOptionGroup,
     SolveOptions,
@@ -340,6 +342,7 @@ __all__ = [
     "PanelQuery",
     "ViewPreset",
     "FrameworkGuide",
+    "GroupLook",
     "View",
     "ViewContent",
     "OBJECTIVE_FACT",
@@ -441,6 +444,7 @@ __all__ = [
     "InvalidSolveParamsError",
     "SolveParamFailure",
     "SolveOption",
+    "SolveOptionChoice",
     "SolveOptionCondition",
     "SolveOptionGroup",
     "SolveOptions",

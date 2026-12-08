@@ -323,6 +323,19 @@ test("a pie's legend scrolls past the plot's height, and a column chart's past t
 	).toHaveClass("max-h-18");
 });
 
+test.each(["pie", "treemap"] as const)(
+	"a %s's legend drawn whole scrolls past the plot's height beside the plot, so it never sets the card's height",
+	(type) => {
+		// Act
+		renderChart({ type, entries: MANY_LEGEND, whole: true });
+
+		// Assert
+		const area = legendEntry("Unit 1").closest('[data-slot="scroll-area"]');
+		expect(area).toHaveClass("@lg/pie:max-h-(--legend-height)");
+		expect(area).toHaveStyle({ "--legend-height": `${HEIGHT}px` });
+	},
+);
+
 test("hiding an entry keeps the others' colours and stacking order", async () => {
 	// Arrange
 	const user = userEvent.setup();

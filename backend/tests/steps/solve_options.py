@@ -12,6 +12,7 @@ import linopy
 import pytest
 from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_solver_support import highs_build
 
 from tests.steps.api_client import build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
@@ -35,6 +36,10 @@ def solve_options_context() -> SolveOptionsContext:
 
 def _solve_options_url(framework: str) -> str:
     return f"/api/frameworks/{framework}/solve-options"
+
+
+def _list_offered_values(option: dict[str, Any]) -> list[str]:
+    return [choice["value"] for choice in option["allowed_values"]]
 
 
 def _find_option(context: LifecycleContext, name: str) -> dict[str, Any]:
@@ -95,7 +100,9 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     # linopy's own licensed list would open a gurobipy.Env() here.
     others = [solver for solver in linopy.solvers.available_solvers if solver != _GUROBI]
     statuses = linopy.solvers.check_solver_licenses(*others) if others else {}
-    assert option["allowed_values"] == [solver for solver in others if statuses[solver].ok], option
+    assert _list_offered_values(option) == [solver for solver in others if statuses[solver].ok], (
+        option
+    )
 
 
 @given("the config names a Gurobi package folder and a licence file that exists")
@@ -148,13 +155,27 @@ def _(solve_options_context: SolveOptionsContext) -> None:
 @then(parsers.parse('option "{name}" offers "{value}"'))
 def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert value in option["allowed_values"], option
+    assert value in _list_offered_values(option), option
 
 
 @then(parsers.parse('option "{name}" does not offer "{value}"'))
 def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert value not in option["allowed_values"], option
+    assert value not in _list_offered_values(option), option
+
+
+@then(parsers.parse('option "{name}" names its values as follows'))
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]], name: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    named = [[choice["value"], choice["label"]] for choice in option["allowed_values"]]
+    assert named == datatable[1:], named
+
+
+@then(parsers.parse('option "{name}" names "{value}" for the HiGHS build installed here'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    [choice] = [found for found in option["allowed_values"] if found["value"] == value]
+    assert choice["label"] == highs_build.build_highs_label(), choice
 
 
 @then(
@@ -165,7 +186,7 @@ def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
 )
 def _(lifecycle_context: LifecycleContext, name: str, condition: str, value: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert option["allowed_values"] == ["simplex", "ipm", "ipx", "hipo", "pdlp"], option
+    assert _list_offered_values(option) == ["simplex", "ipm", "ipx", "hipo", "pdlp"], option
     assert option.get("default") is None, option
     assert option["applies_when"] == [{"option": condition, "values": [value]}], option
 
@@ -213,13 +234,20 @@ def _(lifecycle_context: LifecycleContext, slug: str, label: str) -> None:
     assert groups == {(slug, label)}, groups
 
 
+_INSTALLED_HIGHS = "<the installed HiGHS build>"
+
+
 @then("the options are grouped as follows")
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     grouped = [
         [option["name"], option["group"]["slug"], option["group"]["label"]]
         for option in _body(lifecycle_context)["items"]
     ]
-    assert grouped == datatable[1:], grouped
+    expected = [
+        [name, slug, highs_build.build_highs_label() if label == _INSTALLED_HIGHS else label]
+        for name, slug, label in datatable[1:]
+    ]
+    assert grouped == expected, grouped
 
 
 @when(

@@ -6,6 +6,7 @@ import {
 import type {
 	Capabilities,
 	FrameworkFigures,
+	SolveOption,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexMockHandler,
@@ -25,6 +26,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
@@ -38,6 +40,24 @@ import { buildColumnsBody, networkMap } from "@/test/network-map";
 const empty = { items: [], total: 0, limit: 200, offset: 0 };
 const askedVersion = (request: Request) =>
 	new URL(request.url).searchParams.get("version") ?? "v1";
+
+/** The solver choice a PyPSA deployment offers. `highs` is labelled as this machine's
+ * HiGHS build is, so a test that asserts the name sets it here. */
+export function solverOption(highs = "HiGHS"): SolveOption {
+	return {
+		name: "solver",
+		label: "Solver",
+		value_type: "string",
+		default: "highs",
+		allowed_values: [
+			{ value: "highs", label: highs },
+			{ value: "gurobi", label: "Gurobi" },
+		],
+		allowed_keys: [],
+		applies_when: [],
+		group: { slug: "pypsa", label: "PyPSA" },
+	};
+}
 
 export function capabilities({ mcp = false } = {}): Capabilities {
 	return {
@@ -130,6 +150,7 @@ export const server = setupServer(
 			: { figures: [] },
 	),
 	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
+	getListFrameworkSolveOptionsMockHandler({ items: [solverOption()] }),
 	getGetFrameworkMockHandler(({ params }) => ({
 		name: String(params.framework),
 		version: null,
