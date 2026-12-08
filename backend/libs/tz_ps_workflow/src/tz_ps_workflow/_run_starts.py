@@ -20,7 +20,7 @@ from tz_ps_workflow._graph import (
     iterate_steps,
     iterate_steps_in_pass,
 )
-from tz_ps_workflow._recording_runs import RecordingRuns
+from tz_ps_workflow._recording_runs import RecordingRuns, read_pass_count
 from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._step_keys import (
     build_pass_key,
@@ -114,27 +114,23 @@ class RunStart:
         if self.step_key is None:
             return
         for loop_key, number in _iterate_passes(step_key):
-            if not self._takes_the_pass_from_the_earlier_run(loop_key, number):
+            if not self._is_pass_from_the_earlier_run(loop_key, number):
                 continue
-            pass_count = self._count_earlier_passes(loop_key)
+            pass_count = self._read_earlier_pass_count(loop_key)
             if number > pass_count:
                 raise StepKeyNotFoundError(
                     f"{place} {step_key!r}, and the loop {loop_key!r} of the earlier run "
                     f"{self.earlier_run_id!r} ends after pass {pass_count}"
                 )
 
-    def _takes_the_pass_from_the_earlier_run(self, loop_key: str, number: int) -> bool:
+    def _is_pass_from_the_earlier_run(self, loop_key: str, number: int) -> bool:
         """The pass is reused, holds the start, or is the start itself; a pass after the start
         runs again, so its loop may reach a pass the earlier run never ran."""
         pass_row_key = build_pass_row_key(loop_key, number)
         return self._has_reused_output(pass_row_key) or pass_row_key == self.step_key
 
-    def _count_earlier_passes(self, loop_key: str) -> int:
-        earlier = self._get_earlier()
-        count = 0
-        while earlier.find_recording_row(build_pass_row_key(loop_key, count + 1)) is not None:
-            count += 1
-        return count
+    def _read_earlier_pass_count(self, loop_key: str) -> int:
+        return read_pass_count(self._get_earlier().find_recording_row, loop_key)
 
     def validate_items(self, loop_key: str, items: Mapping[int, JsonValue]) -> None:
         """A reused pass, and a reused step in the pass that holds the start, is found by its

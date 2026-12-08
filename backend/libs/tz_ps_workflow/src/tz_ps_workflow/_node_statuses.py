@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final
@@ -19,6 +19,7 @@ from tz_ps_workflow._graph import (
     iterate_loops_in_pass,
 )
 from tz_ps_workflow._loops import OnLimit
+from tz_ps_workflow._recording_runs import RecordingRowFinder, read_pass_count
 from tz_ps_workflow._step_keys import (
     build_pass_key,
     build_pass_row_key,
@@ -52,10 +53,6 @@ class NodeState:
     passes: tuple[int, ...]
     status: NodeStatus
     detail: str | None = None
-
-
-# Answers the row of a step key in the run that recorded its output.
-type RecordingRowFinder = Callable[[str], StepRecord | None]
 
 
 def list_node_statuses(
@@ -168,7 +165,7 @@ class _Walk:
     def _list_pass_places(self, loop: Loop, place: _Place) -> list[_Place]:
         """Pass 1 when no record has a pass yet, so a loop that has not started gives its body."""
         loop_key = place.build_step_key(loop.step_id)
-        last_pass = self._count_passes(loop_key)
+        last_pass = self._calculate_pass_count(loop_key)
         if self._is_finished_in_later_pass(loop, place.build_pass_place(loop_key, last_pass)):
             last_pass += 1
         return [
@@ -248,20 +245,13 @@ class _Walk:
         record = self._records.get(step_key)
         return None if record is None else record.status
 
-    def _count_passes(self, loop_key: str) -> int:
+    def _calculate_pass_count(self, loop_key: str) -> int:
         own = max(self._list_pass_numbers(loop_key), default=0)
-        return own or self._count_recorded_passes(loop_key) or 1
+        return own or self._read_recorded_pass_count(loop_key) or 1
 
-    def _count_recorded_passes(self, loop_key: str) -> int:
-        """A run that reuses a loop, or a pass around it, writes no row of its passes, so
-        their count comes from the run that recorded them."""
+    def _read_recorded_pass_count(self, loop_key: str) -> int:
         find_row = self._find_recording_row
-        if find_row is None:
-            return 0
-        count = 0
-        while find_row(build_pass_row_key(loop_key, count + 1)) is not None:
-            count += 1
-        return count
+        return 0 if find_row is None else read_pass_count(find_row, loop_key)
 
     def _list_pass_numbers(self, loop_key: str) -> list[int]:
         numbers = (find_pass_number(step_key, loop_key) for step_key in self._records)

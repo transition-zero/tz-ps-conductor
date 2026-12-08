@@ -1386,3 +1386,24 @@ def test_a_run_read_by_id_whose_stored_code_is_gone_raises_the_parser_error_for_
         run.list_node_statuses()
     with pytest.raises(StoredModuleNotFoundError, match="holds no module under the run's code"):
         run.list_pass_statuses()
+
+
+def test_a_loop_whose_body_holds_no_step_answers_the_state_of_each_pass_row(
+    steps: types.ModuleType,
+) -> None:
+    """Such a loop waits for its condition, and each pass passes its input on. A pass of it
+    runs no step, so it has no node, and its row answers for it."""
+    # Arrange
+    body = LoopBody().set_finished_when(LoopInput() > Var("goal"), value=LoopInput())
+    workflow = (
+        _start_workflow("waiting")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("wait", body=body, max_passes=3)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
+
+    # Act
+    passes = run.list_pass_statuses()
+
+    # Assert
+    assert passes == [PassState("wait", (number,), NodeStatus.SUCCEEDED) for number in (1, 2, 3)]

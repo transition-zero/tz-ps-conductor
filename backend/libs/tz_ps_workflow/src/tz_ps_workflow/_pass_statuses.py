@@ -16,12 +16,8 @@ from tz_ps_workflow._graph import (
     iterate_loops_in_pass,
     iterate_steps_in_pass,
 )
-from tz_ps_workflow._node_statuses import (
-    NodeState,
-    NodeStatus,
-    RecordingRowFinder,
-    list_node_statuses,
-)
+from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
+from tz_ps_workflow._recording_runs import RecordingRowFinder
 from tz_ps_workflow._step_keys import build_pass_key, build_pass_row_key, build_step_key_in_pass
 
 
@@ -99,6 +95,12 @@ class _PassWalk:
                 inner_pass_key = build_pass_key(loop_state.step_key, number)
                 yield from self.iterate_pass_states(loop.steps, inner_pass_key)
 
+    def _iterate_numbers_of_pass_rows(self, loop_state: NodeState) -> Iterator[int]:
+        for number in itertools.count(1):
+            if self._read_pass_rows(loop_state.step_key, number).is_absent:
+                return
+            yield number
+
     def _read_pass_rows(self, loop_key: str, number: int) -> _PassRows:
         row_key = build_pass_row_key(loop_key, number)
         own = self.rows.get(row_key)
@@ -107,9 +109,12 @@ class _PassWalk:
         return _PassRows(None, self.find_recording_row(row_key))
 
     def _iterate_pass_numbers(self, loop: Loop, loop_state: NodeState) -> Iterator[int]:
-        """``list_node_statuses`` gives all the nodes of a pass, or none of them."""
+        """``list_node_statuses`` gives all the nodes of a pass, or none of them. A pass of a
+        loop whose body holds no step runs no step, so it has no node and its row answers for
+        it."""
         first_step = next(iterate_steps_in_pass(loop.steps), None)
         if first_step is None:
+            yield from self._iterate_numbers_of_pass_rows(loop_state)
             return
         for number in itertools.count(1):
             pass_key = build_pass_key(loop_state.step_key, number)

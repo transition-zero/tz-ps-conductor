@@ -5,7 +5,19 @@ from collections.abc import Callable, Iterable
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord
 
-from tz_ps_workflow._step_keys import iterate_keys_around
+from tz_ps_workflow._step_keys import build_pass_row_key, iterate_keys_around
+
+# Answers the row of a step key in the run that recorded its output.
+type RecordingRowFinder = Callable[[str], StepRecord | None]
+
+
+def read_pass_count(find_recording_row: RecordingRowFinder, loop_key: str) -> int:
+    """A run that reuses a loop, or a pass around it, writes no row of its passes, so
+    their count comes from the run that recorded them."""
+    count = 0
+    while find_recording_row(build_pass_row_key(loop_key, count + 1)) is not None:
+        count += 1
+    return count
 
 
 class RecordingRuns:
