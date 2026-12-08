@@ -298,7 +298,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"Generator",
 		{
 			id: "calculated:input-investment-cost",
-			name: "Investment cost",
+			name: "Planned investment cost",
 			expression: "Generator.capital_cost * Generator.p_nom",
 			unit: "currency",
 		},

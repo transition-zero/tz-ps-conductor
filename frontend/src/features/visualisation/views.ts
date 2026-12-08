@@ -467,7 +467,7 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 		result: false,
 		formula: {
 			id: "calculated:input-investment-cost",
-			name: "Investment cost",
+			name: "Planned investment cost",
 			unit: "currency",
 		},
 	},

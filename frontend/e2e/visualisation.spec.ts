@@ -44,6 +44,7 @@ async function unsolvedNetwork(request: APIRequestContext) {
 				create("carriers", "gas", { co2_emissions: 0.2, color: "#c2410c" }),
 				create("carriers", "wind", { color: "#0ea5e9" }),
 				create("carriers", "solar", { color: "#eab308" }),
+				create("carriers", "battery", { color: "#7c3aed" }),
 				create("buses", "north", {}),
 				create("buses", "south", {}),
 				create("lines", "north-south", {
@@ -55,14 +56,26 @@ async function unsolvedNetwork(request: APIRequestContext) {
 				}),
 				...(
 					[
-						["gas-north", "north", "gas", 300, 50],
-						["wind-north", "north", "wind", 200, 0],
-						["gas-south", "south", "gas", 200, 60],
-						["solar-south", "south", "solar", 250, 0],
+						["gas-north", "north", "gas", 300, 50, 400],
+						["wind-north", "north", "wind", 200, 0, 1000],
+						["gas-south", "south", "gas", 200, 60, 400],
+						["solar-south", "south", "solar", 250, 0, 600],
 					] as const
-				).map(([name, bus, carrier, p_nom, marginal_cost]) =>
-					create("generators", name, { bus, carrier, p_nom, marginal_cost }),
+				).map(([name, bus, carrier, p_nom, marginal_cost, capital_cost]) =>
+					create("generators", name, {
+						bus,
+						carrier,
+						p_nom,
+						marginal_cost,
+						capital_cost,
+					}),
 				),
+				create("storage_units", "battery-south", {
+					bus: "south",
+					carrier: "battery",
+					p_nom: 20,
+					max_hours: 4,
+				}),
 				create("loads", "demand-north", { bus: "north" }),
 				create("loads", "demand-south", { bus: "south" }),
 			],
@@ -182,6 +195,10 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		).toBeVisible();
 		await card(page, "demand").scrollIntoViewIfNeeded();
 		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
+		await card(page, "input-investment-cost").scrollIntoViewIfNeeded();
+		await expect(
+			plot(page, "input-investment-cost", "Planned investment cost by carrier"),
+		).toBeVisible();
 		await expect(page.getByRole("tab", { name: "Results" })).toBeHidden();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
@@ -202,6 +219,9 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(page.getByRole("figure", { name: "Objective" })).toContainText(
 			/\d/,
 		);
+		await expect(
+			page.getByRole("figure", { name: "Total system capacity" }),
+		).toContainText(/\d/);
 		const generation = card(page, "dispatch");
 		await generation.scrollIntoViewIfNeeded();
 		await expect(
@@ -211,6 +231,10 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		).toBeVisible();
 		await expect(
 			generation.getByRole("button", { name: "gas", exact: true }),
+		).toBeVisible();
+		await card(page, "storage-dispatch").scrollIntoViewIfNeeded();
+		await expect(
+			plot(page, "storage-dispatch", "Storage dispatch over time by carrier"),
 		).toBeVisible();
 	});
 
@@ -413,5 +437,9 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(page.getByRole("tab", { name: "Results" })).toBeHidden();
 		await card(page, "demand").scrollIntoViewIfNeeded();
 		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
+		await card(page, "input-investment-cost").scrollIntoViewIfNeeded();
+		await expect(
+			plot(page, "input-investment-cost", "Planned investment cost by carrier"),
+		).toBeVisible();
 	});
 });

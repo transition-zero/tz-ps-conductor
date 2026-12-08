@@ -658,7 +658,7 @@ test("a preset whose aggregate a chart cannot draw is not offered", () => {
 	expect(content).toBeUndefined();
 });
 
-test("a PyPSA network starts with Overview and Results as they were drawn before", () => {
+test("an unsaved PyPSA network starts with the Overview and Results cards #3287 sets", () => {
 	// Act
 	const views = startingViews("pypsa", PRESETS);
 
