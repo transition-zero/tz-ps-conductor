@@ -93,6 +93,10 @@ class PyPSAFramework(Framework):
         return "overnight_cost"
 
     @property
+    def has_curve_start_rule(self) -> bool:
+        return True
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 

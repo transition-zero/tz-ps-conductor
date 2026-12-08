@@ -949,17 +949,11 @@ class NetworkModel(NamedModel):
             )
         return _build_problem(key, parameter, message)
 
-    @staticmethod
     def _list_curve_problems(
-        key: ComponentKey, component: ComponentModel, parameter: Parameter
+        self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
-        """A curve has to describe the component's whole operating range, and one
-        on a per-unit axis is scaled by a capacity when the solver builds its
-        model, so that capacity must be fixed, positive and finite.
-
-        Checked here rather than left to the solver: save calls this, so without
-        it a network stores and then cannot be solved.
-        """
+        """Checked here rather than left to the solver: save calls this, so without
+        it a network stores and then cannot be solved."""
         holder = type(component)
         # ``set_parameter`` settles capability when a curve is written, but the
         # restore and import paths trust what was validated when the network was
@@ -975,14 +969,18 @@ class NetworkModel(NamedModel):
                     "curve-capable for this component",
                 )
             ]
-        found = [NetworkModel._find_curve_start_problem(key, parameter)]
+        found: list[Inconsistency | None] = []
+        framework = self._find_framework()
+        if framework is not None and framework.has_curve_start_rule:
+            found.append(NetworkModel._find_curve_start_problem(key, parameter))
         if holder.has_one_sign_rule(parameter.attribute):
             found.append(NetworkModel._find_curve_sign_problem(key, parameter))
         nominal = holder.find_scaling_capacity(parameter.attribute)
         if nominal is not None:
+            if holder.has_curve_reach_rule:
+                found.append(NetworkModel._find_curve_reach_problem(key, parameter, nominal))
             found += [
-                NetworkModel._find_curve_reach_problem(key, parameter, nominal),
-                NetworkModel._find_extendable_curve_capacity(key, component, parameter, nominal),
+                NetworkModel._find_free_curve_capacity(key, component, parameter, nominal),
                 NetworkModel._find_unusable_curve_capacity(key, component, parameter, nominal),
             ]
         return [problem for problem in found if problem is not None]
@@ -1046,16 +1044,16 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _find_extendable_curve_capacity(
+    def _find_free_curve_capacity(
         key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
     ) -> Inconsistency | None:
-        # The flag is looked up rather than assumed: a framework that does not
-        # name it this way simply has no flag to find. Both places it can be
-        # held are read: as a constant parameter, which clears the field, and as
-        # the field itself, which find_value cannot see because a bool is
-        # not a number.
-        flag = f"{nominal}_extendable"
-        if not (component.find_value(flag) or getattr(component, flag, False)):
+        # Both places the switch can be held are read: as a constant parameter, which
+        # clears the field, and as the field itself, which find_value cannot see because
+        # a bool is not a number.
+        switch = type(component).curve_capacity_switches.get(nominal)
+        if switch is None or not (
+            component.find_value(switch) or getattr(component, switch, False)
+        ):
             return None
         return _build_problem(
             key,
