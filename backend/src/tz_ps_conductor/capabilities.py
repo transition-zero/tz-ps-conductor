@@ -128,8 +128,8 @@ def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCap
     return NetworkFilesCapability(
         False,
         CapabilityReason.CONFIGURED,
-        "This server reads and writes no network files. Install a file package, such as the "
-        "one the 'pypsa' extra installs.",
+        "This server reads and writes no network files. Install a file package for "
+        "the framework you use.",
         supported,
     )
 
