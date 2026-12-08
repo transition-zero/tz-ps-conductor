@@ -1,13 +1,17 @@
 """Write the lists in ``pyproject.toml`` and ``mutation.toml`` that name the workspace members.
 
 A framework is ``tz_ps_<slug>``, ``tz_ps_files_<slug>`` and ``tz_ps_solver_<slug>``, each found
-by the entry point it declares. Add them under ``libs/`` and run this. What stays a choice: the
-layer of any other member, and for a framework, its extra in ``tz_ps_http``, how
-``scripts/serve.sh`` installs it, and a CI shard if its runtime is too heavy for the others.
+by the entry point it declares. Add them under ``libs/``, run this, then ``uv lock`` and
+``make release-manifest``. The import contracts ban a framework's runtime only where one of its
+packages names the runtime's logger under ``tz_ps_conductor.library_loggers``.
 
-Usage:
-    uv run python ci_scripts/generate_member_lists.py
-    uv run python ci_scripts/generate_member_lists.py --check
+What stays by hand: the layer of any other member, and for a framework, its extra in
+``tz_ps_http``, how ``scripts/serve.sh`` installs it, its version pins and their Dependabot
+rules, and a CI shard if its runtime is too heavy for the others.
+
+Usage, without the project, which uv cannot load while a list names a deleted package:
+    uv run --no-project python ci_scripts/generate_member_lists.py
+    uv run --no-project python ci_scripts/generate_member_lists.py --check
 """
 
 from __future__ import annotations
@@ -63,10 +67,15 @@ def read_workspace(backend: Path) -> Workspace:
     for path in sorted(backend.glob("libs/*/pyproject.toml")):
         package = path.parent.name
         members.add(package)
-        declared = tomllib.loads(path.read_text("utf-8"))["project"].get("entry-points", {})
+        project = tomllib.loads(path.read_text("utf-8"))["project"]
+        declared = project.get("entry-points", {})
         group = next((group for group in _PREFIXES if group in declared), None)
         if group is None:
             continue
+        if not package.startswith(_PREFIXES[group]):
+            raise ValueError(f"{path}: declares {group}, so name it {_PREFIXES[group]}<framework>")
+        if project["name"] != package.replace("_", "-"):
+            raise ValueError(f"{path}: name the project {package.replace('_', '-')}")
         plugins[group].add(package)
         loggers = declared.get("tz_ps_conductor.library_loggers", {}).values()
         runtimes |= {logger.split(".")[0] for logger in loggers}
@@ -75,6 +84,11 @@ def read_workspace(backend: Path) -> Workspace:
             framework = f"tz_ps_{package.removeprefix(_PREFIXES[group])}"
             if framework not in plugins[_FRAMEWORKS]:
                 raise ValueError(f"{package} needs a framework package named {framework}")
+    for framework in plugins[_FRAMEWORKS]:
+        for group in (_SOLVERS, _FILES):
+            package = _PREFIXES[group] + framework.removeprefix("tz_ps_")
+            if package in members - plugins[group]:
+                raise ValueError(f"{package} declares no {group} entry point")
     return Workspace(members, plugins, runtimes)
 
 
@@ -115,14 +129,19 @@ def _name_distributions(packages: Iterable[str]) -> list[str]:
     return [package.replace("_", "-") for package in packages]
 
 
-def _write_list(text: str, start: str, key: str, values: list[str]) -> str:
-    """Replaces one list in the table that holds the line ``start``, or adds it there."""
+def _split_table(text: str, start: str) -> tuple[str, str, str]:
+    """The text up to the line ``start``, the rest of its table, and the text after that."""
     line = re.search(rf"^{re.escape(start)}\n", text, re.MULTILINE)
     if line is None:
         raise ValueError(f"no line {start!r}")
     following = re.compile(r"^\[", re.MULTILINE).search(text, line.end())
     end = following.start() if following else len(text)
-    table = text[line.end() : end]
+    return text[: line.end()], text[line.end() : end], text[end:]
+
+
+def _write_list(text: str, start: str, key: str, values: list[str]) -> str:
+    """Replaces one list in the table that holds the line ``start``, or adds it there."""
+    before, table, after = _split_table(text, start)
     items = [json.dumps(value) for value in values]
     written = f"{key} = [{', '.join(items)}]\n"
     if len(written) > 101:
@@ -132,7 +151,29 @@ def _write_list(text: str, start: str, key: str, values: list[str]) -> str:
         table = pattern.sub(lambda _: written, table, count=1)
     else:
         table = written + table
-    return text[: line.end()] + table + text[end:]
+    return before + table + after
+
+
+def _remove_old_extras(workspace: Workspace, text: str, extras: dict[str, list[str]]) -> str:
+    """The extras of a framework that is gone: every package they name is."""
+    known = {*_name_distributions(workspace.members), "tz-ps-conductor-backend"}
+    before, table, after = _split_table(text, "[project.optional-dependencies]")
+    for extra, requirements in extras.items():
+        names = {requirement.partition("[")[0] for requirement in requirements}
+        if not names & known and all(name.startswith("tz-ps-") for name in names):
+            table = re.sub(
+                rf"^{re.escape(extra)} = \[[^\]]*\]\n", "", table, count=1, flags=re.MULTILINE
+            )
+    return before + table + after
+
+
+def _write_sources(workspace: Workspace, text: str, listed: Iterable[str]) -> str:
+    before, table, after = _split_table(text, "[tool.uv.sources]")
+    for name in set(listed) - set(_name_distributions(workspace.members)):
+        table = re.sub(rf"^{re.escape(name)} = .*\n", "", table, flags=re.MULTILINE)
+    missing = set(_name_distributions(workspace.plugin_packages)) - set(listed)
+    added = "".join(f"{name} = {{ workspace = true }}\n" for name in sorted(missing))
+    return before + added + table + after
 
 
 def build_pyproject(workspace: Workspace, text: str) -> str:
@@ -181,6 +222,7 @@ def build_pyproject(workspace: Workspace, text: str) -> str:
         ),
     ]
     sources = ["src", *(f"libs/{member}/src" for member in sorted(workspace.members))]
+    text = _remove_old_extras(workspace, text, document["project"]["optional-dependencies"])
     for extra, distributions in _build_extras(workspace).items():
         text = _write_list(text, "[project.optional-dependencies]", extra, distributions)
     text = _write_list(text, "[tool.mypy]", "mypy_path", sources)
@@ -189,18 +231,19 @@ def build_pyproject(workspace: Workspace, text: str) -> str:
     text = _write_list(text, f'name = "{_LAYERS}"', "layers", layers)
     for name, key, modules in in_contracts:
         text = _write_list(text, f'name = "{name}"', key, sorted(modules))
-    known = document["tool"]["uv"]["sources"]
-    missing = [name for name in _name_distributions(sorted(plugins)) if name not in known]
-    header = "[tool.uv.sources]\n"
-    added = "".join(f"{name} = {{ workspace = true }}\n" for name in missing)
-    return text.replace(header, header + added, 1)
+    return _write_sources(workspace, text, document["tool"]["uv"]["sources"])
 
 
 def build_mutation(workspace: Workspace, text: str) -> str:
     listed = {package["name"] for package in tomllib.loads(text)["packages"]}
     missing = sorted(workspace.members - listed - {_FIXTURES})
-    return text + "".join(
-        f'\n[[packages]]\nname = "{name}"\npath = "libs/{name}"\n' for name in missing
+    for name in listed - workspace.members - {_ROOT}:
+        before, _, after = _split_table(text, f'name = "{name}"')
+        text = before.removesuffix(f'[[packages]]\nname = "{name}"\n') + after
+    return (
+        text.rstrip("\n")
+        + "\n"
+        + "".join(f'\n[[packages]]\nname = "{name}"\npath = "libs/{name}"\n' for name in missing)
     )
 
 
@@ -209,19 +252,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="fail when a list is out of date")
     is_check = parser.parse_args(argv).check
     workspace = read_workspace(BACKEND_DIR)
-    stale = []
+    stale = {}
     for name, build in (("pyproject.toml", build_pyproject), ("mutation.toml", build_mutation)):
         path = BACKEND_DIR / name
         current = path.read_text(encoding="utf-8")
         generated = build(workspace, current)
-        if generated == current:
-            continue
-        stale.append(name)
-        if not is_check:
-            path.write_text(generated, encoding="utf-8", newline="\n")
+        # A list written in a way the text edits do not expect. uv cannot start on a file
+        # that does not parse, so nothing is written until both do.
+        try:
+            tomllib.loads(generated)
+        except tomllib.TOMLDecodeError as error:
+            raise ValueError(f"cannot edit a list in {path}: {error}") from error
+        if generated != current:
+            stale[path] = generated
     if is_check and stale:
-        print(f"{' and '.join(stale)} out of date with libs/; run `make member-lists`.")
+        names = " and ".join(path.name for path in stale)
+        print(f"{names} out of date with libs/; run `make member-lists`.")
         return 1
+    for path, generated in stale.items():
+        path.write_text(generated, encoding="utf-8", newline="\n")
     return 0
 
 

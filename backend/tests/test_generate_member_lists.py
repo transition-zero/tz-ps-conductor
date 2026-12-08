@@ -31,6 +31,7 @@ _DURABLE = (
 )
 _WAREHOUSE = "only the warehouse library names a storage adapter"
 _OBJECT_STORE = "only the composition root names an object store adapter"
+_FILES = ("pyproject.toml", "mutation.toml")
 
 
 @pytest.fixture
@@ -141,14 +142,56 @@ def test_the_check_fails_until_the_lists_are_written(
     assert gen.main(["--check"]) == 0
 
 
-def test_a_removed_package_leaves_the_import_contracts(workspace: Path) -> None:
+def test_a_removed_framework_leaves_every_list(workspace: Path) -> None:
+    # Arrange
+    before = {name: (workspace / name).read_text("utf-8") for name in _FILES}
+    _add_framework(workspace)
+    gen.main([])
+    for package in ("tz_ps_third", "tz_ps_files_third", "tz_ps_solver_third"):
+        shutil.rmtree(workspace / "libs" / package)
+
+    # Act
+    gen.main([])
+
+    # Assert
+    assert {name: (workspace / name).read_text("utf-8") for name in _FILES} == before
+
+
+def test_a_removed_solver_leaves_its_framework_s_extra(workspace: Path) -> None:
     shutil.rmtree(workspace / "libs" / "tz_ps_solver_calliope")
 
     gen.main([])
 
     document, _ = _read(workspace)
-    assert "tz_ps_solver_calliope" not in str(document["tool"]["importlinter"])
-    assert "tz-ps-solver-calliope" not in document["project"]["optional-dependencies"]["calliope"]
+    extras = document["project"]["optional-dependencies"]
+    assert extras["calliope"] == ["tz-ps-calliope", "tz-ps-files-calliope"]
+    assert "tz-ps-solver-calliope" not in document["tool"]["uv"]["sources"]
+
+
+@pytest.mark.parametrize(
+    ("written", "rewritten"),
+    [
+        ("\nmypy_path = [", "\nmypy_path  = ["),
+        ("\n[tool.uv.sources]\n", "\n[tool.uv.sources] # a\n"),
+    ],
+)
+def test_a_list_it_cannot_edit_is_refused_and_nothing_is_written(
+    workspace: Path, written: str, rewritten: str
+) -> None:
+    # Arrange
+    _add_framework(workspace)
+    path = workspace / "pyproject.toml"
+    text = path.read_text("utf-8")
+    assert text.count(written) == 1
+    path.write_text(text.replace(written, rewritten), encoding="utf-8")
+    before = {name: (workspace / name).read_text("utf-8") for name in _FILES}
+
+    # Act
+    with pytest.raises(ValueError, match="cannot edit a list|no line"):
+        gen.main([])
+
+    # Assert
+    assert {name: (workspace / name).read_text("utf-8") for name in _FILES} == before
 
 
 def test_a_package_that_is_no_framework_s_is_shared(workspace: Path) -> None:
@@ -161,12 +204,38 @@ def test_a_package_that_is_no_framework_s_is_shared(workspace: Path) -> None:
     assert "tz_ps_third" not in contracts[_SHARED]["forbidden_modules"]
 
 
-def test_a_solver_with_no_framework_package_of_its_name_is_refused(workspace: Path) -> None:
-    _add_member(
-        workspace,
-        "tz_ps_solver_third",
-        '[project.entry-points."tz_ps_runner.solvers"]\nthird = "tz_ps_solver_third:Solver"\n',
-    )
+_SOLVER = '[project.entry-points."tz_ps_runner.solvers"]\nthird = "third:Solver"\n'
 
-    with pytest.raises(ValueError, match="needs a framework package named tz_ps_third"):
+
+@pytest.mark.parametrize(
+    ("package", "entry_points", "message"),
+    [
+        ("tz_ps_solver_third", _SOLVER, "needs a framework package named tz_ps_third"),
+        ("tz_ps_third_solver", _SOLVER, "name it tz_ps_solver_<framework>"),
+    ],
+)
+def test_a_solver_is_named_for_its_framework(
+    workspace: Path, package: str, entry_points: str, message: str
+) -> None:
+    _add_member(workspace, package, entry_points)
+
+    with pytest.raises(ValueError, match=message):
+        gen.main([])
+
+
+def test_a_framework_s_solver_that_declares_no_solver_is_refused(workspace: Path) -> None:
+    _add_framework(workspace)
+    shutil.rmtree(workspace / "libs" / "tz_ps_solver_third")
+    _add_member(workspace, "tz_ps_solver_third")
+
+    with pytest.raises(ValueError, match="tz_ps_solver_third declares no tz_ps_runner.solvers"):
+        gen.main([])
+
+
+def test_a_framework_package_whose_project_has_another_name_is_refused(workspace: Path) -> None:
+    _add_framework(workspace)
+    path = workspace / "libs" / "tz_ps_third" / "pyproject.toml"
+    path.write_text(path.read_text("utf-8").replace("tz-ps-third", "tz-ps-thrid"), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="name the project tz-ps-third"):
         gen.main([])

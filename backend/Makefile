@@ -121,10 +121,10 @@ template-references-check:
 
 # Run after adding or removing a package under libs/.
 member-lists:
-	uv run python ci_scripts/generate_member_lists.py
+	uv run --no-project python ci_scripts/generate_member_lists.py
 
 member-lists-check:
-	uv run python ci_scripts/generate_member_lists.py --check
+	uv run --no-project python ci_scripts/generate_member_lists.py --check
 
 release-manifest:
 	uv run python ci_scripts/generate_release_manifest.py
