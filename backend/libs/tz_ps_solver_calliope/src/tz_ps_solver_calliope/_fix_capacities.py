@@ -24,6 +24,7 @@ from tz_ps_calliope.capacities import (
     list_capacity_holders,
 )
 from tz_ps_calliope.component_types import GLOBAL, NODE
+from tz_ps_calliope.maths import build_math_export
 from tz_ps_calliope.rules import GLOBAL_NAME
 from tz_ps_models import FailureReason, NetworkModel, Parameter, ValueKind
 from tz_ps_ports import SolveError, SolveLimits, SolveRequest
@@ -44,14 +45,16 @@ _NODES: Final = "nodes"
 by its other dimensions alone."""
 
 _PER_UNIT_FAMILIES: Final = ("flow_cap_per_unit", "storage_cap_per_unit")
-"""Calliope's integer units scale a capacity's bounds by the units bought, and refuse a
-bound beside a capacity per unit."""
+"""Calliope's milp maths refuses a capacity's minimum or maximum beside its capacity per
+unit, whatever the tech's ``cap_method``."""
+
+_MILP: Final = "milp"
 
 _RELATIVE_TOLERANCE: Final = 1e-6
 _ABSOLUTE_TOLERANCE: Final = 1e-6
-"""Two optima this close are one capacity: an interior point solve without crossover leaves
-the two ends of one line, and other optima that are equal, apart by rounding, and leaves an
-unused capacity a little off zero. HiGHS's own feasibility tolerances are tighter."""
+"""Optima this close are one capacity: an interior-point solve without crossover leaves
+equal optima, such as a line's two ends, apart by rounding, and an unused capacity slightly
+off zero."""
 
 _Labels = tuple[tuple[str, str], ...]
 _Optima = dict[str, list[tuple[_Labels, float]]]
@@ -59,8 +62,7 @@ _Optima = dict[str, list[tuple[_Labels, float]]]
 
 
 class UnfixableCapacitiesError(Exception):
-    """The optimal capacities cannot be held as minimum and maximum bounds the network
-    accepts."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -178,21 +180,45 @@ def _read_optima(
 
 
 def _validate_continuous(holder: CapacityHolder, optima: _Optima) -> None:
+    """Calliope's integer units scale a capacity's bounds by the units bought, so a minimum
+    equal to a maximum does not fix an integer tech's capacity."""
+    tech = holder.tech.name
+    if optima.get("purchased_units") or any(
+        holder.read_value("cap_method", labels) == "integer" for labels in holder.list_contexts()
+    ):
+        raise UnfixableCapacitiesError(
+            f"tech {tech!r} buys its capacity in integer units, which a minimum and a maximum "
+            "cannot fix"
+        )
+    if not _is_milp_active(holder.shared):
+        return
     shared = holder.shared
     at_nodes = (shared.at_nodes.get(node, ()) for node in holder.nodes)
     levels = (*holder.levels, *at_nodes, shared.at_global)
-    if optima.get("purchased_units") or any(
-        held.family in _PER_UNIT_FAMILIES for level in levels for held in level
-    ):
+    per_unit = sorted(
+        {held.family for level in levels for held in level if held.family in _PER_UNIT_FAMILIES}
+    )
+    if per_unit:
         raise UnfixableCapacitiesError(
-            f"tech {holder.tech.name!r} buys its capacity in integer units, which a minimum "
-            "and a maximum cannot fix"
+            f"tech {tech!r} holds {per_unit[0]}, which the milp maths refuses beside a minimum "
+            "or a maximum"
         )
 
 
+def _is_milp_active(shared: SharedInputs) -> bool:
+    math = next((held.value for held in shared.at_global if held.family == "math"), None)
+    if math is None:
+        return False
+    try:
+        exported = build_math_export(math, "base")
+    except ValueError:
+        return False
+    return _MILP in exported.extra_math
+
+
 def _list_cells(family: str, held: Sequence[tuple[CapacityHolder, _Optima]]) -> list[_Cell]:
-    """Each optimum moved onto a bound the holder already holds within rounding of it, its
-    maximum before its minimum, so a held bound is kept rather than rewritten."""
+    """Each optimum, raised to a bound the holder already holds within rounding of it, so a
+    held bound is kept rather than rewritten, and no capacity falls below what was solved."""
     cells: list[_Cell] = []
     for index, (holder, optima) in enumerate(held):
         for labels, value in optima.get(family, ()):
@@ -200,11 +226,8 @@ def _list_cells(family: str, held: Sequence[tuple[CapacityHolder, _Optima]]) -> 
                 _as_number(holder.read_value(f"{family}_{bound}", dict(labels)))
                 for bound in ("max", "min")
             ]
-            near = next(
-                (bound for bound in existing if bound is not None and _is_same(bound, value)),
-                value,
-            )
-            cells.append(_Cell(holder, index, labels, near))
+            near = [bound for bound in existing if bound is not None and _is_same(bound, value)]
+            cells.append(_Cell(holder, index, labels, max([value, *near])))
     return cells
 
 
@@ -332,9 +355,15 @@ def _list_node_spots(
             None,
         )
         if groups is None:
+            where = (
+                f"is held on the Node {node!r}, where one value"
+                if spelt is not None
+                else f"is held on Nodes, so every Node with a tech holds one value, and at "
+                f"{node!r} one value"
+            )
             raise UnfixableCapacitiesError(
-                f"{name} is held on the Node {node!r}, where one value cannot hold the optimal "
-                "capacity of every tech there; hold it on each Tech first"
+                f"{name} {where} cannot hold the optimal capacity of every tech there; hold it "
+                "on each Tech first"
             )
         for (_, labels), grouped in sorted(groups.items()):
             existing = _as_number(shared.read_value(node, name, dict(labels)))

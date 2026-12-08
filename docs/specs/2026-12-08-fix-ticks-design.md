@@ -123,10 +123,11 @@ This reverses "Each method is its own run" in
     fix written there.
 - `tz_ps_solver_calliope`:
   - the fix taking this plan's optima as solved, before Calliope's zero threshold;
-  - one value for each capacity, its minimum and maximum alike: a bound the version holds
-    within rounding of the optimum, else the optimum, and the largest of those one bound
-    must hold; a bound already taking that value, its default included, is left out, so a
-    plan on fixed capacities records no fix, in the tick and the fix method alike;
+  - one value for each capacity, its minimum and maximum alike: the larger of the optimum
+    and any bound the version holds within rounding of it, and the largest of those one
+    bound must hold, so no capacity falls below what the plan solved; a bound already
+    taking that value, its default included, is left out, so a plan on fixed capacities
+    records no fix, in the tick and the fix method alike;
   - each bound written at the level the network holds it: on the Global or a Node when
     one value there holds every optimum beneath it, each Node spelt as it holds the bound,
     or by its own optima where it holds none;
@@ -134,8 +135,9 @@ This reverses "Each method is its own run" in
     once on its least and greatest values;
   - a capacity it cannot bound becomes the warning, with no bound written: a bound held on
     the Global or a Node that one value cannot hold, a transmission tech whose optima
-    differ by node (a Tech input may not name `nodes`), and a tech bought in integer units,
-    whose bounds Calliope scales by the units bought;
+    differ by node (a Tech input may not name `nodes`), a tech bought in integer units,
+    whose bounds Calliope scales by the units bought, and, under the milp maths, a tech
+    holding a capacity per unit, beside which that maths refuses a bound;
   - the new option kept out of `Model.solve` (`parameters.py:50-61`).
 - `tz_ps_http` and `contracts/`:
   - `writes_inputs` and `is_offered` in the schemas;
