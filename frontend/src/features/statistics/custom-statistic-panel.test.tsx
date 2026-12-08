@@ -489,6 +489,14 @@ async function addFromTabUnfocused() {
 	return panel();
 }
 
+// A refusal renders before the write's submitting state clears, and Reload stays
+// disabled until it does, so a click straight after the refusal can be ignored.
+async function clickReload(scope: Pick<typeof screen, "findByRole"> = screen) {
+	const reload = await scope.findByRole("button", { name: "Reload" });
+	await waitFor(() => expect(reload).toBeEnabled());
+	await userEvent.click(reload);
+}
+
 test("a check error keeps Save off and says what is wrong", async () => {
 	// Arrange
 	setUp({
@@ -1036,7 +1044,7 @@ test("a save refused because the network changed asks to reload, and the next sa
 	refuse = false;
 	state.version = "v9";
 	state.derived = [WIND_SHARE, OTHER_TAB];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -1232,7 +1240,7 @@ test("a Preview asked before a Reload onto another solve is not worked out for t
 	state.run = "run-2";
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	await waitFor(() => expect(preview()).toBeEnabled());
@@ -1307,7 +1315,7 @@ test("when a statistic the network holds keeps Save off, Reload reads the list a
 	state.derived = [WIND_SHARE];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
@@ -1366,7 +1374,7 @@ test("a save whose page could not be read again says it was saved, and Reload re
 	expect(screen.queryByText("Custom statistic saved")).toBeNull();
 	await closed();
 	state.networkFails = false;
-	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+	await clickReload();
 	await waitFor(() =>
 		expect(
 			within(
@@ -1710,7 +1718,7 @@ test("a check that refuses the text after the network moved on offers Reload, as
 		await within(dialog).findByText("zonal changed since you opened it."),
 	).toBeVisible();
 	expect(save(dialog)).toBeDisabled();
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -1766,7 +1774,7 @@ test("on a warehouse that keeps no versions, a save whose values cannot be read 
 	).toBeVisible();
 	await closed();
 	state.savedFails = false;
-	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+	await clickReload();
 	await waitFor(() =>
 		expect(
 			within(
@@ -1826,7 +1834,7 @@ test("a Preview asked before a Reload onto another version of the same solve is 
 	state.version = "v9";
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	await waitFor(() => expect(preview()).toBeEnabled());
@@ -1896,7 +1904,7 @@ test("on a warehouse that keeps no versions, Reload checks a held statistic agai
 	state.held = {};
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
@@ -2145,7 +2153,7 @@ test("an edit refused because the network changed asks to reload, and the next s
 	).toBeVisible();
 	refuse = false;
 	state.version = "v9";
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -2178,7 +2186,7 @@ test("an edit whose statistic is gone once Reload reads the network says so and 
 	state.derived = [SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(
@@ -2317,7 +2325,7 @@ test("a delete refused because the network changed asks to reload, and the next 
 	refuse = false;
 	state.version = "v9";
 	state.derived = [WIND_SHARE, SOLAR, PEAK];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -2384,7 +2392,7 @@ test("an edit reloaded after another change to the same statistic shows its new 
 	state.derived = [{ ...WIND_SHARE, expression: elsewhere }, SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(
@@ -2431,7 +2439,7 @@ test("a delete whose statistic is gone once Reload reads the network says so and
 	state.derived = [SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(
@@ -2524,7 +2532,7 @@ test("Cancel on the tab's delete confirm after Reload focuses the statistic's cu
 	await within(dialog).findByText("zonal changed since you opened it.");
 	refuse = false;
 	state.version = "v9";
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -2648,7 +2656,7 @@ test("a delete reloaded after another tab replaced the statistic under the same 
 	];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(
@@ -2719,7 +2727,7 @@ test("Cancel on a delete confirm whose statistic is gone once Reload reads the n
 	await within(dialog).findByText("zonal changed since you opened it.");
 	state.version = "v9";
 	state.derived = [SOLAR];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await within(dialog).findByText(
 		"Wind share is no longer in this network under that name.",
 	);
@@ -2750,7 +2758,7 @@ test("Discarding an edit whose statistic is gone once Reload reads the network r
 	await within(dialog).findByText("zonal changed since you opened it.");
 	state.version = "v9";
 	state.derived = [SOLAR];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await within(dialog).findByText(
 		"Wind share is no longer in this network under that name.",
 	);
@@ -2809,7 +2817,7 @@ test("Escape on the tab's delete confirm after Reload focuses the statistic's cu
 	await within(dialog).findByText("zonal changed since you opened it.");
 	refuse = false;
 	state.version = "v9";
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -2850,7 +2858,7 @@ test("Discarding an edit on the tab after Reload focuses the statistic's current
 	await within(dialog).findByText("zonal changed since you opened it.");
 	refuse = false;
 	state.version = "v9";
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await waitFor(() =>
 		expect(
 			within(dialog).queryByText(/changed since you opened it/),
@@ -2963,7 +2971,7 @@ test("a later Reload that finds the statistic gone shows only that notice, not t
 		{ ...WIND_SHARE, expression: "sum(supply(Generator))" },
 		SOLAR,
 	];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await within(dialog).findByText(/changed in the saved network/);
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
 	await userEvent.click(save(dialog));
@@ -2972,7 +2980,7 @@ test("a later Reload that finds the statistic gone shows only that notice, not t
 	state.derived = [SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	await within(dialog).findByText(
@@ -2997,7 +3005,7 @@ test("a delete reloaded after only the unit changed shows that field as it is no
 	state.derived = [{ ...WIND_SHARE, unit: "MWh" }, SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(
@@ -3035,7 +3043,7 @@ test("a field the person edited that the saved statistic also changed shows the 
 	state.derived = [{ ...WIND_SHARE, unit: "pct" }, SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(
@@ -3066,7 +3074,7 @@ test("Escape while Reload is still reading a version without the statistic retur
 	gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Act
 	await userEvent.keyboard("{Escape}");
@@ -3347,15 +3355,13 @@ async function reloadWithUnitClash(refuseAgain: boolean) {
 	await within(dialog).findByText("zonal changed since you opened it.");
 	state.version = "v9";
 	state.derived = [{ ...WIND_SHARE, unit: "pct" }, SOLAR];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await within(dialog).findByText("Saved unit is now: pct");
 	if (refuseAgain) {
 		await waitFor(() => expect(save(dialog)).toBeEnabled());
 		await userEvent.click(save(dialog));
 		await within(dialog).findByText("zonal changed since you opened it.");
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Reload" }),
-		);
+		await clickReload(within(dialog));
 		await waitFor(() =>
 			expect(
 				within(dialog).queryByText("zonal changed since you opened it."),
@@ -3406,7 +3412,7 @@ test("Tabbing away after closing during a slow Reload keeps the settled Reload f
 	gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
@@ -3453,7 +3459,7 @@ test("Discarding an edit while Reload is still reading a version without the sta
 	gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -3712,7 +3718,7 @@ test("a network deleted while the delete confirm is open closes it and says so",
 	);
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(await screen.findByText("zonal no longer exists.")).toBeVisible();
@@ -3794,7 +3800,7 @@ test("a clash notice stays when a later Reload reads the value the panel opened 
 	await within(dialog).findByText("zonal changed since you opened it.");
 	state.version = "v9";
 	state.derived = [{ ...WIND_SHARE, unit: "pct" }, SOLAR];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await within(dialog).findByText("Saved unit is now: pct");
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
 	await userEvent.click(save(dialog));
@@ -3803,7 +3809,7 @@ test("a clash notice stays when a later Reload reads the value the panel opened 
 	state.derived = [WIND_SHARE, SOLAR];
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 
 	// Assert
 	expect(await within(dialog).findByText("Saved unit is now: %")).toBeVisible();
@@ -3898,7 +3904,7 @@ test("once Reload has found the statistic missing, a statistic of that name read
 	await within(dialog).findByText("zonal changed since you opened it.");
 	state.version = "v9";
 	state.derived = [SOLAR];
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await clickReload(within(dialog));
 	await within(dialog).findByText(
 		"Wind share is no longer in this network under that name.",
 	);
@@ -3912,9 +3918,7 @@ test("once Reload has found the statistic missing, a statistic of that name read
 	);
 
 	// Act
-	await userEvent.click(
-		await within(dialog).findByRole("button", { name: "Reload" }),
-	);
+	await clickReload(within(dialog));
 
 	// Assert
 	await waitFor(() =>
@@ -3956,7 +3960,7 @@ test("a Reload from an editor that was closed does not send the next editor's cl
 	gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await userEvent.click(within(first).getByRole("button", { name: "Reload" }));
+	await clickReload(within(first));
 	await userEvent.click(within(first).getByRole("button", { name: "Cancel" }));
 	await userEvent.click(
 		within(
