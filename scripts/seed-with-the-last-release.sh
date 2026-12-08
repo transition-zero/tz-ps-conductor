@@ -3,8 +3,8 @@
 # branch's code can be asked to read what that release wrote. `--release newest` (the
 # default) takes the release published most recently. `--release full` takes the newest
 # full release when the newest is a pre-release, because most people upgrade from the last
-# full release, not from a release candidate; when the newest is a full release, or none is
-# published yet, there is no second release to read, and the run seeds nothing.
+# full release, not from a release candidate; when the newest is a full release, or none
+# is published yet, there is no second release to read, and the run seeds nothing.
 #
 # The wheel and the virtualenv are kept under the release's repository and tag and reused,
 # so one work directory serves every warehouse kind and a new release never reuses the old
@@ -157,14 +157,14 @@ find_the_last_releases() {
 
 # The release published most recently that is not a draft, is not a nightly and carries a
 # wheel, then the newest such release GitHub does not mark a pre-release when it is not
-# the same one, each as its publication date and its tag. A nightly is left out because the data a
-# person holds comes from a release they installed: a chain of nights never reads an rc's
-# root again, and one night can drop the reader that another night's layout needs (owner,
-# 2026-12-04). The listing is ordered by the day a release was created,
-# not the day it was published, so the choice reads every page and sorts. gh runs the
-# filter once for each page, so each page answers its own newest of each sort, and the
-# sort picks between them. A repository before its first release, and a fork that has published
-# none, answer nothing. gh fills in {owner}/{repo} from the checkout the caller stands in.
+# the same one, each as its publication date and its tag. A nightly is left out because
+# the data a person holds comes from a release they installed: a chain of nights never
+# reads an rc's root again, and one night can drop the reader that another night's layout
+# needs (owner, 2026-12-04). The listing is ordered by the day a release was created, not
+# the day it was published, so the choice reads every page and sorts. gh runs the filter
+# once for each page, so each page answers its own newest of each sort, and the sort picks
+# between them. A repository before its first release, and a fork that has published none,
+# answer nothing. gh fills in {owner}/{repo} from the checkout the caller stands in.
 ask_the_listing_for_the_last_releases() {
   local target='{owner}/{repo}'
   if [[ -n "$repo" ]]; then
