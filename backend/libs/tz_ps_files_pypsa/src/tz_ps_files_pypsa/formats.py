@@ -15,6 +15,7 @@ class PyPSANetCDF(NetworkFileReader, NetworkFileWriter):
     title = "PyPSA NetCDF"
     file_extension = ".nc"
     is_self_contained = True
+    holds_results = True
 
     def read(self, path: Path) -> ReadNetwork:
         return load_pypsa_network(path)

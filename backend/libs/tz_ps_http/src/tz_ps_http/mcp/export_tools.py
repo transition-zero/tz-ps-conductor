@@ -24,6 +24,7 @@ from tz_ps_conductor import NetworkNotSolvedError, Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import build_network_exports, get_export_executor
 from tz_ps_conductor.network_exports import NetworkExports
+from tz_ps_conductor.network_file_formats import get_results_format
 from tz_ps_http.mcp.errors import NoSeriesToExportError
 from tz_ps_http.mcp.tool_support import (
     CREATES,
@@ -36,8 +37,6 @@ from tz_ps_http.mcp.tool_support import (
     read_until_ended,
 )
 
-EXPORT_FORMAT = "pypsa-netcdf"
-"""The one format whose file holds a solve's outputs and objective."""
 _PART_SUFFIX = ".part"
 _WRITING = "writing"
 _FILE_CHUNK_BYTES = 1 << 20
@@ -151,23 +150,25 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
 
     @server.tool(annotations=CREATES)
     def export_results(project: str, network: str, version_id: str) -> ExportState:
-        """Start an export of one solved version as a PyPSA NetCDF file, which holds the
-        outputs and the objective but not the cells of a custom constraint.
+        """Start an export of one solved version as a file of its own framework, which
+        holds the outputs and the objective, and may leave out a custom constraint's cells.
 
         The export runs in the background: pass the ``export_id`` to get_export, which
         waits for it and puts the file in the export folder. The server names the file,
         for the network, its version number and the export.
-        A version with no results, and a network of another framework, are refused.
+        A version with no results is refused, and so is a network whose framework has no
+        file format that holds results.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=VersionId(version_id))
             if record.version.status is not NetworkStatus.SUCCEEDED:
                 raise NetworkNotSolvedError(owner.name, network, record.version.status.value)
-            submitted = _build_network_exports().submit(
+            exports = _build_network_exports()
+            submitted = exports.submit(
                 owner.name,
                 network,
-                file_format=EXPORT_FORMAT,
+                file_format=get_results_format(exports.formats, record.framework_name).format,
                 version_id=record.version.version_id,
             )
         return _build_export_state(submitted, None)

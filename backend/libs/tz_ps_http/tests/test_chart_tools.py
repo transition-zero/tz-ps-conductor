@@ -15,6 +15,8 @@ from mcp.types import CallToolResult, TextContent, TextResourceContents, Tool
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
+from tz_ps_models import Aggregate, Framework, GroupLook, Measure, OverTime, PanelQuery, ViewPreset
+from tz_ps_models.query_body import ValueFilter
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 from tz_ps_conductor import Network, Project, dependencies
@@ -270,8 +272,80 @@ def test_a_chart_grouped_by_carrier_answers_each_carrier_s_colour_and_name(
     by_bus = _content(call_tool("show_chart", {**arguments, "group_by": ["bus"]}))
 
     # Assert
-    assert by_carrier["carriers"] == [{"component_type": "Carrier", "name": "gas", **_GAS}]
-    assert by_bus["carriers"] == []
+    assert by_carrier["looks"] == [
+        {"key": "carrier", "name": "gas", "color": "#e05b09", "label": "Gas"}
+    ]
+    assert by_bus["looks"] == []
+
+
+@pytest.mark.usefixtures("three_node")
+def test_the_looks_are_read_by_each_key_the_framework_declares(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    project = Project.get("aus")
+    network = project.get_network("grid")
+    network.add_component("Bus", "far", unit="#112233", location="Far away")
+    network.add_component("Bus", "unused", unit="#445566", location="Unused")
+    network.add_component("Generator", "far gas", bus="far", p_nom=1.0)
+    project.save_network(network, title="add a generator")
+    looks = {"bus": GroupLook("Bus", "unit", "location")}
+    monkeypatch.setattr(tz_ps_pypsa.PyPSAFramework, "group_looks", looks)
+
+    # Act
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {
+                **_NETWORK,
+                "expression": "Generator.p_nom",
+                "chart_type": "column",
+                "group_by": ["bus", "carrier"],
+            },
+        )
+    )
+
+    # Assert
+    assert {look["key"] for look in chart["looks"]} == {"bus"}
+    assert {"key": "bus", "name": "far", "color": "#112233", "label": "Far away"} in chart["looks"]
+    assert "unused" not in {look["name"] for look in chart["looks"]}
+
+
+def test_the_expression_s_description_holds_each_framework_s_own_measures_and_charts(
+    register_stub_framework: Callable[..., Framework],
+    monkeypatch: pytest.MonkeyPatch,
+    read_tools: Callable[[], dict[str, Tool]],
+) -> None:
+    # Arrange
+    acme = register_stub_framework("acme-fw")
+    sunshine = Measure(name="sunshine", description="", unit="MWh", is_over_time=True)
+    output = ViewPreset(
+        id="output",
+        title="Output by zone",
+        query=PanelQuery(expression="Panel.output", group_by=["zone"], aggregate=Aggregate.MEAN),
+    )
+    monkeypatch.setattr(type(acme), "measures", (sunshine,))
+    counted = output.query.model_copy(update={"aggregate": Aggregate.COUNT})
+    over_time = output.query.model_copy(update={"over_time": OverTime.MEAN})
+    filtered = output.query.model_copy(update={"filter": ValueFilter(component_type="Panel")})
+    presets = (
+        output,
+        output.model_copy(update={"title": "Counted", "query": counted}),
+        output.model_copy(update={"title": "Filtered", "query": filtered}),
+        output.model_copy(update={"title": "Reduced", "query": over_time}),
+    )
+    monkeypatch.setattr(type(acme), "view_presets", presets)
+
+    # Act
+    schema = read_tools()["show_chart"].input_schema
+
+    # Assert
+    description = schema["properties"]["expression"]["description"]
+    assert (
+        "acme-fw: measures sunshine; Output by zone = mean of Panel.output by zone; "
+        "Reduced = mean of Panel.output by zone, over_time mean."
+    ) in description
+    assert "Installed capacity by carrier = sum of Generator.p_nom by carrier" in description
 
 
 @pytest.mark.usefixtures("three_node")
@@ -315,12 +389,13 @@ def test_the_values_are_what_the_rest_api_answers_for_the_same_query(
 
 
 @pytest.mark.usefixtures("three_node")
+@pytest.mark.parametrize("chart_type", ["pie", "treemap"])
 @pytest.mark.parametrize("group_by", [[], ["carrier", "bus"], ["time"]])
-def test_a_pie_without_exactly_one_key_that_is_not_time_is_refused(
-    call_tool: CallTool, group_by: list[str]
+def test_a_share_chart_without_exactly_one_key_that_is_not_time_is_refused(
+    call_tool: CallTool, chart_type: str, group_by: list[str]
 ) -> None:
     # Arrange
-    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": "pie"}
+    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": chart_type}
 
     # Act
     result = call_tool("show_chart", {**arguments, "group_by": group_by})
@@ -328,7 +403,7 @@ def test_a_pie_without_exactly_one_key_that_is_not_time_is_refused(
 
     # Assert
     assert result.is_error
-    assert "a pie draws one slice for each group of one key" in _text(result)
+    assert f"a {chart_type} draws one part for each group of one key" in _text(result)
     assert _find_group_values(by_carrier["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
 
 
