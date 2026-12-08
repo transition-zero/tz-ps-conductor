@@ -148,6 +148,6 @@ def build_workflow_runs(has_an_engine: bool) -> Capability:
     return Capability(
         False,
         CapabilityReason.WORKFLOW_ENGINE_NOT_INSTALLED,
-        "This server installs no workflow engine, so a run that starts here fails. Install "
-        "the 'tz-ps-workflow' package.",
+        "This server installs no workflow engine, so a run that starts here waits for a "
+        "server that has one. Install the 'tz-ps-workflow' package.",
     )

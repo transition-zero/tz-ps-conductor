@@ -823,8 +823,9 @@ components:
           $ref: '#/components/schemas/Capability'
           description: >-
             Whether this server installs a workflow engine. When it does not, no workflow
-            run can run here: a start is accepted and the run then fails. The run routes
-            still answer for the runs that the server holds.
+            run can run here: a start is accepted and the run waits, queued, until a server
+            that installs the engine takes it over. The run routes still answer for the runs
+            that the server holds.
         mcp_server:
           $ref: '#/components/schemas/Capability'
           description: >-
