@@ -750,12 +750,39 @@ test("while the solve's record is read, the totals show and the objective waits 
 			...PYPSA_TOTALS.slice(1),
 		]),
 	);
-	const objective = within(await builtIn()).getAllByRole("listitem")[0];
+	const objective = within(
+		within(await builtIn()).getAllByRole("listitem")[0] as HTMLElement,
+	);
 	expect(
-		within(objective as HTMLElement).getByRole("status", {
-			name: "Loading the objective",
-		}),
+		objective.getByRole("status", { name: "Loading the objective" }),
 	).toBeVisible();
+	expect(objective.getByRole("link")).toHaveAccessibleName("Objective");
+});
+
+test("a solve that reached no objective shows a dash in its row", async () => {
+	// Arrange
+	setUp();
+	server.use(
+		getGetRunMockHandler(
+			getGetRunResponseMock({
+				id: "run-1",
+				status: "succeeded",
+				objective: null,
+				facts: [],
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual([
+			"Objective—",
+			...PYPSA_TOTALS.slice(1),
+		]),
+	);
 });
 
 test("a failed read of the solve's record says so in the objective's row, keeps the totals, and Try again reads it again", async () => {
@@ -776,12 +803,16 @@ test("a failed read of the solve's record says so in the objective's row, keeps 
 	);
 	await open();
 	const list = within(await builtIn());
-	const retry = await list.findByRole("button", { name: "Try again" });
+	const retry = await list.findByRole("button", {
+		name: "Try again to read the objective",
+	});
+	const objective = within(list.getAllByRole("listitem")[0] as HTMLElement);
+	expect(objective.getByRole("alert")).toHaveTextContent(
+		"The runs did not answer.",
+	);
+	expect(objective.getByRole("link")).toHaveAccessibleName("Objective");
 	await waitFor(async () =>
-		expect(await builtInText()).toEqual([
-			"ObjectiveCouldn't readTry again",
-			...PYPSA_TOTALS.slice(1),
-		]),
+		expect((await builtInText()).slice(1)).toEqual(PYPSA_TOTALS.slice(1)),
 	);
 
 	// Act
@@ -790,6 +821,40 @@ test("a failed read of the solve's record says so in the objective's row, keeps 
 
 	// Assert
 	await waitFor(async () => expect(await builtInText()).toEqual(PYPSA_TOTALS));
+});
+
+test("Try again on the objective from the keyboard keeps the focus on it while it reads, and after it fails again", async () => {
+	// Arrange
+	setUp();
+	let reads = 0;
+	let release = () => {};
+	server.use(
+		getGetRunMockHandler(async () => {
+			reads += 1;
+			if (reads > 1)
+				await new Promise<void>((done) => {
+					release = done;
+				});
+			throw problem(500, "/problems/internal", "The runs did not answer.");
+		}),
+	);
+	await open();
+	const retry = await within(await builtIn()).findByRole("button", {
+		name: "Try again to read the objective",
+	});
+	act(() => retry.focus());
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() => expect(reads).toBe(2));
+	await waitFor(() => expect(retry).toHaveAttribute("aria-busy", "true"));
+	expect(retry).toHaveFocus();
+	release();
+	await waitFor(() => expect(retry).not.toHaveAttribute("aria-busy", "true"));
+	expect(retry).toBeInTheDocument();
+	expect(retry).toHaveFocus();
 });
 
 test("a measure's ⓘ says what it measures, and the objective's what it is", async () => {
@@ -872,9 +937,9 @@ test.each(FRAMEWORKS)(
 				name: "Loading statistics",
 			}),
 		).toBeVisible();
-		expect(
-			within(await card()).queryByRole("list", { name: "Built-in" }),
-		).toBeNull();
+		await waitFor(async () =>
+			expect(await builtInText()).toEqual(["Objective9,038,530"]),
+		);
 	},
 );
 
@@ -944,6 +1009,37 @@ test("a solve whose results are no longer kept says so, and that solving again s
 	);
 });
 
+test("results that expire on a later read leave the objective and the notice, and no totals", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let expired = false;
+	setUp({
+		respond: (query) =>
+			expired
+				? problem(
+						409,
+						"/problems/results-expired",
+						"Run run-1's results are no longer available.",
+					)
+				: answer(PYPSA_RUN, query, { computing: ["supply"] }),
+	});
+	await open();
+	await waitFor(async () =>
+		expect(await builtInText()).toContain("Optimal capacity3,293MW"),
+	);
+
+	// Act
+	expired = true;
+	await advanceUntil(() => screen.queryByRole("alert") !== null);
+
+	// Assert
+	const alert = await within(await card()).findByRole("alert");
+	expect(alert).toHaveTextContent("This solve's results are no longer kept");
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual(["Objective9,038,530"]),
+	);
+});
+
 test("a failed read of the totals says so, and Try again reads them again", async () => {
 	// Arrange
 	const live = { computing: [], failing: true };
@@ -952,6 +1048,13 @@ test("a failed read of the totals says so, and Try again reads them again", asyn
 	const alert = await within(await card()).findByRole("alert");
 	expect(alert).toHaveTextContent("Couldn't read the statistics.");
 	expect(alert).toHaveTextContent("The warehouse did not answer.");
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual(["Objective9,038,530"]),
+	);
+	expect(
+		(await builtIn()).compareDocumentPosition(alert) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
 
 	// Act
 	live.failing = false;
@@ -1002,6 +1105,13 @@ test("a failed read of the server's capabilities says so and keeps the custom st
 	const alert = await within(await card()).findByRole("alert");
 	expect(alert).toHaveTextContent("Couldn't read the statistics.");
 	expect(alert).toHaveTextContent("The server did not say.");
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual(["Objective9,038,530"]),
+	);
+	expect(
+		(await builtIn()).compareDocumentPosition(alert) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
 	await waitFor(async () =>
 		expect(await customText()).toEqual(["Wind share42.5%"]),
 	);
@@ -1523,9 +1633,7 @@ test("moving between versions shows each version's own figures and custom statis
 			name: "Loading statistics",
 		}),
 	).toBeVisible();
-	expect(
-		within(await card()).queryByRole("list", { name: "Built-in" }),
-	).toBeNull();
+	expect(await capacity()).toBeUndefined();
 	expect(
 		await within(await card()).findByRole("status", {
 			name: "Loading custom statistics",

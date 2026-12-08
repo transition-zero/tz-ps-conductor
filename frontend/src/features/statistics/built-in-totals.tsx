@@ -57,42 +57,48 @@ export function BuiltInTotals({
 		].map(({ name, description }) => [name, description]),
 	);
 
-	if (runMeasures === undefined && capabilities.error)
-		return (
+	const expired = isResultsExpired(totals.error);
+	const skeleton = (
+		<div
+			role="status"
+			aria-label={t`Loading statistics`}
+			className="flex flex-col gap-3 rounded-lg bg-background px-3 py-3"
+		>
+			<Skeleton className="h-4 w-40 bg-foreground/8" />
+			<Skeleton className="h-4 w-56 bg-foreground/8" />
+		</div>
+	);
+	let below: ReactNode = null;
+	if (runMeasures === undefined)
+		below = capabilities.error ? (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
 				error={capabilities.error}
 				onRetry={() => void capabilities.refetch()}
 			/>
+		) : (
+			skeleton
 		);
-	const expired = isResultsExpired(totals.error);
-	if (
-		runMeasures?.is_available &&
-		totals.data === undefined &&
-		totals.error &&
-		!expired
-	)
-		return (
+	else if (!runMeasures.is_available)
+		below = (
+			<div className="flex flex-col gap-1 text-sm">
+				<p>
+					{t`Built-in statistics need run values, which this server does not keep.`}
+				</p>
+				<p className="text-muted-foreground">{runMeasures.detail}</p>
+			</div>
+		);
+	else if (expired)
+		below = <ResultsExpired error={totals.error} earlier={earlier} />;
+	else if (totals.error)
+		below = (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
 				error={totals.error}
 				onRetry={() => void totals.refetch()}
 			/>
 		);
-	if (
-		runMeasures === undefined ||
-		(runMeasures.is_available && totals.data === undefined && !expired)
-	)
-		return (
-			<div
-				role="status"
-				aria-label={t`Loading statistics`}
-				className="flex flex-col gap-3 rounded-lg bg-background px-3 py-3"
-			>
-				<Skeleton className="h-4 w-40 bg-foreground/8" />
-				<Skeleton className="h-4 w-56 bg-foreground/8" />
-			</div>
-		);
+	else if (totals.data === undefined) below = skeleton;
 
 	const quiet = (text: string) => (
 		<span className="text-foreground-secondary">{text}</span>
@@ -107,22 +113,33 @@ export function BuiltInTotals({
 	let objectiveAside: ReactNode = objectiveHelp && (
 		<FieldHelp label={t`Objective`} description={objectiveHelp} />
 	);
-	if (run.data === undefined && run.error) {
+	// A read again after a failure clears its error, so the count says it has failed.
+	const runFailed = run.data === undefined && run.errorUpdateCount > 0;
+	if (runFailed) {
+		const retrying = run.isFetching;
 		objectiveAside = (
-			<span className="flex shrink-0 items-center gap-2">
-				<span
-					className="text-foreground-secondary"
-					title={problemOf(run.error)?.detail}
-				>
-					{t`Couldn't read`}
+			<div className="flex min-w-0 max-w-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-end">
+				<span role="alert" className="text-foreground-secondary">
+					{retrying
+						? t`Reading the objective again…`
+						: (problemOf(run.error)?.detail ?? t`Couldn't read the objective.`)}
 				</span>
-				<Button variant="outline" size="xs" onClick={() => void run.refetch()}>
+				<Button
+					variant="outline"
+					size="xs"
+					aria-label={t`Try again to read the objective`}
+					aria-busy={retrying}
+					aria-disabled={retrying}
+					onClick={() => {
+						if (!retrying) void run.refetch();
+					}}
+				>
 					{t`Try again`}
 				</Button>
-			</span>
+			</div>
 		);
 	} else if (run.data === undefined)
-		objectiveValue = (
+		objectiveAside = (
 			<span role="status" aria-label={t`Loading the objective`}>
 				<Skeleton className="h-4 w-20 bg-foreground/8" />
 			</span>
@@ -139,7 +156,8 @@ export function BuiltInTotals({
 				unit={cardUnit(objectiveFact?.unit)}
 			/>
 		);
-	const offered = totals.data?.measures ?? [];
+	const offered =
+		runMeasures?.is_available && !expired ? (totals.data?.measures ?? []) : [];
 	const computing = totals.data?.measures_computing ?? [];
 	const unavailable = new Map(
 		(totals.data?.measures_unavailable ?? []).map(({ name, detail }) => [
@@ -191,22 +209,7 @@ export function BuiltInTotals({
 					</OverviewListMore>
 				)}
 			</OverviewList>
-			{expired && <ResultsExpired error={totals.error} earlier={earlier} />}
-			{totals.error && !expired && totals.data !== undefined && (
-				<ReadFailed
-					title={t`Couldn't read the statistics.`}
-					error={totals.error}
-					onRetry={() => void totals.refetch()}
-				/>
-			)}
-			{runMeasures.is_available === false && (
-				<div className="flex flex-col gap-1 text-sm">
-					<p>
-						{t`Built-in statistics need run values, which this server does not keep.`}
-					</p>
-					<p className="text-muted-foreground">{runMeasures.detail}</p>
-				</div>
-			)}
+			{below}
 		</div>
 	);
 }

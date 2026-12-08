@@ -3952,10 +3952,6 @@ msgstr "Couldn't load this project's networks."
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
-#: src/features/statistics/built-in-totals.tsx
-msgid "Couldn't read"
-msgstr "Couldn't read"
-
 #: src/features/statistics/statistics-tab.tsx
 msgid "Couldn't read the {label} values."
 msgstr "Couldn't read the {label} values."
@@ -3985,6 +3981,10 @@ msgstr "Couldn't read the file. Choose it again."
 #: src/features/statistics/delete-custom-statistic-dialog.tsx
 msgid "Couldn't read the network."
 msgstr "Couldn't read the network."
+
+#: src/features/statistics/built-in-totals.tsx
+msgid "Couldn't read the objective."
+msgstr "Couldn't read the objective."
 
 #: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/statistics-tab.tsx
@@ -7588,6 +7588,10 @@ msgstr "Reading the file"
 msgid "Reading the file."
 msgstr "Reading the file."
 
+#: src/features/statistics/built-in-totals.tsx
+msgid "Reading the objective again…"
+msgstr "Reading the objective again…"
+
 #: src/features/series/series-panel.tsx
 #: src/features/statistics/measure-series-panel.tsx
 msgid "Reading the series…"
@@ -10218,6 +10222,10 @@ msgstr "Try a different name."
 #: src/features/statistics/statistics-tab.tsx
 msgid "Try again"
 msgstr "Try again"
+
+#: src/features/statistics/built-in-totals.tsx
+msgid "Try again to read the objective"
+msgstr "Try again to read the objective"
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx

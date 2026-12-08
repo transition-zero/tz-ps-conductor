@@ -560,7 +560,7 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 		).toEqual(["Wind share42.5%", "Solar output1,250MWh"]),
 	);
 	const builtIn = within(
-		within(await card()).getByRole("list", { name: "Built-in" }),
+		await within(await card()).findByRole("list", { name: "Built-in" }),
 	);
 	await waitFor(() =>
 		expect(
