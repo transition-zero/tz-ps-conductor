@@ -12,6 +12,9 @@ from pathlib import Path
 from typing import IO, NamedTuple
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._process_starter import (
+    run_on_the_starter_thread,
+)
 from tz_ps_datawarehouse.errors import GitCommandError
 
 logger = logging.getLogger(__name__)
@@ -127,13 +130,15 @@ class GitReader:
         logger.debug("starting git cat-file --batch-command (GIT_DIR=%s)", self._git_dir)
         # A working directory outside the repository, because Windows cannot remove a
         # directory that is a process's working directory.
-        process = subprocess.Popen(
-            self._build_command(_COMMAND),
-            cwd=tempfile.gettempdir(),
-            env=environment,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+        process = run_on_the_starter_thread(
+            lambda: subprocess.Popen(
+                self._build_command(_COMMAND),
+                cwd=tempfile.gettempdir(),
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
         )
         self._process = process
         self._finalizer = weakref.finalize(self, _stop_git_process, process)

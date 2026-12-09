@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,38 @@ def _held_process(reader: GitReader) -> subprocess.Popen[bytes]:
     process = reader._process
     assert process is not None
     return process
+
+
+def _record_the_starting_threads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of the thread that starts each child process while the test runs."""
+    names: list[str] = []
+    start = subprocess.Popen
+
+    def record(*arguments: Any, **named: Any) -> subprocess.Popen[Any]:
+        names.append(threading.current_thread().name)
+        return start(*arguments, **named)
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    return names
+
+
+class TestTheSharedProcessTakesNoCallerSPriority:
+    """On Linux a child process takes the nice value of the thread that starts it, and that
+    value belongs to the thread. A background job runs its part at the lowest priority, so a
+    reader it started would answer every request there."""
+
+    def test_the_reader_starts_its_process_on_the_starter_thread(
+        self, repo: Path, reader: GitReader, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "update-ref", _REF, _commit(repo, b"one"))
+        names = _record_the_starting_threads(monkeypatch)
+
+        # Act
+        _git.find_ref_sha(repo, _REF, reader=reader)
+
+        # Assert
+        assert names == ["git-process-starter_0"]
 
 
 class TestTheReaderSeesWhatAnotherProcessWrites:

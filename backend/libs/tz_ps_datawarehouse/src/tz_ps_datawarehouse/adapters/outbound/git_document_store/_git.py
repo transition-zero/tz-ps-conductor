@@ -92,6 +92,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_project_segment,
     record_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._process_starter import (
+    start_the_process_starter,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     write_stored_aggregates,
 )
@@ -229,11 +232,15 @@ def _read_git_version() -> str:
 
 def build_git_reader(root: Path) -> GitReader:
     """It starts its process on the first read, so build it before ``root`` holds a
-    repository if need be."""
+    repository if need be. Build it from a thread at the priority the server serves requests
+    at, which ``start_the_process_starter`` says why."""
+    start_the_process_starter()
     return GitReader(root, _build_git_command, _REPOSITORY_SELECTION_VARIABLES)
 
 
 def build_git_writer(root: Path) -> GitWriter:
+    """Build it as ``build_git_reader`` is built, and for the same reason."""
+    start_the_process_starter()
     return GitWriter(root, _build_git_command, _REPOSITORY_SELECTION_VARIABLES)
 
 
