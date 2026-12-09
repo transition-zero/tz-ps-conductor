@@ -42,8 +42,8 @@ class OutputSeries:
 
 
 def find_objective(result: RunResult, subject: str) -> float | None:
-    """The objective the run produced plus the objective constant beside it. None for a
-    method that reports no objective, such as a power flow."""
+    """A total that is infinity or NaN is refused, because the response body cannot carry
+    it. None for a method that reports no objective, such as a power flow."""
     total = result.find_total_objective()
     if isinstance(total, str):
         raise UnreportableObjectiveError(subject, "no number can hold")

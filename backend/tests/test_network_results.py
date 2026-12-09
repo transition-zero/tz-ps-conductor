@@ -384,7 +384,7 @@ def test_the_objective_is_the_one_the_solve_recorded(
     assert project.get_network("baseline").objective == 1500.0
 
 
-def test_the_objective_holds_the_fixed_cost_the_solve_kept_apart(
+def test_the_objective_holds_the_objective_constant_the_solve_kept_apart(
     solved_generators: SolvedGenerators,
 ) -> None:
     results = _read_results(

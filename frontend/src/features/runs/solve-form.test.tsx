@@ -120,7 +120,7 @@ const METHODS = [
 			...IN_HIGHS,
 		}),
 		option("include_objective_constant", "boolean", {
-			label: "Store the cost of existing capacity apart",
+			label: "Keep the objective constant out of the solver's objective",
 			default: true,
 		}),
 	]),
@@ -603,7 +603,7 @@ test("the solver control and the option group read the names the server sends", 
 						...named,
 					}),
 					option("include_objective_constant", "boolean", {
-						label: "Store the cost of existing capacity apart",
+						label: "Keep the objective constant out of the solver's objective",
 						default: true,
 					}),
 				]),
@@ -634,7 +634,7 @@ test("Advanced holds every option but the solver's choices, HiGHS's first with i
 	const add = dialog.getByRole("button", { name: "Add option" });
 	const constant = () =>
 		dialog.queryByRole("switch", {
-			name: "Store the cost of existing capacity apart",
+			name: "Keep the objective constant out of the solver's objective",
 		});
 	expect(highs).toHaveAttribute("aria-pressed", "true");
 	expect(

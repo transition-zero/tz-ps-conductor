@@ -52,7 +52,7 @@ def test_an_objective_is_kept_as_a_number_or_its_sentinel(
         (None, 200.0, None),
     ],
 )
-def test_the_objective_is_the_stored_one_plus_the_fixed_part_held_apart(
+def test_the_objective_is_the_stored_one_plus_the_objective_constant_held_apart(
     objective: MetadataValue, constant: MetadataValue | None, expected: float | str | None
 ) -> None:
     # Arrange

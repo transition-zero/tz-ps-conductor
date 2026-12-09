@@ -228,4 +228,6 @@ class RunResult(BaseModel):
         raise UnknownAttributeError(f"this run produced no {name!r}")
 
     def find_total_objective(self) -> ExtendedFloat | None:
-        return find_total_objective({held.name: held.value for held in self.attributes})
+        # Reversed: ``attribute`` answers the first of a repeated name, so a later one of
+        # the same name must not win here.
+        return find_total_objective({held.name: held.value for held in reversed(self.attributes)})

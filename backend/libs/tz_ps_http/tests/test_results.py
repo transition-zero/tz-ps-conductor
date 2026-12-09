@@ -165,7 +165,7 @@ def test_a_finite_objective_is_reported_as_a_python_float() -> None:
     assert find_objective(result, "run r1") == 5000.0
 
 
-def test_the_fixed_cost_the_solve_held_apart_is_reported_inside_the_objective() -> None:
+def test_the_objective_constant_the_solve_held_apart_is_reported_inside_the_objective() -> None:
     result = RunResult(
         framework_name=FRAMEWORK_NAME,
         timesteps=("now",),
