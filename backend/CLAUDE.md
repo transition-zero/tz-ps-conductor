@@ -128,6 +128,13 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
+- **A test that lowers a timeout constant to run quickly keeps the value at or above one
+  second, whenever the call under test must answer within it** (Claude, 2026-12-09). A few
+  milliseconds is not enough time to start a worker thread or a child process on a loaded
+  CI machine, so the call is refused and the test fails for a reason its name does not
+  give. `_CAP_SECONDS` in `libs/tz_ps_http/tests/test_solve_networks.py` holds such a
+  value. A test of the refusal itself can use any value, because the work it waits on
+  never ends inside the test.
 - **A client of a server `start_server` started is built with `build_server_client`**
   (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx2's own client
   or its module calls (`httpx2.get`, `httpx2.request`), whose five-second default fails a
