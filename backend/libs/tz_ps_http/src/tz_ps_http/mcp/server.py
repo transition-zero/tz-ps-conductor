@@ -51,6 +51,7 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
+from tz_ps_conductor.release import get_release
 from tz_ps_http.mcp.chart_tools import add_chart_tools, build_chart_apps
 from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.edit_tools import add_edit_tools
@@ -241,6 +242,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
+        version=get_release().version,
         extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
     )
     cap = ResponseCap(settings.max_response_bytes)
@@ -741,13 +743,16 @@ def _build_instructions(settings: McpSettings) -> str:
         "remove_components, set_timesteps and slice_timesteps discard data the next version "
         "does not hold, and restore_version replaces the current inputs: before you call "
         f"one, tell the user what it discards and confirm. {_build_deletes_note(settings)} "
-        "rename_network gives a network a new name and keeps its versions. "
+        "rename_network gives a network a new name and keeps its versions. copy_network "
+        "copies one version as version 1 of a new network, to try a change and keep the "
+        "network it came from. "
         "list_versions, compare_versions and "
         "restore_version work with the history; compare_versions compares the values of a "
         "series only when series_values names its type and attribute. "
         "To solve: solve_network on a version_id, then get_run until its status is "
         "succeeded, failed or cancelled; after an answer you did not receive, find the run "
-        "with list_runs before you solve again. A solve that fails or finds no solution "
+        "with list_runs before you solve again. cancel_run stops a run that has not "
+        "ended. A solve that fails or finds no solution "
         "also saves a version, which becomes the current version and holds no results. "
         "To read results: get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "

@@ -63,6 +63,10 @@ The endpoint is stateless and streams each response as server-sent events
 notifications `get_import` sends while it waits, then the call's result. A JSON body
 would drop those notifications.
 
+The answer to `initialize` holds Conductor's version as `serverInfo.version`, the one
+`GET /api/version` answers, so a report from an agent says which build it spoke to. The
+instructions name every tool, and `test_mcp_reference.py` fails a tool they leave out.
+
 ### Whether it is on
 
 Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag: the
@@ -124,6 +128,12 @@ DNS-rebinding protection is on. `Host` and `Origin` must be loopback: `127.0.0.1
 `localhost` and `[::1]`, with or without a port. A foreign `Origin` is 403. A foreign
 `Host` is 421. A page the browser serves from any other origin cannot reach the
 endpoint.
+
+A loopback origin on another port stays accepted (owner, 2026-12-08), so a page served
+from `http://localhost:3000` reaches the endpoint and can write. A page on a loopback
+port comes from a program on this machine, and that program can call the endpoint with
+no browser, so a check of the port would stop nothing it cannot do already. The check
+stops only what it can: a page from another site.
 
 ### How a client that speaks only stdio finds the server
 
