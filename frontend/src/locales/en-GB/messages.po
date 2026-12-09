@@ -200,11 +200,9 @@ msgid "{0, plural, one {# new component is left out: it is deleted with what it 
 msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 
 #. placeholder {0}: matching.length
-#. placeholder {1}: sorted.length
-#. placeholder {2}: sorted.length
 #: src/components/chart/legend.tsx
-msgid "{0, plural, one {# of {1} matches} other {# of {2} match}}"
-msgstr "{0, plural, one {# of {1} matches} other {# of {2} match}}"
+msgid "{0, plural, one {# of {total} matches} other {# of {total} match}}"
+msgstr "{0, plural, one {# of {total} matches} other {# of {total} match}}"
 
 #. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx
@@ -2119,9 +2117,9 @@ msgstr "{written} is not an attribute."
 msgid "+ {0} more"
 msgstr "+ {0} more"
 
+#. placeholder {0}: i18n.number(matching.length - listed.length)
 #. placeholder {0}: i18n.number(more)
 #. placeholder {0}: i18n.number(values.length - CHIPS)
-#. placeholder {0}: matching.length - listed.length
 #: src/components/chart/legend.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/visualisation/filter-values.tsx

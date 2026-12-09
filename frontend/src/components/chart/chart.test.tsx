@@ -1108,8 +1108,8 @@ test.each([
 	},
 );
 
-// 1120px holds seven columns of 160px, so three rows hold 21 entries.
-const FULL_WIDTH = 1120;
+// Seven 160px columns and the 4px gaps between them, so three rows hold 21 entries.
+const FULL_WIDTH = 1144;
 
 const colourOf = (unit: number) => `#${unit.toString(16).padStart(6, "0")}`;
 
@@ -1171,7 +1171,8 @@ test.each([
 	"a legend two columns wide of %i entries shows %i, and a filter box: %s",
 	(count, shown, filterable) => {
 		// Act
-		renderChart({ type: "column", entries: units(count), width: 320 });
+		// Two 160px columns and the 4px gap between them.
+		renderChart({ type: "column", entries: units(count), width: 324 });
 
 		// Assert
 		expect(legendNames()).toHaveLength(shown);
@@ -1336,4 +1337,73 @@ test("a legend drawn for an export lists every entry, wrapped, with no +N more o
 	);
 	expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
 	expect(filterBox()).toBeNull();
+});
+
+test("the clear button empties the filter and gives the focus back to the box", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.type(filterBox() as HTMLElement, "1");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear the filter" }));
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(filterBox()).toHaveFocus();
+});
+
+test("an opened legend widened until every entry fits drops Show fewer", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(7),
+		width: 324,
+	});
+	await user.click(screen.getByRole("button", { name: "+2 more" }));
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(7)}
+			positions={HOURS}
+			unit="MW"
+			width={FULL_WIDTH}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(legendNames()).toHaveLength(7);
+	expect(screen.queryByRole("button", { name: "Show fewer" })).toBeNull();
+});
+
+test("a chart left with one entry, and so no legend, fades nothing the filter left", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(40),
+		width: FULL_WIDTH,
+	});
+	await user.type(filterBox() as HTMLElement, "Unit 2");
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(1)}
+			positions={HOURS}
+			unit="MW"
+			width={FULL_WIDTH}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
 });

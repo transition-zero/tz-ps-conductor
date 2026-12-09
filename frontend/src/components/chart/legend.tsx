@@ -27,6 +27,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 
 const COLUMN_WIDTH = 160;
 const ROWS = 3;
+// The grid's gap-x-1, which each column after the first takes from the width.
+const GAP = 4;
 
 /** Whether `label` holds the filter text, ignoring case; any label holds an empty one. */
 export const matchesFilter = (label: string, filter: string) =>
@@ -72,6 +74,7 @@ export const ChartLegend = memo(function ChartLegend({
 	const [opened, setOpened] = useState(false);
 	const grid = useRef<HTMLDivElement>(null);
 	const more = useRef<HTMLButtonElement>(null);
+	const box = useRef<HTMLInputElement>(null);
 	const focused = useRef<string | null>(null);
 	const pressing = useRef(false);
 	const pointed = useRef<string | null>(null);
@@ -100,17 +103,21 @@ export const ChartLegend = memo(function ChartLegend({
 	const columns =
 		width === undefined
 			? undefined
-			: Math.max(1, Math.floor(width / COLUMN_WIDTH));
+			: Math.max(1, Math.floor((width + GAP) / (COLUMN_WIDTH + GAP)));
 	const slots = columns === undefined ? Infinity : ROWS * columns;
-	const filterable = !pie && !whole && sorted.length > slots;
+	const filterable = !whole && sorted.length > slots;
 	const query = filterable ? filter.trim() : "";
 	useEffect(() => {
 		if (columns !== undefined && !filterable && filter) setFilter("");
 	}, [columns, filterable, filter, setFilter]);
+	// A chart left with one entry drops its legend, and with it the box to clear a fade.
+	useEffect(() => () => setFilter(""), [setFilter]);
 	const matching = query
 		? sorted.filter(({ entry }) => matchesFilter(entry.label, query))
 		: sorted;
-	const cut = !pie && !whole && !opened && matching.length > slots;
+	const overflows = !whole && matching.length > slots;
+	const expanded = opened && overflows;
+	const cut = overflows && !opened;
 	const listed = cut ? matching.slice(0, slots - 1) : matching;
 
 	const changeFilter = (text: string) => {
@@ -126,6 +133,7 @@ export const ChartLegend = memo(function ChartLegend({
 		else more.current?.focus();
 		pressing.current = false;
 	};
+	const total = i18n.number(sorted.length);
 	const matchIds = new Set(matching.map(({ entry }) => entryId(entry)));
 
 	const button = (entry: ChartEntry, total: number, index: number) => {
@@ -288,6 +296,7 @@ export const ChartLegend = memo(function ChartLegend({
 							<SearchIcon />
 						</InputGroupAddon>
 						<InputGroupInput
+							ref={box}
 							type="search"
 							value={filter}
 							onChange={(event) => changeFilter(event.target.value)}
@@ -310,7 +319,10 @@ export const ChartLegend = memo(function ChartLegend({
 								<InputGroupButton
 									size="icon-xs"
 									aria-label={t`Clear the filter`}
-									onClick={() => changeFilter("")}
+									onClick={() => {
+										changeFilter("");
+										box.current?.focus();
+									}}
 								>
 									<XIcon />
 								</InputGroupButton>
@@ -321,8 +333,8 @@ export const ChartLegend = memo(function ChartLegend({
 						<>
 							<span className="text-muted-foreground text-xs">
 								{t`${plural(matching.length, {
-									one: `# of ${sorted.length} matches`,
-									other: `# of ${sorted.length} match`,
+									one: `# of ${total} matches`,
+									other: `# of ${total} match`,
 								})}`}
 							</span>
 							<Button
@@ -343,7 +355,9 @@ export const ChartLegend = memo(function ChartLegend({
 					)}
 				</div>
 			)}
-			<ScrollArea className={cn("flex min-h-0 flex-col", opened && "max-h-39")}>
+			<ScrollArea
+				className={cn("flex min-h-0 flex-col", expanded && "max-h-39")}
+			>
 				<div
 					ref={grid}
 					className={cn(
@@ -366,7 +380,7 @@ export const ChartLegend = memo(function ChartLegend({
 							className="justify-self-start font-medium text-brand"
 							onClick={(event) => open(true, event.detail > 0)}
 						>
-							{t`+${matching.length - listed.length} more`}
+							{t`+${i18n.number(matching.length - listed.length)} more`}
 						</Button>
 					)}
 					{columns === undefined && anyHidden && showAllButton}
@@ -377,9 +391,9 @@ export const ChartLegend = memo(function ChartLegend({
 					</p>
 				)}
 			</ScrollArea>
-			{columns !== undefined && (opened || anyHidden) && (
+			{columns !== undefined && (expanded || anyHidden) && (
 				<div className="flex items-center gap-2">
-					{opened && (
+					{expanded && (
 						<Button
 							variant="link"
 							size="xs"
