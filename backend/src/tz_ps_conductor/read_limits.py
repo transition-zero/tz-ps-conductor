@@ -48,6 +48,12 @@ class ReadLimits:
         the arrays or the stored text this process holds, and no cap for DuckDB."""
         return numbers * BYTES_PER_HELD_NUMBER
 
+    def calculate_bounded_held_bytes(self, numbers: int) -> int:
+        """The held bytes of a read whose size the caller cannot lower, never more than the
+        whole budget. A reservation above the budget can never be granted, so the read would
+        raise rather than run, and a budget this small bounds the process anyway."""
+        return min(self.calculate_held_bytes(numbers), self.budget_bytes)
+
     def validate_read_size(self, numbers: int) -> None:
         """Refuses a read that needs more than the whole budget, before it reads anything.
 

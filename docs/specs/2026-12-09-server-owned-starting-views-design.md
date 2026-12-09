@@ -110,9 +110,10 @@ same presets. It is the only guard, because the composition it came from is now 
 3. The job's fallback to the framework's starting views.
 4. The window rule and the table both languages answer.
 5. The frontend reads the route and the composition is deleted: `startingViews`,
-   `layoutCards` and `starting-layouts.json`. `defaultCards` now picks the served view
-   that reads the same data. `PRESET_LOOKS` stays, because adding a panel from a preset
-   still uses it.
+   `layoutCards` and `starting-layouts.json`. `startingCards` now picks the served view
+   whose layout matches, and answers nothing for a view no starting view matches, so
+   "Restore default" is offered only where there is a default to put back. `PRESET_LOOKS`
+   stays, because adding a panel from a preset still uses it.
 
 ## What this leaves undone
 

@@ -1,6 +1,6 @@
 """The two jobs that fill in ahead of the user what a page load would otherwise work out:
-the store of value-query answers, and the file of series aggregates a version saved before
-#2820 holds none of."""
+the store of value-query answers, and the file of series aggregates a version whose commit
+holds none of them lacks."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import (
     MAX_STORED_ANSWER_NUMBERS,
     build_answer_key,
+    is_readable_stored_answer,
     is_storable_answer,
 )
 from tz_ps_ports import (
@@ -58,8 +59,8 @@ _LOWEST_PRIORITY: Final = 19
 _THREAD_NAME: Final = "query-answers-part"
 _TRIED_AND_UNANSWERED: Final = ""
 """What a panel with no answer to store is filed under its digest as.
-``parse_stored_grouped_values`` answers None for it, so a reader needs no second marker and
-the job does not read that panel again."""
+``parse_stored_grouped_values`` answers None for it, so a reader needs no second marker, and
+``_is_a_held_answer`` keeps the job off that panel."""
 
 _LOOKUP_HELD_NUMBERS: Final = MAX_STORED_ANSWERS_FOR_A_VERSION * MAX_STORED_ANSWER_NUMBERS
 """What the walk for the next missing answer holds while it reads one version's answers. A
@@ -331,7 +332,7 @@ class TidyUpJobs:
         because a read of one stored answer parses every answer that version holds."""
         missing = self._answers_firing.iterate_members(self._iterate_missing_answers)
         return self._read_budget.run_read_in_this_thread(
-            self._projects.read_limits.calculate_held_bytes(_LOOKUP_HELD_NUMBERS),
+            self._projects.read_limits.calculate_bounded_held_bytes(_LOOKUP_HELD_NUMBERS),
             lambda: next(missing, None),
         )
 
@@ -412,7 +413,14 @@ class TidyUpJobs:
                 "could not read the stored answers of network %r", found.key.name, exc_info=True
             )
             return True
-        return held is not None
+        return held is not None and _is_a_held_answer(held)
+
+
+def _is_a_held_answer(held: str) -> bool:
+    """A tried panel's marker counts as held, so a later firing does not work that panel
+    out again, but a text an earlier ``ANSWER_FORMAT`` wrote reads as nothing, so its panel
+    is missing and the job fills it."""
+    return held == _TRIED_AND_UNANSWERED or is_readable_stored_answer(held)
 
 
 class _PartOnItsOwnThread:

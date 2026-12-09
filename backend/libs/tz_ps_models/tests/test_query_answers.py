@@ -32,6 +32,7 @@ from tz_ps_models.query_answers import (
     build_answer_key,
     calculate_answer_numbers,
     hash_value_query,
+    is_readable_stored_answer,
     is_storable_answer,
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
@@ -482,3 +483,13 @@ def test_the_stored_shape_is_the_one_answer_format_names() -> None:
 
     assert json.loads(serialize_grouped_values_for_storage(grouped)) == _EXPECTED_STORED
     assert _EXPECTED_STORED["format"] == ANSWER_FORMAT
+
+
+def test_a_text_of_an_earlier_format_is_not_readable() -> None:
+    """A caller that counts the answers a version holds asks this, so a text the codec
+    cannot read reads as no answer at all."""
+    held = serialize_grouped_values_for_storage(_build_fixed_answer())
+
+    assert is_readable_stored_answer(held) is True
+    assert is_readable_stored_answer(held.replace('"format":1', '"format":0')) is False
+    assert is_readable_stored_answer("") is False

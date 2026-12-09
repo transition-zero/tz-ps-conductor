@@ -233,6 +233,72 @@ def test_the_job_finds_nothing_once_every_panel_of_the_first_view_is_answered(
     assert job.find_next_missing_answer() is None
 
 
+def test_a_panel_whose_answer_an_earlier_format_wrote_is_found_again(
+    projects: ProjectFactory,
+) -> None:
+    """A reader gets no numbers out of an answer an earlier ``ANSWER_FORMAT`` wrote, so the
+    panel is cold until something fills it again. A job that counted that text as held would
+    leave every panel stored before the bump to the next viewer."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects)
+    found = job.find_next_missing_answer()
+    assert found is not None
+    get_warehouse().networks.write_query_answers(
+        found.key, {found.digest: '{"format": 0, "answer": {}}'}, version_id=found.version_id
+    )
+    job.clear_the_walk()
+
+    # Act
+    again = job.find_next_missing_answer()
+
+    # Assert
+    assert again is not None
+    assert again.digest == found.digest
+
+
+def test_a_tried_panel_stays_tried_whatever_the_format_check_says(
+    projects: ProjectFactory,
+) -> None:
+    """The marker a tried panel is filed under holds no answer and no format, and it must
+    still count as held, or every firing would work that panel out again."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects)
+    found = job.find_next_missing_answer()
+    assert found is not None
+    get_warehouse().networks.write_query_answers(
+        found.key, {found.digest: ""}, version_id=found.version_id
+    )
+    job.clear_the_walk()
+
+    # Act, Assert
+    assert job.find_next_missing_answer() is None
+
+
+def test_the_job_answers_a_panel_on_a_budget_below_the_walk_s_worst_case(
+    projects: ProjectFactory,
+) -> None:
+    """A budget under what one version's answers could hold is a legal config, so the walk
+    asks for the whole budget rather than for bytes the budget could never grant. A
+    reservation above the budget never starts, and the job would then store nothing."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    small = ReadLimits(budget_bytes=_LOOKUP_BYTES // 2, duckdb_memory_limit_bytes=1024)
+    on_a_small_budget = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), read_limits=small
+    )
+    job = _build_job(on_a_small_budget, budget=ReadBudget(small.budget_bytes))
+
+    # Act
+    more = job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert more is True
+    job.clear_the_walk()
+    assert job.find_next_missing_answer() is None
+
+
 def test_the_job_leaves_the_second_view_alone(projects: ProjectFactory) -> None:
     # Arrange
     _save_a_view("Overview", [_panel("p1", DEMAND)])

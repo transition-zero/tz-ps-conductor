@@ -114,7 +114,7 @@ def test_an_empty_file_in_the_ref_answers_as_no_file(root: Path) -> None:
 
 
 def test_a_ref_held_file_is_read_through_the_reader_with_no_process(root: Path) -> None:
-    """The scheduled check asks this of every version a release before #2820 saved, so a
+    """The scheduled check asks this of every version whose commit holds no aggregates, so a
     process for each one is a process for each version on every firing."""
     # Arrange
     commit = _commit_a_version_without_aggregates(root)
