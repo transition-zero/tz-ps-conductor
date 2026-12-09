@@ -221,6 +221,36 @@ def test_write_series_refuses_a_csv_with_no_column_for_a_component_it_names(
     assert "no column for 'wind'" in _text(result)
 
 
+def test_write_series_refuses_an_empty_list_of_components_and_writes_nothing(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    (import_folder / "p_max_pu.csv").write_text("timestep,solar\nt1,1\nt2,1\nt3,1\n", "utf-8")
+    csv = {
+        "path": "p_max_pu.csv",
+        "type": "Generator",
+        "attribute": "p_max_pu",
+        "component_names": [],
+    }
+
+    # Act
+    result = _edit(call_tool, "write_series", {**_NETWORK, "csv": csv})
+
+    # Assert
+    assert result.is_error
+    assert _read_values(call_tool, ["solar"]) == {"solar": [0.1, 0.2, 0.3]}
+
+
+def test_export_series_refuses_an_empty_list_of_components(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": []})
+
+    # Assert
+    assert result.is_error
+
+
 def test_write_series_refuses_a_csv_outside_the_import_folder(
     call_tool: CallTool, held_network: Project, tmp_path: Path
 ) -> None:

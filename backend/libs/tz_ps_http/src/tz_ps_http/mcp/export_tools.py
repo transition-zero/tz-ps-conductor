@@ -81,7 +81,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         network: str,
         component_type: str,
         attribute: str,
-        component_names: list[str] | None = None,
+        component_names: Annotated[list[str], Field(min_length=1)] | None = None,
         version_id: str | None = None,
     ) -> SeriesFile:
         """Write one input ``attribute``'s series of one ``component_type`` as a CSV file
