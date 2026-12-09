@@ -13,7 +13,7 @@ from tz_ps_http.mcp.time_axis import normalise_cell, read_csv_rows
 
 _UNIT_SUFFIX = re.compile(r"^(.*?)\s*\[([^\]]*)\]$")
 """As ``UNIT_SUFFIX`` in ``frontend/src/features/series/csv.ts``."""
-_NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+_NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 _NAMED_COLUMNS = 10
 
 
@@ -49,15 +49,11 @@ def read_series_csv(
     (_, header), body = rows[0], rows[1:]
     _validate_labels(body, labels)
     columns = _build_columns_by_name(header, unit)
-    for name in component_names or ():
-        if name not in columns:
-            raise SeriesCsvError(
-                f"The file holds no column for {name!r}; its first columns are "
-                f"{', '.join(list(columns)[:_NAMED_COLUMNS]) or 'none'}."
-            )
+    if component_names is not None:
+        columns = _select_columns(header, columns, component_names)
     series: dict[str, list[ExtendedFloat]] = {}
-    for name in component_names or columns:
-        values = _parse_column(body, columns[name], name)
+    for name, index in columns.items():
+        values = _parse_column(body, index, name)
         if values is not None:
             series[name] = values
     if not series:
@@ -92,6 +88,24 @@ def _build_columns_by_name(header: Sequence[str], unit: str | None) -> dict[str,
         if name:
             columns[name] = index
     return columns
+
+
+def _select_columns(
+    header: Sequence[str], columns: dict[str, int], component_names: Sequence[str]
+) -> dict[str, int]:
+    """A header that is a requested name as written is that component's, so a component
+    named ``solar [MW]`` keeps a bare header of its own name."""
+    written = {normalise_cell(cell.strip()): index for index, cell in enumerate(header[1:], 1)}
+    selected: dict[str, int] = {}
+    for name in component_names:
+        index = columns.get(name, written.get(name))
+        if index is None:
+            raise SeriesCsvError(
+                f"The file holds no column for {name!r}; its first columns are "
+                f"{', '.join(list(columns)[:_NAMED_COLUMNS]) or 'none'}."
+            )
+        selected[name] = index
+    return selected
 
 
 def _parse_column(

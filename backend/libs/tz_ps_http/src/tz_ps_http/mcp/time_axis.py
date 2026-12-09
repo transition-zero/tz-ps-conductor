@@ -27,8 +27,8 @@ _DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DATE_LIKE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?")
 _TIMESTEP_HEADER = re.compile(r"^timesteps?$", re.IGNORECASE)
 _GUARDED = re.compile(r"^'+[=+\-@\t\r\n]")
-_NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
-_DECIMAL_COMMA = re.compile(r"^[+-]?(\d+,?\d*|,\d+)([eE][+-]?\d+)?$")
+_NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_DECIMAL_COMMA = re.compile(r"^[+-]?(\d+(,\d*)?|,\d+)([eE][+-]?\d+)?$")
 
 
 class Connector(StrEnum):

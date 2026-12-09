@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,8 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
+from tz_ps_http.mcp.errors import SeriesCsvError
+from tz_ps_http.mcp.series_files import read_series_csv
 from tz_ps_models import ObjectKey
 
 from tz_ps_conductor import Network, Project
@@ -359,3 +362,32 @@ def test_write_series_keeps_a_bracket_in_a_component_name_that_is_not_the_unit(
         "solar": [0.1, 0.2, 0.3],
         roof: [0.9, 0.9, 0.9],
     }
+
+
+def test_read_series_csv_refuses_a_long_cell_that_is_no_number_at_once(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "p_set.csv"
+    file.write_text(f"timestep,solar\nt1,1\nt2,{'1' * 20_000}x\n", encoding="utf-8")
+    started = time.monotonic()
+
+    # Act
+    with pytest.raises(SeriesCsvError, match="Row 3 holds no number"):
+        read_series_csv(file, ["t1", "t2"], None, "MW")
+
+    # Assert
+    assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.parametrize("header", ["solar [MW]", "solar [MW] [MW]"], ids=["bare", "with-its-unit"])
+def test_read_series_csv_reads_a_component_whose_name_ends_in_the_unit(
+    tmp_path: Path, header: str
+) -> None:
+    # Arrange
+    file = tmp_path / "p_set.csv"
+    file.write_text(f"timestep,{header}\nt1,1\nt2,2\n", encoding="utf-8")
+
+    # Act
+    series = read_series_csv(file, ["t1", "t2"], ["solar [MW]"], "MW")
+
+    # Assert
+    assert series == {"solar [MW]": [1.0, 2.0]}

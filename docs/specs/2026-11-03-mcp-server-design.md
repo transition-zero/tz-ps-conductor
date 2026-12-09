@@ -328,7 +328,9 @@ The owner chose each shape on 2026-12-08.
   nothing. A column with no value writes nothing; a column with a value in some rows only
   is refused. The values of the file become Python floats, as the values of `series` do.
   A header loses a unit in square brackets only when it is the attribute's unit, so a
-  component named `solar [roof]` keeps its name.
+  component named `solar [roof]` keeps its name. A header that is a name in
+  `component_names` as written is that component's, so `solar [MW]` names a component of
+  that name when the call asks for it.
 - `compare_versions` takes `series_values`: one type and attribute, and the components
   to keep if not all. `Project.read_series_value_differences` stages that selection of
   both versions and one DuckDB query joins them by url token and timestep index, each
