@@ -324,6 +324,8 @@ function focusOn<TRow>(
 	return "focused";
 }
 
+const MAX_DEFAULT_WIDTH_SHARE = 0.85;
+
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 /**
@@ -533,8 +535,19 @@ export function DataGrid<TRow>({
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
+	const capWidths = (api: GridApi<TRow>) => {
+		const cap = Math.floor(window.innerWidth * MAX_DEFAULT_WIDTH_SHARE);
+		const wide = (api.getColumns() ?? []).filter(
+			(column) => column.getActualWidth() > cap,
+		);
+		if (wide.length > 0)
+			api.setColumnWidths(
+				wide.map((column) => ({ key: column.getColId(), newWidth: cap })),
+			);
+	};
 	const fitColumns = (api: GridApi<TRow>) => {
 		api.autoSizeAllColumns();
+		capWidths(api);
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
 				.filter((column) => !column.isVisible())
@@ -548,6 +561,7 @@ export function DataGrid<TRow>({
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
 		api.autoSizeColumns(shown);
+		capWidths(api);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -593,12 +607,14 @@ export function DataGrid<TRow>({
 				if (api) fitColumns(api);
 				return;
 			}
-			grid.current?.api?.applyColumnState({
+			const api = grid.current?.api;
+			api?.applyColumnState({
 				state: leafColumns(identified).map((column) => ({
 					colId: columnId(column),
 					width: column.initialWidth ?? column.width ?? DEFAULT_WIDTH,
 				})),
 			});
+			if (api) capWidths(api);
 		},
 	}));
 
@@ -1055,6 +1071,7 @@ export function DataGrid<TRow>({
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) fitColumns(api);
+					else capWidths(api);
 					fitToRows(api);
 					if (selected !== undefined) selectOnly(api, selected);
 					rowsRead.current = true;
