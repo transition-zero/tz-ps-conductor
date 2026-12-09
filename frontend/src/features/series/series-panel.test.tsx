@@ -35,7 +35,7 @@ import { seriesQueryOptions } from "@/features/series/series-read";
 import { captureResizeObservers } from "@/test/clipping";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
-import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
+import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -2093,7 +2093,7 @@ test("a series whose component is renamed after its panel opened stays open unde
 	).toBeVisible();
 }, 15_000);
 
-test("saving the component whose series panel is open keeps the panel on the saved row", async () => {
+test("saving the component whose series panel is open keeps the panel and its tick on the saved row", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let latest = "v7";
@@ -2171,6 +2171,7 @@ test("saving the component whose series panel is open keeps the panel on the sav
 		},
 	});
 	await open();
+	await user.click(checkboxOf("Z9 new"));
 	await user.click(chip("Z9 new"));
 	const shown = await screen.findByRole("region", { name: "Z9 new" });
 	await within(shown).findByRole("grid");
@@ -2190,6 +2191,12 @@ test("saving the component whose series panel is open keeps the panel on the sav
 			await screen.findByRole("region", { name: "Z9 new" }),
 		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			checkboxOf("Z9 new").closest("[row-id]")?.getAttribute("row-id"),
+		).toBe("Z9 new"),
+	);
+	expect(checkboxOf("Z9 new")).toBeChecked();
 }, 15_000);
 
 test("saving a component renamed since its series panel opened keeps the panel on the saved row", async () => {

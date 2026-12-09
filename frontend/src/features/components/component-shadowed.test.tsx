@@ -1,14 +1,21 @@
 import type { QueryClient } from "@tanstack/react-query";
+import {
+	getEditComponentsWithFormDataMockHandler,
+	getEditComponentsWithJsonMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	clearSaved,
 	DRAFT_STORE,
 	draftKey,
 	draftsSettled,
+	readDraftRecord,
 	updateDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -85,9 +92,8 @@ async function open() {
 	return rendered;
 }
 
-// Another session saves a Z1 gas after the page has read the rows without one. It holds
-// a series, so a Series panel that took it up would stay open.
-async function savedArrives(queryClient: QueryClient) {
+// The saved Z1 gas holds a series, so a Series panel that took it up would stay open.
+function serveSavedZ1() {
 	serve([SAVED_Z1, Z2], { generators: { p_max_pu: { "Z1 gas": 2 } } });
 	server.use(
 		getGetNetworkSeriesMockHandler(() => ({
@@ -96,9 +102,17 @@ async function savedArrives(queryClient: QueryClient) {
 			series: { generators: { p_max_pu: { "Z1 gas": [0.5, 0.5] } } },
 		})),
 	);
-	await act(async () => queryClient.invalidateQueries());
-	await shows(...SHADOWED);
 }
+
+// A save elsewhere brings a Z1 gas after the page has read the rows without one.
+async function savedArrives(queryClient: QueryClient, expected = SHADOWED) {
+	serveSavedZ1();
+	await act(async () => queryClient.invalidateQueries());
+	await shows(...expected);
+}
+
+const rowIdOf = (name: string) =>
+	checkboxOf(name).closest("[row-id]")?.getAttribute("row-id");
 
 async function discard() {
 	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -375,4 +389,80 @@ test("a Series panel open on the create closes when another write takes the crea
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
 	);
+});
+
+test("a tick and a Series panel on a create go over to its saved row when a save in another tab clears the draft before the rows land", async () => {
+	// Arrange
+	serve([Z2]);
+	const { queryClient } = await open();
+	await shows(...SHADOWED);
+	await userEvent.click(checkboxOf("Z1 gas"));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	await screen.findByRole("region", { name: "Z1 gas" });
+
+	// Act
+	await act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+	await shows("Z2 wind");
+	await settles();
+	await savedArrives(queryClient, ["Z1 gas", "Z2 wind"]);
+
+	// Assert
+	await waitFor(() => expect(checkboxOf("Z1 gas")).toBeChecked());
+	expect(rowIdOf("Z1 gas")).toBe("Z1 gas");
+	expect(screen.getByRole("region", { name: "Z1 gas" })).toBeVisible();
+});
+
+test("a tick and a Series panel on a create that shadows a saved row stay off it when a failed save is followed by a discard", async () => {
+	// Arrange
+	serveSavedZ1();
+	const failed = () => {
+		throw HttpResponse.json(
+			{ type: "/problems/internal", title: "Internal", status: 500 },
+			{
+				status: 500,
+				headers: { "content-type": "application/problem+json" },
+			},
+		);
+	};
+	server.use(
+		getEditComponentsWithJsonMockHandler(failed),
+		getEditComponentsWithFormDataMockHandler(failed),
+	);
+	await open();
+	await shows(...SHADOWED);
+	await userEvent.click(checkboxOf("Z1 gas"));
+	await userEvent.click(
+		within(cellOf("Z1 gas", "p_max_pu")).getByRole("button", {
+			name: /^Series · /,
+		}),
+	);
+	await screen.findByRole("region", { name: "Z1 gas" });
+	await userEvent.click(screen.getByRole("button", { name: "Save version" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+	await dialog.findByText(/failed|could not|couldn't/i);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+
+	// Act
+	await discard();
+
+	// Assert
+	await shows("Z1 gas", "Z2 wind");
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
+	);
+	await settles();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
 });

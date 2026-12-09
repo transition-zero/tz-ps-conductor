@@ -162,6 +162,7 @@ const STORE_FIELDS: FieldDescription[] = [
 ];
 
 function setUp({
+	generators = GENERATORS,
 	lines = LINES,
 	shapes = [] as ComponentBody[],
 	shapesNameGenerators = false,
@@ -192,7 +193,7 @@ function setUp({
 				],
 			}),
 		},
-		rows: { buses: BUSES, generators: GENERATORS, lines, shapes },
+		rows: { buses: BUSES, generators, lines, shapes },
 	});
 }
 
@@ -877,6 +878,45 @@ test("a saved row the draft points at the bus is deleted with it, and its edit s
 			},
 		],
 	});
+});
+
+test("a cascade that strikes a create and the saved row whose name it holds shows only the create", async () => {
+	// Arrange
+	setUp({ generators: [...GENERATORS, generator("G9", "Z1_1")] });
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "Z1_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G9" }],
+		},
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await findCellOf("G9", "name");
+
+	// Assert
+	await waitFor(() => expect(isDeleted("G9")).toBe(true));
+	const names = screen
+		.getAllByRole("gridcell")
+		.filter(
+			(each) =>
+				each.getAttribute("col-id") === "name" &&
+				each.textContent?.includes("G9"),
+		);
+	expect(names).toHaveLength(1);
+	expect(names[0]?.closest("[row-id]")?.getAttribute("row-id")).toBe("c:g9");
 });
 
 test("a create that requires the bus is struck with it, and Restore brings it back", async () => {

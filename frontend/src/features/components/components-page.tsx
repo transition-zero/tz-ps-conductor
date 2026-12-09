@@ -493,22 +493,19 @@ export function ComponentsPageCard({
 	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
 	// range. A row a filter hides is loaded. A saved draft's created or renamed row comes
 	// back keyed by its name, so its tick follows from the draft id or old key to that
-	// name. The draft can clear before the refetch lands, so the name is held until it
-	// appears or the rows refresh. Only a save hands a tick on: a row a discard or a
-	// delete takes away leaves its tick, even where a saved row has the same name.
+	// name. The draft can clear before the refetch lands, or in another tab, so the name
+	// is held until it appears or the rows are read at a newer version without it. A create
+	// that shadowed a saved row of its name never hands its tick to that row.
 	const createdKeys = useRef(
-		new Map<string, { name: string; wrote: typeof wrote }>(),
+		new Map<string, { name: string; shadowed: boolean }>(),
 	);
-	const savingNow = useRef(saving);
-	savingNow.current = saving;
-	const wroteNow = useRef(wrote);
-	wroteNow.current = wrote;
 	const awaited = useRef(
-		new Map<string, { name: string; rows: typeof items }>(),
+		new Map<string, { name: string; version: string | undefined }>(),
 	);
 	const tickedNow = useRef(ticked);
 	tickedNow.current = ticked;
 	const loadedRows = current === undefined ? undefined : draftRows;
+	const rowsVersion = current?.version;
 	useEffect(() => {
 		if (loadedRows === undefined) return;
 		const ids = new Set(loadedRows.map(tickId));
@@ -519,16 +516,15 @@ export function ComponentsPageCard({
 		const followed: string[] = [];
 		for (const id of tickedNow.current) {
 			const created = createdKeys.current.get(id);
-			if (ids.has(id) || created === undefined) continue;
-			if (!savingNow.current && created.wrote === wroteNow.current) continue;
+			if (ids.has(id) || created === undefined || created.shadowed) continue;
 			const { name } = created;
 			if (ids.has(savedRowId(name))) followed.push(savedRowId(name));
-			else awaited.current.set(id, { name, rows: items });
+			else awaited.current.set(id, { name, version: rowsVersion });
 		}
-		for (const [id, { name, rows }] of awaited.current) {
+		for (const [id, { name, version }] of awaited.current) {
 			const saved = ids.has(savedRowId(name));
 			if (saved) followed.push(savedRowId(name));
-			if (saved || rows !== items) awaited.current.delete(id);
+			if (saved || version !== rowsVersion) awaited.current.delete(id);
 		}
 		setTicked((each) => {
 			const kept = prune(each);
@@ -536,21 +532,26 @@ export function ComponentsPageCard({
 			return added.length === 0 ? kept : [...kept, ...added];
 		});
 		setShownTicked(prune);
+		const savedNames = new Set(items.map((each) => each.name));
+		const before = createdKeys.current;
 		createdKeys.current = new Map(
-			loadedRows.flatMap((row) =>
-				row.id === undefined &&
-				row.status !== "created" &&
-				row.body.name === row.key
-					? []
-					: [
-							[
-								tickId(row),
-								{ name: row.body.name, wrote: wroteNow.current },
-							] as const,
-						],
-			),
+			loadedRows.flatMap((row) => {
+				if (
+					row.id === undefined &&
+					row.status !== "created" &&
+					row.body.name === row.key
+				)
+					return [];
+				const id = tickId(row);
+				const name = row.body.name;
+				const seen = before.get(id);
+				const shadowed =
+					row.saved === undefined &&
+					((seen?.name === name && seen.shadowed) || savedNames.has(name));
+				return [[id, { name, shadowed }] as const];
+			}),
 		);
-	}, [loadedRows, items]);
+	}, [loadedRows, items, rowsVersion]);
 	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
 		type,
 		held: current?.held,
@@ -1071,29 +1072,47 @@ export function ComponentsPageCard({
 		panel !== undefined && renamedWas.current?.opened === panel.opened
 			? renamedWas.current.name
 			: undefined;
-	// The save last settled while the opened create was still drafted: a later one, or a
-	// save in flight, is what took it away.
-	const createSeenAt = useRef<{ opened: number; wrote: typeof wrote }>(
-		undefined,
-	);
-	const createHeld =
-		openedRow?.id !== undefined &&
-		draftRows.some((each) => tickId(each) === tickId(openedRow));
-	if (panel !== undefined && createHeld)
-		createSeenAt.current = { opened: panel.opened, wrote };
-	const createSaved =
-		openedRow?.id !== undefined &&
-		!createHeld &&
-		(saving ||
-			(createSeenAt.current?.opened === panel?.opened &&
-				createSeenAt.current?.wrote !== wrote));
-	if (
+	// Whether the opened create shadowed a saved row of its name while it was held: if so,
+	// the panel does not go over to that row once the create is gone.
+	const createSeen = useRef<{
+		opened: number;
+		name: string;
+		shadowed: boolean;
+	}>(undefined);
+	const heldCreate =
+		openedRow?.id === undefined
+			? undefined
+			: draftRows.find((each) => tickId(each) === tickId(openedRow));
+	if (panel !== undefined && heldCreate !== undefined) {
+		const name = heldCreate.body.name;
+		const seen = createSeen.current;
+		const shadowed =
+			(seen?.opened === panel.opened && seen.name === name && seen.shadowed) ||
+			items.some((each) => each.name === name);
+		if (
+			seen?.opened !== panel.opened ||
+			seen.name !== name ||
+			seen.shadowed !== shadowed
+		)
+			createSeen.current = { opened: panel.opened, name, shadowed };
+	}
+	const createGone =
 		panel?.series !== undefined &&
 		openedRow?.id !== undefined &&
-		!createHeld &&
-		!createSaved
+		heldCreate === undefined;
+	const createShadowedGone =
+		createGone &&
+		createSeen.current?.opened === panel?.opened &&
+		createSeen.current?.shadowed === true;
+	// The version the rows were at when the create went, until a newer read settles it.
+	const goneAt = useRef<{ opened: number; version?: string }>(undefined);
+	if (
+		panel !== undefined &&
+		createGone &&
+		!createShadowedGone &&
+		goneAt.current?.opened !== panel.opened
 	)
-		setPanel(undefined);
+		goneAt.current = { opened: panel.opened, version: current?.version };
 	// A saved rename re-keys the row under its new name.
 	const liveSeriesRow =
 		openedRow === undefined
@@ -1108,7 +1127,8 @@ export function ComponentsPageCard({
 				// A saved create loses its draft id and keeps its name.
 				draftRows.find(
 					(each) =>
-						createSaved &&
+						createGone &&
+						!createShadowedGone &&
 						each.id === undefined &&
 						each.status !== "deleted" &&
 						each.key === openedRow.key,
@@ -1125,6 +1145,12 @@ export function ComponentsPageCard({
 	)
 		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
 	const seriesRow = liveSeriesRow ?? openedRow;
+	const seriesPending =
+		createGone &&
+		!createShadowedGone &&
+		liveSeriesRow === undefined &&
+		goneAt.current?.opened === panel?.opened &&
+		goneAt.current?.version === current?.version;
 	const openedKey = seriesRow?.key;
 	const openedField = panel?.series?.field.name;
 	const openedSeries = useMemo(
@@ -1569,12 +1595,14 @@ export function ComponentsPageCard({
 		seriesField !== undefined &&
 		seriesRow !== undefined &&
 		current !== undefined &&
-		(seriesRemoved(seriesRow, seriesField) ||
+		(createShadowedGone ||
+			seriesRemoved(seriesRow, seriesField) ||
 			// An input's panel goes with a component the draft deletes.
 			(!seriesField.is_output && seriesRow.status === "deleted") ||
 			// A row the draft changes has no results of its own, so the grid drops its chip.
 			(seriesField.is_output && seriesRow.status !== undefined) ||
 			(!settling &&
+				!seriesPending &&
 				stepsOf(
 					seriesField.is_output ? outputSeries : series,
 					seriesField.name,

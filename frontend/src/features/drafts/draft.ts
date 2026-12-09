@@ -1106,16 +1106,18 @@ export function overlayRows(
 }
 
 /**
- * `rows` less each saved row the draft leaves unchanged whose name a stale draft's create
- * holds. Only one entry can hold a name, so every write by it reaches the create; Re-apply
- * settles which stays.
+ * `rows` less each saved row whose name a stale draft's create holds, struck or not; one
+ * the draft renames away keeps its row. Only one entry can hold a name, so every write by
+ * it reaches the create; Re-apply settles which stays.
  */
 export function withoutShadowed(rows: DraftRow[]): DraftRow[] {
 	const created = new Set(
 		rows.flatMap((row) => (row.saved === undefined ? [row.key] : [])),
 	);
 	const shadowed = (row: DraftRow) =>
-		row.saved !== undefined && row.status === undefined && created.has(row.key);
+		row.saved !== undefined &&
+		row.body.name === row.key &&
+		created.has(row.key);
 	return rows.some(shadowed) ? rows.filter((row) => !shadowed(row)) : rows;
 }
 
