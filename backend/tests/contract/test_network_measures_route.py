@@ -3,12 +3,15 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pypsa
 import pytest
 import tz_ps_pypsa  # noqa: F401  # registers the framework the imported file names
 from fastapi.testclient import TestClient
+from tz_ps_models import RunValueKind, RunValueName
+from tz_ps_models.framework import get_framework_or_fallback
 
 from tests.steps.api_client import (
     NETWORK,
@@ -18,6 +21,7 @@ from tests.steps.api_client import (
     network_url,
     use_storage,
 )
+from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -147,3 +151,37 @@ def test_a_sent_formula_is_refused_for_a_version_that_holds_no_results(
 
     assert answer.status_code == 409, answer.text
     assert answer.json()["type"].endswith("/network-not-solved")
+
+
+def test_a_measure_added_during_the_calculation_is_still_being_computed(
+    api_client: TestClient, solved_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route reads the status before it works the values out, so a client is never
+    told a measure is done while it holds values worked out without that measure."""
+    # Arrange
+    _import(api_client, solved_file)
+    networks = type(get_warehouse().networks)
+    list_run_value_names = networks.list_run_value_names
+    calculate_derived_values = Project.calculate_derived_values
+    started: list[bool] = []
+
+    def calculate_then_hold_every_measure(holder: Project, *args: Any, **kwargs: Any) -> Any:
+        started.append(True)
+        return calculate_derived_values(holder, *args, **kwargs)
+
+    def list_every_measure_once_started(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not started:
+            return list_run_value_names(self, *args, **kwargs)
+        declared = get_framework_or_fallback(tz_ps_pypsa.FRAMEWORK_NAME).measures
+        return [RunValueName(RunValueKind.MEASURE, measure.name) for measure in declared]
+
+    monkeypatch.setattr(Project, "calculate_derived_values", calculate_then_hold_every_measure)
+    monkeypatch.setattr(networks, "list_run_value_names", list_every_measure_once_started)
+
+    # Act
+    answer = api_client.post(_CALCULATE_PATH, json=_SENT_VALUES)
+
+    # Assert
+    assert answer.status_code == 200, answer.text
+    assert started == [True]
+    assert answer.json()["measures_computing"]

@@ -3875,18 +3875,20 @@ def _calculate_network_derived_values(
     retry_token: str,
     derived_values: Sequence[DerivedValue] | None = None,
 ) -> schemas.DerivedValueResults:
-    results = projects.get(project).calculate_derived_values(
-        name, version_id=version, derived_values=derived_values
-    )
-    record = results.record
+    holder = projects.get(project)
+    record = _read_solved_record(holder, name, version)
+    held = record.version.version_id
+    # The status is read first, so a measure the job adds while the values are worked out
+    # is still reported as being computed.
     status = read_measure_status(
         runner.networks,
         record.key,
-        record.version.version_id,
+        held,
         runner.solvers,
         retry_token=retry_token,
         framework=record.framework_name,
     )
+    results = holder.calculate_derived_values(name, version_id=held, derived_values=derived_values)
     return build_derived_value_results(
         results,
         status.computing,

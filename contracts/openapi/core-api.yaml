@@ -5362,7 +5362,8 @@ components:
           description: >-
             The measures the version does not hold that the measures job could
             not work out. Each answers no rows, and the job does not try it again
-            until a release changes how measures are worked out.
+            until the server restarts, or a release changes how measures are worked
+            out.
     RunMeasures:
       type: object
       required: [run_id, timesteps, group_by, measures, measures_computing, measures_unavailable]
@@ -5391,8 +5392,8 @@ components:
           description: >-
             The measures the run's version does not hold that the measures
             backfill could not work out. Each answers no rows, and the backfill
-            does not try it again until a release changes how measures are worked
-            out.
+            does not try it again until the server restarts, or a release changes
+            how measures are worked out.
 
     UnavailableMeasure:
       type: object
@@ -8662,8 +8663,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            A derived value is not valid, such as one with no name
-            (`/problems/invalid-derived-values`).
+            A validation error (`validation-failed`): the body names no derived
+            values, or names another field, a name is blank or repeated ignoring case,
+            an expression is empty, or a derived value names another field.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

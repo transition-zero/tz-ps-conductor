@@ -1749,7 +1749,8 @@ class NetworkMeasures(BaseModel):
     The measures job adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
     """The measures the version does not hold that the measures job could not work out,
-    and will not try again until the application changes how measures are worked out."""
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
 
 
 class RunMeasures(BaseModel):
@@ -1762,7 +1763,8 @@ class RunMeasures(BaseModel):
     measures backfill adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
     """The measures the run's version does not hold that the backfill could not work out,
-    and will not try again until the application changes how measures are worked out."""
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
 
 
 class PreviewTable(BaseModel):
