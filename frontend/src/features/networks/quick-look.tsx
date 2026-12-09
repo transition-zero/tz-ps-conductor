@@ -143,7 +143,7 @@ function Look({
 							goneText
 						) : data && !types.isPending ? (
 							<CatchNotFound fallback={() => goneText}>
-								<NetworkFacts network={data} newestRun />
+								<NetworkFacts network={data} newestRun labelColumn />
 							</CatchNotFound>
 						) : error ? (
 							<ReadFailed
