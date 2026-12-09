@@ -1,17 +1,23 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getListProjectsQueryKey,
 	useCreateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useState } from "react";
-import { RESTING_INPUT, RESTING_TEXTAREA } from "@/features/forms/constants";
+import { useEffect, useState } from "react";
+import {
+	NO_PLACEHOLDER,
+	RESTING_INPUT,
+	RESTING_TEXTAREA,
+} from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
+import { nextNewName } from "@/features/forms/names";
 import { track } from "@/features/product-tips/track";
 import { useNewProject } from "@/features/projects/use-new-project";
+import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -60,6 +66,13 @@ function NewProjectForm({
 	const createProject = useCreateProject();
 	const [taken, setTaken] = useState(false);
 	const [problem, setProblem] = useState<string>();
+	const projects = useQuery(allProjectsQueryOptions());
+	const suggestion = projects.data
+		? nextNewName(
+				t`Project`,
+				projects.data.items.map((project) => project.name),
+			)
+		: "";
 
 	const form = useForm({
 		defaultValues: { name: "", description: "" },
@@ -101,6 +114,11 @@ function NewProjectForm({
 			}
 		},
 	});
+
+	useEffect(() => {
+		if (!form.getFieldMeta("name")?.isDirty && form.state.values.name === "")
+			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
+	}, [form, suggestion]);
 
 	const submit = () => {
 		if (!form.state.isSubmitting && form.state.values.name.trim() !== "")
@@ -151,7 +169,7 @@ function NewProjectForm({
 							className={RESTING_INPUT}
 							required
 							value={field.state.value}
-							placeholder={t`Vietnam power transition`}
+							placeholder={NO_PLACEHOLDER}
 							aria-invalid={taken}
 							aria-describedby={taken ? "new-project-name-error" : undefined}
 							onBlur={field.handleBlur}

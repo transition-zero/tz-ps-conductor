@@ -52,6 +52,10 @@ msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. 
 msgid "(empty)"
 msgstr "(empty)"
 
+#: src/features/networks/new-network-fields.tsx
+msgid "(optional)"
+msgstr "(optional)"
+
 #: src/features/history/compare-table.tsx
 msgid "(unchanged)"
 msgstr "(unchanged)"
@@ -345,7 +349,6 @@ msgid "{0} · {1} kV"
 msgstr "{0} · {1} kV"
 
 #. placeholder {0}: source.name
-#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
@@ -3617,6 +3620,11 @@ msgstr "Copy into the draft"
 msgid "Copy into the form"
 msgstr "Copy into the form"
 
+#. placeholder {0}: source.name
+#: src/features/networks/copy-network-panel.tsx
+msgid "Copy of {0}"
+msgstr "Copy of {0}"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Copy prompt"
 msgstr "Copy prompt"
@@ -6409,10 +6417,6 @@ msgstr "Name is"
 msgid "Name is {text}"
 msgstr "Name is {text}"
 
-#: src/features/networks/new-network-fields.tsx
-msgid "Name your network"
-msgstr "Name your network"
-
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
 msgstr "Named by its formula"
@@ -6434,6 +6438,7 @@ msgid "Navigate"
 msgstr "Navigate"
 
 #: src/features/components/type-list.tsx
+#: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/series/fit-section.tsx
@@ -7474,6 +7479,7 @@ msgstr "Processes"
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/use-network-destination.ts
+#: src/features/projects/new-project-dialog.tsx
 msgid "Project"
 msgstr "Project"
 
@@ -10530,11 +10536,6 @@ msgstr "version shown"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Versions"
 msgstr "Versions"
-
-#: src/features/networks/network-destination-fields.tsx
-#: src/features/projects/new-project-dialog.tsx
-msgid "Vietnam power transition"
-msgstr "Vietnam power transition"
 
 #: src/features/components/view-picker.tsx
 #: src/features/projects/projects-page.tsx

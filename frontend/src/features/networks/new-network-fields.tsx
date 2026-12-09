@@ -60,6 +60,12 @@ export function NewNetworkFields({
 		nameInput.current?.select();
 	}, [autoFocus, nameIsSuggested, name]);
 
+	const descriptionLabel = (
+		<>
+			{t`Description`}{" "}
+			<span className="text-foreground-secondary">{t`(optional)`}</span>
+		</>
+	);
 	const where = (
 		<NetworkDestinationFields destination={destination} framework={framework} />
 	);
@@ -89,7 +95,7 @@ export function NewNetworkFields({
 							required
 							autoFocus={autoFocus}
 							value={field.state.value}
-							placeholder={t`Name your network`}
+							placeholder={NO_PLACEHOLDER}
 							aria-invalid={nameError !== undefined}
 							aria-describedby={nameError ? `${id}-name-error` : undefined}
 							onFocus={(event) => event.currentTarget.select()}
@@ -105,7 +111,7 @@ export function NewNetworkFields({
 						<FloatingField
 							rests
 							htmlFor={`${id}-description`}
-							label={t`Description`}
+							label={descriptionLabel}
 							invalid={false}
 						>
 							<Textarea

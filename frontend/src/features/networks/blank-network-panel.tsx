@@ -8,6 +8,7 @@ import {
 	useCreateNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
+import { nextNewName } from "@/features/forms/names";
 import {
 	NewNetworkFields,
 	NewNetworkFieldsProblem,
@@ -108,6 +109,7 @@ export function BlankNetworkPanel({
 	const axis = useStore(form.store, (state) => state.values.axis);
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
 
+	const { networkNames, networksSettled } = destination;
 	const shownProblem = problem ?? destination.loadProblem;
 	const ready = fields.ready && timeAxisProblem(axis) === undefined;
 
@@ -123,7 +125,14 @@ export function BlankNetworkPanel({
 			{shownProblem !== undefined && (
 				<NewNetworkFieldsProblem>{shownProblem}</NewNetworkFieldsProblem>
 			)}
-			<NewNetworkFields fields={fields} active={active} autoFocus={autoFocus} />
+			<NewNetworkFields
+				fields={fields}
+				active={active}
+				suggestion={
+					networksSettled ? nextNewName(t`Network`, networkNames) : undefined
+				}
+				autoFocus={autoFocus}
+			/>
 			<form.Field name="axis">
 				{(field) => (
 					<TimeAxisFields
@@ -135,7 +144,7 @@ export function BlankNetworkPanel({
 			<DialogFooter>
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
 					size="lg"
 					disabled={isSubmitting}
 					onClick={onDone}

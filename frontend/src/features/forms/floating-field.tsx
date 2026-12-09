@@ -31,7 +31,7 @@ export function FloatingField({
 	below,
 	children,
 }: {
-	label: string;
+	label: ReactNode;
 	htmlFor?: string;
 	labelId?: string;
 	labelTip?: ReactNode;

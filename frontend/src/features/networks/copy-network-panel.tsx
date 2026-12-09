@@ -178,7 +178,7 @@ export function CopyNetworkPanel({
 					/>
 				</div>
 				<DialogFooter>
-					<Button type="button" variant="ghost" size="lg" onClick={onDone}>
+					<Button type="button" variant="outline" size="lg" onClick={onDone}>
 						{t`Cancel`}
 					</Button>
 					<Button
@@ -232,7 +232,7 @@ export function CopyNetworkPanel({
 				framework={false}
 				suggestion={
 					networksSettled
-						? fields.freeName(t`${source.name} · copy`)
+						? fields.freeName(t`Copy of ${source.name}`)
 						: undefined
 				}
 			/>
@@ -245,7 +245,7 @@ export function CopyNetworkPanel({
 			<DialogFooter>
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
 					size="lg"
 					disabled={isSubmitting}
 					onClick={onDone}

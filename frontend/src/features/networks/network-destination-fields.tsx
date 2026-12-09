@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useId } from "react";
-import { FLOATING_SELECT, RESTING_INPUT } from "@/features/forms/constants";
+import {
+	FLOATING_SELECT,
+	NO_PLACEHOLDER,
+	RESTING_INPUT,
+} from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import { NEW_PROJECT } from "@/features/networks/constants";
 import type { NetworkDestination } from "@/features/networks/use-network-destination";
@@ -132,7 +136,7 @@ export function NetworkDestinationFields({
 									required
 									disabled={disabled}
 									value={field.state.value}
-									placeholder={t`Vietnam power transition`}
+									placeholder={NO_PLACEHOLDER}
 									aria-invalid={projectNameError !== undefined}
 									aria-describedby={
 										projectNameError ? `${id}-project-name-error` : undefined

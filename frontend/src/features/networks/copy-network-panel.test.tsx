@@ -311,7 +311,7 @@ test("choosing a network names the copy for it, and Make a copy copies the versi
 	const { dialog, router } = await makeCopyOf(/Zonal/);
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
-			"Zonal 2030 · copy",
+			"Copy of Zonal 2030",
 		),
 	);
 	expect(
@@ -324,12 +324,12 @@ test("choosing a network names the copy for it, and Make a copy copies the versi
 	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe(
-			"/projects/gb/networks/Zonal%202030%20%C2%B7%20copy",
+			"/projects/gb/networks/Copy%20of%20Zonal%202030",
 		),
 	);
 	expect(sent).toEqual({
 		from: "gb/Zonal 2030",
-		data: { project: "gb", name: "Zonal 2030 · copy", version_id: "id2" },
+		data: { project: "gb", name: "Copy of Zonal 2030", version_id: "id2" },
 	});
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
@@ -359,7 +359,7 @@ test("Make a copy waits for the version to copy to show", async () => {
 	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
-			"Zonal 2030 · copy",
+			"Copy of Zonal 2030",
 		),
 	);
 
@@ -442,7 +442,7 @@ test("a description and an earlier version are sent with the copy", async () => 
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description" }),
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
 		"  For the review  ",
 	);
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
@@ -453,7 +453,7 @@ test("a description and an earlier version are sent with the copy", async () => 
 			from: "gb/Zonal 2030",
 			data: {
 				project: "gb",
-				name: "Zonal 2030 · copy",
+				name: "Copy of Zonal 2030",
 				version_id: "id1",
 				description: "For the review",
 			},
@@ -715,7 +715,7 @@ test("a name edited while Copy waits is kept when the 409 arrives, with the refu
 	);
 	const { dialog } = await makeCopyOf(/Zonal/);
 	const name = dialog.getByRole("textbox", { name: "Name" });
-	await waitFor(() => expect(name).toHaveValue("Zonal 2030 · copy"));
+	await waitFor(() => expect(name).toHaveValue("Copy of Zonal 2030"));
 	await waitFor(() =>
 		expect(dialog.getByRole("button", { name: "Make a copy" })).toBeEnabled(),
 	);
@@ -737,13 +737,15 @@ test("a name refused with a 409 stays, with the message under Name", async () =>
 	// Arrange
 	server.use(
 		getCopyNetworkMockHandler(() => {
-			server.use(holding([...NETWORKS, network("gb", "Zonal 2030 · copy", 0)]));
+			server.use(
+				holding([...NETWORKS, network("gb", "Copy of Zonal 2030", 0)]),
+			);
 			throw problem(409, "network-exists", "That name is taken.");
 		}),
 	);
 	const { dialog } = await makeCopyOf(/Zonal/);
 	const name = dialog.getByRole("textbox", { name: "Name" });
-	await waitFor(() => expect(name).toHaveValue("Zonal 2030 · copy"));
+	await waitFor(() => expect(name).toHaveValue("Copy of Zonal 2030"));
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
@@ -754,7 +756,7 @@ test("a name refused with a 409 stays, with the message under Name", async () =>
 			"A network of that name is already in this project.",
 		),
 	);
-	expect(name).toHaveValue("Zonal 2030 · copy");
+	expect(name).toHaveValue("Copy of Zonal 2030");
 	expect(dialog.getByRole("button", { name: "Make a copy" })).toBeDisabled();
 });
 
@@ -782,7 +784,7 @@ test("a copy can go into a new project", async () => {
 			from: "gb/Zonal 2030",
 			data: {
 				project: "Project 1",
-				name: "Zonal 2030 · copy",
+				name: "Copy of Zonal 2030",
 				version_id: "id2",
 			},
 		}),

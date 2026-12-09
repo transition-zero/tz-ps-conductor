@@ -786,7 +786,7 @@ test("a description and a new project go with the import", async () => {
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description" }),
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
 		"From the 2030 study",
 	);
 

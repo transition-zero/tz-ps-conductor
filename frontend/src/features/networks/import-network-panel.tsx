@@ -655,7 +655,7 @@ export function ImportNetworkPanel({
 			<DialogFooter>
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
 					size="lg"
 					disabled={isSubmitting}
 					onClick={onDone}
