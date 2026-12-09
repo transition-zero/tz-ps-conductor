@@ -63,6 +63,7 @@
  *   * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
  *     step, or a field of it.
  *   * `{"$loop_input": {}}`: the input of the current pass of a loop.
+ *   * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
  *   * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
  *   * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
  *     pass 1 it gives no value, and a comparison with it does not hold.

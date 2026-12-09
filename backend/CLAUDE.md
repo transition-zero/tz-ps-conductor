@@ -818,9 +818,10 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
 - **A run from a step names the objects of the earlier run, and copies none** (decision 9 of
   `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
   outputs, or of runs, must keep an output while a `reused` row of another run names it in
-  `reused_from_run_id`. A run from before `APPLICATION_VERSION` 14 kept no output of a pass
-  or a loop, so `run_from` refuses a start that needs one: a start after one of its loops, or
-  in any pass but the first.
+  `reused_from_run_id`, or while another run names the run in its own `from_run_id`, which
+  holds it from the moment that run is created. A run from before `APPLICATION_VERSION` 28
+  kept no output of a pass or a loop, so `run_from` refuses a start that needs one: a start
+  after one of its loops, or in any pass but the first.
 - **`solve` is a handover run of the runner, and writes no version.** It calls
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
@@ -1392,11 +1393,6 @@ above and stand as they are.
 - **`for_each` keeps its name.** A generated module calls it to run a loop over a list, as in
   `for_each(years_pass, start=..., items=..., id="years")`, so it reads as part of the
   workflow, as `loop_until` does. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
-- **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
-  `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
-  `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,
-  so the test reads as the fluent test that it came from.
-  `tests/test_function_verbs.py` names each in `_EXCEPTIONS`.
 - **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
   `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
   `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,

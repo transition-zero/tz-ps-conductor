@@ -391,3 +391,22 @@ def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_
     with pytest.raises(UnknownStepError):
         workflows.add(built, title="With a step no entry point announces")
     assert get_workflow_run_store().list() == []
+
+
+def test_a_run_from_a_step_keeps_the_version_that_the_earlier_run_pinned(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The workflow saves a new version of its own network, so the version the earlier run
+    pinned is no longer current. A fresh start takes the current version alone, and the
+    continuation keeps the pinned one, because it reuses outputs worked out from it."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    pinned = earlier.values["base"]
+    assert pinned != base.model_copy(update={"version_id": _read_current_version(base)})
+
+    # Act
+    run = stored.workflow.run_from(earlier, "save")
+
+    # Assert
+    assert run.values["base"] == pinned

@@ -3633,10 +3633,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         allowed_values:
           type: [array, 'null']
-          items: {type: string}
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
           description: >-
-            The values the option may take, or null for any value of its type. Empty
-            when the machine offers none.
+            The values the option may take, each with what a client shows for it, or
+            null for any value of its type. Empty when the machine offers none.
         minimum:
           type: [number, 'null']
           description: The least number the option may take, inclusive.
@@ -3655,6 +3655,22 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionChoice:
+      type: object
+      required: [value]
+      description: One value an option may take.
+      properties:
+        value:
+          type: string
+          description: What a run's `solve_params` holds to choose it.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the value. Null when nothing names it, and the client
+            shows `value`. A deployment that installs TransitionZero's HiGHS build labels
+            the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must
+            not assume a fixed name for a value.
 
     SolveOptionGroup:
       type: object
@@ -9409,9 +9425,9 @@ paths:
         document is parsed once for all of them, and `aggregate` reads the version once
         more.
 
-        `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
-        do, and the type must be one `type` names. An attribute is named as the attributes
-        of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+        `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+        `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+        attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
         values are read as that attribute's own value type, as `ColumnValue` describes. A
         `port_family` adds each member a component of the page holds as a column of its
         own, named as the member is.
@@ -11558,10 +11574,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The run kept no network of this step, because only a solve keeps one once
-            a run ends (`step-output-not-kept`); another network already holds the
-            name (`network-exists`); or this server cannot read the code the run
-            stored (`workflow-run-unreadable`).
+            The run kept no network of this step, because a run of an older release
+            kept the network of a solve alone once it ended (`step-output-not-kept`);
+            another network already holds the name (`network-exists`); or this server
+            cannot read the code the run stored (`workflow-run-unreadable`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

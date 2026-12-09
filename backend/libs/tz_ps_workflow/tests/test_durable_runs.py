@@ -298,7 +298,8 @@ def test_a_replay_writes_no_output_of_a_pass_or_of_its_loop(
     # Assert
     assert get_workflow_run_store().get(replayed).status is WorkflowRunStatus.SUCCEEDED
     written = get_object_store().iterate_keys_under(ObjectKey(f"workflow-run/{replayed}"))
-    # A preview is written for each step that answers, a replayed one included.
+    # The recorded outputs alone: a preview is written for every step that answers, a
+    # RECOMPUTE step of a replay included.
     assert [key for key in written if "/recorded/" in key] == []
 
 

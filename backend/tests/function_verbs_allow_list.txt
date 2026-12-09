@@ -122,8 +122,6 @@ tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:_apply_migrations
 tz_ps_durable_runner.runtime:_dbos_config
 tz_ps_durable_runner.runtime:_register_queues
 tz_ps_durable_runner.runtime:_wait_or_record_exhausted
-tz_ps_durable_runner.takeover:OutputSweep.wait
-tz_ps_durable_runner.takeover:TakeOver._sweep_unused_outputs
 tz_ps_files_calliope._netcdf:decode_attributes
 tz_ps_files_calliope._read_model:_leave_out_undeclared_series
 tz_ps_files_calliope._read_model:listify
@@ -232,4 +230,3 @@ tz_ps_testing.solve_process_stand_ins:keep_the_request
 tz_ps_testing.solve_process_stand_ins:kill_this_process
 tz_ps_testing.solve_process_stand_ins:leave_a_thread_running
 tz_ps_testing.solve_process_stand_ins:report_the_parent_watch
-tz_ps_workflow.steps:_free_solve_input

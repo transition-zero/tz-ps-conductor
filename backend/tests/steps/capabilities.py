@@ -450,34 +450,3 @@ def _find_listed_format(context: LifecycleContext, file_format: str) -> dict[str
     matches = [entry for entry in formats if entry["format"] == file_format]
     assert len(matches) == 1, formats
     return dict(matches[0])
-
-
-@given("a running API against an empty versioned warehouse, with no workflow engine")
-def _(
-    lifecycle_context: LifecycleContext,
-    monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
-) -> None:
-    """No package announces the engine, as an image without `tz-ps-workflow` leaves it."""
-    monkeypatch.setattr(dependencies, "discover_workflow_runs", lambda *_: None)
-    _start(
-        lifecycle_context,
-        build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend["versioned"]),
-    )
-
-
-@then(parsers.parse('workflow runs are available, because "{reason}"'))
-def _(lifecycle_context: LifecycleContext, reason: str) -> None:
-    runs = _body(lifecycle_context)["workflow_runs"]
-    assert (runs["is_available"], runs["reason"]) == (True, reason), runs
-
-
-@then(parsers.parse('workflow runs are not available, because "{reason}"'))
-def _(lifecycle_context: LifecycleContext, reason: str) -> None:
-    runs = _body(lifecycle_context)["workflow_runs"]
-    assert (runs["is_available"], runs["reason"]) == (False, reason), runs
-
-
-@then(parsers.parse('the workflow runs detail is "{detail}"'))
-def _(lifecycle_context: LifecycleContext, detail: str) -> None:
-    assert _body(lifecycle_context)["workflow_runs"]["detail"] == detail

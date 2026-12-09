@@ -1535,6 +1535,73 @@ def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunS
     assert store.get(_RUN).outputs_deleted_at is not None
 
 
+def _start_from_a_step_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    """The reader is created and nothing of it has run, as a run waiting in the queue is."""
+    _end_run(store, earlier)
+    store.create(reader, _REQUEST.model_copy(update={"from_run_id": earlier}), executor_id="e-1")
+
+
+def _reuse_the_outputs_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    """The reader has ended, and one of its steps reused an output of the earlier run. The
+    reused row goes in before the end, because the store writes no step of a run that ended."""
+    _end_run(store, earlier)
+    store.create(reader, _REQUEST, executor_id="executor-1")
+    store.record_steps(
+        reader, [_build_ended("load", StepStatus.REUSED, reused_from_run_id=earlier)]
+    )
+    store.record_outcome(reader, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+
+def test_a_run_whose_outputs_another_run_reads_is_not_listed(store: WorkflowRunStore) -> None:
+    """A run from a step reads the outputs of the run it continues where they are, and its
+    start moves no use of that run, so the clock alone would take them from it."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_run_is_listed_again_once_the_run_that_reads_it_loses_its_own_outputs(
+    store: WorkflowRunStore,
+) -> None:
+    """Each run of a chain of runs from a step holds the run below it until its own outputs
+    go, so the chain goes from its newest run down."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+    used_at = store.get(_RUN).outputs_used_at
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == ["run-0"]
+
+
+def test_a_run_that_only_names_the_earlier_run_in_its_start_still_holds_it(
+    store: WorkflowRunStore,
+) -> None:
+    """A run from a step writes no reused row until a step reuses an output, and it can wait
+    in the queue for a long time first, so its start is what holds the earlier run."""
+    _start_from_a_step_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert listed == []
+
+
+def test_a_run_that_starts_from_a_step_after_the_listing_refuses_the_deletion(
+    store: WorkflowRunStore,
+) -> None:
+    """The sweep marks after it lists, so a run from a step that starts in between must
+    refuse the mark rather than lose the outputs that it reads."""
+    _end_run(store, "run-0")
+    used_at = store.get("run-0").outputs_used_at
+    store.create(_RUN, _REQUEST.model_copy(update={"from_run_id": "run-0"}), executor_id="e-1")
+
+    assert store.mark_outputs_deleted("run-0", used_at) is RecordResult.CONFLICT
+
+    assert store.get("run-0").outputs_deleted_at is None
+
+
 def test_a_use_the_sweep_did_not_read_refuses_the_deletion(store: WorkflowRunStore) -> None:
     """The read wins, or it raises; never half a run."""
     _end_run(store)
@@ -1655,14 +1722,6 @@ def test_a_cutoff_in_another_zone_is_read_as_the_time_it_names(store: WorkflowRu
     )
 
     assert store.list_expired_runs(_EVERY_RUN, one_hour_inside_its_age) == []
-
-
-_STORED = _REQUEST.model_copy(
-    update={"project": "Demo", "workflow_name": "raise-gas", "workflow_version_id": "c41d07"}
-)
-
-
-_RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
 
 
 _KEY = "0b7e2f4a-run-1"

@@ -332,9 +332,9 @@ def _replay_for_each(
     catalog: _StepCatalog,
     place: str,
 ) -> None:
-    items = _build_value(node.items, None, f"{place}.items", catalog)
+    items = _build_value(node.items, Any, f"{place}.items", catalog)
     start = (
-        None if node.start is MISSING else _build_value(node.start, None, f"{place}.start", catalog)
+        None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start", catalog)
     )
     body = LoopBody()
     _replay_block(body, node.body, catalog, f"{place}.body")

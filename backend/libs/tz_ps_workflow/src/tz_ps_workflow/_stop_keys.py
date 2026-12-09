@@ -21,8 +21,9 @@ from tz_ps_workflow.errors import (
 
 def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
     """A key names a step, a loop or a pass of a loop, with the key of each pass around it in
-    front, and a condition has no row, so no key names it. A pass number is checked against the
-    count of passes only when its loop starts."""
+    front, and a condition has no row, so no key names it. A pass number is checked against
+    the count of passes when its loop starts, and ``RunStart.validate_passes_ran`` checks it
+    at launch against the passes a loop takes from an earlier run."""
     if up_to is None:
         return None
     return _validate_step_key(graph, up_to, "the run stops after")

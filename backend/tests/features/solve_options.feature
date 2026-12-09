@@ -76,27 +76,45 @@ Feature: Choosing how a run is solved
       | mip_gap                    | MIP gap                    |
       | linearized_unit_commitment | Linearised unit commitment |
 
+  Scenario: Each value a choice offers carries the name a client shows
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "algorithm" names its values as follows
+      | value   | label                      |
+      | simplex | Simplex                    |
+      | ipm     | Interior point (ipm)       |
+      | ipx     | IPX interior point (ipx)   |
+      | hipo    | HiPO interior point (hipo) |
+      | pdlp    | First-order PDLP (pdlp)    |
+
+  Scenario: The solver is named for the HiGHS build this deployment installs
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" names "highs" for the HiGHS build installed here
+
   Scenario: Each option of a framework names the group a client lists it under
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
     Then the API answers 200
     And the options are grouped as follows
-      | name                       | slug  | label |
-      | solver                     | pypsa | PyPSA |
-      | algorithm                  | highs | HiGHS |
-      | threads                    | highs | HiGHS |
-      | crossover                  | highs | HiGHS |
-      | time_limit                 | highs | HiGHS |
-      | mip_gap                    | highs | HiGHS |
-      | solver_options             | highs | HiGHS |
-      | pass_names_to_solver       | highs | HiGHS |
-      | limits_as_bounds           | highs | HiGHS |
-      | sparse_kirchhoff           | highs | HiGHS |
-      | include_objective_constant | pypsa | PyPSA |
-      | linearized_unit_commitment | pypsa | PyPSA |
-      | transmission_losses        | pypsa | PyPSA |
-      | assign_all_duals           | pypsa | PyPSA |
-      | compute_infeasibilities    | pypsa | PyPSA |
+      | name                       | slug  | label                       |
+      | solver                     | pypsa | PyPSA                       |
+      | algorithm                  | highs | <the installed HiGHS build> |
+      | threads                    | highs | <the installed HiGHS build> |
+      | crossover                  | highs | <the installed HiGHS build> |
+      | time_limit                 | highs | <the installed HiGHS build> |
+      | mip_gap                    | highs | <the installed HiGHS build> |
+      | solver_options             | highs | <the installed HiGHS build> |
+      | pass_names_to_solver       | highs | <the installed HiGHS build> |
+      | limits_as_bounds           | highs | <the installed HiGHS build> |
+      | sparse_kirchhoff           | highs | <the installed HiGHS build> |
+      | include_objective_constant | pypsa | PyPSA                       |
+      | linearized_unit_commitment | pypsa | PyPSA                       |
+      | transmission_losses        | pypsa | PyPSA                       |
+      | assign_all_duals           | pypsa | PyPSA                       |
+      | compute_infeasibilities    | pypsa | PyPSA                       |
 
   @calliope
   Scenario: Each Calliope option is listed under the one Calliope group
