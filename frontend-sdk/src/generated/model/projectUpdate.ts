@@ -56,11 +56,11 @@
 /**
  * A field left out keeps its stored value.
  */
-export interface ProjectUpdate {
+export type ProjectUpdate = {
   /**
      * The project's new name, under the rules `ProjectCreate.name` follows. The current name changes nothing.
      * @minLength 1
      */
   name?: string;
   description?: string;
-}
+} & ({ name: string; } | { description: string; });
