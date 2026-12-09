@@ -192,6 +192,7 @@ export function PageFilter({
 						<span className="max-sm:sr-only">{t`Filter all cards`}</span>
 					</PopoverTrigger>
 					<PopoverContent
+						variant="panel"
 						align="end"
 						aria-label={t`Filter all cards`}
 						className="w-120 gap-0 p-0"

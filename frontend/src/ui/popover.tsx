@@ -1,6 +1,22 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
+
+const contentVariants = cva(
+	"z-50 flex max-h-(--available-height) w-72 origin-(--transform-origin) flex-col gap-2.5 p-1 text-sm text-popover-foreground outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-start-2 data-[side=inline-start]:slide-in-from-end-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+	{
+		variants: {
+			variant: {
+				default:
+					"rounded-lg border border-border-strong bg-popover shadow-[0_0_0_1px_rgb(255_255_255/6%),0_16px_48px_-12px_rgb(0_0_0/70%)]",
+				panel:
+					"rounded-[16px] bg-card shadow-[0_0_0_1px_rgb(0_0_0/6%),0_4px_10px_rgb(0_0_0/6%),0_14px_40px_rgb(0_0_0/18%)]",
+			},
+		},
+		defaultVariants: { variant: "default" },
+	},
+);
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
 	return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -18,13 +34,15 @@ function PopoverContent({
 	sideOffset = 4,
 	collisionAvoidance,
 	container,
+	variant,
 	...props
 }: PopoverPrimitive.Popup.Props &
 	Pick<
 		PopoverPrimitive.Positioner.Props,
 		"align" | "alignOffset" | "side" | "sideOffset" | "collisionAvoidance"
 	> &
-	Pick<PopoverPrimitive.Portal.Props, "container">) {
+	Pick<PopoverPrimitive.Portal.Props, "container"> &
+	VariantProps<typeof contentVariants>) {
 	return (
 		<PopoverPrimitive.Portal container={container}>
 			<PopoverPrimitive.Positioner
@@ -37,10 +55,7 @@ function PopoverContent({
 			>
 				<PopoverPrimitive.Popup
 					data-slot="popover-content"
-					className={cn(
-						"z-50 flex max-h-(--available-height) w-72 origin-(--transform-origin) flex-col gap-2.5 rounded-lg border border-border-strong bg-popover p-1 text-sm text-popover-foreground shadow-[0_0_0_1px_rgb(255_255_255/6%),0_16px_48px_-12px_rgb(0_0_0/70%)] outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-start-2 data-[side=inline-start]:slide-in-from-end-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-						className,
-					)}
+					className={cn(contentVariants({ variant }), className)}
 					{...props}
 				/>
 			</PopoverPrimitive.Positioner>
