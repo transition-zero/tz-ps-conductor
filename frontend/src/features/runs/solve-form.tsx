@@ -26,7 +26,7 @@ import {
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
 	holdHandover,
 	writeRefusal,
@@ -63,6 +63,7 @@ import {
 	solveParams,
 	solveRefusal,
 	valueLabelOf,
+	withoutFixes,
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -105,6 +106,8 @@ export interface Post {
 export interface Chosen {
 	method: RunMethod;
 	request: RunCreate | undefined;
+	// Once the dialog's solve has started a run.
+	onStarted?: () => void;
 }
 
 type Choice = { method: string; params: SolveChoice };
@@ -344,6 +347,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
+	const offered = methods.filter((each) => each.is_offered);
 	const writes = useWritesNetwork({ project, name });
 
 	const optionsOf = (method: string) =>
@@ -387,7 +391,16 @@ function OptionsForm({
 			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
 				track("run_ended", runEndProperties(run));
 		}
+		chosen?.onStarted?.();
+		clearFixes(run.method);
 		(saveFirst?.onSolved ?? onStarted)();
+	};
+
+	// A fix is chosen afresh for each run, so a solve that started clears it.
+	const clearFixes = (method: string) => {
+		const fixes = optionsOf(method).filter((option) => option.writes_inputs);
+		for (const [option, value] of Object.entries(choiceFor(fixes)))
+			form.setFieldValue(`params.${option}`, value);
 	};
 
 	const runIdsOn = async (version: string) => {
@@ -433,9 +446,11 @@ function OptionsForm({
 		);
 	};
 	// A live run a lost POST started is claimed as soon as the runs read anyway show
-	// it: Solve, which would claim it, is disabled while a run is live.
+	// it: Solve, which would claim it, is disabled while a run is live. An ended one is
+	// left for Solve to claim, but its fixes are cleared once, as they were chosen for it.
 	const shownRuns = runs.data;
 	const recentRuns = recent.data?.items;
+	const fixesCleared = useRef<string>(undefined);
 	useEffect(() => {
 		if (post.unconfirmed !== true || post.posting === true) return;
 		if (post.versionId === undefined) return;
@@ -444,8 +459,16 @@ function OptionsForm({
 			...(recentRuns ?? []),
 			...(shownRuns ?? []),
 		];
-		const lost = lostIn(seen.filter(isInFlight), post.versionId);
+		const lost = lostIn(seen, post.versionId);
 		if (lost === undefined) return;
+		if (!isInFlight(lost)) {
+			if (fixesCleared.current !== lost.id) {
+				fixesCleared.current = lost.id;
+				chosen?.onStarted?.();
+				clearFixes(lost.method);
+			}
+			return;
+		}
 		post.key = crypto.randomUUID();
 		post.unconfirmed = false;
 		setAlert(undefined);
@@ -456,13 +479,15 @@ function OptionsForm({
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
-			method === seed?.method ? seed.solve_params : {},
+			method === seed?.method
+				? withoutFixes(optionsOf(method), seed.solve_params)
+				: {},
 		);
 	const [defaults] = useState(() => {
 		if (chosen !== undefined) return { method: chosen.method.name, params: {} };
 		const method =
-			methods.find((each) => each.name === last?.method)?.name ??
-			methods[0]?.name ??
+			offered.find((each) => each.name === last?.method)?.name ??
+			offered[0]?.name ??
 			"";
 		return { method, params: choiceOf(method) };
 	});
@@ -507,7 +532,11 @@ function OptionsForm({
 				onPage.saveAndSolve(
 					picked === undefined
 						? undefined
-						: { method: picked, request: requestOf(submitted.value) },
+						: {
+								method: picked,
+								request: requestOf(submitted.value),
+								onStarted: () => clearFixes(picked.name),
+							},
 				);
 				return;
 			}
@@ -670,6 +699,8 @@ function OptionsForm({
 				}
 			} else {
 				post.unconfirmed = true;
+				// The dialog may close before the run it may have started is read.
+				chosen?.onStarted?.();
 			}
 			if (stale) {
 				if (saveFirst !== undefined) {
@@ -939,7 +970,10 @@ function OptionsForm({
 		const allowed = [first, second, ...others].join(", ");
 		return t`Applies only when ${name} is one of ${allowed}.`;
 	};
-	const optionField = (option: SolveOption, top = false) => (
+	const optionField = (
+		option: SolveOption,
+		shown: "top" | "tick" | "rest" = "rest",
+	) => (
 		<form.Field key={option.name} name={`params.${option.name}`}>
 			{(field) => {
 				const refusal = refusalOf(option);
@@ -955,7 +989,8 @@ function OptionsForm({
 						}
 						blocked={blockedReason(option)}
 						disabled={isBlocked(option) || locked}
-						top={top}
+						top={shown === "top"}
+						tick={shown === "tick"}
 						onValueChange={(next) => {
 							post.key = crypto.randomUUID();
 							post.unconfirmed = false;
@@ -1051,7 +1086,7 @@ function OptionsForm({
 								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 								value={values.method}
 								disabled={locked}
-								items={methods.map((each) => ({
+								items={offered.map((each) => ({
 									value: each.name,
 									label: each.label,
 								}))}
@@ -1071,8 +1106,23 @@ function OptionsForm({
 								}}
 							/>
 						</FloatingField>
-						{layout.top.map((option) => optionField(option, true))}
+						{layout.top.map((option) => optionField(option, "top"))}
 					</FieldGroup>
+				)}
+				{chosen === undefined && layout.after[0] !== undefined && (
+					<fieldset
+						aria-labelledby={`${uid}-after`}
+						className="flex flex-col gap-1 rounded-lg border border-input px-3 pt-2.5 pb-1.5"
+					>
+						<span id={`${uid}-after`} className="text-muted-foreground text-xs">
+							{layout.after[0].group.label}
+						</span>
+						{layout.after.map((option) => (
+							<div key={option.name} className="py-1.5">
+								{optionField(option, "tick")}
+							</div>
+						))}
+					</fieldset>
 				)}
 				{chosen !== undefined ||
 				layout.rest.length === 0 ? null : layout.advanced ? (

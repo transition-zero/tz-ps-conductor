@@ -110,13 +110,15 @@ This reverses "Each method is its own run" in
 - `tz_ps_runner`: `worker.py` sets the flag and the title from the solver's applied-fixes
   record (decision 18), for a stored version and for a handover target. The title names
   the fixes (decision 15); a handover target has none.
-- `tz_ps_pypsa`: the two options on Optimise in an *After the solve* group, and
-  `is_offered=False` on the fix methods.
+- `tz_ps_pypsa`: the two options on Optimise in an *After the solve* group, slug
+  `after-solve`, as booleans defaulting to false, and `is_offered=False` on the fix
+  methods.
 - `tz_ps_solver_pypsa`: the applied-fixes record (decision 18); a Process's `p_set` from its
   solved `p` (decision 17); the diff helpers from `_fix_methods.py` shared, and the fix run
   after `optimize`, with measures after it (decision 12).
-- `tz_ps_calliope`: the option on Plan only, `is_offered=False` on its fix method, and
-  Operate's options kept free of it.
+- `tz_ps_calliope`: the option on Plan only, in the `after-solve` group as a boolean
+  defaulting to false, `is_offered=False` on its fix method, and Operate's options kept
+  free of it.
 - `tz_ps_solver_calliope`:
   - the fix taking optima from `placed.parameters`;
   - the new option kept out of `Model.solve` (`parameters.py:50-61`);
@@ -130,7 +132,8 @@ This reverses "Each method is its own run" in
 - `tz_ps_workflow`: run-wide defaults refuse a `writes_inputs` option (decision 16).
 - `frontend/`:
   - the picker and the default filtered by `is_offered`;
-  - the *After the solve* tick boxes;
+  - the *After the solve* tick boxes: the boolean options of the group whose slug is
+    `after-solve`, matched by slug as `TOP_OPTIONS` matches names;
   - the repeat chain stopped at a ticked run;
   - the warning under Method;
   - the run card, outcome and catalogue wording.

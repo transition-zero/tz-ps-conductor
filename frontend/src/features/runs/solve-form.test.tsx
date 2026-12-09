@@ -1695,3 +1695,317 @@ test("a solve answered with a run that already failed sends run_started, then ru
 		["run_ended", { outcome: "failed", reason: "no_solver_found" }],
 	]);
 });
+
+const AFTER_THE_SOLVE = {
+	group: { slug: "after-solve", label: "After the solve" },
+	writes_inputs: true,
+	default: false,
+} as const;
+
+function fixMethods() {
+	const [optimize, pf] = METHODS as [RunMethod, RunMethod];
+	return [
+		{
+			...optimize,
+			options: [
+				...optimize.options,
+				option("fix_optimal_capacities", "boolean", {
+					label: "Fix optimal capacities",
+					description: "Fix each extendable capacity at its optimum.",
+					...AFTER_THE_SOLVE,
+				}),
+				option("fix_optimal_dispatch", "boolean", {
+					label: "Fix optimal dispatch",
+					...AFTER_THE_SOLVE,
+				}),
+			],
+		},
+		pf,
+		{
+			...method("fix_optimal_capacities", "Fix optimal capacities", []),
+			writes: "inputs",
+			is_offered: false,
+		},
+		{
+			...method("fix_optimal_dispatch", "Fix optimal dispatch", []),
+			writes: "inputs",
+			is_offered: false,
+		},
+	] as RunMethod[];
+}
+
+function lastRun(run: Partial<Run>) {
+	server.use(
+		getListRunsMockHandler({
+			items: [
+				getGetRunResponseMock({
+					id: "r0",
+					status: "succeeded",
+					...run,
+				}) as Run,
+			],
+			total: 1,
+			limit: 1,
+			offset: 0,
+		}),
+	);
+}
+
+test("the Method list leaves out the methods the server does not offer", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("combobox", { name: "Method" }));
+
+	// Assert
+	const offered = (await screen.findAllByRole("option")).map(
+		(each) => each.textContent,
+	);
+	expect(offered).toEqual(["Optimize", "Power flow"]);
+});
+
+test("the form opens on the first offered method when the last run's method is not offered", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	lastRun({ method: "fix_optimal_capacities", solve_params: {} });
+
+	// Act
+	const dialog = await openSolveWith("Method");
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Method" })).toHaveTextContent(
+		"Optimize",
+	);
+});
+
+test("the options After the solve are tick boxes above Advanced, each with its key, and a tick is sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	const dialog = await openSolve();
+	const after = dialog.getByRole("group", { name: "After the solve" });
+	const capacities = within(after).getByRole("checkbox", {
+		name: "Fix optimal capacities",
+	});
+	const advanced = dialog.getByRole("button", { name: /^Advanced/ });
+
+	// Act
+	await userEvent.click(capacities);
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(
+		within(after).getByRole("checkbox", { name: "Fix optimal dispatch" }),
+	).not.toBeChecked();
+	expect(within(after).getByText("fix_optimal_capacities")).toBeVisible();
+	expect(
+		after.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(advanced).toHaveAccessibleName("Advanced");
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.body).toEqual({
+		solve_params: { fix_optimal_capacities: true },
+	});
+});
+
+test("the ticks open clear after a run that ticked them, while its other options carry over", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	lastRun({
+		method: "optimize",
+		solve_params: {
+			algorithm: "ipm",
+			fix_optimal_capacities: true,
+			fix_optimal_dispatch: true,
+		},
+	});
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
+		"Interior point (ipm)",
+	);
+	expect(
+		dialog.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	).not.toBeChecked();
+	expect(
+		dialog.getByRole("checkbox", { name: "Fix optimal dispatch" }),
+	).not.toBeChecked();
+});
+
+test("a run that ticked a fix ends the chain the repeat check walks back", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	listed = [
+		solved("cccccccc-0000", "id4", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_dispatch: true },
+		}),
+		solved("aaaaaaaa-0000", "id4"),
+	];
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+	expect(dialog.queryByText(/already solved/)).toBeNull();
+});
+
+test("a run that ticked a fix still matches a repeat on its own version with the same ticks", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	listed = [
+		solved("cccccccc-0000", "id5", {
+			solve_params: { fix_optimal_dispatch: true },
+		}),
+	];
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("checkbox", { name: "Fix optimal dispatch" }),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run cccccccc already solved v5 with these options.",
+		),
+	).toBeVisible();
+});
+
+function optimizeWith(...extra: SolveOption[]) {
+	const [optimize, ...others] = fixMethods() as [RunMethod, ...RunMethod[]];
+	return [{ ...optimize, options: [...optimize.options, ...extra] }, ...others];
+}
+
+test("only a boolean option of the after-solve group is a tick box", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: optimizeWith(
+				option("fix_mode", "string", {
+					label: "Fix mode",
+					allowed_values: [
+						{ value: "all", label: null },
+						{ value: "some", label: null },
+					],
+					...AFTER_THE_SOLVE,
+					default: "all",
+				}),
+			),
+		}),
+	);
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	const after = within(dialog.getByRole("group", { name: "After the solve" }));
+	expect(after.getAllByRole("checkbox")).toHaveLength(2);
+	expect(after.queryByRole("checkbox", { name: "Fix mode" })).toBeNull();
+	expect(after.queryByRole("combobox", { name: "Fix mode" })).toBeNull();
+});
+
+test("a boolean of the after-solve group with no default is not a tick box", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: optimizeWith(
+				option("fix_unset", "boolean", {
+					label: "Fix unset",
+					...AFTER_THE_SOLVE,
+					default: null,
+				}),
+			),
+		}),
+	);
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(dialog.queryByRole("checkbox", { name: "Fix unset" })).toBeNull();
+});
+
+test("a fix sent as false does not end the chain the repeat check walks back", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: optimizeWith(
+				option("fix_unset", "boolean", {
+					label: "Fix unset",
+					...AFTER_THE_SOLVE,
+					default: null,
+				}),
+			),
+		}),
+	);
+	listed = [
+		solved("cccccccc-0000", "id4", {
+			output_version_id: "id5",
+			solve_params: { fix_unset: false },
+		}),
+		solved("aaaaaaaa-0000", "id4"),
+	];
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run aaaaaaaa already solved v4 with these options.",
+		),
+	).toBeVisible();
+});
+
+test("a failed run that ticked a fix does not end the chain the repeat check walks back", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	listed = [
+		solved("cccccccc-0000", "id4", {
+			status: "failed",
+			output_version_id: "id5",
+			solve_params: { fix_optimal_dispatch: true },
+		}),
+		solved("aaaaaaaa-0000", "id4"),
+	];
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run aaaaaaaa already solved v4 with these options.",
+		),
+	).toBeVisible();
+});
+
+test("the form opens on the first offered method when the server lists one it does not offer first", async () => {
+	// Arrange
+	const [optimize, pf, hidden] = fixMethods() as [
+		RunMethod,
+		RunMethod,
+		RunMethod,
+	];
+	server.use(
+		getListFrameworkMethodsMockHandler({ items: [hidden, optimize, pf] }),
+	);
+
+	// Act
+	const dialog = await openSolveWith("Method");
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Method" })).toHaveTextContent(
+		"Optimize",
+	);
+});

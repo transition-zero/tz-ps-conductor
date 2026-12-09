@@ -85,6 +85,6 @@ export interface SolveOption {
   /** The option may be chosen only while every condition holds, judged on the other option's chosen value or else its default. */
   applies_when?: SolveOptionCondition[];
   group: SolveOptionGroup;
-  /** Whether choosing the option changes inputs once the solve succeeds, so the version the run writes holds them beside its results. The version holds them only for a fix the solve applied; one that changed nothing holds none. */
+  /** Whether choosing the option changes inputs once the solve succeeds, so the version the run writes holds them beside its results. The version holds them only for a fix the solve applied; one that changed nothing holds none. The version names each fix it holds in its metadata under `fix_applied:<option name>`, whose value is what was fixed as a single-line plural noun, such as `capacities`; a fix that changed nothing writes no key. */
   writes_inputs: boolean;
 }
