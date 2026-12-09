@@ -362,7 +362,8 @@ The owner chose each shape on 2026-12-08.
 - `update_constraints` takes `set` and `remove` in place of the whole list. `set` adds a
   constraint or replaces the one of that name where it stands, `remove` takes a name out,
   and a constraint neither names stays. A name the network does not hold is refused in
-  `remove`, and so is a name sent twice. The tool reads the list at
+  `remove`, and so is a name sent twice. A name is compared ignoring case, as the network
+  compares it, so `CAP` replaces or removes `cap`. The tool reads the list at
   `expected_version_id` and writes the list that results at that version, so a change
   that lands between the two is refused by the warehouse.
 - `read_input_series` reads one input attribute of up to 20 named components over a
@@ -704,6 +705,10 @@ says a deleted network cannot be brought back.
   register stays writable. Whether a tool refuses one for a framework the server does
   register waits on a decision.
 - The empty project name over the REST API, which was not tested for it.
+- A bound on the length of an export folder or file name. A project name has no length
+  limit, but `get_export` and `export_series` name a folder for the whole safe name of the
+  project, so a name over 255 bytes fails to export on a disk that takes 255 bytes for
+  one name. `get_export` has done this since #2958.
 - A copy of a curve between components.
 - A copy of a series between components that decodes no value. `copy_component_values`
   reads the source's series as JSON, so each of its values becomes a Python float; one
