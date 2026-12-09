@@ -449,6 +449,7 @@ function MapViewDrawing({
 		() => onMenuOpen(pointer.menu.open),
 		[onMenuOpen, pointer.menu.open],
 	);
+	useEffect(() => () => onMenuOpen(false), [onMenuOpen]);
 	return (
 		<>
 			<ContextMenu

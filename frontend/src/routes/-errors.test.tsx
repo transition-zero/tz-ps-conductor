@@ -90,7 +90,8 @@ test("a code file that fails to load asks for a reload over the app, keeping it,
 	});
 
 	// Assert
-	expect(screen.getByText("Networks drawn")).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.getByText("Networks drawn").closest("[inert]")).toBeNull();
 
 	// Act
 	act(() => {

@@ -124,11 +124,12 @@ export function ErrorPageWindow({ error }: ErrorComponentProps) {
 /** A code file failed to load, most likely because the server has a newer build. */
 export function ErrorPageCodeLoad() {
 	const { t } = useLingui();
+	// Above z-50: the chart editor and dialogs are portalled to the body, outside the inert app.
 	return (
 		<Layout
 			title={t`Part of Conductor couldn't be loaded`}
 			description={t`Reload to continue. Your drafts are kept.`}
-			className="fixed inset-0 z-50 bg-background"
+			className="fixed inset-0 z-60 bg-background"
 		>
 			<Reload />
 		</Layout>
