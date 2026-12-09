@@ -10,6 +10,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 export interface ValueChecklistOption {
 	value: string;
 	label: string;
+	// The checkbox's accessible name in place of the label and count, both of which it holds.
+	name?: string;
 	count?: number;
 	// A CSS colour drawn as a dot before the label.
 	swatch?: string;
@@ -99,9 +101,10 @@ export function ValueChecklist({
 				<div className="flex flex-col py-1">
 					{matches
 						.slice(0, limit)
-						.map(({ value, label, count, swatch, special }) => (
+						.map(({ value, label, name, count, swatch, special }) => (
 							<Label key={value} className={ROW}>
 								<Checkbox
+									aria-label={name}
 									checked={ticked(value)}
 									onCheckedChange={(next) => onTick([value], next)}
 								/>

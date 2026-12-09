@@ -138,8 +138,12 @@ export function ColumnFilterChecklist({
 							variant="ghost"
 							size="sm"
 							disabled={!filtered}
-							onClick={onClear}
-							className="font-normal"
+							focusableWhenDisabled
+							onClick={() => {
+								setOnly(undefined);
+								onClear();
+							}}
+							className="font-normal aria-disabled:pointer-events-none aria-disabled:opacity-50"
 						>
 							<XIcon />
 							{t`Clear filter`}
