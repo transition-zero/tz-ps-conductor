@@ -128,11 +128,15 @@ jobs:
       # once every asset is attached. It deletes the draft on a failed upload, which leaves
       # the next attempt free to release the same version; --draft would leave it behind.
       # A pre-release is never GitHub's latest release, which a stable install reads.
+      # A release also carries each installer without its version in the name, so
+      # releases/latest/download/tz-ps-conductor-<os>-<arch>.<ext> is a fixed link to the
+      # newest one. The notes and electron-updater name only the versioned files.
       - name: Tag the commit and release the wheel, the sdist and the desktop app
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
+          APP_VERSION: ${{ needs.plan.outputs.app_version }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
           PRERELEASE: ${{ inputs.prerelease != 'none' && '--prerelease' || '' }}
         run: |
@@ -140,8 +144,21 @@ jobs:
             ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
           python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
             --notes "$RUNNER_TEMP/generated.md" "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* $PRERELEASE --target "$GITHUB_SHA" --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+          fixed=()
+          if [[ -z $PRERELEASE ]]; then
+            mkdir "$RUNNER_TEMP/release/fixed"
+            for installer in "$RUNNER_TEMP/release"/desktop/*.{exe,dmg,AppImage}; do
+              name=$(basename "$installer")
+              if [[ ! -f $installer || $name != *"-$APP_VERSION-"* ]]; then
+                echo "::error::No installer $name named for version $APP_VERSION to copy to a fixed name."
+                exit 1
+              fi
+              fixed+=("$RUNNER_TEMP/release/fixed/${name/-$APP_VERSION-/-}")
+              cp "$installer" "${fixed[-1]}"
+            done
+          fi
+          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* "${fixed[@]}" $PRERELEASE \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
   prune:
     needs: [plan, release]
