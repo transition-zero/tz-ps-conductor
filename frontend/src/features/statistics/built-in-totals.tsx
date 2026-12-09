@@ -47,15 +47,19 @@ export function BuiltInTotals({
 		// A record cached while the solve ran predates the objective it reached.
 		refetchOnMount: ({ state }) => (isInFlight(state.data) ? "always" : true),
 	});
-	// The retry button leaves once the objective arrives, so the focus it held goes to the row.
+	// A read again after a failure clears its error, so the count says it has failed.
+	// A cached record of a solve still running has no objective to show in its place.
+	const runFailed =
+		(run.data === undefined && run.errorUpdateCount > 0) ||
+		(run.isError && isInFlight(run.data));
+	// The retry button leaves once the read succeeds, so the focus it held goes to the row.
 	const retryFocused = useRef(false);
 	const objectiveLink = useRef<HTMLAnchorElement>(null);
-	const objectiveRead = run.data !== undefined;
 	useEffect(() => {
-		if (!objectiveRead || !retryFocused.current) return;
+		if (runFailed || !retryFocused.current) return;
 		retryFocused.current = false;
 		objectiveLink.current?.focus();
-	}, [objectiveRead]);
+	}, [runFailed]);
 	const totals = useQuery({
 		...measuresQueryOptions(runId, { group_by: [] }),
 		enabled: runMeasures?.is_available === true,
@@ -126,8 +130,6 @@ export function BuiltInTotals({
 	let objectiveAside: ReactNode = objectiveHelp && (
 		<FieldHelp label={t`Objective`} description={objectiveHelp} />
 	);
-	// A read again after a failure clears its error, so the count says it has failed.
-	const runFailed = run.data === undefined && run.errorUpdateCount > 0;
 	if (runFailed) {
 		const retrying = run.isFetching;
 		objectiveAside = (
