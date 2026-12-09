@@ -11,11 +11,11 @@ import type {
 import { writePanel, writeView } from "@/features/visualisation/saved-views";
 import { valueQuery } from "@/features/visualisation/utils";
 import {
-	defaultCards,
 	presetContent,
 	readPanel,
 	readStartingViews,
 	readView,
+	startingCards,
 } from "@/features/visualisation/views";
 import {
 	CHART_PRESETS,
@@ -733,14 +733,41 @@ test("a starting view this build does not know keeps the name the server gave it
 	expect([view?.id, view?.name]).toEqual(["costs", "Costs"]);
 });
 
-test("Restore default puts back the cards of the starting view that reads the same data", () => {
+test("Restore default puts back the cards of the starting view of the same layout", () => {
 	// Arrange
 	const views = readStartingViews(STARTING_VIEWS);
 
 	// Act, Assert
-	expect(defaultCards(views, true)).toEqual(RESULTS_CARDS);
-	expect(defaultCards(views, false)).toEqual(OVERVIEW_CARDS);
-	expect(defaultCards([], false)).toEqual([]);
+	expect(startingCards(views, "results")).toEqual(RESULTS_CARDS);
+	expect(startingCards(views, "default")).toEqual(OVERVIEW_CARDS);
+	expect(startingCards(views, null)).toBeUndefined();
+});
+
+test("a view whose layout no starting view has has no default to put back", () => {
+	// Arrange
+	const views = readStartingViews(STARTING_VIEWS);
+
+	// Act, Assert
+	expect(startingCards(views, "costs")).toBeUndefined();
+	expect(startingCards([], "default")).toBeUndefined();
+});
+
+test("a starting view that saves no layout does not take another view's layout as its id", () => {
+	// Arrange
+	const served = [
+		{
+			name: "Costs",
+			display: { v: 1, needs_results: false, layout: "1" },
+			panels: [],
+		},
+		{ name: "Spare", display: { v: 1, needs_results: false }, panels: [] },
+	];
+
+	// Act
+	const read = readStartingViews(served);
+
+	// Assert
+	expect(new Set(read.map((view) => view.id)).size).toBe(2);
 });
 
 const HOUR = 3_600_000;

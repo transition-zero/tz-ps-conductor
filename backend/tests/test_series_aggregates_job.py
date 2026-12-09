@@ -111,13 +111,13 @@ def _refuse_the_query(*given: object, **named: object) -> dict[object, object]:
     raise AssertionError("the read grouped the stored values")
 
 
-def _create_a_network_with_series(projects: ProjectFactory) -> NetworkKey:
-    network = Network(name=KEY.name, framework=FRAMEWORK)
+def _create_a_network_with_series(projects: ProjectFactory, name: str = KEY.name) -> NetworkKey:
+    network = Network(name=name, framework=FRAMEWORK)
     network.timesteps = [f"t{step}" for step in range(LONG)]
     network.add_component("Bus", "b0")
     network.add_component("Load", "city", bus="b0", p_set=[float(step) for step in range(LONG)])
     projects.get(KEY.project).save_network(network, title="a version")
-    return KEY
+    return NetworkKey(project=KEY.project, name=name)
 
 
 def _create_a_network_saved_before_the_means_file(projects: ProjectFactory) -> NetworkKey:
@@ -283,3 +283,22 @@ def test_each_job_works_in_a_window_of_its_own(projects: ProjectFactory) -> None
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
     assert job.run_scheduled_job(SERIES_AGGREGATES_JOB) is True
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is False
+
+
+def test_a_part_stops_reading_versions_once_its_window_closes(projects: ProjectFactory) -> None:
+    """A long run of versions that already hold their aggregates would otherwise be read to
+    the end in one part, which holds the one queue slot the exports share. A window of 10.0
+    seconds and the default multiple leave the firing 5.0 seconds, so the clock's 50.0
+    closes the window after the first version. Each version read reserves once."""
+    # Arrange
+    for name in ("one", "two", "three"):
+        _create_a_network_with_series(projects, name)
+    budget = _RecordingBudget()
+    pace = TidyUpPace(firing_seconds=10.0, read_seconds=_build_clock([0.0, 1.0, 50.0]))
+
+    # Act
+    part = TidyUpJobs(projects, budget, pace).run_scheduled_job(SERIES_AGGREGATES_JOB)
+
+    # Assert
+    assert part is False
+    assert len(budget.reserved) == 1

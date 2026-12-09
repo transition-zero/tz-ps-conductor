@@ -2429,9 +2429,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         version_id: VersionId,
         expected_run_values: str | None = None,
     ) -> None:
+        # Read before the mapping, because an unknown network or version is an error
+        # whatever the mapping holds.
+        commit_sha = self._get_commit_sha(key, version_id)
         if not answers:
             return
-        commit_sha = self._get_commit_sha(key, version_id)
         self._write_after_any_pending_rename(
             lambda: self._write_query_answers_ref(key, commit_sha, answers, expected_run_values)
         )

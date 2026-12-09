@@ -28,7 +28,12 @@ from tz_ps_models.version import VersionId
 
 ANSWER_FORMAT: Final = 1
 """Raise this on any change to ``GroupedValues`` or to the stored codec below. A stored
-answer under another format reads as nothing, so every stored answer is worked out again."""
+answer under another format reads as nothing, so every stored answer is worked out again.
+
+**Raise it on a change to how an answer is worked out as well**, such as a fix to a
+built-in, to the expression language or to the warehouse's grouping. ``build_answer_key``
+digests the version and the query, neither of which that kind of fix moves, so a version
+that already holds answers would serve the old numbers for ever."""
 
 MAX_STORED_ANSWER_NUMBERS: Final = 250_000
 """The most numbers, over every series and column, that one stored answer holds."""

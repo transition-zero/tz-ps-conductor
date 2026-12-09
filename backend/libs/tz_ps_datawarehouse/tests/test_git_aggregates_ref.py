@@ -113,6 +113,41 @@ def test_an_empty_file_in_the_ref_answers_as_no_file(root: Path) -> None:
     assert find_aggregates_sha(root, commit) is None
 
 
+def test_a_ref_held_file_is_read_through_the_reader_with_no_process(root: Path) -> None:
+    """The scheduled check asks this of every version a release before #2820 saved, so a
+    process for each one is a process for each version on every firing."""
+    # Arrange
+    commit = _commit_a_version_without_aggregates(root)
+    blob = write_object(root, _a_small_parquet())
+    write_aggregates_ref(root, commit, blob, expected=UNBORN)
+    reader = _git.build_git_reader(root)
+
+    # Act, Assert
+    try:
+        with pytest.MonkeyPatch.context() as no_process:
+            no_process.setattr(_git, "_run_git", _refuse_to_start_git)
+            assert find_aggregates_sha(root, commit, reader=reader) == blob
+    finally:
+        reader.stop()
+
+
+def test_an_empty_ref_held_file_reads_as_no_file_through_the_reader(root: Path) -> None:
+    # Arrange
+    commit = _commit_a_version_without_aggregates(root)
+    write_aggregates_ref(root, commit, write_object(root, b""), expected=UNBORN)
+    reader = _git.build_git_reader(root)
+
+    # Act, Assert
+    try:
+        assert find_aggregates_sha(root, commit, reader=reader) is None
+    finally:
+        reader.stop()
+
+
+def _refuse_to_start_git(*given: object, **named: object) -> str:
+    raise AssertionError("the read started a git process")
+
+
 def test_the_ref_is_named_for_the_commit(root: Path) -> None:
     commit = _commit_a_version_without_aggregates(root)
 

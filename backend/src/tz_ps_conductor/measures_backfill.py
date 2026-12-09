@@ -251,7 +251,13 @@ class MeasuresBackfill:
         if name != MEASURES_JOB.name:
             raise UnknownScheduledJobError(name)
         with set_log_context(job=MEASURES_JOB.name):
-            return self._write_measures_of_next_version()
+            try:
+                return self._write_measures_of_next_version()
+            except BaseException:
+                # The window would stay open, and the next firing would find it spent and
+                # lose its five minutes.
+                self._firing_ends_at = None
+                raise
 
     def find_next_version_missing_measures(self) -> MissingMeasures | None:
         if not self._networks.keeps_run_values:

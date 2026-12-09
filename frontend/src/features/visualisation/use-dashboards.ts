@@ -28,9 +28,9 @@ import {
 import type { Card, Dashboard } from "@/features/visualisation/model";
 import { holdsDefault, writeView } from "@/features/visualisation/saved-views";
 import {
-	defaultCards,
 	readStartingViews,
 	readView,
+	startingCards,
 } from "@/features/visualisation/views";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -438,15 +438,11 @@ export function dashboardActions(
 
 		/** Whether "Restore default" would change a view made from a starting one. */
 		canRestore(view: Dashboard) {
-			const views = starting();
-			return (
-				view.layout !== null &&
-				views.length > 0 &&
-				!holdsDefault(view.cards, defaultCards(views, view.needs_results))
-			);
+			const cards = startingCards(starting(), view.layout);
+			return cards !== undefined && !holdsDefault(view.cards, cards);
 		},
 
-		/** Puts back the cards of the starting view with the same need for results. */
+		/** Puts back the cards of the starting view of this view's layout. */
 		async restoreDefault(shown: string) {
 			await store();
 			const id = real(shown);
@@ -458,11 +454,10 @@ export function dashboardActions(
 					const { items } = await queryClient.fetchQuery(
 						getListFrameworkStartingViewsQueryOptions(framework),
 					);
+					const cards = startingCards(readStartingViews(items), view.layout);
+					if (cards === undefined) return;
 					const held = served().find((each) => each.id === id) ?? view;
-					const sent = {
-						...held,
-						cards: defaultCards(readStartingViews(items), view.needs_results),
-					};
+					const sent = { ...held, cards };
 					const restored = readView(
 						await writeNetworkView(
 							project,

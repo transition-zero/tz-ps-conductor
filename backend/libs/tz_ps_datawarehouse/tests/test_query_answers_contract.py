@@ -363,6 +363,25 @@ class TestAnAnswerOfAnUnknownVersionOrNetwork:
         with pytest.raises(NetworkNotFoundError):
             stored.find_query_answer(UNKNOWN_KEY, SUPPLY_DIGEST, version_id=UNKNOWN_VERSION)
 
+    def test_writing_no_answer_to_an_unknown_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        """An empty mapping is a write of nothing, not a reason to leave the version
+        unread: a caller that passes one must still learn that the version is gone."""
+        with pytest.raises(VersionNotFoundError):
+            stored.write_query_answers(KEY, {}, version_id=UNKNOWN_VERSION)
+
+    def test_writing_no_answer_to_an_unknown_network_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            stored.write_query_answers(UNKNOWN_KEY, {}, version_id=UNKNOWN_VERSION)
+
+    def test_writing_no_answer_to_a_version_that_is_there_is_allowed(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        stored.write_query_answers(KEY, {}, version_id=_current(stored))
+
 
 class TestAnAnswerOfADeletedNetwork:
     def test_a_network_deleted_and_added_again_holds_no_answer(
