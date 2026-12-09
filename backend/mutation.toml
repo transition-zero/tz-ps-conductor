@@ -52,6 +52,7 @@ ignore_tests = [
     "tests/test_examples_notebooks.py",
     "tests/test_framework_leaks.py",
     "tests/test_generate_calliope_registry.py",
+    "tests/test_generate_member_lists.py",
     "tests/test_generate_pydantic_models.py",
     "tests/test_generate_registry.py",
     "tests/test_import_contracts.py",
