@@ -568,3 +568,18 @@ test("a reader is offered no Restore on a row", async () => {
 		(await rowOf(6)).queryByRole("button", { name: /^Restore/ }),
 	).toBeNull();
 });
+
+test("the first version's row offers Restore and no Changes", async () => {
+	// Arrange
+	versions = upTo(2);
+	current = { ...current, version_id: "v2" };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v2", "Edit 2"], ["v1", "Edit 1"]);
+
+	// Assert
+	const row = await rowOf(1);
+	expect(row.getByRole("button", { name: "Restore v1, Edit 1" })).toBeVisible();
+	expect(row.queryByRole("link", { name: /^Changes/ })).toBeNull();
+});

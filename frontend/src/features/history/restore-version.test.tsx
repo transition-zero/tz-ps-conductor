@@ -269,7 +269,7 @@ test("a Restore opened on History closes when Back leaves the page, and restores
 	expect(sent).toEqual([]);
 });
 
-test("a restore that settles after another confirmation opens leaves that confirmation busy", async () => {
+test("a confirmed restore keeps its confirmation open while Back leaves the page", async () => {
 	// Arrange
 	const release: (() => void)[] = [];
 	server.use(
@@ -287,28 +287,19 @@ test("a restore that settles after another confirmation opens leaves that confir
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await act(async () => router.navigate({ href: HISTORY }));
 	await confirmRestore(4);
-	await act(async () => router.history.back());
-	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: /^Restore v/ })).toBeNull(),
-	);
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Restore v6, Edit 6" }),
-	);
-	const second = within(await screen.findByRole("dialog"));
-	await waitFor(() =>
-		expect(second.getByRole("button", { name: "Restore" })).toBeEnabled(),
-	);
-	await userEvent.click(second.getByRole("button", { name: "Restore" }));
+	await waitFor(() => expect(release).toHaveLength(1));
 
 	// Act
+	await act(async () => router.history.back());
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Restore v4?" }),
+	);
+	expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
 	await act(async () => {
 		release[0]?.();
 	});
-
-	// Assert
-	await waitFor(() => expect(release).toHaveLength(2));
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Restore v6?" }),
-	);
-	expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

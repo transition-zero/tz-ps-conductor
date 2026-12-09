@@ -38,7 +38,8 @@ export function RestoreVersionDialog() {
 	const [busyTarget, setBusyTarget] = useState<RestoreTarget | null>(null);
 	const isBusy = target !== null && busyTarget === target;
 	// The dialog outlives the control that opened it, so a move to another page closes
-	// it, whichever page that control was on.
+	// it, whichever page that control was on. A write in flight keeps it open, so it
+	// reports its own failure and no second restore starts beside it.
 	const pathname = useRouterState({
 		select: ({ location }) => location.pathname,
 	});
@@ -46,8 +47,8 @@ export function RestoreVersionDialog() {
 	useEffect(() => {
 		if (target === null) openedAt.current = undefined;
 		else if (openedAt.current === undefined) openedAt.current = pathname;
-		else if (openedAt.current !== pathname) close(target);
-	}, [target, pathname, close]);
+		else if (openedAt.current !== pathname && !isBusy) close(target);
+	}, [target, pathname, isBusy, close]);
 	return (
 		<Dialog
 			open={target !== null}
@@ -61,13 +62,7 @@ export function RestoreVersionDialog() {
 						key={`${target.project}/${target.name}/${target.version}`}
 						target={target}
 						isBusy={isBusy}
-						// Clears only its own target, so a restore that settles after a later
-						// confirmation opens does not unlock that confirmation.
-						onBusyChange={(busy) =>
-							setBusyTarget((held) =>
-								busy ? target : held === target ? null : held,
-							)
-						}
+						onBusyChange={(busy) => setBusyTarget(busy ? target : null)}
 					/>
 				)}
 			</DialogContent>

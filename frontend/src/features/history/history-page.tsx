@@ -132,7 +132,7 @@ export function HistoryPage({
 			]);
 	};
 
-	// The page is unmounted when a restore settles after the reader left it, so the
+	// The page is unmounted when a restore settles after the user leaves it, so the
 	// pair moves only while this page is open.
 	const restored = useRestoreVersion((state) => state.wrote);
 	const seenRestore = useRef(restored);
