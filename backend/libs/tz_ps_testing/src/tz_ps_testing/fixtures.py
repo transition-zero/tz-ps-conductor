@@ -115,13 +115,13 @@ def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
 
 @pytest.fixture
 def registered_frameworks() -> None:
-    """``registry_without_discovery`` leaves both out until a test imports their packages."""
-    from tz_ps_calliope import CalliopeFramework
-    from tz_ps_models.framework import Framework
-    from tz_ps_pypsa import PyPSAFramework
+    """``registry_without_discovery`` leaves each out until a test imports its package."""
+    from importlib.metadata import entry_points
 
-    Framework.register(PyPSAFramework())
-    Framework.register(CalliopeFramework())
+    from tz_ps_models.framework import Framework
+
+    for entry_point in entry_points(group="tz_ps_conductor.frameworks"):
+        Framework.register(entry_point.load()())
 
 
 @pytest.fixture

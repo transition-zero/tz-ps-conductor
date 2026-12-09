@@ -73,6 +73,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
 | `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
+| `make member-lists` | Rewrite the lists in `pyproject.toml` and `mutation.toml` that name the packages under `libs/`. Run it after adding or removing one; the script's docstring says what a new framework still needs by hand. |
+| `make member-lists-check` | Verify those lists match `libs/`, as `tests/test_generate_member_lists.py` does. |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
@@ -239,8 +241,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **import-linter holds the boundaries** (`[tool.importlinter]` in `pyproject.toml`). The
   `layers` contract is the architecture, and each `forbidden` contract's comment says what
-  it protects. A new package needs a row in the layers contract and a place in each
-  hand-kept list; `tests/test_import_contracts.py` names what is missing.
+  it protects. A new package that is no framework's needs a row in the layers contract;
+  `make member-lists` writes the other lists.
 - **A contract lives with the package that owns the concept,** and is reached by
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`

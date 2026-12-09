@@ -170,27 +170,27 @@ explicit_package_bases = true
 namespace_packages = true
 mypy_path = [
     "src",
-    "libs/tz_ps_demo_data/src",
-    "libs/tz_ps_pypsa/src",
-    "libs/tz_ps_datawarehouse/src",
-    "libs/tz_ps_models/src",
-    "libs/tz_ps_ports/src",
-    "libs/tz_ps_duckdb_filesystem/src",
-    "libs/tz_ps_local_objectstore/src",
-    "libs/tz_ps_runner/src",
-    "libs/tz_ps_solver_pypsa/src",
-    "libs/tz_ps_files_pypsa/src",
-    "libs/tz_ps_http/src",
     "libs/tz_ps_app/src",
-    "libs/tz_ps_testing/src",
-    "libs/tz_ps_durable_runner/src",
     "libs/tz_ps_calliope/src",
-    "libs/tz_ps_reader_support/src",
-    "libs/tz_ps_files_calliope/src",
-    "libs/tz_ps_solver_support/src",
-    "libs/tz_ps_solver_calliope/src",
+    "libs/tz_ps_datawarehouse/src",
+    "libs/tz_ps_demo_data/src",
+    "libs/tz_ps_duckdb_filesystem/src",
+    "libs/tz_ps_durable_runner/src",
     "libs/tz_ps_expression_sql/src",
     "libs/tz_ps_expressions/src",
+    "libs/tz_ps_files_calliope/src",
+    "libs/tz_ps_files_pypsa/src",
+    "libs/tz_ps_http/src",
+    "libs/tz_ps_local_objectstore/src",
+    "libs/tz_ps_models/src",
+    "libs/tz_ps_ports/src",
+    "libs/tz_ps_pypsa/src",
+    "libs/tz_ps_reader_support/src",
+    "libs/tz_ps_runner/src",
+    "libs/tz_ps_solver_calliope/src",
+    "libs/tz_ps_solver_pypsa/src",
+    "libs/tz_ps_solver_support/src",
+    "libs/tz_ps_testing/src",
     "libs/tz_ps_workflow/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
@@ -244,28 +244,28 @@ follow_imports = "skip"
 # Lets a forbidden contract name a third-party package such as calliope.
 include_external_packages = true
 root_packages = [
-    "tz_ps_conductor",
-    "tz_ps_demo_data",
-    "tz_ps_pypsa",
-    "tz_ps_datawarehouse",
-    "tz_ps_models",
-    "tz_ps_ports",
-    "tz_ps_duckdb_filesystem",
-    "tz_ps_local_objectstore",
-    "tz_ps_runner",
-    "tz_ps_solver_pypsa",
-    "tz_ps_files_pypsa",
-    "tz_ps_http",
     "tz_ps_app",
-    "tz_ps_testing",
-    "tz_ps_durable_runner",
     "tz_ps_calliope",
-    "tz_ps_reader_support",
-    "tz_ps_files_calliope",
-    "tz_ps_solver_support",
-    "tz_ps_solver_calliope",
+    "tz_ps_conductor",
+    "tz_ps_datawarehouse",
+    "tz_ps_demo_data",
+    "tz_ps_duckdb_filesystem",
+    "tz_ps_durable_runner",
     "tz_ps_expression_sql",
     "tz_ps_expressions",
+    "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_http",
+    "tz_ps_local_objectstore",
+    "tz_ps_models",
+    "tz_ps_ports",
+    "tz_ps_pypsa",
+    "tz_ps_reader_support",
+    "tz_ps_runner",
+    "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
+    "tz_ps_solver_support",
+    "tz_ps_testing",
     "tz_ps_workflow",
 ]
 
@@ -278,17 +278,17 @@ root_packages = [
 name = "only the warehouse library names a storage adapter"
 type = "forbidden"
 source_modules = [
+    "tz_ps_app",
     "tz_ps_conductor",
     "tz_ps_demo_data",
-    "tz_ps_http",
-    "tz_ps_app",
-    "tz_ps_workflow",
-    "tz_ps_runner",
     "tz_ps_durable_runner",
-    "tz_ps_solver_pypsa",
-    "tz_ps_files_pypsa",
     "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_http",
+    "tz_ps_runner",
     "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
+    "tz_ps_workflow",
 ]
 forbidden_modules = ["tz_ps_datawarehouse.adapters"]
 # Without this, the library's own root -> factories -> adapter chain counts as an
@@ -304,17 +304,17 @@ allow_indirect_imports = true
 name = "only the composition root names an object store adapter"
 type = "forbidden"
 source_modules = [
-    "tz_ps_demo_data",
-    "tz_ps_http",
     "tz_ps_app",
-    "tz_ps_workflow",
-    "tz_ps_runner",
+    "tz_ps_demo_data",
     "tz_ps_durable_runner",
-    "tz_ps_testing",
-    "tz_ps_solver_pypsa",
-    "tz_ps_files_pypsa",
     "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_http",
+    "tz_ps_runner",
     "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
+    "tz_ps_testing",
+    "tz_ps_workflow",
 ]
 forbidden_modules = ["tz_ps_local_objectstore"]
 # tz_ps_http -> tz_ps_conductor -> tz_ps_local_objectstore is the composition root's own
@@ -333,11 +333,11 @@ layers = [
     "tz_ps_testing",
     "tz_ps_app",
     "tz_ps_http",
-    "tz_ps_workflow | tz_ps_demo_data",
+    "tz_ps_demo_data | tz_ps_workflow",
     "tz_ps_conductor",
-    "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
-    "tz_ps_files_pypsa | tz_ps_files_calliope",
-    "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
+    "tz_ps_durable_runner | tz_ps_runner | tz_ps_solver_calliope | tz_ps_solver_pypsa",
+    "tz_ps_files_calliope | tz_ps_files_pypsa",
+    "tz_ps_calliope | tz_ps_datawarehouse | tz_ps_local_objectstore | tz_ps_pypsa | tz_ps_reader_support | tz_ps_solver_support",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_expression_sql",
@@ -351,7 +351,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "a framework package does not know the expression grammar"
 type = "forbidden"
-source_modules = ["tz_ps_pypsa", "tz_ps_calliope"]
+source_modules = ["tz_ps_calliope", "tz_ps_pypsa"]
 forbidden_modules = ["tz_ps_expressions"]
 
 # The solver and the warehouse read and write the same object store after #208, so a
@@ -363,7 +363,7 @@ forbidden_modules = ["tz_ps_expressions"]
 [[tool.importlinter.contracts]]
 name = "a solver must not import the warehouse"
 type = "forbidden"
-source_modules = ["tz_ps_solver_pypsa", "tz_ps_solver_support", "tz_ps_solver_calliope"]
+source_modules = ["tz_ps_solver_calliope", "tz_ps_solver_pypsa", "tz_ps_solver_support"]
 forbidden_modules = ["tz_ps_datawarehouse"]
 
 # A framework is discovered by entry point, so a shared package works with whichever are
@@ -373,31 +373,31 @@ forbidden_modules = ["tz_ps_datawarehouse"]
 name = "a shared package does not know about frameworks"
 type = "forbidden"
 source_modules = [
-    "tz_ps_http",
-    "tz_ps_workflow",
     "tz_ps_conductor",
-    "tz_ps_runner",
-    "tz_ps_durable_runner",
-    "tz_ps_reader_support",
-    "tz_ps_solver_support",
     "tz_ps_datawarehouse",
-    "tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
-    "tz_ps_ports",
+    "tz_ps_durable_runner",
     "tz_ps_expression_sql",
     "tz_ps_expressions",
+    "tz_ps_http",
+    "tz_ps_local_objectstore",
     "tz_ps_models",
+    "tz_ps_ports",
+    "tz_ps_reader_support",
+    "tz_ps_runner",
+    "tz_ps_solver_support",
+    "tz_ps_workflow",
 ]
 forbidden_modules = [
-    "tz_ps_pypsa",
-    "tz_ps_solver_pypsa",
-    "tz_ps_files_pypsa",
-    "tz_ps_calliope",
-    "tz_ps_files_calliope",
-    "tz_ps_solver_calliope",
-    "pypsa",
     "calliope",
     "linopy",
+    "pypsa",
+    "tz_ps_calliope",
+    "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_pypsa",
+    "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
 ]
 
 # The app seeds the demo networks, so it reaches tz_ps_pypsa through tz_ps_demo_data.
@@ -406,15 +406,15 @@ name = "the app imports no framework itself"
 type = "forbidden"
 source_modules = ["tz_ps_app"]
 forbidden_modules = [
-    "tz_ps_pypsa",
-    "tz_ps_solver_pypsa",
-    "tz_ps_files_pypsa",
-    "tz_ps_calliope",
-    "tz_ps_files_calliope",
-    "tz_ps_solver_calliope",
-    "pypsa",
     "calliope",
     "linopy",
+    "pypsa",
+    "tz_ps_calliope",
+    "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_pypsa",
+    "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
 ]
 allow_indirect_imports = true
 
@@ -440,15 +440,15 @@ name = "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and t
 type = "forbidden"
 source_modules = ["tz_ps_durable_runner"]
 forbidden_modules = [
-    "tz_ps_runner",
-    "tz_ps_conductor",
-    "tz_ps_http",
-    "tz_ps_solver_pypsa",
-    "tz_ps_pypsa",
-    "tz_ps_files_pypsa",
     "tz_ps_calliope",
+    "tz_ps_conductor",
     "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_http",
+    "tz_ps_pypsa",
+    "tz_ps_runner",
     "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
 ]
 
 # Calliope and xarray stay in the file package and the solver: the framework package
@@ -461,27 +461,27 @@ forbidden_modules = ["calliope", "xarray"]
 
 [tool.coverage.run]
 source = [
-    "tz_ps_conductor",
-    "tz_ps_demo_data",
-    "tz_ps_pypsa",
-    "tz_ps_models",
-    "tz_ps_ports",
-    "tz_ps_duckdb_filesystem",
-    "tz_ps_local_objectstore",
-    "tz_ps_datawarehouse",
-    "tz_ps_runner",
-    "tz_ps_solver_pypsa",
-    "tz_ps_files_pypsa",
-    "tz_ps_http",
     "tz_ps_app",
-    "tz_ps_durable_runner",
     "tz_ps_calliope",
-    "tz_ps_reader_support",
-    "tz_ps_files_calliope",
-    "tz_ps_solver_support",
-    "tz_ps_solver_calliope",
+    "tz_ps_conductor",
+    "tz_ps_datawarehouse",
+    "tz_ps_demo_data",
+    "tz_ps_duckdb_filesystem",
+    "tz_ps_durable_runner",
     "tz_ps_expression_sql",
     "tz_ps_expressions",
+    "tz_ps_files_calliope",
+    "tz_ps_files_pypsa",
+    "tz_ps_http",
+    "tz_ps_local_objectstore",
+    "tz_ps_models",
+    "tz_ps_ports",
+    "tz_ps_pypsa",
+    "tz_ps_reader_support",
+    "tz_ps_runner",
+    "tz_ps_solver_calliope",
+    "tz_ps_solver_pypsa",
+    "tz_ps_solver_support",
     "tz_ps_workflow",
 ]
 branch = true

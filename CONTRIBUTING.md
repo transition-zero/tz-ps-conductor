@@ -337,6 +337,7 @@ and commit the result:
 | The Calliope registry | the pinned Calliope version | `make -C backend calliope-registry` |
 | The expression parser | `contracts/grammar/` | `make -C backend grammar` |
 | `backend/release/pyproject.toml` | every shipped workspace member | `make -C backend release-manifest` |
+| The package lists in `backend/pyproject.toml` and `backend/mutation.toml` | the packages under `backend/libs/` | `make -C backend member-lists` |
 
 The contract is the single source for both sides, so a backend change that alters it
 reaches the frontend by regeneration, never by hand-editing a client.
@@ -400,6 +401,7 @@ A subproject's own gates, when you want to run one of them alone:
 | `make -C backend registry-check` | That the committed PyPSA registry matches the pinned version. |
 | `make -C backend calliope-registry-check` | That the committed Calliope registry matches its source. |
 | `make -C backend grammar-check` | That the committed expression parser matches the grammar. |
+| `make -C backend member-lists-check` | That the package lists match the packages under `backend/libs/`. |
 | `make -C backend release-manifest-check` | That the committed release manifest matches the workspace. |
 | `make -C frontend-sdk check` | Drift against the contract, the lockfile, Biome, `tsc` and Vitest. |
 | `make -C frontend check` | Biome, the message catalogues, `tsc`, Vitest, the production build and the mock check. |

@@ -11,6 +11,8 @@ export interface WelcomeChoices {
 	readonly gurobi: "ready" | "available" | "unavailable";
 	readonly aiClients: boolean;
 	readonly aiClientsSaved: boolean;
+	/** Unset when the build cannot load Userpilot. */
+	readonly usageData?: boolean;
 	readonly mcpUrl?: string;
 	readonly changes: readonly string[];
 }
@@ -42,7 +44,7 @@ export interface DesktopWelcome {
 	onGurobiProgress(
 		listener: (progress: GurobiProgress, licenceFile?: string) => void,
 	): () => void;
-	set(choices: { aiClients?: boolean }): Promise<void>;
+	set(choices: { aiClients?: boolean; usageData?: boolean }): Promise<void>;
 	apply(): Promise<WelcomeApply>;
 	dismiss(): Promise<void>;
 }
