@@ -1,8 +1,21 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, NamedTuple, NoReturn, TypeGuard, TypeVar
+from enum import StrEnum
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    ClassVar,
+    NamedTuple,
+    NoReturn,
+    TypeAlias,
+    TypeGuard,
+    TypeVar,
+    cast,
+)
 
 import numpy as np
 from pydantic import (
@@ -20,6 +33,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from pydantic.fields import FieldInfo
 from pydantic_core import InitErrorDetails
 
 from tz_ps_models.errors import (
@@ -41,6 +55,7 @@ from tz_ps_models.parameter import (
     FieldReference,
     Parameter,
     ParameterType,
+    ReferenceKind,
     SeriesSupport,
     ValueKind,
 )
@@ -66,6 +81,16 @@ NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 # A document's attribute names are caller data, and a framework's types live for the
 # process, so each type's memo of found parameter types stops growing at this size.
 MEMOISED_NAME_LIMIT = 1024
+
+ComponentChangeMark: TypeAlias = tuple[Any, ...]
+"""What ``ComponentModel.build_change_mark`` answers: a value that differs when a
+component's data differs."""
+
+_NOT_A_NUMBER = object()
+"""Stands in the mark for NaN, which is not equal to itself."""
+
+_DELETED = object()
+"""Stands in the mark for a declared field whose value was deleted."""
 
 
 def _as_float(value: object) -> float | None:
@@ -186,6 +211,13 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
+    has_curve_reach_rule: ClassVar[bool] = False
+    """Whether the last breakpoint of a curve in ``curve_scaled_by`` must be 1 or more."""
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {}
+    """For each capacity in ``curve_scaled_by``, the yes/no attribute that leaves it to the
+    solve, which a curve scaled by it does not allow."""
+
     capacities: ClassVar[frozenset[str]] = frozenset()
     """Attributes that state a capacity or a bound on one, which a person is likely
     mistyping when one is below zero. Empty on the framework-neutral base; a
@@ -247,6 +279,11 @@ class ComponentModel(NamedModel):
     """Set while a ``NetworkModel`` holds the component under its key, which a new
     ``name`` would leave stale."""
 
+    _series_names: frozenset[str] | None = PrivateAttr(default=None)
+    """What ``_series_field_names`` last answered, or None where it must work the answer out
+    again. Every write that could change the answer clears this; nothing keeps it up to
+    date, so a new write path must clear it too."""
+
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
 
@@ -272,8 +309,15 @@ class ComponentModel(NamedModel):
         copied._set_held_arrays_read_only()
         return copied
 
+    def __delattr__(self, name: str) -> None:
+        self._series_names = None
+        super().__delattr__(name)
+
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
+        # A state written before this field existed holds no answer for it, and pydantic
+        # leaves such a private attribute unset, where every read of it then raises.
+        self._series_names = None
         self._set_held_arrays_read_only()
 
     def _set_held_arrays_read_only(self) -> None:
@@ -293,6 +337,46 @@ class ComponentModel(NamedModel):
             and is_same_value(self.__dict__, other.__dict__)
             and is_same_value(self.__pydantic_extra__ or {}, other.__pydantic_extra__ or {})
             and self._explicit_parameters == other._explicit_parameters
+        )
+
+    def build_change_mark(self) -> ComponentChangeMark:
+        """A small value that differs whenever the data ``__eq__`` compares differs, for a
+        caller that must notice an edit without holding a copy of the component.
+
+        Each series enters the mark as the identity of its array, never as its numbers: a
+        network read without its series' values holds a stand-in that would expand to the
+        series' full length. A held array is read-only, so a changed series is always
+        another array; an array replaced by an equal one is the one change this reports
+        that ``__eq__`` would not.
+        """
+        return (
+            type(self),
+            self._build_set_fields_mark(),
+            _build_mapping_mark(self.__pydantic_extra__ or {}),
+            _build_mapping_mark(self._explicit_parameters),
+        )
+
+    def _build_set_fields_mark(self) -> tuple[Any, ...]:
+        # Only the fields that were set, because a type declares about fifty and a component
+        # holds a handful: an unset field holds the class's own default, and every write
+        # path sets the field it writes. ``unmapped`` always, because it is the one field
+        # whose value a caller changes in place rather than by assignment.
+        held = self.__dict__
+        fields = type(self).model_fields
+        set_fields = {*self.__pydantic_fields_set__, "unmapped"} & fields.keys()
+        # `del` on a declared field leaves its name in the set and takes its value out of
+        # __dict__, so a mark that read the value would raise rather than change.
+        # The names of the fields that are gone, because `del` on a field that was never set
+        # leaves its name out of the set above, and ``__eq__`` reads the fields a component
+        # holds rather than the set. By name rather than by count, because a cached property
+        # writes ``__dict__`` too and would fill the slot a deletion left.
+        return (
+            tuple(sorted(fields.keys() - held.keys())),
+            *(
+                (name, _build_value_mark(held[name]) if name in held else _DELETED)
+                for name in sorted(set_fields)
+                if name not in held or not _is_the_field_default(fields[name], held[name])
+            ),
         )
 
     @model_serializer(mode="wrap")
@@ -317,9 +401,10 @@ class ComponentModel(NamedModel):
         # it must be series-capable (the component's own ``series_fields``), and
         # an empty one means "no series", so it clears the field.
         #
-        # Everything else here is bookkeeping, and all of it happens *after* the
-        # write: pydantic validates during the write, so doing it first would let
-        # a rejected assignment take the attribute's previous value with it.
+        # Everything else here is bookkeeping, and all of it but the cache clear below
+        # happens *after* the write: pydantic validates during the write, so doing it
+        # first would let a rejected assignment take the attribute's previous value with
+        # it.
         if name.startswith("_"):
             super().__setattr__(name, value)
             return
@@ -367,6 +452,11 @@ class ComponentModel(NamedModel):
             self._validate_attribute_spelling(name)
         if self._is_an_attribute_name(name) and name not in type(self).model_fields:
             value = normalise_metadata_value(value)
+        # Before the write, which is the one piece of bookkeeping that cannot wait: a
+        # validator can remove the attribute and then refuse the value, as
+        # ``Link._validate_each_port_attribute`` does, which leaves a cleared cache right
+        # and a kept one naming an attribute the component no longer holds.
+        self._series_names = None
         super().__setattr__(name, value)
         self._release_explicit_slot(name)
 
@@ -726,6 +816,21 @@ class ComponentModel(NamedModel):
             return parameter.values
         return _as_float(getattr(self, attribute, None))
 
+    def find_metadata_value(self, attribute: str) -> MetadataValue | None:
+        """The value ``metadata`` holds for one attribute, without building that mapping.
+
+        A field the component never wrote holds no value, whatever default its class
+        declares, so a caller must not read one with ``getattr``.
+        """
+        extra = self.__pydantic_extra__
+        if extra is not None and attribute in extra:
+            held = extra[attribute]
+        elif attribute in self.model_fields_set and attribute not in NOT_ATTRIBUTES:
+            held = getattr(self, attribute, None)
+        else:
+            return None
+        return None if held is None or is_series_value(held) else cast("MetadataValue", held)
+
     def _serialize_curves(self) -> dict[str, dict[float, float]]:
         """A curve is written in the component body and has no other wire home, so
         it has to come back in one: a body read back must be a body that can be
@@ -745,6 +850,19 @@ class ComponentModel(NamedModel):
             *self._explicit_parameters,
         )
         return [name for name in dict.fromkeys(held) if name not in NOT_ATTRIBUTES]
+
+    def list_held_attributes(self) -> list[str]:
+        """Each attribute the component holds a value of any type for, a column kept in
+        ``unmapped`` included, but not one that holds a series."""
+        body = self.serialize_stored_body()
+        held = {attribute for attribute in body if attribute not in NOT_ATTRIBUTES}
+        held |= set(body.get("unmapped") or {})
+        held |= {
+            parameter.attribute
+            for parameter in self.parameters
+            if parameter.value_kind is not ValueKind.SERIES
+        }
+        return sorted(held)
 
     def remove_parameter(self, attribute: str) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
@@ -845,16 +963,28 @@ class ComponentModel(NamedModel):
             )
         self.set_parameter(parameter, check_capability=False)
 
-    def _series_field_names(self) -> list[str]:
+    def list_series_attributes(self) -> list[str]:
+        """Every attribute whose value in force is a per-timestep series."""
+        return list(self._series_field_names())
+
+    def _series_field_names(self) -> frozenset[str]:
         """The attributes whose current value is a series."""
+        if self._series_names is None:
+            self._series_names = self._build_series_field_names()
+        return self._series_names
+
+    def _build_series_field_names(self) -> frozenset[str]:
         names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
         names += [k for k, v in extra.items() if is_series_value(v)]
-        return names
+        return frozenset(names)
 
     def _list_set_fields(self) -> list[str]:
-        # An unset field holds its default, which is never a series.
-        return [f for f in self.__pydantic_fields_set__ if f in type(self).model_fields]
+        # An unset field holds its default, which is never a series. ``model_fields`` is
+        # read once: it is a class property, so reading it inside the loop costs one call
+        # for each field of each component.
+        declared = type(self).model_fields
+        return [f for f in self.__pydantic_fields_set__ if f in declared]
 
     def _store_series(self, attribute: str, values: FloatArray) -> None:
         # An empty series means "no series": clear the field.
@@ -879,6 +1009,7 @@ class ComponentModel(NamedModel):
         # an extra (undeclared) attribute, which pydantic does not validate.
         # ``value`` None means "unset the field" (remove series / revert to no
         # scalar); a scalar reverts to a static; an array stores a series.
+        self._series_names = None
         if attribute in type(self).model_fields:
             self.__dict__[attribute] = value
             if value is None:
@@ -895,6 +1026,77 @@ class ComponentModel(NamedModel):
                 extra = {}
                 object.__setattr__(self, "__pydantic_extra__", extra)
             extra[attribute] = value
+
+
+class _HeldArray:
+    """An array in a change mark, compared by identity.
+
+    The array itself is held, not its ``id``: a mark that held the number alone would read
+    as equal to the mark of a later array that the allocator put at the same address, and a
+    save would then drop that series' change.
+    """
+
+    __slots__ = ("_values",)
+
+    def __init__(self, values: np.ndarray[Any, Any]) -> None:
+        self._values = values
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _HeldArray) and other._values is self._values
+
+    def __hash__(self) -> int:
+        return id(self._values)
+
+
+def _is_the_field_default(field: FieldInfo, value: Any) -> bool:
+    """A field set to what it holds unset says nothing, and ``__eq__`` compares the values
+    rather than which fields were set, so the mark reads them through ``__eq__``'s own
+    comparison. A plain ``==`` would raise for a field whose default is an array."""
+    if field.default_factory is not None:
+        return False
+    return is_same_value(field.get_default(), value)
+
+
+def _build_mapping_mark(held: Mapping[str, Any]) -> tuple[tuple[str, Any], ...]:
+    # Sorted, because a mapping's order says nothing: two components holding the same
+    # values can have assigned them in either order.
+    return tuple((name, _build_value_mark(held[name])) for name in sorted(held))
+
+
+def _build_numbers_mark(values: np.ndarray[Any, Any]) -> tuple[Any, ...]:
+    return tuple(_build_value_mark(number) for number in values.tolist())
+
+
+def _build_value_mark(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return _HeldArray(value)
+    if isinstance(value, Parameter):
+        if value.value_kind is ValueKind.SERIES:
+            # A series by the identity of its array alone: a network read without its series'
+            # values holds a stand-in, which reading the numbers would expand to the series'
+            # full length.
+            return (
+                value.attribute,
+                value.value_kind,
+                _build_value_mark(value.x_values),
+                _build_value_mark(value.values),
+            )
+        # Every other parameter by its numbers, because a component built again from its
+        # stored body holds the same curve or constant in new arrays, and a mark of their
+        # identity would read it as changed.
+        return (
+            value.attribute,
+            value.value_kind,
+            _build_numbers_mark(value.x_values),
+            _build_numbers_mark(value.values),
+        )
+    if isinstance(value, Mapping):
+        return _build_mapping_mark(value)
+    if isinstance(value, (list, tuple)):
+        return tuple(_build_value_mark(item) for item in value)
+    if isinstance(value, float) and math.isnan(value):
+        return _NOT_A_NUMBER
+    return value
 
 
 def serialize_curve(parameter: Parameter) -> dict[float, float]:
@@ -933,6 +1135,95 @@ class StandardType(BaseModel):
     values: dict[str, MetadataValue]
 
 
+class TypeGlyph(StrEnum):
+    """A vocabulary every framework shares, because a client ships a drawing for each. A new
+    framework uses the members there are, and ``GENERIC`` where none fits."""
+
+    NODE = "node"
+    LINE = "line"
+    LINK = "link"
+    TRANSFORMER = "transformer"
+    GENERATOR = "generator"
+    LOAD = "load"
+    STORAGE_UNIT = "storage_unit"
+    STORE = "store"
+    CARRIER = "carrier"
+    CONSTRAINT = "constraint"
+    SHAPE = "shape"
+    STANDARD_TYPE = "standard_type"
+    SHUNT = "shunt"
+    PROCESS = "process"
+    TECHNOLOGY = "technology"
+    GENERIC = "generic"
+
+
+class TypeVisibility(StrEnum):
+    """When a client lists a type before the reader asks for every type: ``always`` even at
+    0, ``when_present`` while the network holds one, ``on_expand`` not at all. Once the
+    reader asks, every type is listed, at 0 or not."""
+
+    ALWAYS = "always"
+    WHEN_PRESENT = "when_present"
+    ON_EXPAND = "on_expand"
+
+
+class TypeSection(StrEnum):
+    """Shared by every framework, as ``TypeGlyph`` is, with ``OTHER`` where none fits."""
+
+    NODES = "nodes"
+    BRANCHES = "branches"
+    SUPPLY_AND_DEMAND = "supply_and_demand"
+    STORAGE = "storage"
+    TECHNOLOGIES = "technologies"
+    NETWORK = "network"
+    OTHER = "other"
+
+
+class ComponentTypeSection(BaseModel):
+    """Every type a framework lists in one section carries the same rank."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slug: TypeSection
+    rank: int = Field(description="Where the section sits among the sections; ascending")
+
+
+_OTHER_SECTION = ComponentTypeSection(slug=TypeSection.OTHER, rank=0)
+
+
+class ComponentTypeDisplay(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    glyph: TypeGlyph
+    rank: int = Field(description="Where the type sits in a list; ascending")
+    visibility: TypeVisibility
+    section: ComponentTypeSection = Field(
+        default=_OTHER_SECTION,
+        description="A framework plug-in that names no section lists the type under other",
+    )
+    parent: str | None = Field(
+        default=None,
+        description="The url_token of the type this one is listed under, in the same section",
+    )
+
+
+# Rank 0 for every type keeps them in url_token order, because the client's sort is
+# stable.
+_UNDESCRIBED_DISPLAY = ComponentTypeDisplay(
+    glyph=TypeGlyph.GENERIC,
+    rank=0,
+    visibility=TypeVisibility.ALWAYS,
+)
+
+
+class ComponentReferences(NamedTuple):
+    """Where a walk over components of one type finds a reference to another component: the
+    attributes the type declares, and whether a port family grows more."""
+
+    declared: tuple[tuple[str, FieldReference], ...]
+    has_grown_attributes: bool
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
@@ -960,6 +1251,18 @@ class ComponentType(NamedModel):
 
     port_families: tuple[PortFamily, ...] = Field(
         default=(), description="The families of fields that grow one member per port"
+    )
+
+    display: ComponentTypeDisplay = Field(
+        default=_UNDESCRIBED_DISPLAY, description="How a client draws and lists the type"
+    )
+
+    has_resolved_attributes: bool = Field(
+        default=False,
+        description="Whether an attribute can read as something other than the component's "
+        "own value or the declared default, such as one inherited from another component. A "
+        "values query grouped by an attribute then reads it through the framework's "
+        "``ValueLookup``, not from storage",
     )
 
     @model_validator(mode="after")
@@ -999,6 +1302,28 @@ class ComponentType(NamedModel):
             return self._parameter_types_by_name[attribute].references
         family = self._find_family(attribute)
         return None if family is None else family.references
+
+    def build_component_references(self) -> ComponentReferences:
+        """Every attribute this type declares that can name a component, with its reference,
+        and whether a port family grows such an attribute too.
+
+        Reads the declaration ``find_reference`` reads, which is the last of a name declared
+        more than once, and leaves out a name a component carries as its identity, which a
+        component's metadata does not hold.
+        """
+        return ComponentReferences(
+            tuple(
+                (name, parameter_type.references)
+                for name, parameter_type in self._parameter_types_by_name.items()
+                if name not in NOT_ATTRIBUTES
+                and parameter_type.references is not None
+                and parameter_type.references.kind is ReferenceKind.COMPONENT
+            ),
+            any(
+                family.references is not None and family.references.kind is ReferenceKind.COMPONENT
+                for family in self.port_families
+            ),
+        )
 
     def is_output_attribute(self, attribute: str) -> bool:
         memo = self._parameter_type_memo

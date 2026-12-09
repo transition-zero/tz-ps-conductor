@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from httpx import Response
-from pytest_bdd import parsers, then, when
+from httpx2 import Response
+from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import get, network_url, post
+from tests.steps.api_client import components_url, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 _READ_PATTERN = r'the output (?P<read>series|index|series item "[^"]+"|CSV of \w+ "[^"]+" \w+)'
@@ -52,7 +52,7 @@ def _request_csv(
     body = {
         "type": component_type,
         "attribute": attribute,
-        "components": [component],
+        "components": component.split(", "),
         "version": version or _current_version(context),
     }
     return post(_client(context), f"{_results_url(network)}/series:csv", body)
@@ -96,6 +96,16 @@ def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesCo
     response = get(_client(lifecycle_context), _results_url())
     assert response.status_code == 200, response.text
     output_series_context.results = response.json()
+
+
+@given(parsers.parse('the network also holds generator "{name}" on bus "{bus}"'))
+def _(lifecycle_context: LifecycleContext, name: str, bus: str) -> None:
+    response = post(
+        _client(lifecycle_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus},
+    )
+    assert response.status_code == 201, response.text
 
 
 @when("the output series are read one timestep at a time")
@@ -159,6 +169,21 @@ def _(
     )
 
 
+@when(parsers.re(_READ_PATTERN + r" is requested, naming the earlier ETag"))
+def _(
+    lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext, read: str
+) -> None:
+    assert output_series_context.earlier is not None, "no earlier read was kept"
+    lifecycle_context.response = _request(
+        lifecycle_context, read, if_none_match=output_series_context.earlier.headers["ETag"]
+    )
+
+
+@when(parsers.re(_READ_PATTERN + r" is requested, naming a star"))
+def _(lifecycle_context: LifecycleContext, read: str) -> None:
+    lifecycle_context.response = _request(lifecycle_context, read, if_none_match="*")
+
+
 @when("the response is kept as the earlier output read")
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"
@@ -207,14 +232,14 @@ def _flatten(series: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@then("every page answers 200 and names the network's current version, in its body and its ETag")
+@then("every page answers 200 and names the network's current version in its body")
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
     current = _current_version(lifecycle_context)
     assert output_series_context.pages, "no page was read"
     for page in output_series_context.pages:
         assert page.status_code == 200, page.text
         assert page.json()["version_id"] == current
-        assert page.headers["ETag"] == f'"{current}"'
+        assert page.headers["ETag"] != f'"{current}"'
 
 
 @then("the pages joined hold exactly the series the results hold")
@@ -271,13 +296,20 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response.headers["ETag"] == f'"{lifecycle_context.version_id}"'
 
 
+_CACHEABLE_FOR_GOOD = "private, max-age=31536000, immutable"
+
+
 @then("the response is cacheable for good")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"
-    assert (
-        lifecycle_context.response.headers["Cache-Control"]
-        == "private, max-age=31536000, immutable"
-    )
+    assert lifecycle_context.response.headers["Cache-Control"] == _CACHEABLE_FOR_GOOD
+
+
+@then("the response is not cacheable for good")
+def _(lifecycle_context: LifecycleContext) -> None:
+    """A refusal carries no cache policy at all, which is not cacheable for good either."""
+    assert lifecycle_context.response is not None, "no request has been sent"
+    assert lifecycle_context.response.headers.get("Cache-Control") != _CACHEABLE_FOR_GOOD
 
 
 @then("the earlier output read was cacheable for good only if its version id was not given again")
@@ -285,14 +317,8 @@ def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesCo
     earlier = output_series_context.earlier
     assert earlier is not None, "no earlier read was kept"
     if _current_version(lifecycle_context) != lifecycle_context.version_id:
-        assert earlier.headers.get("Cache-Control") == "private, max-age=31536000, immutable"
+        assert earlier.headers.get("Cache-Control") == _CACHEABLE_FOR_GOOD
         return
-    assert "Cache-Control" not in earlier.headers
+    assert earlier.headers.get("Cache-Control") == "no-cache"
     assert lifecycle_context.response is not None, "no request has been sent"
     assert lifecycle_context.response.status_code == 200, lifecycle_context.response.text
-
-
-@then("the response sets no cache policy")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert lifecycle_context.response is not None, "no request has been sent"
-    assert "Cache-Control" not in lifecycle_context.response.headers

@@ -5,14 +5,18 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 from tz_ps_expressions import (
-    ConstraintSyntaxError,
     Expression,
     Negation,
     Number,
     ParsedConstraint,
     parse_constraint,
 )
-from tz_ps_models import ConstraintProblem, CustomConstraint, InvalidConstraintsError
+from tz_ps_models import (
+    ConstraintProblem,
+    ConstraintSyntaxError,
+    CustomConstraint,
+    InvalidConstraintsError,
+)
 
 from tz_ps_workflow.errors import (
     BoundNotFoundError,

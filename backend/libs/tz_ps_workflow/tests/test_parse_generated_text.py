@@ -7,7 +7,7 @@ import pytest
 from tz_ps_testing.workflow_steps import set_fuel_cost
 from tz_ps_workflow import NotGeneratedCodeError, Var, Workflow
 from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow._module_parser import parse_generated_text
+from tz_ps_workflow._module_parser import parse_generated_text, parse_stored_text
 from tz_ps_workflow.steps import load, save
 
 _CHEAP_GAS = """\
@@ -25,6 +25,12 @@ def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")], cost: float = 3
     cheap_gas_output = set_fuel_cost(load_output, carrier="gas", cost_per_mwh=cost, id="cheap-gas")
     save(cheap_gas_output, as_new_version_of=base, id="save")
 """
+
+
+_BEFORE_THE_ONE_CALL_FORM = _CHEAP_GAS.replace(
+    'set_fuel_cost(load_output, carrier="gas", cost_per_mwh=cost, id="cheap-gas")',
+    'set_fuel_cost(load_output, "gas", cost_per_mwh=cost, id="cheap-gas")',
+)
 
 
 def test_the_text_that_these_tests_read_is_the_generated_text(tmp_path: Path) -> None:
@@ -79,6 +85,27 @@ def test_the_strict_check_of_recovery_refuses_a_module_that_differs_from_the_gen
 
     # Assert
     assert (refusal.value.line, refusal.value.column) == _find_position(text, at)
+
+
+def test_a_stored_run_reads_a_module_in_the_call_form_of_before_the_one_form() -> None:
+    graph = parse_stored_text(_BEFORE_THE_ONE_CALL_FORM)
+
+    assert build_module_text(graph, "cheap_gas.py") == _CHEAP_GAS
+
+
+def test_a_stored_run_refuses_a_module_in_neither_call_form_at_the_strict_place() -> None:
+    """The two parses refuse at two places, and the message must name the form the generator
+    writes now; a bare ``raise`` in the parser would name the other place."""
+    # Arrange
+    text = _BEFORE_THE_ONE_CALL_FORM.replace('id="save")', "id='save')")
+
+    # Act
+    with pytest.raises(NotGeneratedCodeError) as refusal:
+        parse_stored_text(text)
+
+    # Assert
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, '"gas"')
+    assert (refusal.value.line, refusal.value.column) != _find_position(text, "'save'")
 
 
 def test_the_strict_check_of_recovery_refuses_a_module_with_no_last_line_break() -> None:

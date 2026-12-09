@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 from tz_ps_models import (
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
@@ -22,7 +24,32 @@ class WorkflowRunFilter(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
+    workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
+
+
+class SavedProjectSpan(BaseModel):
+    """The saves that a run of ``project`` wrote at or after ``saved_from`` and before
+    ``saved_before``. A bound left None is open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    saved_from: datetime | None = None
+    saved_before: datetime | None = None
+
+
+class SavedStepOutputFilter(BaseModel):
+    """Each field given narrows the saves to those that match it; a field left None narrows
+    nothing. ``spans`` keeps the saves inside any one of them, so an empty tuple keeps none;
+    it names the project of the run, as ``project`` does, under each name a rename gave it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workflow_run_id: str | None = None
+    project: str | None = None
+    workflow_name: str | None = None
+    spans: tuple[SavedProjectSpan, ...] | None = None
 
 
 class WorkflowRunStore(Protocol):
@@ -30,11 +57,45 @@ class WorkflowRunStore(Protocol):
     created."""
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
-        """Records the run as queued, run by ``executor_id``. Raises
-        WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
-        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
+        """Records the run as queued, run by ``executor_id``, and answers the record the store
+        now holds for it. Raises WorkflowRunAlreadyExistsError for a run id that the store
+        holds, and NulCharacterError, writing nothing, when ``run_id``, ``executor_id`` or
+        ``idempotency_key`` holds the NUL character.
+
+        A request that names a workflow version is a run of a stored workflow, and one stored
+        workflow has one live run: a second one raises WorkflowRunInProgressError, naming the
+        live run, and writes nothing. A request that names no version takes no guard.
+
+        ``idempotency_key`` lets a client retry a start it never got an answer for without
+        running twice. An implementer must guarantee:
+
+        - key None — always a fresh run, and nothing recorded against any key.
+        - key "" — raises EmptyIdempotencyKeyError. That is what an unset or defaulted config
+          value looks like, and claiming it would collapse unrelated starts onto one run. A
+          caller wanting no deduplication passes None.
+        - key unseen — a fresh run, with the key recorded in the same atomic step as the run.
+          Two concurrent claims on one key must not both create.
+        - key seen, same ``request`` — the run the key holds, however it ended, and no second
+          run. It is answered before the guard above, so a retry of a stored workflow's start
+          is not refused as a second live run.
+        - key seen, different ``request`` — raises IdempotencyConflictError.
+
+        The live run can end between a refused write and the read of what refused it,
+        which leaves the workflow free. The run is then written, rather than refused for
+        a run that has ended."""
+        ...
+
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        """The run a key already holds, or None when the key is unseen. A caller checks this
+        before it resolves a request, because resolution can change between a start and its
+        retry: a ``NetworkRef`` with no version pins whatever is current at that moment."""
         ...
 
     def get(self, run_id: str) -> WorkflowRunRecord: ...
@@ -48,15 +109,22 @@ class WorkflowRunStore(Protocol):
         and a repeated start keeps the first ``started_at``."""
         ...
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         """Adds each step that the store does not hold, and replaces each step that it holds
         as running, keeping its first ``started_at``. A step that ended is never replaced,
-        so a replay of the run writes again only what the store does not hold as ended."""
+        so a replay of the run writes again only what the store does not hold as ended.
+
+        A write for a run that ended writes nothing and answers CONFLICT: a process that
+        stalled past its beat reaches the store after a cancel ended its run, and a step
+        added then would stay running for ever, because no take-over of an ended run ends
+        it. The caller must run no further step of a run that answers CONFLICT, because
+        another process may hold it."""
         ...
 
-    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
-        """Each queued or running run whose executor is not in ``live_executor_ids``, or that
-        names no executor, in the order the store created them."""
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
+        """Each queued or running run whose executor has no beat at or after ``since``, or that
+        names no executor, in the order the store created them. The runs and the beats are
+        read in one statement, so a run is never seen without the beat written before it."""
         ...
 
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
@@ -73,9 +141,16 @@ class WorkflowRunStore(Protocol):
         NUL character."""
         ...
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        """Marks a live run to stop before its next step. A run that has ended is left as it
-        is, and the answer is CONFLICT."""
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        """Cancels a live run: it is marked to stop before its next step, and ended as
+        cancelled at once when no executor with a beat at or after ``since`` holds it. Both
+        writes go in one transaction, so no reader sees a run that is ended but not marked.
+        The mark stands whether or not a live process holds the run, so a held run stops at
+        its next step. ``since`` is the take-over limit, so a run whose process stopped does
+        not wait for one that will never read the mark. A run that has ended is left as it
+        is, and the answer is CONFLICT. The run's RUNNING steps end as cancelled with it,
+        because no process is left to end them, and its note goes with it, because such a
+        run carries the note that it waits for a process with its step package."""
         ...
 
     def record_outcome(
@@ -85,6 +160,39 @@ class WorkflowRunStore(Protocol):
         gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed where no
         step's row says it. Raises ValueError when ``status`` is not an end, and NulCharacterError
         when ``note`` holds the NUL character, writing nothing either way."""
+        ...
+
+    def record_saved_step_output(self, saved: SavedStepOutput) -> None:
+        """Records one save of a step's output. A save that is written twice, by a replay of
+        the ``save`` step or by a second ``save_step_output`` of the same output to the same
+        name, writes one row: the run, the step and the version name it."""
+        ...
+
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        """Moves the time of the last use of the run's step outputs. CONFLICT once the sweep
+        has deleted them, so a read either keeps the run another cache time or learns that it
+        is gone."""
+        ...
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        """Each ended run whose step outputs are still there and whose last use is before
+        ``unused_since``, the least recently used first. A live run is never listed, whatever
+        its age, so no deletion by a clock can reach a run that a replay continues. Nor is a
+        run whose outputs another run reads: a run from a step reuses them where they are. The
+        start of such a run records a use of the run it continues, and the reader holds it from
+        the moment that run is created, not from its first reuse."""
+        ...
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        """Marks the run's step outputs deleted, guarded on ``used_at`` still being the last
+        use and on no other run reading them. CONFLICT when a read moved it, when a run from a
+        step of this one was created after the listing, or when they are already marked."""
+        ...
+
+    def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]:
+        """The saves that match, oldest first. A row stays after the run record is gone."""
         ...
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
@@ -107,8 +215,15 @@ class AsyncWorkflowRunStore(Protocol):
     """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
 
     async def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord: ...
+
+    async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None: ...
 
     async def get(self, run_id: str) -> WorkflowRunRecord: ...
 
@@ -116,11 +231,9 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult: ...
 
-    async def list_unowned_runs(
-        self, live_executor_ids: Collection[str]
-    ) -> list[WorkflowRunRecord]: ...
+    async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 
     async def record_takeover(
         self, run_id: str, held_by: str | None, executor_id: str
@@ -128,11 +241,25 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult: ...
 
-    async def record_cancel_request(self, run_id: str) -> RecordResult: ...
+    async def record_cancel(self, run_id: str, since: float) -> RecordResult: ...
 
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult: ...
+
+    async def record_saved_step_output(self, saved: SavedStepOutput) -> None: ...
+
+    async def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]: ...
+
+    async def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult: ...
+
+    async def list_runs_with_unused_outputs(
+        self, unused_since: datetime
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult: ...
 
     async def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None

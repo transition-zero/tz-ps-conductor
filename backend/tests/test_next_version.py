@@ -20,9 +20,11 @@ def _next_version(bump: str, tags: list[str]) -> str:
     return completed.stdout.strip()
 
 
-@pytest.mark.parametrize("bump", ["major", "minor", "patch"])
-def test_the_first_release_is_0_1_0_whatever_the_bump(bump: str) -> None:
-    assert _next_version(bump, []) == "0.1.0"
+@pytest.mark.parametrize(
+    ("bump", "expected"), [("major", "1.0.0"), ("minor", "0.1.0"), ("patch", "0.0.1")]
+)
+def test_the_first_release_bumps_0_0_0(bump: str, expected: str) -> None:
+    assert _next_version(bump, []) == expected
 
 
 @pytest.mark.parametrize(
@@ -43,7 +45,7 @@ def test_a_nightly_tag_is_not_a_release() -> None:
 
 
 def test_nightly_tags_alone_still_give_the_first_release() -> None:
-    assert _next_version("minor", ["v0.1.0-nightly.20261001"]) == "0.1.0"
+    assert _next_version("major", ["v0.1.0-nightly.20261001"]) == "1.0.0"
 
 
 def test_a_tag_that_is_not_a_version_is_ignored() -> None:

@@ -3,12 +3,14 @@ versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence, Set
+import math
+from collections.abc import Callable, Mapping, Sequence, Set
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
     BigInteger,
     ColumnElement,
+    Float,
     Integer,
     Row,
     Select,
@@ -21,14 +23,19 @@ from sqlalchemy import (
     exists,
     func,
     literal,
+    literal_column,
+    null,
+    or_,
     select,
+    true,
     union_all,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.functions import Function
 from sqlalchemy.sql.selectable import TableValuedAlias
 from sqlalchemy.types import NullType
-from tz_ps_models import ComponentKey
+from tz_ps_models import ComponentKey, SeriesAggregate, TypeColumns
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
@@ -179,7 +186,7 @@ def build_component_values_without_series_query(
     """As ``build_values_in_version_without_series_query``, for the rows of ``components``
     alone."""
     in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
-    requested = _build_component_table(components)
+    requested = build_component_table(components)
     return _build_values_without_series_query(in_version).join(
         requested,
         and_(
@@ -191,10 +198,12 @@ def build_component_values_without_series_query(
 
 class ValueSelection(NamedTuple):
     """The value rows of the components of ``component_types``, of ``components`` among them,
-    or of every component when either is None."""
+    or of every component when either is None. ``columns`` keeps, of each type as stored,
+    the rows of the attributes its ``TypeColumns`` selects."""
 
     component_types: Set[str] | None = None
     components: Sequence[ComponentKey] | None = None
+    columns: Mapping[str, TypeColumns] | None = None
 
 
 SCALAR_COLUMNS = (
@@ -244,8 +253,10 @@ def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subqu
         selected = selected.where(
             in_version.c.component_type == any_(_build_text_array(selection.component_types))
         )
+    if selection.columns:
+        selected = selected.where(_build_columns_condition(in_version, selection.columns))
     if selection.components is not None:
-        requested = _build_component_table(selection.components)
+        requested = build_component_table(selection.components)
         selected = selected.join(
             requested,
             and_(
@@ -256,7 +267,44 @@ def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subqu
     return selected.subquery("selected_values")
 
 
-def _build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:
+_PYTHON_END = r"(?![\s\S])"
+
+
+def _build_postgresql_pattern(pattern: str) -> str:
+    """A ``PortFamily.pattern`` as PostgreSQL reads it.
+
+    Both anchors are added here. The pattern ends with ``(?![\\s\\S])`` so that Python's
+    ``$`` cannot match before a final newline, and PostgreSQL has no lookahead, so the end
+    takes its own ``$``; no stored attribute name holds a newline. The start takes its own
+    ``^`` because the selection matches with ``re.match``, which anchors the start itself,
+    so a declared pattern need not carry a ``^`` and PostgreSQL's ``~`` would otherwise
+    match the pattern anywhere in the name.
+    """
+    return f"^(?:{pattern.removesuffix(_PYTHON_END)})$"
+
+
+def _build_columns_condition(
+    in_version: Subquery, columns: Mapping[str, TypeColumns]
+) -> ColumnElement[bool]:
+    attribute = in_version.c.attribute
+    return or_(
+        *(
+            and_(
+                in_version.c.component_type == component_type,
+                or_(
+                    attribute == any_(_build_text_array(selected.attributes)),
+                    *(
+                        attribute.regexp_match(_build_postgresql_pattern(pattern))
+                        for pattern in selected.port_patterns
+                    ),
+                ),
+            )
+            for component_type, selected in columns.items()
+        )
+    )
+
+
+def build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:
     """Two aligned array parameters, not a pair of parameters per component: asyncpg takes
     at most 32,767, and a whole type can hold more."""
     return (
@@ -297,4 +345,64 @@ def build_component_count_query(lineage: Lineage) -> Select[Any]:
         select(in_version.c.component_type, func.count().label(COMPONENT_COUNT))
         .where(in_version.c.component_type != "")
         .group_by(in_version.c.component_type)
+    )
+
+
+_FUNCTION_BY_AGGREGATE: dict[SeriesAggregate, Callable[[ColumnElement[Any]], Function[Any]]] = {
+    SeriesAggregate.MEAN: func.avg,
+    SeriesAggregate.MIN: func.min,
+    SeriesAggregate.MAX: func.max,
+}
+"""PostgreSQL holds a NaN to be larger than every other value, as DuckDB does, so the
+minimum of a series holding one is its smallest number, and the maximum is the NaN."""
+
+
+def _build_aggregate(aggregate: SeriesAggregate, number: ColumnElement[Any]) -> ColumnElement[Any]:
+    return _FUNCTION_BY_AGGREGATE[aggregate](number)
+
+
+AGGREGATE_LABELS = {
+    SeriesAggregate.MEAN: "mean_value",
+    SeriesAggregate.MIN: "lowest_value",
+    SeriesAggregate.MAX: "highest_value",
+}
+"""Never ``values``, which the ``answered_numbers`` fixture watches for."""
+
+
+def build_series_aggregates_query(
+    row_ids: Sequence[int], aggregates: Sequence[SeriesAggregate]
+) -> Select[Any]:
+    """Each aggregate of ``aggregates`` over the stored array of each value row, worked out
+    in the database, so none of a stored number crosses into Python. A repeated member of
+    ``aggregates`` answers one column, because two columns would share a label."""
+    # A NULL element means NaN here, as the read of the same row's values has it: a
+    # parquet from another writer can store one. Left as NULL, every aggregate would skip
+    # it and answer a finite number for a series the values read answers as NaN.
+    without_nulls = func.array_replace(VALUE.c["values"], null(), literal(math.nan, Float(53)))
+    numbers = func.unnest(without_nulls).table_valued("number").render_derived(name="series_number")
+    worked_out = (
+        select(
+            *(
+                _build_aggregate(aggregate, numbers.c.number).label(AGGREGATE_LABELS[aggregate])
+                for aggregate in dict.fromkeys(aggregates)
+            ),
+        )
+        .select_from(numbers)
+        .lateral("series_aggregate")
+    )
+    return select(
+        VALUE.c.component_type, VALUE.c.component_name, VALUE.c.attribute, *worked_out.c
+    ).select_from(
+        VALUE.join(worked_out, true()).join(
+            _build_row_id_table(row_ids), VALUE.c.row_id == literal_column("wanted_rows.row_id")
+        )
+    )
+
+
+def _build_row_id_table(row_ids: Sequence[int]) -> TableValuedAlias:
+    """One array parameter, as ``build_component_table`` takes one."""
+    return (
+        func.unnest(literal(list(row_ids), ARRAY(BigInteger)))
+        .table_valued("row_id")
+        .render_derived(name="wanted_rows")
     )

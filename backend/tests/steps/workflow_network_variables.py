@@ -9,7 +9,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import Output, Var, Workflow
 from tz_ps_workflow.steps import load, save, solve
 
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "short-of-supply"

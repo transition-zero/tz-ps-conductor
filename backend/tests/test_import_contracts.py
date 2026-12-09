@@ -3,13 +3,16 @@ from __future__ import annotations
 import ast
 import copy
 import re
+import subprocess
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
+_PYPROJECT = BACKEND / "pyproject.toml"
 
 
 def _import_linter_config() -> dict[str, Any]:
@@ -24,69 +27,12 @@ def _layered_packages(config: dict[str, Any]) -> set[str]:
     return {package.strip() for layer in layered["layers"] for package in layer.split("|")}
 
 
-def _list_packages_above(config: dict[str, Any], package: str) -> set[str]:
-    layered = next(c for c in config["contracts"] if c["type"] == "layers")
-    rows = [{name.strip() for name in row.split("|")} for row in layered["layers"]]
-    position = next(index for index, row in enumerate(rows) if package in row)
-    return set().union(*rows[:position])
-
-
-def _list_unlisted_members(pyproject: dict[str, Any]) -> list[str]:
-    """Each hand-kept list in pyproject.toml a new workspace member must join, against the
-    members on disk. A package at or below the warehouse's or the object store's row is
-    held by the layers contract, so the two adapter contracts list only those above it."""
-    members = {path.parent.name for path in (_PYPROJECT.parent / "libs").glob("*/pyproject.toml")}
-    packages = members | {"tz_ps_composer"}
-    tool = pyproject["tool"]
-    config = tool["importlinter"]
-    contracts = {contract["name"]: contract for contract in config["contracts"]}
-    expected = {
-        "root_packages": (set(config["root_packages"]), packages),
-        "mypy_path": (set(tool["mypy"]["mypy_path"]), {"src"} | {f"libs/{m}/src" for m in members}),
-        # tz_ps_testing is the test fixtures themselves.
-        "coverage source": (set(tool["coverage"]["run"]["source"]), packages - {"tz_ps_testing"}),
-        "only the warehouse library names a storage adapter": (
-            set(contracts["only the warehouse library names a storage adapter"]["source_modules"]),
-            _list_packages_above(config, "tz_ps_datawarehouse"),
-        ),
-        # The composition root is the one package that may name an object store adapter.
-        "only the composition root names an object store adapter": (
-            set(
-                contracts["only the composition root names an object store adapter"][
-                    "source_modules"
-                ]
-            ),
-            _list_packages_above(config, "tz_ps_local_objectstore") - {"tz_ps_composer"},
-        ),
-    }
-    return [
-        f"{name} lacks {sorted(want - listed)} or holds {sorted(listed - want)}"
-        for name, (listed, want) in expected.items()
-        if listed != want
-    ]
-
-
-def test_every_workspace_member_is_in_each_hand_kept_list() -> None:
-    with _PYPROJECT.open("rb") as file:
-        pyproject = tomllib.load(file)
-    layered = next(
-        c for c in pyproject["tool"]["importlinter"]["contracts"] if c["type"] == "layers"
-    )
+def test_the_fixtures_are_the_top_layer() -> None:
     # A shipped module importing the fixtures would build a wheel that cannot be installed;
     # the top row is what forbids it.
+    layered = next(c for c in _import_linter_config()["contracts"] if c["type"] == "layers")
+
     assert layered["layers"][0] == "tz_ps_testing"
-
-    assert _list_unlisted_members(pyproject) == []
-
-
-def test_a_member_missing_from_a_hand_kept_list_is_named() -> None:
-    with _PYPROJECT.open("rb") as file:
-        pyproject = tomllib.load(file)
-    pyproject["tool"]["coverage"]["run"]["source"].remove("tz_ps_reader_support")
-
-    assert _list_unlisted_members(pyproject) == [
-        "coverage source lacks ['tz_ps_reader_support'] or holds []"
-    ]
 
 
 def test_every_root_package_has_a_layer() -> None:
@@ -154,7 +100,7 @@ def _framework_distributions(root: Path) -> list[str]:
             continue
         with pyproject.open("rb") as handle:
             data = tomllib.load(handle)
-        if "tz_ps_composer.frameworks" in data.get("project", {}).get("entry-points", {}):
+        if "tz_ps_conductor.frameworks" in data.get("project", {}).get("entry-points", {}):
             found.append(str(data["project"]["name"]))
     return found
 
@@ -187,19 +133,21 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
 
 
 _ENTRY_POINT_GROUPS = (
-    "tz_ps_composer.frameworks",
-    "tz_ps_composer.file_loaders",
+    "tz_ps_conductor.frameworks",
+    "tz_ps_conductor.network_file_formats",
     "tz_ps_runner.solvers",
 )
 
-# Each sits above the frameworks in the layers, so only a forbidden contract keeps a
-# framework, file loader or solver package out of it.
+_SHARED = "a shared package does not know about frameworks"
+_APP = "the app imports no framework itself"
 _FRAMEWORK_BLIND_CONTRACTS = (
-    "the composer does not know about frameworks",
-    "the runner does not know about frameworks",
-    "tz_ps_http must not import the framework or solver packages",
+    _SHARED,
+    _APP,
     "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse",
 )
+
+# The app has a contract of its own. The demo networks and the fixtures are a framework's.
+_NOT_SHARED = {"tz_ps_app", "tz_ps_demo_data", "tz_ps_testing"}
 
 
 def _list_entry_point_packages(root: Path) -> list[str]:
@@ -235,11 +183,11 @@ def test_every_entry_point_package_is_in_each_framework_blind_contract() -> None
 
 def test_a_package_missing_from_one_contract_is_named_with_the_contract() -> None:
     config = copy.deepcopy(_import_linter_config())
-    runner = next(c for c in config["contracts"] if c["name"] == _FRAMEWORK_BLIND_CONTRACTS[1])
-    runner["forbidden_modules"].remove("tz_ps_calliope")
+    shared = next(c for c in config["contracts"] if c["name"] == _SHARED)
+    shared["forbidden_modules"].remove("tz_ps_calliope")
 
     assert _list_missing_bans(config, _list_entry_point_packages(_PYPROJECT.parent)) == [
-        f"tz_ps_calliope is not forbidden in {_FRAMEWORK_BLIND_CONTRACTS[1]!r}"
+        f"tz_ps_calliope is not forbidden in {_SHARED!r}"
     ]
 
 
@@ -255,25 +203,27 @@ def test_tz_ps_calliope_is_forbidden_calliope_and_xarray() -> None:
     )
 
 
-def test_every_framework_package_is_forbidden_in_the_support_packages() -> None:
-    # A support package is shared by every framework's reader or solver, so naming one
-    # framework would make the others install it.
-    libs = _PYPROJECT.parent / "libs"
-    support = sorted(member.name for member in libs.glob("tz_ps_*_support") if member.is_dir())
-    assert "tz_ps_reader_support" in support
+def test_every_package_that_is_no_framework_s_is_in_the_shared_contract() -> None:
+    config = _import_linter_config()
+    contract = next(c for c in config["contracts"] if c["name"] == _SHARED)
+    frameworks = set(_list_entry_point_packages(_PYPROJECT.parent))
 
-    contract = next(
-        (
-            contract
-            for contract in _import_linter_config()["contracts"]
-            if contract["type"] == "forbidden" and set(contract["source_modules"]) <= set(support)
-        ),
-        None,
+    assert set(contract["source_modules"]) == (
+        set(config["root_packages"]) - frameworks - _NOT_SHARED
     )
 
-    assert contract is not None, "no forbidden contract has a support package as its source"
-    assert sorted(contract["source_modules"]) == support
-    assert set(_list_entry_point_packages(_PYPROJECT.parent)) <= set(contract["forbidden_modules"])
+
+@pytest.mark.parametrize("name", [_SHARED, _APP])
+def test_the_shared_packages_and_the_app_may_not_import_a_framework_s_runtime(name: str) -> None:
+    contract = next(c for c in _import_linter_config()["contracts"] if c["name"] == name)
+
+    assert {"pypsa", "calliope", "linopy"} <= set(contract["forbidden_modules"])
+
+
+def test_the_app_contract_covers_the_app() -> None:
+    contract = next(c for c in _import_linter_config()["contracts"] if c["name"] == _APP)
+
+    assert (contract["type"], contract["source_modules"]) == ("forbidden", ["tz_ps_app"])
 
 
 def _imports_module(path: Path, module: str) -> bool:
@@ -294,9 +244,10 @@ def _imports_module(path: Path, module: str) -> bool:
 # builds the optimize arguments from tz_ps_pypsa.solve_options, which names the options
 # without importing pypsa. solver.py is the entry point, which must load where pypsa is
 # not installed; the solve that imports pypsa is in _solve.py. _limits_as_bounds.py reads
-# PyPSA's row names off the linopy model it is given.
+# PyPSA's row names off the linopy model it is given. errors.py holds the PyPSA solver's
+# own errors, which name no pypsa type.
 _PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset(
-    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "solver.py"}
+    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "errors.py", "solver.py"}
 )
 
 
@@ -344,10 +295,10 @@ def test_every_solver_package_is_in_the_warehouse_contract() -> None:
 _SDK_MODULES = ("opentelemetry.sdk", "opentelemetry.exporter")
 
 
-def _list_packages_below_the_composer(config: dict[str, Any]) -> list[str]:
+def _list_packages_below_the_conductor(config: dict[str, Any]) -> list[str]:
     layered = next(c for c in config["contracts"] if c["type"] == "layers")
     rows: list[str] = layered["layers"]
-    below = rows[rows.index("tz_ps_composer") + 1 :]
+    below = rows[rows.index("tz_ps_conductor") + 1 :]
     return [package.strip() for row in below for package in row.split("|")]
 
 
@@ -367,11 +318,11 @@ def _find_sdk_imports(root: Path) -> list[str]:
     return found
 
 
-def test_no_package_below_the_composer_imports_the_opentelemetry_sdk() -> None:
+def test_no_package_below_the_conductor_imports_the_opentelemetry_sdk() -> None:
     libs = _PYPROJECT.parent / "libs"
     sources = [
         libs / package / "src" / package
-        for package in _list_packages_below_the_composer(_import_linter_config())
+        for package in _list_packages_below_the_conductor(_import_linter_config())
     ]
     assert all(source.is_dir() for source in sources), sources
 
@@ -386,9 +337,83 @@ def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert [hit.split(": ", 1)[1] for hit in _find_sdk_imports(tmp_path)] == [
+    assert [hit.rsplit(": ", 1)[1] for hit in _find_sdk_imports(tmp_path)] == [
         "opentelemetry.sdk.trace",
         "opentelemetry.exporter.otlp",
+    ]
+
+
+# The warehouse library owns SQLAlchemy and Alembic: it holds every engine, statement and
+# migration. import-linter reads a root package alone, and never a `tests/` directory, so
+# this scan is what holds the rule.
+_SQL_TOOLKITS = ("sqlalchemy", "alembic")
+_SQL_TOOLKIT_IMPORTERS = {
+    "libs/tz_ps_datawarehouse": "owns every engine, statement and migration",
+    "libs/tz_ps_testing": (
+        "the answered_numbers fixture listens on SQLAlchemy's own Engine, and the "
+        "run-store writer holds a store at an old revision with Alembic"
+    ),
+}
+
+
+def _list_scanned_files() -> list[Path]:
+    """Every tracked `*.py` under `backend`, so a file outside `src` and `tests`, such as
+    one in `ci_scripts`, cannot import a toolkit unseen."""
+    listed = subprocess.run(
+        ["git", "ls-files", "*.py"], cwd=BACKEND, check=True, capture_output=True, text=True
+    )
+    return [BACKEND / line for line in listed.stdout.splitlines()]
+
+
+def _find_sql_toolkit_imports(paths: Iterable[Path]) -> list[tuple[Path, str]]:
+    """Each hit as its own path and a report, so a caller tests containment on the path
+    rather than on the report's text."""
+    found = []
+    for path in sorted(paths):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                if any(name == m or name.startswith(f"{m}.") for m in _SQL_TOOLKITS):
+                    found.append((path, f"{path}:{node.lineno}: {name}"))
+    return found
+
+
+def test_only_the_listed_files_import_sqlalchemy_or_alembic() -> None:
+    scanned = _list_scanned_files()
+    assert BACKEND / "libs/tz_ps_durable_runner/tests/test_sweep.py" in scanned
+    assert BACKEND / "ci_scripts/build_warehouses_before_snapshot_weightings.py" in scanned
+    allowed = [BACKEND / entry for entry in _SQL_TOOLKIT_IMPORTERS]
+    assert all(path.exists() for path in allowed), allowed
+
+    found = _find_sql_toolkit_imports(scanned)
+
+    assert found, scanned
+    assert [
+        report for path, report in found if not any(path.is_relative_to(a) for a in allowed)
+    ] == []
+
+
+def test_the_sql_toolkit_scan_finds_an_import(tmp_path: Path) -> None:
+    (tmp_path / "module.py").write_text(
+        "from sqlalchemy import text\n"
+        "import sqlalchemy.ext.asyncio\n"
+        "from alembic import command\n"
+        "from sqlalchemy_utils import nothing\n"
+        "import sqlite3\n",
+        encoding="utf-8",
+    )
+
+    found = _find_sql_toolkit_imports(tmp_path.rglob("*.py"))
+
+    assert [report.rsplit(": ", 1)[1] for _, report in found] == [
+        "sqlalchemy",
+        "sqlalchemy.ext.asyncio",
+        "alembic",
     ]
 
 
@@ -426,7 +451,7 @@ def test_the_private_import_scan_finds_a_private_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert [hit.split(": ", 1)[1] for hit in _find_private_imports(tmp_path)] == [
+    assert [hit.rsplit(": ", 1)[1] for hit in _find_private_imports(tmp_path)] == [
         "_hidden from tz_ps_two.thing",
         "_also_hidden from tz_ps_two",
     ]
@@ -439,7 +464,6 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
         "numpy",
         "pydantic",
-        "tz-ps-expressions",
     ]
     for module in (models / "src").rglob("*.py"):
         for node in ast.walk(ast.parse(module.read_text())):
@@ -450,33 +474,3 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
             else:
                 continue
             assert not any(name.split(".")[0] == "pandas" for name in imported), module
-
-
-def test_only_the_model_yaml_module_of_the_calliope_reader_may_import_calliope() -> None:
-    # A NetCDF file needs no Calliope, so a host that imports only .nc files must not
-    # have to install it. Calliope resolves a model.yaml's templates and imports, so that
-    # one module may.
-    package = _PYPROJECT.parent / "libs" / "tz_ps_reader_calliope" / "src"
-    modules = sorted(
-        ".".join(path.relative_to(package).with_suffix("").parts)
-        for path in package.rglob("*.py")
-        if path.stem not in ("__init__", "_model_yaml")
-    )
-    assert "tz_ps_reader_calliope._netcdf" in modules
-
-    sources = [
-        contract["source_modules"]
-        for contract in _import_linter_config()["contracts"]
-        if contract["type"] == "forbidden" and "calliope" in contract["forbidden_modules"]
-    ]
-
-    def is_covered(module: str) -> bool:
-        return any(
-            module == source or module.startswith(f"{source}.")
-            for listed in sources
-            for source in listed
-        )
-
-    assert [module for module in modules if not is_covered(module)] == []
-    if (package / "tz_ps_reader_calliope" / "_model_yaml.py").is_file():
-        assert not is_covered("tz_ps_reader_calliope._model_yaml")

@@ -20,6 +20,9 @@ Feature: The running API matches the published contract
   Scenario: Every response status the app describes is published
     Then every status code the app describes is documented by the contract
 
+  Scenario: Every success body's media types are the app's
+    Then each documented success body has the media types the app gives it
+
   Scenario: Every required field of a success body is present
     Then each documented success body requires the fields the contract requires
 
@@ -42,3 +45,19 @@ Feature: The running API matches the published contract
 
   Scenario: Every request field is limited as the app limits it
     Then each request field has the pattern, length, format and values the app gives it
+
+  Scenario: Every header parameter is described as the app describes it
+    Then each header parameter both documents name is described the same way by both
+
+  Scenario: Every query parameter is described as the app takes it
+    Then each operation documents the query parameters the app takes, and no others
+    And each query parameter is required and typed as the app requires and types it
+
+  Scenario: A component type's display is described as the app serves it
+    Then both component type bodies require a display, in the contract and in the app
+    And the display's glyphs, visibilities and required fields are the app's
+    And the display's section is a slug and a rank, in the contract and in the app
+    And the display's parent is a string or null, in the contract and in the app
+
+  Scenario: A solve option's group is described as the app serves it
+    Then a solve option requires its group, a slug and a label, in the contract and in the app

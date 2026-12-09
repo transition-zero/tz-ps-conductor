@@ -2,7 +2,7 @@ name: Backend tests
 
 # The backend's tests on one platform, once per Python the caller names: the unit suites
 # in two parts of two shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
-# PostgreSQL. backend.yml calls it for a pull request and a push to main, and
+# PostgreSQL and through the Python API. backend.yml calls it for a pull request and a push to main, and
 # nightly-release.yml for the nightly, so the two cannot drift apart.
 #
 # The Calliope tests run in a shard of their own, `calliope`, and only on the
@@ -16,11 +16,14 @@ name: Backend tests
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
 # the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
 # run in neither; mutation-tests.yml runs them weekly.
+#
+# `common`, `postgresql` and `calliope` let a pull request run only the jobs its change
+# needs; backend.yml says which. The nightly leaves them at their defaults and runs all.
 on:
   workflow_call:
     inputs:
       os:
-        description: ubuntu-latest, windows-latest or macos-self-hosted
+        description: ubuntu-latest, windows-latest, macos-15 or macos-self-hosted
         type: string
         required: true
       pythons:
@@ -35,39 +38,49 @@ on:
         description: Whether to run the memory tests
         type: boolean
         default: false
+      common:
+        description: Whether to run the jobs every change runs, all but the optional ones
+        type: boolean
+        default: true
+      postgresql:
+        description: Whether to run the scenarios on PostgreSQL
+        type: boolean
+        default: true
+      calliope:
+        description: Whether to run the Calliope tests on the `calliope_python` leg
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
-# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
-# of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
 defaults:
   run:
     working-directory: backend
 
 jobs:
   test:
+    if: inputs.common
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. 60 leaves
-    # each Windows shard room to slow down, and the Mac runs one job at a time, so its
-    # shards queue behind each other; a hung run is still cancelled before it holds a PR
-    # long.
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. A Windows
+    # shard takes 40 to 56 minutes, so 90 leaves it room to slow down. The Mac runs one
+    # job at a time, so its shards queue behind each other; a hung run is still cancelled
+    # before it holds a PR long.
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
-        # Each leg's suite is split in two, and bdd-git-sqlite runs test_features.py, so
-        # the three run side by side and cost the same minutes as one: serially, Linux
-        # outgrew its 30 minutes and Windows runs four times as long. `tests` must
+        # Each leg's suite is split in two, and bdd-git-sqlite runs test_features.py and
+        # tests/acceptance, so the three run side by side and cost the same minutes as
+        # one: serially, Linux outgrew its 30 minutes and Windows runs four times as
+        # long. `tests` must
         # --ignore every file another shard or job runs, or that file runs twice.
         suite:
           - libs -m "not calliope and not memory and not mutation_kit"
-          - tests --ignore=tests/test_features.py -m "not calliope and not memory and not mutation_kit"
+          - tests --ignore=tests/test_features.py --ignore=tests/acceptance -m "not calliope and not memory and not mutation_kit"
         # A runner has two cores, so a suite splits across runners rather than workers.
         # The Mac runs one job at a time, where a split only queues. --shard is defined
         # in tests/conftest.py.
@@ -75,8 +88,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -86,7 +103,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -102,10 +119,12 @@ jobs:
           ${{ runner.os == 'Linux' && '--cov' || '' }}
 
   # The acceptance scenarios, with git as the default and the versioned warehouse, and
-  # SQLite holding the runs.
+  # SQLite holding the runs. tests/acceptance runs each scenario against a
+  # `tz-ps-conductor serve` of its worker's own, whose coverage --cov combines.
   bdd-git-sqlite:
+    if: inputs.common
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
@@ -119,8 +138,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -130,20 +153,54 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
         run: >-
-          uv run pytest tests/test_features.py -m "not calliope" -n logical --durations=30
+          uv run pytest tests/test_features.py tests/acceptance -m "not calliope" -n logical --durations=30
           ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
           ${{ runner.os == 'Linux' && '--cov' || '' }}
+
+  # The tests/acceptance scenarios again, through the Python API rather than HTTP, on
+  # Linux only. A scenario runs under both unless it is tagged `@http_only` or
+  # `@python_only`.
+  bdd-python:
+    if: inputs.common && inputs.os == 'ubuntu-latest'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      ACCEPTANCE_PROTOCOL: python
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: uv run pytest tests/acceptance -m "not calliope" -n logical --durations=30
 
   # The acceptance scenarios again, with PostgreSQL as the default and the versioned
   # warehouse, on Linux only. A scenario that fails here only until a later part of the
   # PostgreSQL warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
   bdd-postgresql:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.postgresql && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -157,7 +214,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -167,27 +224,32 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-          ${{ matrix.python != inputs.calliope_python && '--no-install-package calliope' || '' }}
+          uv sync --locked --all-packages --all-extras
+          ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '--no-install-package calliope' || '' }}
 
       - name: Test
         run: >-
-          uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n logical --durations=30
+          uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n logical
+          --durations=30
           --shard=${{ matrix.shard }}
-          ${{ matrix.python != inputs.calliope_python && '-m "not calliope"' || '' }}
+          ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '-m "not calliope"' || '' }}
 
   # Every Calliope test, on the one leg that installs Calliope.
   calliope:
-    if: inputs.calliope_python != ''
+    if: inputs.calliope && inputs.calliope_python != ''
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ inputs.calliope_python }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -196,7 +258,7 @@ jobs:
         run: uv python install ${{ inputs.calliope_python }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+        run: uv sync --locked --all-packages --all-extras
 
       # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
       - name: Test
@@ -206,7 +268,7 @@ jobs:
   memory:
     if: inputs.memory
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
@@ -216,8 +278,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -227,8 +293,37 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
         run: uv run pytest -m "memory and not calliope" -n logical --durations=30
+
+  # The notebooks marked `pypsa_weightings`, which every other job skips;
+  # tests/test_examples_notebooks.py says which and why. One leg catches a regression in
+  # them, and one worker keeps two HiGHS solves from each taking every core.
+  pypsa-weightings:
+    if: inputs.common && inputs.os == 'ubuntu-latest'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: ${{ fromJSON(inputs.pythons)[0] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ env.UV_PYTHON }}
+        run: uv python install ${{ env.UV_PYTHON }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: uv run pytest tests/test_examples_notebooks.py --pypsa-coverage -m pypsa_weightings -n 1 --durations=0

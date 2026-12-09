@@ -108,6 +108,7 @@ def test_a_request_carries_the_handover_the_solver_writes_to() -> None:
     assert fields == {
         "solve_id",
         "params",
+        "method",
         "input_handover",
         "output_handover",
         "log",

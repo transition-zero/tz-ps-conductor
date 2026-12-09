@@ -1,0 +1,22 @@
+// What: @tanstack/charts, d3 and d3-* are imported only by
+//   src/components/chart/renderer-tanstack.tsx and renderer-tanstack-definitions.ts.
+// Why: the renderer is the one place that knows the library, so it can be swapped
+//   for another, and a second copy of D3 beside the library's pinned one crashes a
+//   zoomable chart.
+// Fails: import { barY } from "@tanstack/charts"; or import { zoom } from "d3-zoom";
+//   outside the renderer
+// Passes: the same import in src/components/chart/renderer-tanstack.tsx
+// Scope: every linted file except those two, set in biome.json
+
+language js
+
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: `import($source, $...)`,
+		$source <: JsStringLiteralExpression()
+	}
+} where {
+	$source <: or { r"[\"']@tanstack/charts[/\"'].*", r"[\"']d3[\"']", r"[\"']d3[-/].*" },
+	register_diagnostic(span=$source, message="Only the chart renderer, renderer-tanstack.tsx and its definitions, imports the charting library and D3.")
+}

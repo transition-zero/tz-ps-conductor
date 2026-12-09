@@ -87,6 +87,15 @@ class HandoverSpace:
             self.build_handover_from_record(target),
         )
 
+    def write_changed_inputs(
+        self, input: HandoverKeys, solved: HandoverKeys, target: HandoverKeys
+    ) -> None:
+        self.writer.write_changed_inputs(
+            self.build_handover_from_record(input),
+            self.build_handover_from_record(solved),
+            self.build_handover_from_record(target),
+        )
+
     def write_results_run_id(self, solved: HandoverKeys, run_id: str) -> None:
         write_handover_metadata_entry(
             self.build_handover_from_record(solved), RESULTS_RUN_ID, run_id

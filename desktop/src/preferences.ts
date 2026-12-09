@@ -1,11 +1,21 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { UpdateChannel } from "./updates.ts";
+import type { Rectangle } from "electron";
+import {
+	channelOf,
+	isUpdateChannel,
+	type UpdateChannel,
+} from "./release-channels.ts";
+
+const REFUSED_KEPT = 10;
 
 interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
 	productTipsNoticeShown?: boolean;
+	welcomeShown?: boolean;
+	refusedUpdates?: string[];
+	mainWindow?: Rectangle;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -17,8 +27,19 @@ export class Preferences {
 
 	constructor(file: string, currentVersion: string) {
 		this.#file = file;
-		this.#defaultChannel = currentVersion.includes("-") ? "nightly" : "stable";
+		this.#defaultChannel = channelOf(currentVersion) ?? "stable";
 		this.#stored = read(file);
+		// The Nightly channel also takes stable releases, so without this a nightly user
+		// who never chose would read Stable from the next stable release they install.
+		if (
+			this.#stored.updateChannel === undefined &&
+			this.#defaultChannel === "nightly"
+		) {
+			// The app starts without it: #write keeps the change in memory first.
+			try {
+				this.#write({ updateChannel: "nightly" });
+			} catch {}
+		}
 	}
 
 	get updateChannel(): UpdateChannel {
@@ -45,6 +66,34 @@ export class Preferences {
 		this.#write({ productTipsNoticeShown });
 	}
 
+	get welcomeShown(): boolean {
+		return this.#stored.welcomeShown ?? false;
+	}
+
+	set welcomeShown(welcomeShown: boolean) {
+		this.#write({ welcomeShown });
+	}
+
+	get mainWindow(): Rectangle | undefined {
+		return this.#stored.mainWindow;
+	}
+
+	set mainWindow(mainWindow: Rectangle) {
+		this.#write({ mainWindow });
+	}
+
+	get refusedUpdates(): readonly string[] {
+		return this.#stored.refusedUpdates ?? [];
+	}
+
+	/** Keeps the latest few, which is all a check can still be offered. */
+	refuseUpdate(version: string): void {
+		const kept = this.refusedUpdates.filter((refused) => refused !== version);
+		this.#write({
+			refusedUpdates: [...kept, version].slice(-REFUSED_KEPT),
+		});
+	}
+
 	#write(change: Stored): void {
 		this.#stored = { ...this.#stored, ...change };
 		mkdirSync(path.dirname(this.#file), { recursive: true });
@@ -60,7 +109,7 @@ function read(file: string): Stored {
 		return {};
 	}
 	const stored: Stored = {};
-	if (value.updateChannel === "stable" || value.updateChannel === "nightly") {
+	if (isUpdateChannel(value.updateChannel)) {
 		stored.updateChannel = value.updateChannel;
 	}
 	if (typeof value.productTips === "boolean") {
@@ -68,6 +117,21 @@ function read(file: string): Stored {
 	}
 	if (typeof value.productTipsNoticeShown === "boolean") {
 		stored.productTipsNoticeShown = value.productTipsNoticeShown;
+	}
+	if (typeof value.welcomeShown === "boolean") {
+		stored.welcomeShown = value.welcomeShown;
+	}
+	if (
+		Array.isArray(value.refusedUpdates) &&
+		value.refusedUpdates.every((refused) => typeof refused === "string")
+	) {
+		stored.refusedUpdates = value.refusedUpdates;
+	}
+	const window = value.mainWindow as Record<string, unknown> | undefined;
+	if (
+		["x", "y", "width", "height"].every((key) => Number.isFinite(window?.[key]))
+	) {
+		stored.mainWindow = window as unknown as Rectangle;
 	}
 	return stored;
 }
