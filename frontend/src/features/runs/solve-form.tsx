@@ -758,6 +758,8 @@ function OptionsForm({
 				}
 			} else {
 				post.unconfirmed = true;
+				// The dialog may close before the run it may have started is read.
+				chosen?.onStarted?.();
 			}
 			if (stale) {
 				if (saveFirst !== undefined) {
