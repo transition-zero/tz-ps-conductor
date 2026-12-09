@@ -270,7 +270,8 @@ export function ColumnFilterChips({
 	const room = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
 	const more = useRef<HTMLButtonElement>(null);
-	// The list closed on a press or a focus elsewhere, which keeps the focus it took.
+	// The list closed on a press or a focus elsewhere, which keeps the focus it took, until
+	// the chips have settled from that close.
 	const pressedAway = useRef(false);
 	// Read before the chips fold, as a focused control that folds away drops its focus.
 	const focused = useRef(false);
@@ -295,6 +296,7 @@ export function ColumnFilterChips({
 		)
 			lastControl()?.focus();
 		focused.current = false;
+		pressedAway.current = false;
 	});
 	const any = chips.length > 0;
 	// The list goes with the chips, without closing, and would be open on the next one.

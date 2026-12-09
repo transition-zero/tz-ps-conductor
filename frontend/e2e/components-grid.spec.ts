@@ -953,3 +953,32 @@ test("with the +N list open, a click in the row filter keeps focus there as it i
 	await expect(search).toBeFocused();
 	await expect(search).toHaveValue("gen");
 });
+
+test("after a press elsewhere closed the +N list, a chip focused later that folds away hands focus to +N", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify(FIVE_FILTERS))}`,
+	);
+	await moreOf(page).click();
+	const all = page.getByRole("list", { name: "All column filters" });
+	await expect(all).toBeVisible();
+	const search = page.getByRole("searchbox", { name: "Filter rows" });
+	await search.click();
+	await expect(all).toBeHidden();
+	await expect(search).toBeFocused();
+	const chip = chipsOf(page).getByRole("button").last();
+	await chip.focus();
+	await expect(chip).toBeFocused();
+
+	// Act
+	await page.setViewportSize({ width: 1260, height: 900 });
+
+	// Assert
+	await expect(chipsOf(page)).toHaveCount(0);
+	await expect(moreOf(page)).toBeFocused();
+});
