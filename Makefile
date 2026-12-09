@@ -93,8 +93,10 @@ SEED_DATABASE_URL ?=
 export SEED_DATABASE_URL
 
 seed-with-the-last-release:
-	# An empty WORK or KIND would send the remove below at the root of the disk.
+	# An empty WORK or KIND would send the remove below at the root of the disk, and a
+	# RELEASE the script refuses would remove the newest release's root first.
 	@test -n "$(WORK)" && test -n "$(KIND)"
+	@test "$(RELEASE)" = newest || test "$(RELEASE)" = full
 	rm -rf "$(WORK)/$(if $(filter full,$(RELEASE)),full/,)$(KIND)"
 	rm -f "$(WORK)"/*/release
 	@scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \

@@ -112,8 +112,8 @@ def _seed(work: Path, release: str, kind: WarehouseKind, database_url: str | Non
     subprocess.run(command, check=True)
     seeding = work / kind.value if release == "newest" else work / "full" / kind.value
     manifest = seeding / "seeded.json"
-    if not manifest.exists():
-        pytest.skip("the newest release is a full release, or none is published")
+    if release == "full" and not manifest.exists():
+        pytest.skip("the newest release is a full release, or no full release is published")
     return _Seeded(json.loads(manifest.read_text(encoding="utf-8")), database_url)
 
 

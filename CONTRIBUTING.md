@@ -567,10 +567,10 @@ gh release delete-asset vX.Y.Z tz_ps_conductor-X.Y.Z-py3-none-any.whl
 ```
 
 `scripts/seed-with-the-last-release.sh` reads the newest release or pre-release that is not
-a draft, is not a nightly and carries a `.whl` asset, so the next run reads the one before
-it. Do not
-mark the broken release a draft instead: that also takes its installers out of the
-update feed. No input skips the leg.
+a draft, is not a nightly and carries a `.whl` asset. When that is a pre-release, it also
+reads the newest full release that carries one. So the next run reads the one before the
+broken release, whichever of the two it was. Do not mark the broken release a draft
+instead: that also takes its installers out of the update feed. No input skips the leg.
 
 **After a release,** check that:
 

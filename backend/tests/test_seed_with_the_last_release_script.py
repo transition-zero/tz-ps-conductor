@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_testing.paths import REPOSITORY
 
 from tests.support.waits import TIMEOUT_SECONDS
+from tests.test_reading_the_last_release_data import _seed
 
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
 _CONFIG = "TZ_PS_CONDUCTOR_CONFIG"
@@ -27,7 +29,8 @@ pytestmark = pytest.mark.skipif(
 
 # Stands in for gh: answers the tag in FAKE_TAG, nothing when it is empty, and writes an
 # empty wheel named FAKE_WHEEL where a download would put one. With FAKE_RELEASES it runs
-# the script's own jq program over that release list instead, so the choice is tested.
+# the script's own jq program over that release list instead, so the choice is tested,
+# once for each page of FAKE_PAGE_SIZE releases, as `gh api --paginate --jq` does.
 _FAKE_GH = f"""#!{sys.executable}
 import json, os, pathlib, subprocess, sys
 arguments = sys.argv[1:]
@@ -48,7 +51,13 @@ if arguments[:1] == ["api"]:
     else:
         program = arguments[arguments.index("--jq") + 1]
         jq = os.environ["FAKE_JQ"]
-        sys.exit(subprocess.run([jq, "-r", program], input=releases, text=True).returncode)
+        listed = json.loads(releases)
+        size = int(os.environ.get("FAKE_PAGE_SIZE", "100"))
+        for start in range(0, max(len(listed), 1), size):
+            page = json.dumps(listed[start : start + size])
+            status = subprocess.run([jq, "-r", program], input=page, text=True).returncode
+            if status:
+                sys.exit(status)
 if arguments[:2] == ["release", "download"]:
     directory = pathlib.Path(arguments[arguments.index("--dir") + 1])
     directory.mkdir(parents=True, exist_ok=True)
@@ -225,8 +234,10 @@ def test_it_fails_when_no_release_of_the_listing_carries_a_wheel(tmp_path: Path)
     assert "nothing to read back" in run.stderr
 
 
-def _seed_both_releases(tmp_path: Path, releases: list[dict[str, Any]]) -> list[_ScriptRun]:
-    environment = {"FAKE_RELEASES": json.dumps(releases)}
+def _seed_both_releases(
+    tmp_path: Path, releases: list[dict[str, Any]], *, page_size: int = 100
+) -> list[_ScriptRun]:
+    environment = {"FAKE_RELEASES": json.dumps(releases), "FAKE_PAGE_SIZE": str(page_size)}
     return [
         _run_script(tmp_path, environment, *_work_arguments(tmp_path), "--release", release)
         for release in ("newest", "full")
@@ -325,6 +336,89 @@ def test_the_full_release_read_leaves_the_nightlies_and_the_drafts_out(tmp_path:
     # Assert
     assert _find_seeded_tag(newest) == "v1.1.0-rc.1"
     assert _find_seeded_tag(full) == "v1.0.0"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_a_full_release_on_a_later_page_than_the_pre_releases_is_read_as_well(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    releases = [
+        _build_release("v1.1.0-rc.1", "2026-12-01T13:00:00Z", is_prerelease=True),
+        _build_release("v1.1.0-rc.2", "2026-12-02T13:00:00Z", is_prerelease=True),
+        _build_release("v1.0.0", "2026-11-01T13:00:00Z"),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases, page_size=2)
+
+    # Assert
+    assert _find_seeded_tag(newest) == "v1.1.0-rc.2"
+    assert _find_seeded_tag(full) == "v1.0.0"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_the_newest_of_each_sort_is_chosen_across_pages_in_any_order(tmp_path: Path) -> None:
+    """Each page answers its own newest release and its own newest full release, and the
+    listing is ordered by the day a release was created, so a later page can hold a newer
+    one of either sort."""
+    # Arrange
+    releases = [
+        _build_release("v1.0.0", "2026-11-01T13:00:00Z"),
+        _build_release("v1.1.0-rc.1", "2026-11-10T13:00:00Z", is_prerelease=True),
+        _build_release("v1.0.1", "2026-11-20T13:00:00Z"),
+        _build_release("v1.1.0-rc.2", "2026-12-01T13:00:00Z", is_prerelease=True),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases, page_size=2)
+
+    # Assert
+    assert _find_seeded_tag(newest) == "v1.1.0-rc.2"
+    assert _find_seeded_tag(full) == "v1.0.1"
+
+
+def _write_a_seeding_that_fills_nothing(tmp_path: Path) -> Path:
+    script = tmp_path / "seed-nothing.sh"
+    _write_executable(script, "#!/bin/sh\nexit 0\n")
+    return script
+
+
+def test_a_newest_seeding_that_wrote_no_manifest_fails_the_read_back_rather_than_skipping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A skipped read lets release.yml publish having read nothing, so only a ``full``
+    seeding may come back empty."""
+    # Arrange
+    monkeypatch.setattr(
+        "tests.test_reading_the_last_release_data._SCRIPT",
+        _write_a_seeding_that_fills_nothing(tmp_path),
+    )
+
+    # Act
+    try:
+        _seed(tmp_path / "work", "newest", WarehouseKind.NON_VERSIONED, None)
+    except pytest.skip.Exception:
+        pytest.fail("a newest seeding with no manifest skipped its tests")
+    except FileNotFoundError:
+        return
+
+    # Assert
+    pytest.fail("a newest seeding with no manifest read nothing and raised nothing")
+
+
+def test_a_full_seeding_that_wrote_no_manifest_skips_the_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        "tests.test_reading_the_last_release_data._SCRIPT",
+        _write_a_seeding_that_fills_nothing(tmp_path),
+    )
+
+    # Act / Assert
+    with pytest.raises(pytest.skip.Exception, match="no full release"):
+        _seed(tmp_path / "work", "full", WarehouseKind.NON_VERSIONED, None)
 
 
 def test_it_refuses_a_release_it_does_not_know(tmp_path: Path) -> None:

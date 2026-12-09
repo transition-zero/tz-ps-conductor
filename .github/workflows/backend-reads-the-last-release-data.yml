@@ -31,8 +31,8 @@ defaults:
 jobs:
   reads-the-last-release-data:
     runs-on: ubuntu-latest
-    # Installing the release, filling three roots and a solve in each: minutes, not
-    # seconds. The limit is a guard against a hang.
+    # Installing up to two releases, and with each filling three roots and a solve in
+    # each: minutes, not seconds. The limit is a guard against a hang.
     timeout-minutes: 45
     env:
       # The python this build's own tests run on. The release is installed on the python
