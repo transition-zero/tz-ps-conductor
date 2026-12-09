@@ -1914,6 +1914,27 @@ test("only a boolean option of the after-solve group is a tick box", async () =>
 	expect(after.queryByRole("combobox", { name: "Fix mode" })).toBeNull();
 });
 
+test("a boolean of the after-solve group with no default is not a tick box", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: optimizeWith(
+				option("fix_unset", "boolean", {
+					label: "Fix unset",
+					...AFTER_THE_SOLVE,
+					default: null,
+				}),
+			),
+		}),
+	);
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(dialog.queryByRole("checkbox", { name: "Fix unset" })).toBeNull();
+});
+
 test("a fix sent as false does not end the chain the repeat check walks back", async () => {
 	// Arrange
 	server.use(
