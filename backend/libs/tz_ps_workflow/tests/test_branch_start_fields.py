@@ -12,6 +12,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
+from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow.graph import BranchesStep, StepCall
 from tz_ps_workflow.steps import Set, calculate, load, solve, update_component
 
@@ -80,7 +81,11 @@ def test_the_generated_module_parses_back_into_the_same_workflow(tmp_path: Path)
 
     read_back = Workflow.load_module(target)
 
-    assert read_back._graph == workflow._graph
+    # A call given by position and the same call given by keyword are written one way
+    # (#1438 decision 14), so two graphs compare by the module each one writes.
+    assert build_module_text(read_back._graph, "start_fields.py") == build_module_text(
+        workflow._graph, "start_fields.py"
+    )
 
 
 def test_a_field_the_start_does_not_have_is_refused_when_the_step_joins() -> None:
