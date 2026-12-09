@@ -252,6 +252,38 @@ def _(lifecycle_context: LifecycleContext, name: str, option: str) -> None:
     assert (method["is_offered"], writing) == (True, {option: True}), method
 
 
+@then(
+    parsers.parse(
+        'method "{name}" is offered, and its options that write inputs are {first} and '
+        '{second}, each a boolean defaulting to false under the group "{slug}" labelled '
+        '"{label}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    first: str,
+    second: str,
+    slug: str,
+    label: str,
+) -> None:
+    method = _find_method(lifecycle_context, name)
+    writing = [held for held in method["options"] if held["writes_inputs"]]
+    assert method["is_offered"] is True, method
+    assert [
+        (held["name"], held["value_type"], held["default"], held["group"]) for held in writing
+    ] == [
+        (option, "boolean", False, {"slug": slug, "label": label}) for option in (first, second)
+    ], writing
+
+
+@then(parsers.parse('method "{name}" is offered, and none of its options writes inputs'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    method = _find_method(lifecycle_context, name)
+    assert method["is_offered"] is True, method
+    assert not [held["name"] for held in method["options"] if held["writes_inputs"]], method
+
+
 @then(parsers.parse('method "{name}" is not offered'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert _find_method(lifecycle_context, name)["is_offered"] is False
@@ -279,8 +311,8 @@ def _list_option_groups(context: LifecycleContext, name: str) -> list[tuple[str,
 
 @then(
     parsers.parse(
-        'method "{name}" lists its options under the groups "{first}" labelled "{first_label}" '
-        'and "{second}" labelled "{second_label}"'
+        'method "{name}" lists its options under the groups "{first}" labelled "{first_label}", '
+        '"{second}" labelled "{second_label}" and "{third}" labelled "{third_label}"'
     )
 )
 def _(
@@ -290,9 +322,11 @@ def _(
     first_label: str,
     second: str,
     second_label: str,
+    third: str,
+    third_label: str,
 ) -> None:
     groups = set(_list_option_groups(lifecycle_context, name))
-    assert groups == {(first, first_label), (second, second_label)}, groups
+    assert groups == {(first, first_label), (second, second_label), (third, third_label)}, groups
 
 
 @then(

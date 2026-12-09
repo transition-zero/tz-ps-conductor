@@ -182,8 +182,8 @@ class Framework(Protocol):
 
     @property
     def methods(self) -> tuple[RunMethod, ...]:
-        """The methods a run of this framework's networks may take. The first is the
-        default method, which a run naming none takes, and its options are
+        """The methods a run of this framework's networks may take. The first offered is
+        the default method, which a run naming none takes, and its options are
         ``solve_options``."""
         return (
             RunMethod(
@@ -196,7 +196,9 @@ class Framework(Protocol):
 
     @property
     def default_method(self) -> str:
-        return self.methods[0].name
+        """Falls back to the first method when none is offered."""
+        methods = self.methods
+        return next((method for method in methods if method.is_offered), methods[0]).name
 
     def find_method(self, name: str) -> RunMethod | None:
         return next((method for method in self.methods if method.name == name), None)
