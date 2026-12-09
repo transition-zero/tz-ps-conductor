@@ -28,7 +28,14 @@ from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
 )
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
+from tz_ps_models.parameter import (
+    Parameter,
+    ParameterGroup,
+    ParameterType,
+    SeriesSupport,
+    ValueKind,
+    ValueType,
+)
 from tz_ps_models.values import MetadataValue
 
 from tz_ps_pypsa.models import component_types
@@ -43,6 +50,11 @@ from tz_ps_pypsa.statics import (
 logger = logging.getLogger(__name__)
 
 _NUMBERS = frozenset({ValueType.FLOAT, ValueType.INT})
+
+# PyPSA fills the per-unit impedances of this group from the inputs in
+# `calculate_dependent_values()`, which a consistency check alone runs, so a value under it
+# is no evidence of a solve.
+_DERIVED_FROM_THE_INPUTS = ParameterGroup.ELECTRICAL
 
 
 @dataclass(frozen=True)
@@ -164,6 +176,7 @@ def _holds_a_non_default_constant(group: _ResultGroup) -> bool:
     return any(
         _is_a_value_of_its_own(value, read.default)
         for read in _iterate_constant_columns(group)
+        if read.parameter_group is not _DERIVED_FROM_THE_INPUTS
         for value in read.column
     )
 
@@ -173,6 +186,7 @@ class _ConstantColumn:
     attribute: str
     column: pd.Series
     default: MetadataValue | None
+    parameter_group: ParameterGroup | None
 
 
 def _iterate_constant_columns(group: _ResultGroup) -> Iterator[_ConstantColumn]:
@@ -184,7 +198,9 @@ def _iterate_constant_columns(group: _ResultGroup) -> Iterator[_ConstantColumn]:
         found = _find_number_result(group.declared, attribute)
         if found is None or found.series_support is not SeriesSupport.NONE:
             continue
-        yield _ConstantColumn(attribute, _get_first_column(statics, attribute), found.default)
+        yield _ConstantColumn(
+            attribute, _get_first_column(statics, attribute), found.default, found.group
+        )
 
 
 def _iterate_result_frames(group: _ResultGroup) -> Iterator[tuple[str, pd.DataFrame]]:

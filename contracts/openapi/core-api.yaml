@@ -1474,16 +1474,16 @@ components:
           type: array
           items: {type: string}
           description: >-
-            Read for a run, the measures its framework declares that its version
-            does not hold yet, which the measures backfill is still to compute; a
-            derived value reading one finds no rows of it until then. Empty when
-            read for a network's version.
+            The measures the version's framework declares that the version does not
+            hold yet, which the measures job is still to compute; a derived value
+            reading one finds no rows of it until then.
         measures_unavailable:
           type: array
           items: {$ref: '#/components/schemas/UnavailableMeasure'}
           description: >-
-            Read for a run, as `RunMeasures.measures_unavailable` says. Empty when
-            read for a network's version.
+            The measures the version does not hold that the measures job could not
+            work out, and will not try again until the server restarts, or a release
+            changes how measures are worked out.
         is_live:
           type: boolean
           description: >-

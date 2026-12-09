@@ -1617,9 +1617,12 @@ class DerivedValueResults(BaseModel):
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
     measures_computing: list[str]
-    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    """The measures the version's framework declares that the version does not hold yet.
+    The measures job adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
-    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    """The measures the version does not hold that the measures job could not work out,
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
     is_live: bool
     """Whether the version's components times its timesteps is within
     ``http_server.live_evaluation_max_values`` and its components within

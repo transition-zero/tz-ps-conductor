@@ -106,3 +106,18 @@ Feature: Importing a network from a NetCDF file
     When the file is passed to the file-import entrypoint
     Then the returned Network reports that it never ran
     And the generator holds no result
+
+  # PyPSA works the per-unit impedances of a line out from the inputs, and does so on any
+  # network it prepares, not only one it solves. A consistency check alone fills them in,
+  # and a failed solve leaves them behind, so a value under them says nothing about a solve.
+  Scenario: A file a consistency check ran on, which nobody solved, reports that it never ran
+    Given a NetCDF file written by PyPSA that a consistency check ran on, which nobody solved
+    When the file is passed to the file-import entrypoint
+    Then the returned Network reports that it never ran
+    And the line holds no result
+
+  Scenario: A file whose solve found no answer reports that it never ran
+    Given a NetCDF file written by PyPSA whose solve found no answer
+    When the file is passed to the file-import entrypoint
+    Then the returned Network reports that it never ran
+    And the line holds no result

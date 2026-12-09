@@ -443,6 +443,43 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert network.model.metadata["objective"] == solved.objective
 
 
+def _build_two_bus_network() -> pypsa.Network:
+    network = pypsa.Network(name="two-bus")
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=2, freq="h")))
+    network.add("Bus", "north", v_nom=380.0)
+    network.add("Bus", "south", v_nom=380.0)
+    network.add("Line", "link", bus0="north", bus1="south", x=0.1, r=0.01, s_nom=100.0)
+    network.add("Load", "demand", bus="south", p_set=[10.0, 20.0])
+    network.add("Generator", "gas", bus="north", p_nom=50.0, marginal_cost=10.0)
+    return network
+
+
+@given("a NetCDF file written by PyPSA that a consistency check ran on, which nobody solved")
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
+    network = _build_two_bus_network()
+    network.consistency_check()
+    assert network.lines.x_pu["link"] != 0.0, "the check must fill the impedances in"
+    netcdf_import_context.path = _write(network, tmp_path / "checked.nc")
+
+
+@given("a NetCDF file written by PyPSA whose solve found no answer")
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
+    network = _build_two_bus_network()
+    network.generators.loc["gas", "p_nom"] = 0.0
+    status, condition = network.optimize(solver_name="highs")
+    assert condition == "infeasible", condition
+    netcdf_import_context.path = _write(network, tmp_path / "infeasible.nc")
+
+
+@then("the line holds no result")
+def _(netcdf_import_context: NetcdfImportContext) -> None:
+    network = netcdf_import_context.network
+    assert network is not None
+    line = network.find_component("Line", "link")
+    assert line is not None
+    assert [parameter.attribute for parameter in line.parameters] == []
+
+
 @then("the generator holds no result")
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     network = netcdf_import_context.network
