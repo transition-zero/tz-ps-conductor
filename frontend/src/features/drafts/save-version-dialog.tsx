@@ -1260,7 +1260,7 @@ function SaveVersionDialogBody({
 					{(field) => (
 						<Input
 							id="version-title"
-							className="h-11.5 rounded-lg px-3 text-sm"
+							className="h-11.5 rounded-lg px-3"
 							value={title}
 							disabled={busy || landed !== undefined}
 							aria-invalid={untitled || titleProblem !== undefined}
@@ -1418,15 +1418,17 @@ function SaveVersionDialogBody({
 					</form.Field>
 				</div>
 			) : (
-				<button
+				<Button
 					type="button"
-					className="-mt-1 flex w-fit items-center gap-1.5 text-sm text-foreground-secondary transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-60"
+					variant="ghost"
+					size="sm"
+					className="-mt-1 w-fit text-foreground-secondary"
 					disabled={busy || landed !== undefined}
 					onClick={() => setDescribing(true)}
 				>
-					<PlusIcon className="size-3.5" />
+					<PlusIcon />
 					{t`Add description`}
-				</button>
+				</Button>
 			)}
 		</>
 	);
