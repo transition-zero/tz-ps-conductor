@@ -49,7 +49,7 @@ Out of scope:
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| Unticking a value hides its rows; a value an edit adds later shows | `components-page.test.tsx`: render the page, tick and untick in the header popover, assert the rows |
+| Unticking a value hides its rows; a value an edit adds later shows while the URL lists what is hidden, and is hidden while it lists what is kept, whichever list is shorter | `components-page.test.tsx`: render the page, tick and untick in the header popover, assert the rows |
 | The filter lives in the URL and survives a reload, under a base path too, keeping the other parameters; a switch of type drops it; an unknown column is dropped once its data has loaded; a hidden or output column's filter survives a reload | `components-page.test.tsx` through `renderWithRouter` with a `filter` search |
 | The counts are faceted and leave out struck rows | `components-page.test.tsx` |
 | The number range, Zero, Not zero, Empty (and Unbounded, by decision 13) select the right rows | `components-page.test.tsx` |
