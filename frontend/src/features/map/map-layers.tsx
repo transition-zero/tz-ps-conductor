@@ -362,6 +362,56 @@ export const MapLayers = memo(function MapLayers({
 						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
+				{results && (
+					<Layer
+						id={LAYER["result-casings"]}
+						type="line"
+						filter={COLOURED}
+						layout={{ "line-cap": "round", "line-join": "round" }}
+						paint={{
+							"line-color": ink.foreground,
+							"line-opacity": ["*", 0.3, FADE],
+							"line-width": ["+", RESULT_WIDTH, 2],
+							"line-offset": ["get", "offsetInPixels"],
+						}}
+					/>
+				)}
+				{results && (
+					<Layer
+						id={LAYER["result-lines"]}
+						type="line"
+						filter={COLOURED}
+						layout={{ "line-cap": "round", "line-join": "round" }}
+						paint={{
+							"line-color": ["get", "colour"],
+							"line-opacity": FADE,
+							"line-width": RESULT_WIDTH,
+							"line-offset": ["get", "offsetInPixels"],
+						}}
+					/>
+				)}
+				{/* Mounted with the card's other layers and hidden, so they keep their place below the buses. */}
+				{results &&
+					([1, -1] as const).map((direction) => (
+						<Layer
+							key={direction}
+							id={
+								direction > 0
+									? LAYER["flow-dots-forward"]
+									: LAYER["flow-dots-backward"]
+							}
+							type="line"
+							filter={["==", ["get", "direction"], direction]}
+							layout={{ visibility: results.dots ? "visible" : "none" }}
+							paint={{
+								"line-color": ink.halo,
+								"line-opacity": ["*", 0.9, FADE],
+								"line-width": DOTS_PX,
+								"line-offset": ["get", "offsetInPixels"],
+								"line-dasharray": DOT_STEPS[0],
+							}}
+						/>
+					))}
 			</Source>
 			<Source id="links" type="geojson" data={drawn.links}>
 				<Layer
@@ -389,38 +439,9 @@ export const MapLayers = memo(function MapLayers({
 						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
-			</Source>
-			{results && (
-				<>
-					<Layer
-						id={LAYER["result-casings"]}
-						source="branches"
-						type="line"
-						filter={COLOURED}
-						layout={{ "line-cap": "round", "line-join": "round" }}
-						paint={{
-							"line-color": ink.foreground,
-							"line-opacity": ["*", 0.3, FADE],
-							"line-width": ["+", RESULT_WIDTH, 2],
-							"line-offset": ["get", "offsetInPixels"],
-						}}
-					/>
-					<Layer
-						id={LAYER["result-lines"]}
-						source="branches"
-						type="line"
-						filter={COLOURED}
-						layout={{ "line-cap": "round", "line-join": "round" }}
-						paint={{
-							"line-color": ["get", "colour"],
-							"line-opacity": FADE,
-							"line-width": RESULT_WIDTH,
-							"line-offset": ["get", "offsetInPixels"],
-						}}
-					/>
+				{results && (
 					<Layer
 						id={LAYER["result-link-casings"]}
-						source="links"
 						type="line"
 						filter={COLOURED}
 						paint={{
@@ -431,9 +452,10 @@ export const MapLayers = memo(function MapLayers({
 							"line-dasharray": dashes(LINK_DASH_PX, ["+", RESULT_WIDTH, 2]),
 						}}
 					/>
+				)}
+				{results && (
 					<Layer
 						id={LAYER["result-links"]}
-						source="links"
 						type="line"
 						filter={COLOURED}
 						paint={{
@@ -444,30 +466,8 @@ export const MapLayers = memo(function MapLayers({
 							"line-dasharray": dashes(LINK_DASH_PX, RESULT_WIDTH),
 						}}
 					/>
-					{/* Mounted with the card's other layers and hidden, so they keep their place below the buses. */}
-					{([1, -1] as const).map((direction) => (
-						<Layer
-							key={direction}
-							id={
-								direction > 0
-									? LAYER["flow-dots-forward"]
-									: LAYER["flow-dots-backward"]
-							}
-							source="branches"
-							type="line"
-							filter={["==", ["get", "direction"], direction]}
-							layout={{ visibility: results.dots ? "visible" : "none" }}
-							paint={{
-								"line-color": ink.halo,
-								"line-opacity": ["*", 0.9, FADE],
-								"line-width": DOTS_PX,
-								"line-offset": ["get", "offsetInPixels"],
-								"line-dasharray": DOT_STEPS[0],
-							}}
-						/>
-					))}
-				</>
-			)}
+				)}
+			</Source>
 			<Source id="branch-symbols" type="geojson" data={drawn.symbols}>
 				<Layer
 					id={LAYER["transformer-symbols"]}
