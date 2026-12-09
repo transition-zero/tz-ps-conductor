@@ -9231,6 +9231,10 @@ msgstr "The connection dropped while uploading."
 msgid "The copied series"
 msgstr "The copied series"
 
+#: src/features/networks/copy-network-panel.tsx
+msgid "The copy keeps the source’s framework and time axis."
+msgstr "The copy keeps the source’s framework and time axis."
+
 #: src/features/series/copy-series-dialog.tsx
 msgid "The copy was not saved to your draft. Try again once the draft is up to date."
 msgstr "The copy was not saved to your draft. Try again once the draft is up to date."

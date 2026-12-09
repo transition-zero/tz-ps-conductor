@@ -21,6 +21,7 @@ import { FLOATING_SELECT } from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import {
 	NewNetworkFields,
+	NewNetworkFieldsInfo,
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
@@ -242,6 +243,9 @@ export function CopyNetworkPanel({
 				value={version}
 				onChange={(next) => form.setFieldValue("version", next)}
 			/>
+			<NewNetworkFieldsInfo>
+				{t`The copy keeps the source’s framework and time axis.`}
+			</NewNetworkFieldsInfo>
 			<DialogFooter>
 				<Button
 					type="button"
