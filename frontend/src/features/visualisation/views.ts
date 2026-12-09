@@ -4,11 +4,7 @@ import type {
 	PanelQuery,
 	View,
 	ViewPreset,
-	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { settingsOf } from "@/features/visualisation/cards";
-import { FACET_LIMIT, GROUPS_KEPT } from "@/features/visualisation/constants";
-import { savedFilter } from "@/features/visualisation/filters";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import type {
 	Card,
@@ -22,15 +18,14 @@ import type {
 	TableRowCondition,
 } from "@/features/visualisation/model";
 import LAYOUTS from "@/features/visualisation/starting-layouts.json";
-import { openingTime, windowedQuery } from "@/features/visualisation/utils";
 
 // The version of the display this build writes. A display of another version is not
 // read: a card shows that it needs a newer build, and a save writes it back unchanged.
-const DISPLAY = 1;
+export const DISPLAY = 1;
 
 type Fields = Record<string, unknown>;
 
-const isFields = (value: unknown): value is Fields =>
+export const isFields = (value: unknown): value is Fields =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown): value is string | null =>
@@ -98,7 +93,11 @@ const isNamed = (value: unknown): value is Named =>
 	isText(value.name) &&
 	isTextOrNull(value.unit);
 
-const named = ({ id, name, unit }: Formula): Named => ({ id, name, unit });
+export const named = ({ id, name, unit }: Formula): Named => ({
+	id,
+	name,
+	unit,
+});
 
 function readChart(display: Fields, query: PanelQuery | null) {
 	const { preset, result, type, resolution, x_limit, x, colour, facet } =
@@ -273,122 +272,6 @@ export function readPanel(panel: Panel): Card {
 			};
 }
 
-const groupBy = (...keys: (string | null)[]) =>
-	keys.filter((key): key is string => key !== null && key !== "");
-
-// A table and a metric send no window, no limits and no sign split, and a saved panel
-// holds what it sends.
-const NO_WINDOW = { limits: {}, split_by_sign: false } as const;
-
-/**
- * The panel a card is stored as, which reads back as that card. `period` is the network's
- * snapshot labels, which give a chart over time the window it saves.
- */
-export function writePanel(card: Card, period: readonly string[]): Panel {
-	const { id, cols, rows, cell } = card;
-	const placed = {
-		v: DISPLAY,
-		kind: card.kind,
-		cols,
-		rows,
-		...(cell && { cell }),
-	};
-	switch (card.kind) {
-		case "unreadable":
-			return cell && isFields(card.panel.display)
-				? { ...card.panel, id, display: { ...card.panel.display, cell } }
-				: { ...card.panel, id };
-		case "chart": {
-			const settings = settingsOf(card);
-			return {
-				id,
-				query: {
-					component_type: card.component_type || null,
-					...(card.value && { expression: card.value.expression }),
-					group_by: groupBy(card.x, card.colour, card.facet),
-					aggregate: card.aggregate,
-					filter: savedFilter(card.filter),
-					...windowedQuery(
-						settings,
-						openingTime(settings, period),
-						FACET_LIMIT,
-						GROUPS_KEPT[card.cols],
-					),
-				},
-				display: {
-					...placed,
-					preset: card.preset,
-					result: card.result,
-					type: card.type,
-					resolution: card.resolution,
-					x_limit: card.x_limit,
-					x: card.x,
-					colour: card.colour,
-					facet: card.facet,
-					formula: card.value && named(card.value),
-				},
-			};
-		}
-		case "table": {
-			const expressions = card.columns.map(({ expression }) => expression);
-			return {
-				id,
-				query: {
-					component_type: card.component_type || null,
-					...(expressions.length === 1
-						? { expression: expressions[0] }
-						: expressions.length > 1 && { expressions }),
-					group_by: groupBy(card.group_by),
-					...(card.aggregate && { aggregate: card.aggregate }),
-					filter: savedFilter(card.filter),
-					...NO_WINDOW,
-				},
-				display: {
-					...placed,
-					title: card.title,
-					columns: card.columns.map(named),
-					sort: card.sort,
-					total: card.total,
-					...(card.row_filter !== undefined && {
-						row_filter: card.row_filter,
-					}),
-				},
-			};
-		}
-		case "metric": {
-			const { label, trend, source } = card;
-			return source.kind === "run_fact"
-				? {
-						id,
-						query: null,
-						display: { ...placed, label, trend, fact: source.name },
-					}
-				: {
-						id,
-						query: {
-							component_type: source.component_type,
-							expression: source.value.expression,
-							aggregate: source.aggregate,
-							filter: savedFilter(source.filter),
-							...NO_WINDOW,
-						},
-						display: {
-							...placed,
-							label,
-							trend,
-							formula: named(source.value),
-						},
-					};
-		}
-		case "markdown":
-			return {
-				id,
-				query: null,
-				display: { ...placed, markdown: card.markdown },
-			};
-	}
-}
-
 export function readView(view: View): Dashboard {
 	const { display } = view;
 	const read = isFields(display) && display.v === DISPLAY;
@@ -400,24 +283,6 @@ export function readView(view: View): Dashboard {
 		layout: read && isText(display.layout) ? display.layout : null,
 		...(isFields(display) && !read && { unread: display }),
 		cards: view.panels.map(readPanel),
-	};
-}
-
-export function writeView(
-	dashboard: Pick<
-		Dashboard,
-		"name" | "needs_results" | "layout" | "cards" | "unread"
-	>,
-	period: readonly string[],
-): ViewWrite {
-	return {
-		name: dashboard.name,
-		display: dashboard.unread ?? {
-			v: DISPLAY,
-			needs_results: dashboard.needs_results,
-			layout: dashboard.layout,
-		},
-		panels: dashboard.cards.map((card) => writePanel(card, period)),
 	};
 }
 
@@ -809,12 +674,3 @@ export function defaultCards(
 		presets,
 	);
 }
-
-/** Whether `cards` are the ones "Restore default" would put back. */
-export const holdsDefault = (
-	cards: readonly Card[],
-	restored: readonly Card[],
-) =>
-	// Both sides take no period: this compares the cards, not the windows they save.
-	JSON.stringify(cards.map((card) => writePanel(card, []))) ===
-	JSON.stringify(restored.map((card) => writePanel(card, [])));

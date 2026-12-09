@@ -23,7 +23,8 @@ import type {
 	Formula,
 	MetricCard,
 } from "@/features/visualisation/model";
-import { readView, writeView } from "@/features/visualisation/views";
+import { writeView } from "@/features/visualisation/saved-views";
+import { readView } from "@/features/visualisation/views";
 
 const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";

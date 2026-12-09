@@ -8,6 +8,7 @@ import type {
 	ChartCard,
 	TableCard,
 } from "@/features/visualisation/model";
+import { writePanel, writeView } from "@/features/visualisation/saved-views";
 import { valueQuery } from "@/features/visualisation/utils";
 import {
 	defaultCards,
@@ -15,8 +16,6 @@ import {
 	readPanel,
 	readView,
 	startingViews,
-	writePanel,
-	writeView,
 } from "@/features/visualisation/views";
 import {
 	CHART_PRESETS,

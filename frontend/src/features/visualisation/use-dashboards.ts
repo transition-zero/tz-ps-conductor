@@ -26,12 +26,11 @@ import {
 	dashboardsQueryOptions,
 } from "@/features/visualisation/dashboards";
 import type { Card, Dashboard } from "@/features/visualisation/model";
+import { holdsDefault, writeView } from "@/features/visualisation/saved-views";
 import {
 	defaultCards,
-	holdsDefault,
 	readView,
 	startingViews,
-	writeView,
 } from "@/features/visualisation/views";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
