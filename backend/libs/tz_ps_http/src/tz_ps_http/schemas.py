@@ -33,6 +33,7 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
+    MethodWarning,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
@@ -995,6 +996,7 @@ class StandardTypePage(BaseModel):
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
     group: SolveOptionGroup
+    writes_inputs: bool
 
 
 class SolveOptionPage(BaseModel):
@@ -1008,6 +1010,7 @@ class RunMethod(BaseModel):
     preconditions: list[str]
     writes: MethodWrites
     has_objective: bool
+    is_offered: bool
     options: list[SolveOption]
 
 
@@ -1020,6 +1023,7 @@ class NetworkMethod(BaseModel):
     is_available: bool
     reason: str | None
     detail: str
+    warnings: list[MethodWarning]
 
 
 class NetworkMethodPage(BaseModel):

@@ -231,6 +231,7 @@ from tz_ps_models.run_method import (
     HAS_RESULTS,
     MethodAvailability,
     MethodPrecondition,
+    MethodWarning,
     MethodWrites,
     RunMethod,
 )
@@ -250,6 +251,7 @@ from tz_ps_models.run_result import (
     build_constraint_dual_key,
     build_constraint_slack_key,
     build_constraint_value_key,
+    build_fix_applied_key,
     build_global_constraint_not_applied_key,
     list_global_constraint_names,
 )
@@ -471,6 +473,7 @@ __all__ = [
     "MethodAvailability",
     "HAS_RESULTS",
     "MethodPrecondition",
+    "MethodWarning",
     "MethodWrites",
     "RunMethod",
     "BuiltIn",
@@ -573,6 +576,7 @@ __all__ = [
     "build_constraint_dual_key",
     "build_constraint_slack_key",
     "build_constraint_value_key",
+    "build_fix_applied_key",
     "build_global_constraint_not_applied_key",
     "list_global_constraint_names",
     "SERIES_COLUMNS",

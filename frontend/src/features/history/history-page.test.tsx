@@ -173,9 +173,14 @@ async function rows() {
 	const list = await screen.findByRole("list", { name: "Versions" });
 	return within(list)
 		.getAllByRole("button")
-		.filter(
-			(button) => !button.getAttribute("aria-label")?.startsWith("Draft, "),
-		);
+		.filter((button) => {
+			// A row's own button, not the Draft row or a row's Restore.
+			const label = button.getAttribute("aria-label");
+			return (
+				label?.startsWith("Draft, ") !== true &&
+				label?.startsWith("Restore v") !== true
+			);
+		});
 }
 
 async function row(number: number) {
@@ -679,7 +684,7 @@ test("a version name beside Base or Compare opens that version, and Current open
 	});
 	await expectPair("v4", "v7");
 	expect(
-		screen.queryByRole("button", { name: /Restore/ }),
+		screen.queryByRole("button", { name: "Restore this version…" }),
 	).not.toBeInTheDocument();
 
 	// Act

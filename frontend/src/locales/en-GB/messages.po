@@ -1614,7 +1614,7 @@ msgstr "{name} is a series"
 msgid "{name} is already in use."
 msgstr "{name} is already in use."
 
-#: src/features/shell/restore-version.tsx
+#: src/features/networks/restore-version-dialog.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
@@ -3001,6 +3001,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/networks/restore-version-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
@@ -3009,7 +3010,6 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/series/import-sheet-guard.tsx
 #: src/features/series/load-series-dialog.tsx
 #: src/features/shell/feedback-form.tsx
-#: src/features/shell/restore-version.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/delete-custom-statistic-dialog.tsx
 #: src/features/visualisation/card-editor.tsx
@@ -3870,7 +3870,7 @@ msgstr "Could not rename the network. Try again."
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
 
-#: src/features/shell/restore-version.tsx
+#: src/features/networks/restore-version-dialog.tsx
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
 
@@ -5184,6 +5184,11 @@ msgstr "Fit to network"
 #: src/features/series/fit-section.tsx
 msgid "Fit to the network's timesteps"
 msgstr "Fit to the network's timesteps"
+
+#: src/features/solve/run-card.tsx
+msgctxt "the kinds of input a run's fixes changed"
+msgid "Fix optimal {kinds}"
+msgstr "Fix optimal {kinds}"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Fix the series cells that are not numbers to save."
@@ -7819,7 +7824,8 @@ msgstr "Resize the solver log"
 msgid "Restart and go to Home"
 msgstr "Restart and go to Home"
 
-#: src/features/shell/restore-version.tsx
+#: src/features/networks/restore-row-button.tsx
+#: src/features/networks/restore-version-dialog.tsx
 msgid "Restore"
 msgstr "Restore"
 
@@ -7835,7 +7841,13 @@ msgstr "Restore row"
 msgid "Restore this version…"
 msgstr "Restore this version…"
 
-#: src/features/shell/restore-version.tsx
+#. placeholder {0}: i18n.number(version.version_number)
+#. placeholder {1}: version.title
+#: src/features/networks/restore-row-button.tsx
+msgid "Restore v{0}, {1}"
+msgstr "Restore v{0}, {1}"
+
+#: src/features/networks/restore-version-dialog.tsx
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
@@ -7855,6 +7867,10 @@ msgstr "result"
 #: src/ui/command.tsx
 msgid "Results"
 msgstr "Results"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Results and fixed inputs in"
+msgstr "Results and fixed inputs in"
 
 #: src/features/components/results-banner.tsx
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
@@ -8129,7 +8145,7 @@ msgstr "Saved unit is now: {shownValue}"
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/drafts/save-version-dialog.tsx
-#: src/features/shell/restore-version.tsx
+#: src/features/networks/restore-version-dialog.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
 
@@ -8811,7 +8827,7 @@ msgstr "Solving…"
 msgid "some ticked"
 msgstr "some ticked"
 
-#: src/features/shell/restore-version.tsx
+#: src/features/networks/restore-version-dialog.tsx
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
@@ -10416,7 +10432,7 @@ msgstr "v{0} · Current · {1}"
 
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
-#: src/features/shell/restore-version.tsx
+#: src/features/networks/restore-version-dialog.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 
