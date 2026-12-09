@@ -383,14 +383,19 @@ class Project:
         ``read_series``: the read stages every series they keep, of both versions. On
         PostgreSQL a network deleted and created again under its name reuses its version
         ids, so a read of another network than the one compared raises
-        VersionNotFoundError. Raises what ``read_series`` raises."""
+        VersionNotFoundError. A url token only one version's framework declares names no
+        series both hold. Raises what ``read_series`` raises."""
+        records = (comparison.from_record, comparison.to_record)
+        kept = _list_tokens_both_or_neither_declare(url_tokens, records)
+        if url_tokens and not kept:
+            return ()
         reads: list[NetworkSeriesRead] = []
         try:
-            for record in (comparison.from_record, comparison.to_record):
+            for record in records:
                 read = self.read_series(
                     record.key.name,
                     version_id=record.version.version_id,
-                    url_tokens=url_tokens,
+                    url_tokens=kept,
                     attributes=attributes,
                     component_names=component_names,
                 )
@@ -2364,6 +2369,23 @@ class ProjectFactory:
         return self.warehouse.networks.list_summaries(
             order, search=search, limit=limit, offset=offset
         )
+
+
+def _list_tokens_both_or_neither_declare(
+    url_tokens: Collection[str], records: Sequence[NetworkRecord]
+) -> list[str]:
+    """A token neither framework declares stays, so the read refuses it as unknown."""
+    declared = [
+        {component_type.url_token for component_type in spellings.declared_types}
+        if (spellings := ComponentTypeSpellings.find_for_framework(record.framework_name))
+        else set()
+        for record in records
+    ]
+    return [
+        token
+        for token in url_tokens
+        if all(token in held for held in declared) or not any(token in held for held in declared)
+    ]
 
 
 def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import time
@@ -90,10 +91,12 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         ``component_names`` omitted writes every component that holds a series for the
         attribute; a component named that holds none has an empty column.
         ``version_id`` omitted reads the current version. The server names the file for
-        the network, its version number, the type and the attribute, in a folder for
-        its project, and a later call for the same four replaces the file. write_series
-        reads such a file from the import folder. export_results writes a whole solved
-        network instead.
+        the network, its version number, the type and the attribute, then an id, in a
+        folder for its project, and a later call for the same four replaces the file.
+        Name the file to the user by the network, version, type and attribute; give the
+        ``path`` only when the user asks where the file is. write_series reads such a
+        file from the import folder. export_results writes a whole solved network
+        instead.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -115,6 +118,15 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             if not names:
                 raise NoSeriesToExportError(network, declared.name, attribute)
+            name = (
+                f"{_build_safe_name(network)}-v{record.version.version_number}-"
+                f"{declared.url_token}-{_build_safe_name(attribute)}-"
+                f"{_build_network_digest(owner.name, network)}.csv"
+            )
+            file = export_folder / _build_safe_name(owner.name) / name
+            file.parent.mkdir(exist_ok=True)
+            # A name of its own, so two calls for one file never write the same part.
+            part = file.with_name(f"{file.name}.{uuid.uuid4().hex}{_PART_SUFFIX}")
             written = owner.read_series_csv(
                 network,
                 url_token=declared.url_token,
@@ -122,14 +134,6 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 component_names=names,
                 version_id=record.version.version_id,
             )
-            name = (
-                f"{_build_unique_name(network)}-v{record.version.version_number}-"
-                f"{declared.url_token}-{_build_safe_name(attribute)}.csv"
-            )
-            file = export_folder / _build_safe_name(owner.name) / name
-            file.parent.mkdir(exist_ok=True)
-            # A name of its own, so two calls for one file never write the same part.
-            part = file.with_name(f"{file.name}.{uuid.uuid4().hex}{_PART_SUFFIX}")
             try:
                 with part.open("xb") as target:
                     for chunk in written.iterate_csv():
@@ -138,6 +142,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             except BaseException:
                 part.unlink(missing_ok=True)
                 raise
+            finally:
+                written.discard()
         return {
             "project": owner.name,
             "name": network,
@@ -277,13 +283,11 @@ def _write_export_file(
     return file
 
 
-def _build_unique_name(text: str) -> str:
-    """``_build_safe_name``, with a digest of ``text`` where that replaced a character, so
-    two names that differ only in a replaced character name two files."""
-    safe = _build_safe_name(text)
-    if safe == text:
-        return safe
-    return f"{safe}-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:8]}"
+def _build_network_digest(project: str, network: str) -> str:
+    """Two networks never share a file: ``_build_safe_name`` gives ``a:b`` and ``a_b`` one
+    name, and a disk that ignores case gives ``Coast`` and ``coast`` one file."""
+    identity = json.dumps([project, network]).encode("utf-8")
+    return hashlib.sha256(identity).hexdigest()[:8]
 
 
 def _build_safe_name(text: str) -> str:

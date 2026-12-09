@@ -281,9 +281,11 @@ The owner chose each shape on 2026-12-08.
   count. A weighting that is not equal also answers its values over the window.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
-  named for the network, its version number, the type and the attribute, and a later
-  call for the same four replaces it. A network name that holds a character a file name
-  cannot hold also gets a digest of the name, so two networks never share a file.
+  named for the network, its version number, the type and the attribute, then 8 hex
+  digits of a digest of the project and network names, so two networks never share a
+  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  agent names the file to the user by the readable part, and gives the path only when
+  the user asks where the file is (owner, 2026-12-09).
 - `write_series` takes `csv` in place of `series`: one attribute's series in such a file
   in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
   network's timestep labels in order, so a file made for another time axis writes
