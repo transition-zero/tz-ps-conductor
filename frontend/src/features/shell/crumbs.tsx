@@ -221,7 +221,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 		return <NoMatch>{t`No projects match “${query.trim()}”`}</NoMatch>;
 	}
 	return (
-		<SwitcherGroup label={t`Projects`}>
+		<>
 			{listed.map(({ name }) => (
 				<DropdownMenuItem
 					key={name}
@@ -231,7 +231,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 					{name === project && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
-		</SwitcherGroup>
+		</>
 	);
 }
 

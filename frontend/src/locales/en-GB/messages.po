@@ -7462,7 +7462,6 @@ msgstr "Project name"
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/projects-page.tsx
 #: src/features/projects/projects-table.tsx
-#: src/features/shell/crumbs.tsx
 #: src/features/shell/workspace-tabs.tsx
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Projects"
