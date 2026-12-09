@@ -29,6 +29,16 @@ HAS_RESULTS: Final = MethodPrecondition(
 """The one precondition every framework shares, which the version's metadata answers."""
 
 
+class MethodWarning(BaseModel):
+    """What a run of a method may not do as a user expects on one version, though it can
+    run there."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    type: str = Field(description="A fixed slug the framework declares, which a client matches on")
+    detail: str = Field(description="A sentence a page may show")
+
+
 class MethodWrites(StrEnum):
     """What the version a run of the method writes holds beside its parent's inputs."""
 
@@ -89,13 +99,14 @@ def _find_fix_noun(recorded: MetadataValue | None) -> str | None:
 
 
 class MethodAvailability(BaseModel):
-    """Whether a method can run on one version, and the first of its preconditions that
-    version does not meet."""
+    """Whether a method can run on one version, the first of its preconditions that version
+    does not meet, and what the framework warns of a run there."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     method: str
     reason: MethodPrecondition | None = None
+    warnings: tuple[MethodWarning, ...] = ()
 
     @property
     def is_available(self) -> bool:

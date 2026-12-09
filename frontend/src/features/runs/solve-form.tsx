@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import type {
 	Network,
+	NetworkMethodPage,
 	Run,
 	RunCreate,
 	RunCreateSolveParams,
@@ -75,10 +76,20 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { FieldError, FieldGroup } from "@/ui/field";
-import { CustomSavePlay, Loader2Icon, PlayIcon } from "@/ui/icons";
+import {
+	CustomSavePlay,
+	Loader2Icon,
+	PlayIcon,
+	TriangleAlertIcon,
+} from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 const METHOD_KEY = "method";
+
+// How long a set point notice waits for the save's own notice to land above it, whose read
+// may never settle.
+const ANNOUNCED_WAIT_MS = 2000;
 
 // A run is reported once across every form: a page can claim a run the header started.
 const reportedRuns = new WeakMap<QueryClient, Set<string>>();
@@ -99,6 +110,13 @@ export interface Post {
 	};
 	// Whether the save before the POST that first sent `key` made a version.
 	savedFirst?: boolean;
+	// The methods read of the version a save made, whose warnings are shown once, when a
+	// run on that version is confirmed, after the save's own notice so as to sit above it.
+	judged?: {
+		version: string;
+		methods: Promise<NetworkMethodPage | undefined>;
+		announced: Promise<unknown>;
+	};
 }
 
 // What the Solve page would post, with the definition of the method it read; the dialog
@@ -121,7 +139,11 @@ export interface SaveFirst {
 	busy: boolean;
 	// Resolves to the version to solve (the base when the save changed nothing; `saved`
 	// is whether a version was written), or undefined when the save did not land.
-	save: () => Promise<{ version: string; saved: boolean } | undefined>;
+	// `announced` settles once the save's own notice is shown.
+	save: () => Promise<
+		| { version: string; saved: boolean; announced?: Promise<unknown> }
+		| undefined
+	>;
 	onSaveOnly: () => void;
 	// Whether the save or the solve after it is being sent.
 	onSubmittingChange: (submitting: boolean) => void;
@@ -353,6 +375,27 @@ function OptionsForm({
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
 
+	const announceWarnings = (run: Run) => {
+		const { judged } = post;
+		if (judged !== undefined && judged.version === run.network?.version_id) {
+			post.judged = undefined;
+			const waited = new Promise((resolve) =>
+				setTimeout(resolve, ANNOUNCED_WAIT_MS),
+			);
+			void Promise.all([
+				judged.methods,
+				Promise.race([judged.announced, waited]),
+			]).then(([methods]) => {
+				if (methods?.version_id !== judged.version) return;
+				const warnings =
+					methods.items.find((each) => each.name === run.method)?.warnings ??
+					[];
+				for (const warning of warnings)
+					toast.add({ title: warning.detail, type: "warning" });
+			});
+		}
+	};
+
 	const started = async (run: Run) => {
 		const latestKey = latestRunQueryOptions(project, name).queryKey;
 		await queryClient.cancelQueries({ queryKey: latestKey });
@@ -391,6 +434,7 @@ function OptionsForm({
 			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
 				track("run_ended", runEndProperties(run));
 		}
+		announceWarnings(run);
 		chosen?.onStarted?.();
 		clearFixes(run.method);
 		(saveFirst?.onSolved ?? onStarted)();
@@ -464,6 +508,7 @@ function OptionsForm({
 		if (!isInFlight(lost)) {
 			if (fixesCleared.current !== lost.id) {
 				fixesCleared.current = lost.id;
+				announceWarnings(lost);
 				chosen?.onStarted?.();
 				clearFixes(lost.method);
 			}
@@ -574,22 +619,41 @@ function OptionsForm({
 			const saved = result.version;
 			solving = saved;
 			nothingSaved = !result.saved;
-			// What the method can run on is judged again on the version just saved.
-			try {
-				const judged = await queryClient.fetchQuery({
+			// What the method can run on is judged again on the version just saved. A read
+			// still answering for the version before the save would be taken up instead.
+			const readMethods = () =>
+				queryClient.fetchQuery({
 					...getListNetworkMethodsQueryOptions(project, name),
 					staleTime: 0,
 				});
-				const verdict = judged.items.find((each) => each.name === value.method);
-				if (judged.version_id === saved && verdict?.is_available === false) {
-					setRefused({
-						method: value.method,
-						detail: verdict.detail,
-						version: saved,
-					});
-					return;
-				}
+			let judged: NetworkMethodPage | undefined;
+			try {
+				await queryClient.cancelQueries({
+					queryKey: getListNetworkMethodsQueryKey(project, name),
+				});
+				judged = await readMethods();
 			} catch {}
+			const verdict =
+				judged?.version_id === saved
+					? judged.items.find((each) => each.name === value.method)
+					: undefined;
+			if (verdict?.is_available === false) {
+				setRefused({
+					method: value.method,
+					detail: verdict.detail,
+					version: saved,
+				});
+				return;
+			}
+			post.judged = {
+				version: saved,
+				// A read that failed is tried once more, beside the solve, not before it.
+				methods:
+					judged?.version_id === saved
+						? Promise.resolve(judged)
+						: readMethods().catch(() => undefined),
+				announced: result.announced ?? Promise.resolve(),
+			};
 		} else {
 			try {
 				listed = await queryClient.fetchQuery(
@@ -836,10 +900,11 @@ function OptionsForm({
 				state.fieldMeta[`params.${option.name}`]?.isValid === false,
 		),
 	);
-	const judged =
-		availability.data?.version_id === versionId
-			? availability.data.items.find((each) => each.name === values.method)
-			: undefined;
+	const judgedVersion =
+		availability.data?.version_id === versionId ? availability.data : undefined;
+	const judged = judgedVersion?.items.find(
+		(each) => each.name === values.method,
+	);
 	// Save and solve's refusal is for the version it saved, not the one it opened on.
 	const refusalStands =
 		refused?.method === values.method &&
@@ -855,6 +920,10 @@ function OptionsForm({
 			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
 				: undefined;
+	// Without the solve options a run takes the server's default method, listed first.
+	const warned = methods.length === 0 ? judgedVersion?.items[0] : judged;
+	const warnings =
+		drafting || saveFirst !== undefined ? [] : (warned?.warnings ?? []);
 	const repeated =
 		saveFirst !== undefined ||
 		drafting ||
@@ -947,6 +1016,20 @@ function OptionsForm({
 						([option, message]) => `${option}: ${message}`,
 					),
 				];
+
+	const warningLines = warnings.length > 0 && (
+		<div
+			id={`${uid}-method-warnings`}
+			className="flex flex-col gap-1 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning-text"
+		>
+			{warnings.map((warning) => (
+				<p key={warning.type} className="flex items-start gap-2">
+					<TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+					{warning.detail}
+				</p>
+			))}
+		</div>
+	);
 
 	const groups = optionGroups(layout.rest);
 	const shownGroup =
@@ -1052,9 +1135,12 @@ function OptionsForm({
 						))}
 					</div>
 				) : methods.length === 0 ? (
-					<p className="text-muted-foreground">
-						{t`Could not read the solve options. Solve with the defaults.`}
-					</p>
+					<>
+						<p className="text-muted-foreground">
+							{t`Could not read the solve options. Solve with the defaults.`}
+						</p>
+						{warningLines}
+					</>
 				) : (
 					<FieldGroup className="gap-4">
 						<FloatingField
@@ -1074,11 +1160,14 @@ function OptionsForm({
 							}
 							invalid={unavailable !== undefined}
 							below={
-								unavailable !== undefined && (
-									<FieldError id={`${uid}-method-error`}>
-										{unavailable}
-									</FieldError>
-								)
+								<>
+									{unavailable !== undefined && (
+										<FieldError id={`${uid}-method-error`}>
+											{unavailable}
+										</FieldError>
+									)}
+									{warningLines}
+								</>
 							}
 						>
 							<ItemsSelect
@@ -1092,7 +1181,14 @@ function OptionsForm({
 								}))}
 								aria-invalid={unavailable !== undefined}
 								aria-describedby={
-									unavailable === undefined ? undefined : `${uid}-method-error`
+									[
+										unavailable === undefined
+											? undefined
+											: `${uid}-method-error`,
+										warnings.length > 0 ? `${uid}-method-warnings` : undefined,
+									]
+										.filter((id) => id !== undefined)
+										.join(" ") || undefined
 								}
 								onChange={(next) => {
 									post.key = crypto.randomUUID();

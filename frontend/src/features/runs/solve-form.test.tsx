@@ -197,6 +197,7 @@ beforeEach(() => {
 				name,
 				is_available: name !== "fix_optimal_capacities",
 				reason: name === "fix_optimal_capacities" ? "has_results" : null,
+				warnings: [],
 				detail:
 					name === "fix_optimal_capacities"
 						? "This version holds no results. Run a method that writes results first."
@@ -410,6 +411,38 @@ test("a network saved since the dialog opened is not solved, and Solve again sol
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
+});
+
+test("Optimise on a version holding set points warns under Method, and can still be solved", async () => {
+	// Arrange
+	const setPoints =
+		"This version holds dispatch set points (p_set), and an optimise keeps them.";
+	server.use(
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: versionId,
+			items: METHODS.map(({ name }) => ({
+				name,
+				is_available: true,
+				reason: null,
+				detail: "This method can run on this version.",
+				warnings:
+					name === "optimize"
+						? [{ type: "dispatch_fixed", detail: setPoints }]
+						: [],
+			})),
+		})),
+	);
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("combobox", { name: "Method" }),
+		).toHaveAccessibleDescription(setPoints),
+	);
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeEnabled();
 });
 
 test("an option that applies only to another solver is disabled and is not sent", async () => {

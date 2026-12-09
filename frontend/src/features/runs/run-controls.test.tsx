@@ -135,6 +135,7 @@ beforeEach(() => {
 				name,
 				is_available: true,
 				reason: null,
+				warnings: [],
 				detail: "",
 			})),
 		}),

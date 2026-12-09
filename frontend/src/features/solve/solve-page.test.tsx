@@ -179,6 +179,7 @@ beforeEach(() => {
 				is_available: true,
 				reason: null,
 				detail: "This method can run on this version.",
+				warnings: [],
 			})),
 		})),
 	);
@@ -1006,6 +1007,7 @@ test("with a draft open, a method the current version cannot run does not block 
 					name: "optimize",
 					is_available: false,
 					reason: "has_results",
+					warnings: [],
 					detail: "This version cannot be optimised.",
 				},
 			],
@@ -1020,6 +1022,93 @@ test("with a draft open, a method the current version cannot run does not block 
 	await panel.findByText(/^Your 2 changes/);
 	expect(await saveAndSolveOn(panel)).toBeEnabled();
 	expect(panel.queryByText("This version cannot be optimised.")).toBeNull();
+});
+
+const SET_POINTS =
+	"This version holds dispatch set points (p_set), and an optimise keeps them.";
+
+function holdsSetPoints() {
+	server.use(
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: versionId,
+			items: PYPSA_METHODS.map(({ name }) => ({
+				name,
+				is_available: true,
+				reason: null,
+				detail: "This method can run on this version.",
+				warnings:
+					name === "optimize"
+						? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+						: [],
+			})),
+		})),
+	);
+}
+
+test("Optimise on a version holding set points warns under Method, and Solve stays live", async () => {
+	// Arrange
+	holdsSetPoints();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	expect(await panel.findByText(SET_POINTS)).toBeVisible();
+	expect(
+		panel.getByRole("combobox", { name: "Method" }),
+	).toHaveAccessibleDescription(SET_POINTS);
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+});
+
+test("a method the version holds no warning for shows none", async () => {
+	// Arrange
+	holdsSetPoints();
+	const { panel } = await openPage();
+	await panel.findByText(SET_POINTS);
+
+	// Act
+	await pick(panel, "Method", "Power flow");
+
+	// Assert
+	expect(panel.queryByText(SET_POINTS)).toBeNull();
+});
+
+test("a page that could not read the solve options warns of set points on the server's default method", async () => {
+	// Arrange
+	holdsSetPoints();
+	server.use(
+		http.get("*/frameworks/:framework/methods", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+
+	// Assert
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	expect(await panel.findByText(SET_POINTS)).toBeVisible();
+});
+
+test("with a draft open, the current version's warning is not shown, as Save and solve solves the version it saves", async () => {
+	// Arrange
+	holdsSetPoints();
+	storeDraft();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	await panel.findByText(/^Your 2 changes/);
+	expect(panel.queryByText(SET_POINTS)).toBeNull();
 });
 
 test("Solve reads the network's runs once before it posts", async () => {
@@ -1583,6 +1672,7 @@ test("a lost solve is claimed although its method cannot run on the newer versio
 					name,
 					is_available: available,
 					reason: available ? null : "has_results",
+					warnings: [],
 					detail: available
 						? "This method can run on this version."
 						: "This version holds no results.",
