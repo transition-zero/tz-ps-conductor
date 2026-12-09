@@ -30,6 +30,9 @@ export function forgetAutoColour(
 	network: string,
 	type: string,
 	row: string,
+	colour?: unknown,
 ) {
-	picked.delete(keyOf(project, network, type, row));
+	const key = keyOf(project, network, type, row);
+	if (colour === undefined || picked.get(key) === normal(String(colour)))
+		picked.delete(key);
 }

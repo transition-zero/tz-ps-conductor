@@ -640,7 +640,7 @@ export function useTypeEditScope({
 						false,
 						undefined,
 						false,
-						() => forgetAutoColour(project, name, type, from),
+						() => forgetAutoColour(project, name, type, from, row.body.color),
 					);
 				},
 			}),
@@ -783,7 +783,7 @@ export function useTypeEditScope({
 					true,
 					() => {
 						clearWritten();
-						forgetAutoColour(project, name, type, from);
+						forgetAutoColour(project, name, type, from, row.body.color);
 					},
 				);
 				return outcome;

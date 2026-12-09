@@ -386,14 +386,15 @@ export function useDeleteComponents({
 		write((current) => {
 			const made = planDeletes(current, planned.roots, planned.graph);
 			deleted = [...made.deletes.map(({ key }) => key), ...made.folded];
-			removed = made.created;
+			removed = [
+				...made.created,
+				...made.deletes.flatMap(({ referrers }) => referrers),
+			];
 			return applyDeletePlan(current, made, (draft, key) => {
 				const held = scopes.get(keyId(key));
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
 		}, true);
-		for (const { key } of planned.roots)
-			forgetAutoColour(project, name, key.type, key.name);
 		for (const key of [...deleted, ...removed])
 			forgetAutoColour(project, name, key.type, key.name);
 		onDeleted(deleted);

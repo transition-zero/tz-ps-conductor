@@ -545,6 +545,7 @@ export function DataGrid<TRow>({
 			);
 	};
 	const fitColumns = (api: GridApi<TRow>) => {
+		revealed.current = undefined;
 		api.autoSizeAllColumns();
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
@@ -552,24 +553,37 @@ export function DataGrid<TRow>({
 				.map((column) => column.getColId()),
 		);
 	};
+	const revealed = useRef<
+		{ ids: Set<string>; widths: Map<string, number> } | undefined
+	>(undefined);
+	const restoreSiblings = (api: GridApi<TRow>) => {
+		const moved = [...(revealed.current?.widths ?? [])].flatMap(
+			([key, newWidth]) =>
+				api.getColumn(key)?.getActualWidth() === newWidth
+					? []
+					: [{ key, newWidth }],
+		);
+		if (moved.length > 0) api.setColumnWidths(moved);
+	};
 	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
 		const shown = [...unfitted.current].filter((id) =>
 			api.getColumn(id)?.isVisible(),
 		);
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
-		// Fitting a revealed column can widen a sibling to fit a group header.
+		// Fitting a revealed column can widen a sibling to fit a group header, as the
+		// grid may measure after this returns, so the widths wait for its resize event.
 		const before = (api.getColumns() ?? []).filter(
 			(column) => column.isVisible() && !shown.includes(column.getColId()),
 		);
-		const widths = before.map((column) => column.getActualWidth());
+		revealed.current = {
+			ids: new Set(shown),
+			widths: new Map(
+				before.map((column) => [column.getColId(), column.getActualWidth()]),
+			),
+		};
 		api.autoSizeColumns(shown);
-		const moved = before.flatMap((column, index) =>
-			column.getActualWidth() === widths[index]
-				? []
-				: [{ key: column.getColId(), newWidth: widths[index] ?? 0 }],
-		);
-		if (moved.length > 0) api.setColumnWidths(moved);
+		restoreSiblings(api);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -1124,7 +1138,13 @@ export function DataGrid<TRow>({
 					fitToRows(api);
 				}}
 				onColumnResized={({ api, finished, source, columns }) => {
-					if (source === "autosizeColumns" && columns) capWidths(api, columns);
+					if (source === "autosizeColumns" && columns) {
+						capWidths(api, columns);
+						if (columns.some((c) => revealed.current?.ids.has(c.getColId()))) {
+							restoreSiblings(api);
+							revealed.current = undefined;
+						}
+					}
 					if (finished) fitToRows(api);
 				}}
 				onGridSizeChanged={({ api }) => fitToRows(api)}

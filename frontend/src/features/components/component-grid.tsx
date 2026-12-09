@@ -1050,6 +1050,7 @@ export function ComponentGrid({
 						? `${cell.text} ${cell.value}`
 						: cell.text;
 				},
+				...(isBool && { cellRendererParams: BOOL_CELL_PARAMS }),
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
 					if (missing(field, data))
@@ -1354,6 +1355,14 @@ export function ComponentGrid({
 
 // Out of the tab order, so Enter on the cell opens its editor rather than pressing the
 // box.
+// A double-click on the box is two flips, not a request for the editor.
+const BOOL_CELL_PARAMS = {
+	suppressMouseEventHandling: ({ event }: { event: Event | null }) =>
+		event?.type === "dblclick" &&
+		event.target instanceof Element &&
+		event.target.closest("[role=checkbox]") !== null,
+};
+
 function BoolCell({
 	label,
 	checked,
