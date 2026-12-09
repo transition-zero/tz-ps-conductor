@@ -303,22 +303,22 @@ def _expandable_from_existing_capacity() -> NetworkModel:
 _EXISTING_CAPACITY_COST = 20_000.0
 """The 200 MW already built, at a capital cost of 100."""
 
-_WHOLE_COST_OF_THE_EXPANSION = 55_000.0
+_TOTAL_OBJECTIVE_OF_THE_EXPANSION = 55_000.0
 """500 MW built at a capital cost of 100, and 500 MW generated at a marginal cost of 10."""
 
 
 @requires_pypsa
-def test_solve_stores_the_fixed_cost_of_existing_capacity_apart_from_the_objective() -> None:
+def test_solve_stores_the_capital_cost_of_existing_capacity_as_the_objective_constant() -> None:
     metadata = _topology_of(_written_by(_expandable_from_existing_capacity()))["metadata"]
 
     assert metadata[OBJECTIVE_CONSTANT] == pytest.approx(_EXISTING_CAPACITY_COST)
     assert metadata[OBJECTIVE] == pytest.approx(
-        _WHOLE_COST_OF_THE_EXPANSION - _EXISTING_CAPACITY_COST
+        _TOTAL_OBJECTIVE_OF_THE_EXPANSION - _EXISTING_CAPACITY_COST
     )
 
 
 @requires_pypsa
-def test_a_run_can_ask_for_the_fixed_cost_inside_the_objective() -> None:
+def test_a_run_can_ask_for_the_capital_cost_inside_the_objective() -> None:
     request = replace(
         _request_for(_expandable_from_existing_capacity()),
         params={"include_objective_constant": False},
@@ -326,7 +326,7 @@ def test_a_run_can_ask_for_the_fixed_cost_inside_the_objective() -> None:
 
     metadata = _topology_of(_solver().solve(request))["metadata"]
 
-    assert metadata[OBJECTIVE] == pytest.approx(_WHOLE_COST_OF_THE_EXPANSION)
+    assert metadata[OBJECTIVE] == pytest.approx(_TOTAL_OBJECTIVE_OF_THE_EXPANSION)
     assert metadata[OBJECTIVE_CONSTANT] == 0.0
 
 

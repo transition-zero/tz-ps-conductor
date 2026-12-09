@@ -26,10 +26,10 @@ from tz_ps_models.values import normalise_extended_float
 
 OBJECTIVE = "objective"
 """A reader that publishes one objective number publishes ``find_total_objective``, not this
-key: a solver can hold the fixed part of the cost apart, under ``OBJECTIVE_CONSTANT``."""
+key: a solver can hold part of the objective apart, under ``OBJECTIVE_CONSTANT``."""
 OBJECTIVE_CONSTANT = "objective_constant"
-"""What to add to ``OBJECTIVE`` for the total, where the solver holds part of it apart. Zero
-or no key means ``OBJECTIVE`` is the total."""
+"""What to add to ``OBJECTIVE`` for the total. Zero, no key, or a value that is not a number
+means ``OBJECTIVE`` is the total."""
 SOLVE_TIME = "solve_time"
 RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;
@@ -37,9 +37,8 @@ every path that clears results clears the metadata, and this with it."""
 
 
 def find_total_objective(metadata: Mapping[str, object]) -> ExtendedFloat | None:
-    """The stored objective with the stored objective constant included. None where the
-    metadata holds no objective. A sum no number can hold comes back as its sentinel, so a
-    constant that is not finite is never read as zero."""
+    """A sum no number can hold comes back as its sentinel, so a constant that is not finite
+    is never read as zero."""
     objective = _as_objective(metadata.get(OBJECTIVE))
     constant = _as_objective(metadata.get(OBJECTIVE_CONSTANT))
     if objective is None or constant is None:

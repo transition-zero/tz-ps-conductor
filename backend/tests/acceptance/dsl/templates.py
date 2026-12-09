@@ -178,8 +178,8 @@ SINGLE_SNAPSHOT_EXPANSION = BuiltTemplate(
 )
 
 # The same 30 MW load and expandable generator, with 20 MW of it already built. PyPSA
-# reports the 20 MW's capital cost, 200, as the objective constant, and the whole cost is
-# the same 30 * 50 + 30 * 10.
+# reports the 20 MW's capital cost, 200, as the objective constant, and the total is the
+# same 30 * 50 + 30 * 10.
 SINGLE_SNAPSHOT_EXPANSION_FROM_EXISTING = BuiltTemplate(
     framework="PyPSA",
     snapshots=1,

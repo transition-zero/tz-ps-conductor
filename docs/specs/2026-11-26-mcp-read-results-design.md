@@ -128,7 +128,7 @@ Each number keeps `ExtendedFloat`: a finite number, or `"Infinity"`, `"-Infinity
 The tools call Python, so the HTTP serializer that refuses a non-finite objective does not apply.
 A value that is absent is `null` with a reason. It is never zero.
 A stored `objective_constant` stays apart from the stored objective.
-The summary's `objective` is the whole cost, so it holds the constant, which #3255 settled.
+The summary's `objective` holds the objective constant, which #3255 settled.
 
 ### The summary
 

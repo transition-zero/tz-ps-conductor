@@ -139,7 +139,7 @@ Line references are on `main` (d9766c992).
 - **The stored objective and the stored constant add up to the total.** Composer called
   `optimize(include_objective_constant=False)` when this design was written, which kept the
   fixed costs inside `n.objective` and left `n.objective_constant` at 0. Issue #3255 turned
-  that default around on 2026-12-09: the solve now asks PyPSA for the fixed part, so the
+  that default around on 2026-12-09: the solve now asks PyPSA for the objective constant, so the
   stored objective leaves it out and the stored constant carries it. `objective()` is their
   sum, so it is the total either way, and the solve stores both.
 - **Timesteps are weighted 1 today.** The network sets snapshots and no weightings

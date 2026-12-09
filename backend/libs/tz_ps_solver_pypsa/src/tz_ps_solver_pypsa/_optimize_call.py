@@ -50,8 +50,8 @@ def build_optimize_arguments(
         if solver_options := _build_highs_options(params, default_algorithm):
             arguments["solver_options"] = solver_options
         arguments |= {"io_api": "direct", "set_names": params.get(PASS_NAMES_TO_SOLVER) is True}
-    # On, so that PyPSA works the fixed cost of existing capacity out and reports it
-    # apart: with it off PyPSA reports a constant of 0 and never works it out.
+    # On, so that PyPSA calculates the objective constant and stores it apart: with it off
+    # PyPSA stores a constant of 0 and keeps that capital cost inside the objective.
     arguments[INCLUDE_OBJECTIVE_CONSTANT] = True
     arguments[ASSIGN_ALL_DUALS] = params.get(ASSIGN_ALL_DUALS) is not False
     for name in PYPSA_KEYWORD_OPTIONS:
