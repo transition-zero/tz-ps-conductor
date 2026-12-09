@@ -954,7 +954,7 @@ def _(problem_context: ProblemContext, name: str, bus: str, p_nom: str, curve: s
 def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
     # configure_logging stops its packages' records reaching the root logger, where
     # caplog listens, so the handler goes on the logger that writes the line.
-    logger = logging.getLogger("tz_ps_http.app")
+    logger = logging.getLogger("tz_ps_http.problems")
     level = logger.level
     logger.addHandler(caplog.handler)
     logger.setLevel(logging.INFO)

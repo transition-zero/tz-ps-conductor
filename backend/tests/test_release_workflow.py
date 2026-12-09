@@ -1197,12 +1197,12 @@ _NIGHTLY_ONLY = {
 _RELEASE_ONLY_NEEDS = {"reads-the-last-release-data"}
 
 
-def _builder(jobs: dict[str, Any]) -> str:
+def _get_builder(jobs: dict[str, Any]) -> str:
     [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
     return builder
 
 
-def _without_nightly_only(name: str, job: dict[str, Any]) -> dict[str, Any]:
+def _build_leg_without_the_nightly_only_parts(name: str, job: dict[str, Any]) -> dict[str, Any]:
     allowed = _NIGHTLY_ONLY.get(name, {})
     leg = {key: value for key, value in job.items() if key not in {"needs", "if"}}
     leg["needs"] = sorted(set(_needs(job)) - set(allowed.get("needs", set())))
@@ -1214,32 +1214,32 @@ def _without_nightly_only(name: str, job: dict[str, Any]) -> dict[str, Any]:
 def test_a_release_and_a_nightly_build_only_after_the_same_legs() -> None:
     nightly = _load("nightly-release.yml")["jobs"]
     release = _load("release.yml")["jobs"]
-    nightly_needs = set(_needs(nightly[_builder(nightly)]))
-    release_needs = set(_needs(release[_builder(release)]))
+    nightly_needs = set(_needs(nightly[_get_builder(nightly)]))
+    release_needs = set(_needs(release[_get_builder(release)]))
 
     assert release_needs - nightly_needs == _RELEASE_ONLY_NEEDS
     assert nightly_needs <= release_needs
     for name in release_needs - {"plan"}:
-        assert _without_nightly_only(name, release[name]) == _without_nightly_only(
-            name, nightly[name]
-        ), name
+        assert _build_leg_without_the_nightly_only_parts(
+            name, release[name]
+        ) == _build_leg_without_the_nightly_only_parts(name, nightly[name]), name
 
 
 def test_a_release_calls_the_backend_tests_with_the_nightlys_inputs() -> None:
     nightly = _load("nightly-release.yml")["jobs"]
     release = _load("release.yml")["jobs"]
 
-    def calls(jobs: dict[str, Any]) -> dict[str, Any]:
+    def build_backend_test_inputs(jobs: dict[str, Any]) -> dict[str, Any]:
         return {
             name: job["with"] for name, job in jobs.items() if job.get("uses") == _BACKEND_TESTS
         }
 
-    assert calls(release) == calls(nightly)
+    assert build_backend_test_inputs(release) == build_backend_test_inputs(nightly)
 
 
 def test_a_release_builds_only_after_the_frontend_suites_and_the_last_release_data_read() -> None:
     jobs = _load("release.yml")["jobs"]
-    builder = jobs[_builder(jobs)]
+    builder = jobs[_get_builder(jobs)]
     called = {
         job["uses"].removeprefix("./.github/workflows/"): name
         for name, job in jobs.items()
@@ -1278,7 +1278,7 @@ def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran()
 
 def test_the_nightlys_issue_and_alert_name_every_leg_a_release_waits_on() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
-    legs = set(_needs(jobs[_builder(jobs)])) - {"plan"} | _RELEASE_ONLY_NEEDS
+    legs = set(_needs(jobs[_get_builder(jobs)])) - {"plan"} | _RELEASE_ONLY_NEEDS
     issue = jobs[_job_running(jobs, "ci_scripts/nightly_tests_issue.py")]
     [step] = [step for step in issue["steps"] if "nightly_tests_issue.py" in step.get("run", "")]
 

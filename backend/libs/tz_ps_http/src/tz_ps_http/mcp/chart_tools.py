@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict, TypeVar, get_args
 
+import anyio
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
@@ -12,15 +14,21 @@ from tz_ps_models import (
     TIME_KEY,
     Aggregate,
     ComponentSelection,
+    Framework,
     GroupedValues,
     GroupLimit,
+    NetworkRecord,
     OverTime,
+    PanelQuery,
     TimeWindow,
     ValueQuery,
+    ViewPreset,
 )
+from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import get_read_budget
+from tz_ps_conductor.value_queries import PlannedValues
 from tz_ps_http import schemas
 from tz_ps_http.mcp.errors import McpError
 from tz_ps_http.mcp.tool_support import (
@@ -38,20 +46,32 @@ MAX_POINTS = 500
 _X_LIMIT = 100
 _FACET_LIMIT = 12
 _STACKED = frozenset({"stacked-column", "stacked-area", "stacked-line"})
-_CARRIER = "Carrier"
+_PART_OF_WHOLE = frozenset({"pie", "treemap"})
+_EXAMPLES = 10
 
 ChartType = Literal[
-    "column", "stacked-column", "bar", "line", "area", "stacked-area", "stacked-line", "pie"
+    "column",
+    "stacked-column",
+    "bar",
+    "line",
+    "area",
+    "stacked-area",
+    "stacked-line",
+    "pie",
+    "treemap",
 ]
 # Every Aggregate but count, which no chart draws.
 ChartAggregate = Literal["sum", "mean", "max", "min"]
 
 
-class ChartCarrier(TypedDict):
-    component_type: str
+_Tool = TypeVar("_Tool", bound=Callable[..., Any])
+
+
+class ChartLook(TypedDict):
+    key: str
     name: str
     color: str | None
-    nice_name: str | None
+    label: str | None
 
 
 class ChartData(TypedDict):
@@ -61,7 +81,7 @@ class ChartData(TypedDict):
     group_by: list[str]
     values: dict[str, Any]
     bucket_labels: list[str] | None
-    carriers: list[ChartCarrier]
+    looks: list[ChartLook]
     notes: list[str]
     client_shows_view: bool
 
@@ -87,7 +107,8 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         annotations=READ_ONLY,
         meta={"ui": {"resourceUri": CHART_VIEW_URI}} if has_view else None,
     )
-    def show_chart(
+    @_add_expression_description
+    async def show_chart(
         project: str,
         network: str,
         expression: str,
@@ -103,20 +124,18 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         tab draws it, and answer the chart's numbers.
 
         ``expression`` is a formula of Conductor's expression language. An input is
-        ``Type.attribute``, such as ``Generator.p_nom`` or ``Load.p_set``. A result of a
-        solved version is a measure of a component type, such as ``supply(Generator)``,
-        ``withdrawal(Load)``, ``optimal_capacity(Generator)``, ``capex(Generator)``,
-        ``opex(Generator)`` or ``curtailment(Generator)``. Arithmetic is allowed:
-        ``StorageUnit.p_nom * StorageUnit.max_hours``.
+        ``Type.attribute``. A result of a solved version is a measure of a component type,
+        ``measure(Type)``, or an output attribute. Arithmetic is allowed, such as
+        ``Type.attribute * Type.other``. The description of ``expression`` lists each
+        framework's measures and example charts.
 
         ``group_by`` holds up to three keys, and their order decides the chart: the first
         is the x axis, the second the colour, the third one panel for each value. A key is
-        ``time`` (first only), ``component``, ``component_type``, or an attribute such as
-        ``carrier`` or ``bus``. Generation over the time horizon by carrier is
-        ``supply(Generator)`` with ``group_by`` ``["time", "carrier"]`` and ``chart_type``
-        ``stacked-area``; installed capacity by carrier is ``Generator.p_nom`` with
-        ``["carrier"]`` and ``column``. A ``pie`` takes one key that is not ``time``, and
-        draws one slice for each of its groups.
+        ``time`` (first only), ``component``, ``component_type``, or an attribute of the
+        components. A quantity over time split by an attribute is ``["time", attribute]``
+        and ``stacked-area``; a total split by one is ``[attribute]`` and ``column``. A
+        ``pie`` or ``treemap`` takes one key that is not ``time``, and draws one slice or
+        tile for each of its groups.
 
         ``aggregate`` reduces the components of one group, and is ``sum``, ``mean``,
         ``max`` or ``min``. With ``time`` first, the period is cut into at most
@@ -150,13 +169,14 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         bucketed period's buckets, not every timestep, and only the largest groups of a
         limited key: say so.
         """
-        held = as_version_id(version_id)
-        with raise_refusals_as_tool_errors():
+
+        def read_plan() -> tuple[Project, NetworkRecord, PlannedValues]:
+            held = as_version_id(version_id)
             by_time = bool(group_by) and group_by[0] == TIME_KEY
-            if chart_type == "pie" and (len(group_by) != 1 or by_time):
+            if chart_type in _PART_OF_WHOLE and (len(group_by) != 1 or by_time):
                 raise McpError(
-                    "a pie draws one slice for each group of one key; send one group_by key "
-                    "that is not time, or another chart_type"
+                    f"a {chart_type} draws one part for each group of one key; send one "
+                    "group_by key that is not time, or another chart_type"
                 )
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
@@ -169,9 +189,12 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 limits=_build_limits(group_by),
                 split_by_sign=chart_type in _STACKED and aggregate == "sum",
             )
-            grouped = owner.read_grouped_values(
-                network, query, version_id=record.version.version_id
-            )
+            planned = owner.read_value_plan(network, query, version_id=record.version.version_id)
+            return owner, record, planned
+
+        def build_chart(
+            owner: Project, record: NetworkRecord, grouped: GroupedValues
+        ) -> CallToolResult:
             data: ChartData = {
                 "project": owner.name,
                 "name": network,
@@ -179,7 +202,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 "group_by": list(group_by),
                 "values": _serialize_grouped_values(grouped),
                 "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
-                "carriers": _list_carriers(owner, network, record.framework_name, grouped),
+                "looks": _list_looks(owner, network, record.framework_name, grouped),
                 "notes": _list_notes(grouped),
                 "client_shows_view": has_view and client_supports_apps(ctx),
             }
@@ -189,7 +212,66 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                     f"the chart's numbers are {size} bytes, over the {cap.max_bytes} a "
                     "response may hold; send a smaller max_points or fewer group_by keys"
                 )
-        return build_result(data)
+            return build_result(data)
+
+        # Async, so the chart waits for its read's bytes holding no thread.
+        with raise_refusals_as_tool_errors():
+            owner, record, planned = await anyio.to_thread.run_sync(read_plan)
+            # The chart is built under the read's bytes, because it holds every number again.
+            return await get_read_budget().run_read(
+                planned.reservation_bytes,
+                lambda: build_chart(owner, record, owner.read_planned_values(planned)),
+            )
+
+
+def _add_expression_description(tool: _Tool) -> _Tool:
+    # The module's string annotations resolve against its globals, which cannot hold what
+    # the registered frameworks declare.
+    tool.__annotations__["expression"] = Annotated[
+        str, Field(description=_build_expression_description())
+    ]
+    return tool
+
+
+def _build_expression_description() -> str:
+    by_framework = [
+        f"{framework.name}: {'; '.join(parts)}."
+        for framework in Framework.list_frameworks()
+        if (parts := _list_chart_words(framework))
+    ]
+    return " ".join(["A formula over the network's own component types.", *by_framework])
+
+
+def _list_chart_words(framework: Framework) -> list[str]:
+    words: list[str] = []
+    measures = [
+        *(measure.name for measure in framework.measures),
+        *(built_in.name for built_in in framework.built_ins),
+    ]
+    if measures:
+        words.append(f"measures {', '.join(measures)}")
+    charts = [
+        _build_example(preset) for preset in framework.view_presets if _can_show(preset.query)
+    ]
+    return [*words, *charts[:_EXAMPLES]]
+
+
+def _can_show(query: PanelQuery) -> bool:
+    return bool(
+        query.expression
+        and query.group_by
+        and query.filter is None
+        and query.aggregate in get_args(ChartAggregate)
+    )
+
+
+def _build_example(preset: ViewPreset) -> str:
+    query = preset.query
+    over_time = "" if query.over_time is None else f", over_time {query.over_time}"
+    return (
+        f"{preset.title} = {query.aggregate} of {query.expression} "
+        f"by {', '.join(query.group_by)}{over_time}"
+    )
 
 
 def _build_window(timestep_count: int, max_points: int) -> TimeWindow:
@@ -219,27 +301,32 @@ def _list_bucket_labels(grouped: GroupedValues, timesteps: tuple[str, ...]) -> l
     return [timesteps[index] for index in grouped.time.starts]
 
 
-def _list_carriers(
+def _list_looks(
     owner: Project, network: str, framework_name: str, grouped: GroupedValues
-) -> list[ChartCarrier]:
-    """Each carrier's own colour and display name, which the view cannot read itself."""
-    if not any(key.by == "carrier" for key in grouped.keys):
-        return []
-    spellings = ComponentTypeSpellings.build_for_framework(framework_name)
-    if spellings.find_declared_type(_CARRIER) is None:
-        return []
-    page = owner.get_network_no_series(
-        network, version_id=grouped.version_id, components=ComponentSelection(_CARRIER)
-    )
-    return [
-        {
-            "component_type": _CARRIER,
-            "name": body["name"],
-            "color": _find_text(body, "color"),
-            "nice_name": _find_text(body, "nice_name"),
-        }
-        for body in page.bodies
-    ]
+) -> list[ChartLook]:
+    """Each group's own colour and label, which the view cannot read itself."""
+    declared = get_framework_or_fallback(framework_name).group_looks
+    looks: list[ChartLook] = []
+    for key in grouped.keys:
+        look = declared.get(key.by)
+        names = frozenset(value for value in key.values if value is not None)
+        if look is None or not names:
+            continue
+        page = owner.get_network_no_series(
+            network,
+            version_id=grouped.version_id,
+            components=ComponentSelection(look.component_type, names=names),
+        )
+        looks.extend(
+            {
+                "key": key.by,
+                "name": body["name"],
+                "color": _find_text(body, look.color_attribute),
+                "label": _find_text(body, look.label_attribute),
+            }
+            for body in page.bodies
+        )
+    return looks
 
 
 def _list_notes(grouped: GroupedValues) -> list[str]:

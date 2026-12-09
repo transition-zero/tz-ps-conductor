@@ -54,13 +54,6 @@
  */
 
 /**
- * What a version must hold for a method to run on it. `has_results`: the version holds the results of a run, or a run against it wrote some. `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage is cyclic.
+ * What a version must hold for a method to run on it, a fixed slug to match on. `has_results`: the version holds the results of a run, or a run against it wrote some. Each framework may declare others, such as Calliope's `fixed_capacities`, where no capacity is left free, and `no_cyclic_storage`, where no storage is cyclic.
  */
-export type MethodPrecondition = typeof MethodPrecondition[keyof typeof MethodPrecondition];
-
-
-export const MethodPrecondition = {
-  has_results: 'has_results',
-  fixed_capacities: 'fixed_capacities',
-  no_cyclic_storage: 'no_cyclic_storage',
-} as const;
+export type MethodPrecondition = string;

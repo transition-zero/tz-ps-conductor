@@ -59,6 +59,17 @@ def test_a_type_with_no_display_stops_generation(monkeypatch: pytest.MonkeyPatch
         gen.build(_committed_registry())
 
 
+def test_a_scaling_capacity_with_no_switch_stops_generation() -> None:
+    registry = _committed_registry()
+    store = registry["components"]["Store"]
+    store["attributes"] = [
+        held for held in store["attributes"] if held["attribute"] != "e_nom_extendable"
+    ]
+
+    with pytest.raises(ValueError, match="e_nom_extendable.*frees a curve's capacity"):
+        gen.build(registry)
+
+
 @pytest.mark.parametrize("name", ["a.b", "a+b"])
 def test_a_family_name_with_a_regex_character_is_matched_literally(name: str) -> None:
     family = {"name": name, "base": "base", "input": False}

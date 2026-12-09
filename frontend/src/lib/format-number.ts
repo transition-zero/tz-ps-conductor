@@ -27,6 +27,12 @@ export const summaryNumber = (i18n: I18n, value: number) =>
 // A value this many times smaller than its column's largest magnitude is solver noise.
 const NOISE = 1e-9;
 
+export interface ColumnNumber {
+	format: (value: number) => string;
+	// A value smaller than this in magnitude is solver noise.
+	noise: number;
+}
+
 /**
  * A formatter for one column: every value rounded to the same decimals, four
  * significant digits of the column's largest magnitude, and solver noise as 0.
@@ -34,7 +40,7 @@ const NOISE = 1e-9;
 export function columnNumber(
 	i18n: I18n,
 	values: Iterable<number | null | undefined>,
-) {
+): ColumnNumber {
 	let largest = 0;
 	for (const value of values)
 		if (typeof value === "number" && Number.isFinite(value))
@@ -45,7 +51,10 @@ export function columnNumber(
 			: Math.min(20, Math.max(0, 3 - Math.floor(Math.log10(largest))));
 	const options = { maximumFractionDigits: digits };
 	// Below this a value rounds to zero, and a negative one would read as -0.
-	const zero = Math.max(largest * NOISE, 0.5 * 10 ** -digits);
-	return (value: number) =>
-		i18n.number(Math.abs(value) < zero ? 0 : value, options);
+	const noise = largest * NOISE;
+	const zero = Math.max(noise, 0.5 * 10 ** -digits);
+	return {
+		format: (value) => i18n.number(Math.abs(value) < zero ? 0 : value, options),
+		noise,
+	};
 }
