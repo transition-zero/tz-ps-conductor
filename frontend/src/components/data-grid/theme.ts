@@ -135,15 +135,14 @@ const sheetOverrides = createPart({
 :is(.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-value, .ag-header-cell[col-id="ag-Grid-SelectionColumn"] .ag-header-cell-comp-wrapper) { display: none; }`,
 });
 
-// Shown while DataGrid marks its root scrolled: a shadow on the pinned columns' edge
-// once columns pass under them, and under the header once rows do. Black in both
-// themes, as the design draws it. The pinned cells clip what overflows them, so the edge
-// is each row's ::before, held sticky beside them; AG Grid fills the row's ::after.
+// Shown while DataGrid marks its root scrolled sideways: a shadow on the pinned
+// columns' edge once columns pass under them. Black in both themes, as the design
+// draws it. The pinned cells clip what overflows them, so the edge is each row's
+// ::before, held sticky beside them; AG Grid fills the row's ::after.
 const scrollEdges = createPart({
 	feature: "scrollEdges",
 	css: `.ag-has-left-pinned-cols :is(.ag-row:not(.ag-full-width-row), .ag-header-row-column)::before { content: ""; position: sticky; left: calc(var(--ag-internal-pinned-left-sticky-offset, 0px) + var(--ag-internal-pinned-left-width, 0px)); z-index: 2; flex: 0 0 10px; align-self: stretch; margin-right: -10px; pointer-events: none; background: linear-gradient(to right, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)); opacity: 0; transition: opacity 0.2s ease; }
-.ag-header::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 12px; pointer-events: none; background: linear-gradient(to bottom, rgb(0 0 0 / 0.07), rgb(0 0 0 / 0)); opacity: 0; transition: opacity 0.2s ease; }
-.ag-has-left-pinned-cols:is([data-scrolled-x] *) :is(.ag-row:not(.ag-full-width-row), .ag-header-row-column)::before, .ag-header:is([data-scrolled-y] *)::after { opacity: 1; }`,
+.ag-has-left-pinned-cols:is([data-scrolled-x] *) :is(.ag-row:not(.ag-full-width-row), .ag-header-row-column)::before { opacity: 1; }`,
 });
 
 const sheetBase = gridTheme.withPart(scrollEdges);

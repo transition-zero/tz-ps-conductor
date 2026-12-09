@@ -285,6 +285,7 @@ export function ColumnChecklist({
 	groups,
 	onCheck,
 	footer,
+	header,
 	open,
 	onOpenChange,
 }: {
@@ -299,6 +300,8 @@ export function ColumnChecklist({
 	onCheck: (items: readonly ColumnChecklistItem[], checked: boolean) => void;
 	/** Under the list, with a rule over it. */
 	footer?: ReactNode;
+	/** Above the title, with a rule under it. */
+	header?: ReactNode;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }) {
@@ -321,6 +324,12 @@ export function ColumnChecklist({
 				aria-labelledby={titleId}
 				className="max-h-(--available-height) w-80 gap-0 rounded-2xl bg-card p-2"
 			>
+				{header && (
+					<>
+						{header}
+						<div className="-mx-2 my-1.5 border-t" />
+					</>
+				)}
 				<div className="flex items-baseline justify-between px-2.5 pt-1.5 pb-2">
 					<span id={titleId} className="text-base font-semibold">
 						{title}

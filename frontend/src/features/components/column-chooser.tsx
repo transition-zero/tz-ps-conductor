@@ -141,20 +141,22 @@ export function ColumnChooser({
 						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
+				header={
+					<ViewPicker
+						{...picker}
+						onName={(renaming) => {
+							setOpen(false);
+							setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
+							setDialogOpen(true);
+						}}
+					/>
+				}
 				title={t`Columns`}
 				count={t`${shownCount} of ${total} shown`}
 				groups={attributes}
 				onCheck={show}
 				footer={
 					<>
-						<ViewPicker
-							{...picker}
-							onName={(renaming) => {
-								setOpen(false);
-								setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
-								setDialogOpen(true);
-							}}
-						/>
 						<Button
 							variant="ghost"
 							size="lg"
