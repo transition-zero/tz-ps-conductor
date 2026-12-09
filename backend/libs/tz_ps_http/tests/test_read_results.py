@@ -594,19 +594,18 @@ def _table(*values: tuple[float, ...] | None) -> RunValueTable:
     )
 
 
-def test_the_timesteps_of_a_cell_read_do_not_depend_on_the_order_of_its_fields() -> None:
+def test_a_cell_read_keeps_every_timestep_only_when_a_row_varies_over_time() -> None:
     # Arrange
-    over_time, one_number = _table((1.0, 2.0)), _table(None)
+    over_time, one_number = _table(None, (1.0, 0.0)), _table(None)
 
     # Act
     kept = [
-        result_tools._list_kept_timesteps(tables, None)
-        for tables in ([over_time, one_number], [one_number, over_time])
+        result_tools._list_kept_timesteps(binding, only_binding=False)
+        for binding in (over_time, one_number)
     ]
 
     # Assert
-    assert kept == [[0, 1], [0, 1]]
-    assert result_tools._list_kept_timesteps([one_number], None) == []
+    assert kept == [[0, 1], []]
 
 
 def test_the_objective_holds_the_cost_of_capacity_that_exists_and_no_constant_stands_apart(
@@ -836,6 +835,19 @@ def test_a_constraint_cell_s_dual_of_a_solve_with_integer_variables_is_null_not_
     assert all(sorted(row["totals"]) == ["value"] for row in cells["rows"])
     assert all(len(row["cells"]["value"]) == 3 for row in cells["rows"])
     assert "integer variables" in cells["dual_detail"]
+
+
+def test_a_dual_only_read_of_a_solve_with_integer_variables_answers_every_timestep(
+    call_tool: CallTool, solved_with_integer_variables: str
+) -> None:
+    # Act
+    cells = _content(_read_cells(call_tool, solved_with_integer_variables, fields=["dual"]))
+
+    # Assert
+    assert cells["total"] == 3
+    assert cells["timestep_indexes"] == [0, 1, 2]
+    assert len(cells["rows"]) == 4
+    assert all(row["cells"]["dual"] is None for row in cells["rows"])
 
 
 def test_a_solve_that_reports_its_duals_answers_no_dual_detail(

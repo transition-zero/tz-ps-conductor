@@ -343,10 +343,9 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             cap.validate_value_count(row_count * len(kinds), limit)
             tables = {kind: read_values(kind, is_over_time=True) for kind in kinds}
             binding = tables.get(RunValueKind.BINDING)
-            if only_binding and binding is None:
+            if binding is None:
                 binding = read_values(RunValueKind.BINDING, is_over_time=True)
-            first = next(iter(tables.values()))
-            kept = _list_kept_timesteps(list(tables.values()), binding if only_binding else None)
+            kept = _list_kept_timesteps(binding, only_binding=only_binding)
 
             def build_page(count: int) -> ConstraintCellsPage:
                 window = kept[offset : offset + count]
@@ -356,7 +355,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                     "total": len(kept),
                     "offset": offset,
                     "next_offset": calculate_next_offset(offset, len(window), len(kept)),
-                    "timesteps": [first.timesteps[index] for index in window],
+                    "timesteps": [binding.timesteps[index] for index in window],
                     "timestep_indexes": window,
                     "rows": _list_constraint_rows(identities, tables, window),
                 }
@@ -702,15 +701,14 @@ def _build_row_filters(
     return filters
 
 
-def _list_kept_timesteps(
-    tables: Sequence[RunValueTable], binding: RunValueTable | None
-) -> list[int]:
-    """Every timestep, when a row of any of ``tables`` varies over time, or with
-    ``binding`` only those at which one of its rows binds."""
-    if all(group.values is None for table in tables for group in table.groups):
+def _list_kept_timesteps(binding: RunValueTable, *, only_binding: bool) -> list[int]:
+    """Every timestep, when a row varies over time, or with ``only_binding`` only those at
+    which a row binds. Read from ``binding`` whatever fields the caller asked for: a solve
+    writes a binding flag for every cell, but a MILP writes no dual."""
+    if all(group.values is None for group in binding.groups):
         return []
-    if binding is None:
-        return list(range(len(tables[0].timesteps)))
+    if not only_binding:
+        return list(range(len(binding.timesteps)))
     return [
         index
         for index in range(len(binding.timesteps))
