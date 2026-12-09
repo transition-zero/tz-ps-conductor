@@ -38,3 +38,8 @@ def get_correlation_id(request: Request) -> str:
     if not isinstance(correlation_id, str):
         raise LookupError("CorrelationIdMiddleware did not run for this request")
     return correlation_id
+
+
+def build_request_note(request: Request) -> str:
+    """Ties a saved version back to the log line for the request that wrote it."""
+    return f"request urn:uuid:{get_correlation_id(request)}"

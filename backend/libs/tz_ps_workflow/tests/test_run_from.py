@@ -8,14 +8,23 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from tz_ps_models import ObjectKey, StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_models import (
+    ObjectKey,
+    RecordResult,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     Branch,
     EarlierOutputNotFoundError,
     EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -28,13 +37,19 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
+    WorkflowRunHandles,
     get_workflow_run,
 )
 from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
-from tz_ps_workflow.graph import NodeStatus
+from tz_ps_workflow.graph import NodeStatus, PassState
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import (
+    get_object_store,
+    get_workflow_run_store,
+    read_takeover_seconds,
+)
 
 _REUSE_STEPS = """\
 import threading
@@ -428,7 +443,10 @@ def test_a_run_from_a_step_writes_no_object_for_a_reused_output(
     # Assert
     prefix = f"workflow-run/{again.run_id}/"
     keys = get_object_store().iterate_keys_under(ObjectKey(prefix.removesuffix("/")))
-    written = {key.removeprefix(prefix).split("/recorded/")[0] for key in keys}
+    # The recorded outputs alone: a preview is written for every step that answers, so a
+    # RECOMPUTE step that runs again has one and keeps no output.
+    recorded = (key for key in keys if "/recorded/" in key)
+    written = {key.removeprefix(prefix).split("/recorded/")[0] for key in recorded}
     assert written == {"count/3", "count/3/add", "count/4", "count/4/add", "count"}
 
 
@@ -616,6 +634,58 @@ def test_run_from_refuses_an_earlier_run_that_has_not_ended(
     get_finished_run(earlier)
 
 
+def _mark_the_outputs_deleted(run: WorkflowRun) -> None:
+    """The mark alone, with every object still there, as a sweep that marked a run and could
+    not discard its objects leaves it."""
+    store = get_workflow_run_store()
+    used_at = store.get(run.run_id).outputs_used_at
+    assert store.mark_outputs_deleted(run.run_id, used_at) is RecordResult.APPLIED
+
+
+def test_run_from_refuses_an_earlier_run_whose_outputs_a_sweep_marked_deleted(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The mark is what stops a later read, so a start is refused while the objects are still
+    there. The start records a use of the earlier run, which the mark refuses."""
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    _mark_the_outputs_deleted(earlier)
+    runs = _count_runs()
+
+    # Act
+    with pytest.raises(EarlierOutputNotFoundError) as refusal:
+        _build_workflow(steps).run_from(earlier, "count/3")
+
+    # Assert
+    assert earlier.run_id in str(refusal.value)
+    assert _count_runs() == runs
+
+
+def test_run_from_refuses_an_earlier_run_that_names_no_project(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """A run that the store held before it recorded its project names none, and a run from a
+    step runs in the project of the run that it continues."""
+    # Arrange
+    store = get_workflow_run_store()
+    run_id = uuid4().hex
+    store.create(
+        run_id,
+        WorkflowRunRequest(code_hash="0" * 64, values={"start": 10.0, "path": str(calls)}),
+        executor_id="this-test",
+    )
+    store.record_outcome(run_id, "this-test", WorkflowRunStatus.SUCCEEDED)
+    runs = _count_runs()
+
+    # Act
+    with pytest.raises(EarlierRunNotStoredError) as refusal:
+        _build_workflow(steps).run_from(get_workflow_run(run_id), "first")
+
+    # Assert
+    assert run_id in str(refusal.value)
+    assert _count_runs() == runs
+
+
 def _stop_after_pass_1(steps: types.ModuleType, calls: Path) -> tuple[WorkflowRun, Workflow]:
     return _run_earlier(steps, calls, up_to="count/1"), _build_workflow(steps)
 
@@ -648,7 +718,6 @@ def _discard_the_output_of_pass_2(
 
 
 _WITHOUT_A_NEEDED_OUTPUT = {
-    "a pass that did not run": (_stop_after_pass_1, "count/2"),
     "a recorded step that the new code adds": (_add_a_recorded_step, "added"),
     "a pass that kept no output": (_discard_the_output_of_pass_2, "count/2"),
 }
@@ -674,6 +743,17 @@ def test_run_from_refuses_an_earlier_run_with_no_output_that_the_start_needs(
     assert calls.read_text(encoding="utf-8") == before
 
 
+def test_run_from_refuses_a_pass_far_beyond_the_earlier_passes_at_once(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """A pass number is a part of the key, so the refusal must read neither a row nor a key
+    for each pass before it."""
+    earlier = _run_earlier(steps, calls)
+
+    with pytest.raises(StepKeyNotFoundError, match="ends after pass 4"):
+        _build_workflow(steps).run_from(earlier, "count/100000000")
+
+
 @pytest.mark.parametrize("step_key", ["count/3/solve", "counts/3", "count/0"])
 def test_run_from_refuses_a_key_that_is_not_in_the_workflow_before_anything_runs(
     steps: types.ModuleType, calls: Path, step_key: str
@@ -688,6 +768,77 @@ def test_run_from_refuses_a_key_that_is_not_in_the_workflow_before_anything_runs
 
     # Assert
     assert _count_runs() == runs
+
+
+def _build_counting_loop(steps: types.ModuleType) -> Workflow:
+    """Its loop ends at the pass where ``add`` passes ``goal``, well before ``max_passes``."""
+    body = (
+        LoopBody()
+        .add_step("add", steps.add, LoopInput(), 1, path=Var("path"))
+        .set_finished_when(Output("add") > Var("goal"), value=Output("add"))
+    )
+    return (
+        Workflow("counting")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_variable("goal", float)
+        .add_step("first", steps.add, Var("start"), 0, path=Var("path"))
+        .add_loop_until("count", body=body, max_passes=5)
+    )
+
+
+def _run_the_counting_loop(steps: types.ModuleType, calls: Path) -> WorkflowRun:
+    run = _build_counting_loop(steps).run(
+        project=RUN_PROJECT, start=10.0, path=str(calls), goal=11.5
+    )
+    return get_finished_run(run)
+
+
+def _arrange_a_finished_loop(steps: types.ModuleType, calls: Path) -> tuple[WorkflowRun, Workflow]:
+    return _run_the_counting_loop(steps, calls), _build_counting_loop(steps)
+
+
+_PAST_THE_EARLIER_PASSES = {
+    "a loop its test finished at pass 2": (_arrange_a_finished_loop, 2),
+    "a loop a stop ended after pass 1": (_stop_after_pass_1, 1),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PAST_THE_EARLIER_PASSES))
+def test_run_from_refuses_a_start_past_the_last_pass_of_the_earlier_loop(
+    steps: types.ModuleType, calls: Path, case: str
+) -> None:
+    # Arrange
+    arrange, last_pass = _PAST_THE_EARLIER_PASSES[case]
+    earlier, changed = arrange(steps, calls)
+    runs = _count_runs()
+    before = calls.read_text(encoding="utf-8")
+
+    # Act
+    with pytest.raises(StepKeyNotFoundError) as refusal:
+        changed.run_from(earlier, "count/3")
+
+    # Assert
+    assert (
+        f"the loop 'count' of the earlier run {earlier.run_id!r} ends after pass {last_pass}"
+        in str(refusal.value)
+    )
+    assert _count_runs() == runs
+    assert calls.read_text(encoding="utf-8") == before
+
+
+def test_run_from_refuses_a_stop_inside_a_reused_loop_past_its_last_pass(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_counting_loop(steps).add_step("after", steps.add, amount=1, path=Var("path"))
+    earlier = get_finished_run(
+        workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls), goal=11.5)
+    )
+
+    # Act, Assert
+    with pytest.raises(StepKeyNotFoundError, match="ends after pass 2"):
+        workflow.run_from(earlier, "after", up_to="count/4")
 
 
 def _build_held_workflow(steps: types.ModuleType) -> Workflow:
@@ -1011,3 +1162,67 @@ def test_a_reused_row_logs_one_line_that_names_the_run_that_recorded_its_output(
     )
     assert f"step 'first' reused the output of the run {earlier.run_id}" in messages
     assert not any(message.startswith("pass 'count/2' started") for message in messages)
+
+
+def test_the_handle_the_api_builds_reads_a_reused_step_as_the_run_itself_does(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The HTTP routes build a handle of their own, and a save or a preview of a reused step
+    goes through it, so it must find the run that recorded the output as the run does."""
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    again = get_finished_run(_build_workflow(steps).run_from(earlier, "count/3"))
+    store = get_workflow_run_store()
+    assert _list_reuses(again)["first"] == (StepStatus.REUSED, earlier.run_id)
+
+    # Act
+    handles = WorkflowRunHandles(
+        store,
+        get_object_store(),
+        Project.build_default_factory(),
+        read_takeover_seconds(),
+    )
+    handle = handles.get(again.run_id)
+
+    # Assert
+    assert handle.get_step_output("first") == again.get_step_output("first")
+    assert handle.get_step_preview("first") == again.get_step_preview("first")
+
+
+def test_a_loop_reused_whole_answers_each_of_its_passes_with_the_item_it_recorded(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The passes of a loop this run reuses hold no row of their own, so their count and their
+    items come from the run that recorded them."""
+    # Arrange
+    workflow = _build_two_loops(steps)
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "second-loop/2"))
+
+    # Assert
+    assert [state for state in again.list_pass_statuses() if state.loop_key == "first-loop"] == [
+        PassState("first-loop", (1,), NodeStatus.REUSED, item=5),
+        PassState("first-loop", (2,), NodeStatus.REUSED, item=3),
+    ]
+    reused = [node.step_key for node in again.list_node_statuses() if node.passes == (2,)]
+    assert reused == ["first-loop/2/add", "second-loop/2/add-more"]
+
+
+def test_a_loop_inside_a_pass_reused_whole_answers_each_of_its_passes(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_nested_loops(steps)
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "outer/2/inner/2"))
+
+    # Assert
+    assert [state for state in again.list_pass_statuses() if state.passes[0] == 1] == [
+        PassState("outer", (1,), NodeStatus.REUSED, item=5),
+        PassState("outer/1/inner", (1, 1), NodeStatus.REUSED, item=2),
+        PassState("outer/1/inner", (1, 2), NodeStatus.REUSED, item=4),
+    ]

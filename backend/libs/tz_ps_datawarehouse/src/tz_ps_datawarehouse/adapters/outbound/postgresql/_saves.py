@@ -3,14 +3,23 @@ guard on the current version."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Set
+import asyncio
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_models import AuthoringStep, ComponentKey, CopiedFrom, NetworkStatus, VersionId
+from tz_ps_expressions import list_outstanding_figures
+from tz_ps_models import (
+    AuthoringStep,
+    ComponentKey,
+    CopiedFrom,
+    NetworkKey,
+    NetworkStatus,
+    VersionId,
+)
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
@@ -22,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     Lineage,
     VersionAt,
+    build_child_lineage,
     build_rows_in_version_query,
     build_value_keys_in_version_query,
     build_values_in_version_without_series_query,
@@ -39,10 +49,13 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     IncomingComponentsAndValues,
     StoredValue,
     ValueKey,
+    build_document_without_series,
     is_output,
     parse_stored_value,
     serialize_stored_value,
 )
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_datawarehouse.figure_metadata import build_figure_metadata
 
 
 class HeldNetwork(NamedTuple):
@@ -64,6 +77,7 @@ class VersionFields:
     timesteps: tuple[str, ...]
     constraints: tuple[Mapping[str, Any], ...]
     derived_values: tuple[Mapping[str, Any], ...]
+    snapshot_weightings: Mapping[str, Sequence[float]] | None
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -222,7 +236,13 @@ def build_change(
 
 
 async def create_version(
-    connection: AsyncConnection, parent: VersionAt, fields: VersionFields, change: Change
+    connection: AsyncConnection,
+    key: NetworkKey,
+    parent: VersionAt,
+    fields: VersionFields,
+    change: Change,
+    *,
+    limits: DuckdbLimits,
 ) -> Row[Any]:
     network_id = parent.row.network_id
     number = await _update_last_version_number(connection, network_id)
@@ -239,7 +259,72 @@ async def create_version(
     )
     row = (await connection.execute(statement)).one()
     await write_change(connection, network_id, number, fields.framework_name, change)
-    return row
+    return await write_figures(connection, key, parent, row, limits=limits)
+
+
+def _is_a_succeeded_version(row: Row[Any]) -> bool:
+    return bool(row.status == NetworkStatus.SUCCEEDED.value)
+
+
+def _build_figures_of_version(
+    key: NetworkKey,
+    row: Row[Any],
+    rows: tuple[Sequence[Row[Any]], Sequence[Row[Any]]],
+    limits: DuckdbLimits,
+) -> dict[str, str]:
+    components, values = rows
+    return build_figure_metadata(
+        build_document_without_series(key, row, components, values),
+        read_series=None,
+        read_run_values=None,
+        fills_results=_is_a_succeeded_version(row),
+        limits=limits,
+    )
+
+
+async def write_figures(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    parent: VersionAt,
+    row: Row[Any],
+    *,
+    limits: DuckdbLimits,
+) -> Row[Any]:
+    """``row`` again, with each figure its own document answers in its metadata (#2801).
+
+    The rows this save wrote are the version's document, so the figures are worked out
+    after the write and inside its transaction. A figure that reads a series or a measure
+    is stored as not worked out, for the filling job: this warehouse keeps no run values,
+    and reading a series back here would read every number the save has just written.
+
+    A write whose metadata answers every figure, such as a components change that carries
+    each one from its parent, reads no row: the rows are only what a figure is worked out
+    from.
+    """
+    if not list_outstanding_figures(
+        row.metadata or {}, row.framework_name, fills_results=_is_a_succeeded_version(row)
+    ):
+        return row
+    lineage = build_child_lineage(parent.lineage, row)
+    components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_values_in_version_without_series_query(lineage))).all()
+    # Off the loop, as every other parse in this adapter is: the engine runs over every
+    # component of the version, inside the save's open transaction.
+    figures = await asyncio.to_thread(
+        _build_figures_of_version, key, row, (components, values), limits
+    )
+    if not figures:
+        return row
+    statement = (
+        update(VERSION)
+        .where(
+            VERSION.c.network_id == row.network_id,
+            VERSION.c.version_number == row.version_number,
+        )
+        .values(metadata={**row.metadata, **figures})
+        .returning(*VERSION.c)
+    )
+    return (await connection.execute(statement)).one()
 
 
 def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
@@ -255,6 +340,7 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "timesteps": list(fields.timesteps),
         "constraints": [dict(constraint) for constraint in fields.constraints],
         "derived_values": [dict(held) for held in fields.derived_values],
+        "snapshot_weightings": _serialize_snapshot_weightings(fields.snapshot_weightings),
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,
@@ -262,6 +348,15 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "authoring_import_id": fields.authoring_import_id,
         **_serialize_authoring_step(fields.authoring_step),
     }
+
+
+def _serialize_snapshot_weightings(
+    weightings: Mapping[str, Sequence[float]] | None,
+) -> dict[str, list[float]] | None:
+    """NULL while every weighting is 1, as a version saved before the column holds."""
+    if not weightings:
+        return None
+    return {name: list(values) for name, values in weightings.items()}
 
 
 def _serialize_authoring_step(step: AuthoringStep | None) -> dict[str, str]:
@@ -354,6 +449,8 @@ async def update_current_version(
             NETWORK.c.network_id == network.network_id,
             NETWORK.c.current_version_number == expected,
         )
-        .values(current_version_number=written.version_number)
+        .values(
+            current_version_number=written.version_number, current_created_at=written.created_at
+        )
     )
     return bool((await connection.execute(statement)).rowcount)

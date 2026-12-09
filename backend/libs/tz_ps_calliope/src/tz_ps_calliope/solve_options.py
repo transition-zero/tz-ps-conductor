@@ -1,11 +1,30 @@
 from typing import Final
 
-from tz_ps_models import SolveOption, SolveOptions, SolveOptionType
+from tz_ps_models import (
+    SolveOption,
+    SolveOptionChoice,
+    SolveOptionGroup,
+    SolveOptions,
+    SolveOptionType,
+)
 
 BACKEND: Final = "backend"
 DEFAULT_BACKEND: Final = "highs"
 SOLVER_OPTIONS: Final = "solver_options"
+WINDOW: Final = "window"
+HORIZON: Final = "horizon"
 ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
+HIGHS_LABEL: Final = "HiGHS"
+BACKEND_CHOICES: Final = (SolveOptionChoice(value=DEFAULT_BACKEND, label=HIGHS_LABEL),)
+"""The Calliope solver replaces the label and the description with the name of the HiGHS
+build the machine installs."""
+
+
+def build_backend_description(highs_label: str) -> str:
+    return (
+        f"The backend Calliope builds the optimisation problem on. Only {highs_label} is accepted."
+    )
+
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
 # misspelt option cannot silently solve with the default. ``solver`` and ``solver_io``
@@ -43,18 +62,23 @@ ACCEPTED_SOLVER_OPTIONS: Final = (
     "mip_feasibility_tolerance",
 )
 
+_CALLIOPE_GROUP = SolveOptionGroup(slug="calliope", label="Calliope")
+
 CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
         SolveOption(
             name=BACKEND,
+            group=_CALLIOPE_GROUP,
+            label="Backend",
             value_type=SolveOptionType.STRING,
             default=DEFAULT_BACKEND,
-            description="The backend Calliope builds the optimisation problem on. Only HiGHS "
-            "is accepted.",
-            allowed_values=ACCEPTED_BACKENDS,
+            description=build_backend_description(HIGHS_LABEL),
+            allowed_values=BACKEND_CHOICES,
         ),
         SolveOption(
             name=SOLVER_OPTIONS,
+            group=_CALLIOPE_GROUP,
+            label="Solver options",
             value_type=SolveOptionType.MAPPING,
             description="Further solver options, under the solver's own names, passed on as "
             "given. Only the options listed in allowed_keys are accepted.",
@@ -62,6 +86,8 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name="zero_threshold",
+            group=_CALLIOPE_GROUP,
+            label="Zero threshold",
             value_type=SolveOptionType.NUMBER,
             minimum=0,
             description="Result values smaller than this are set to zero, as optimisation "
@@ -69,8 +95,34 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name="postprocessing_active",
+            group=_CALLIOPE_GROUP,
+            label="Postprocessing",
             value_type=SolveOptionType.BOOLEAN,
             description="Whether Calliope runs its postprocessing after the solve.",
+        ),
+    )
+)
+
+OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
+    options=(
+        *CALLIOPE_SOLVE_OPTIONS.options,
+        SolveOption(
+            name=WINDOW,
+            group=_CALLIOPE_GROUP,
+            label="Window",
+            value_type=SolveOptionType.STRING,
+            default="24h",
+            description="How far each window moves on from the last, as a pandas frequency "
+            "such as 24h.",
+        ),
+        SolveOption(
+            name=HORIZON,
+            group=_CALLIOPE_GROUP,
+            label="Horizon",
+            value_type=SolveOptionType.STRING,
+            default="48h",
+            description="How far ahead each window looks, as a pandas frequency such as 48h. "
+            "At least the window.",
         ),
     )
 )

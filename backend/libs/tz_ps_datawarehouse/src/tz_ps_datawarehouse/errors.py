@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, SeriesIdentity, VersionId
+from tz_ps_models import NetworkKey, SeriesIdentity, VersionId, WorkflowKey
 
 
 class NetworkNotFoundError(KeyError):
@@ -29,6 +29,30 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
+class MisindexedValuesError(ValueError):
+    """Stored rows of a version that a formula read refuses, because the rows do not hold
+    one value at each index."""
+
+
+class MisindexedMeasureError(MisindexedValuesError):
+    """Stored measure rows of a shape one aggregate cannot read as a formula means them: a
+    component that holds a measure's total over the horizon and none of its rows over time,
+    or two rows of one component, bus and timestep that nothing adds up.
+
+    A formula adds a component's rows up and repeats a total at every timestep, so rows of
+    either shape mean one number there and answer another through one aggregate. A read
+    refuses them rather than answering either.
+    """
+
+
+class AggregateOutOfMemoryError(RuntimeError):
+    """One compiled formula needed more memory than this warehouse's DuckDB cap allows.
+
+    A formula whose two values both vary over time joins them on the component and the
+    timestep, and that join is what runs out at a small cap.
+    """
+
+
 class RunValuesNotKeptError(RuntimeError):
     """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
     be read from it."""
@@ -42,7 +66,10 @@ class RunValuesNotKeptError(RuntimeError):
 
 
 class VersionNotFoundError(KeyError):
-    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+    """``key`` names a network or a stored workflow: one fact has one slug, so a
+    workflow's missing version is reported as a network's is (decision 6 of #1438)."""
+
+    def __init__(self, key: NetworkKey | WorkflowKey, version_id: VersionId) -> None:
         super().__init__(
             f"no version {version_id!r} for project {key.project!r}, name {key.name!r}"
         )
@@ -58,14 +85,88 @@ class VersionConflictError(RuntimeError):
     are known - the write is refused by a state precondition, not by a missing key.
     """
 
-    def __init__(self, key: NetworkKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
-            f"to {found!r} while the write was being prepared"
-        )
+    def __init__(
+        self,
+        key: NetworkKey,
+        expected: VersionId,
+        found: VersionId,
+        *,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Given ``expected_import_id``, the guard on the import that wrote the current
+        version failed. Version ids restart on a network added again under its name, so
+        that message quotes no versions."""
+        if expected_import_id is None:
+            message = (
+                f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
+                f"to {found!r} while the write was being prepared"
+            )
+        else:
+            message = (
+                f"project {key.project!r}, name {key.name!r} was replaced by another import, "
+                f"or written by something other than import {expected_import_id!r}"
+            )
+        super().__init__(message)
         self.key = key
         self.expected = expected
         self.found = found
+        self.expected_import_id = expected_import_id
+
+
+class WorkflowNotFoundError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"no workflow for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowAlreadyExistsError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"workflow already exists for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowChangedError(RuntimeError):
+    """Raised when a workflow moved on between the read a write derived from and the write
+    itself. The detail ends with the remedy, because milestone 4 has no frontend to write
+    one: decision 6 of #1438.
+
+    Not a KeyError, as ``VersionConflictError`` is not: both versions exist, and the write
+    is refused by a precondition.
+    """
+
+    def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
+        super().__init__(_build_workflow_changed_detail(key, expected, found))
+        self.key = key
+        self.expected = expected
+        self.found = found
+
+
+class ViewChangedError(RuntimeError):
+    def __init__(self, key: NetworkKey, view_id: str, expected: str, found: str) -> None:
+        super().__init__(
+            f"the view {view_id!r} of the network {key.name!r} changed after "
+            f"revision {expected!r} was read; it is now at revision {found!r}"
+        )
+        self.key = key
+        self.view_id = view_id
+        self.expected = expected
+        self.found = found
+
+
+def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
+    """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    if expected == VersionId.LATEST:
+        return (
+            f"a save of the workflow {key.name!r} of the project {key.project!r} must name the "
+            f"version it was read at, and {VersionId.LATEST!r} names none. Read the workflow "
+            "again, and pass the version id it answers."
+        )
+    return (
+        f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+        f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+        "make the edit again."
+    )
 
 
 class ProjectNotFoundError(KeyError):
@@ -98,17 +199,15 @@ class ProjectHasNetworksError(RuntimeError):
         self.network_count = network_count
 
 
-class ReservedProjectError(RuntimeError):
-    """Raised by create(), update() and delete(), and by a workflow run, for the reserved
-    unassigned project.
+class ProjectHasWorkflowsError(RuntimeError):
+    """Raised by delete() when a project still has workflows."""
 
-    Not a KeyError, for the same reason as ProjectHasNetworksError: ``exists("")`` is
-    always True, so the project is present and the operation is refused for what it is.
-    """
-
-    def __init__(self, name: str) -> None:
-        super().__init__(f"project {name!r} is the reserved unassigned project")
+    def __init__(self, name: str, workflow_count: int) -> None:
+        super().__init__(
+            f"project {name!r} still has {workflow_count} workflow(s) and cannot be deleted"
+        )
         self.name = name
+        self.workflow_count = workflow_count
 
 
 class VersionHasDerivedVersionsError(RuntimeError):
@@ -203,6 +302,15 @@ class StorageUnwritableError(RuntimeError):
         self.path = path
 
 
+class DamagedIndexFileError(RuntimeError):
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"the network index file {path} is damaged and cannot be moved aside; it is a cache"
+            " that git can build again, so it is safe to delete"
+        )
+        self.path = path
+
+
 class StorageTimeoutError(TimeoutError):
     def __init__(self) -> None:
         super().__init__("a warehouse call did not finish within its time limit")
@@ -226,6 +334,12 @@ class ImportNotFoundError(KeyError):
         self.import_id = import_id
 
 
+class ExportNotFoundError(KeyError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(f"no export with id {export_id!r}")
+        self.export_id = export_id
+
+
 class WorkflowRunNotFoundError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"no workflow run with id {run_id!r}")
@@ -235,6 +349,21 @@ class WorkflowRunNotFoundError(KeyError):
 class WorkflowRunAlreadyExistsError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"a workflow run with id {run_id!r} exists")
+        self.run_id = run_id
+
+
+class WorkflowRunInProgressError(RuntimeError):
+    """Raised when a stored workflow already has a queued or running run. Not a KeyError, as
+    ``WorkflowChangedError`` is not: the write is refused by a precondition, and both the
+    workflow and the live run exist. The detail ends with the remedy, as decision 3 of #1439
+    asks."""
+
+    def __init__(self, key: WorkflowKey, run_id: str) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} has the run "
+            f"{run_id!r} in progress. Wait for it to end, or cancel it."
+        )
+        self.key = key
         self.run_id = run_id
 
 
@@ -259,14 +388,23 @@ class EmptyIdempotencyKeyError(ValueError):
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
 
 
+class IdempotencyKeyTooLongError(ValueError):
+    """Raised by create() for a key the index cannot hold, which no database writes."""
+
+    def __init__(self, held: int, limit: int) -> None:
+        super().__init__(f"idempotency_key holds {held} bytes, and a key holds {limit} at most")
+        self.held = held
+        self.limit = limit
+
+
 class GitNotInstalledError(RuntimeError):
     """Raised at warehouse construction when the `git` binary isn't found."""
 
     def __init__(self, git_path: str | None = None) -> None:
         if git_path is not None:
             super().__init__(
-                f'storage.git_path is "{git_path}", which is not an executable this process '
-                "can run as git, and the GIT warehouse backend needs one"
+                f'storage.warehouse_settings.git_path is "{git_path}", which is not an '
+                "executable this process can run as git, and the GIT warehouse backend needs one"
             )
             return
         super().__init__(
@@ -283,7 +421,7 @@ class PostgresqlDriverNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
-            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "postgresql extra: tz-ps-conductor[postgresql] from a release, DATABASE=postgresql "
             "for the image or `make serve`. To use the default instead, set "
             "storage.warehouse_kind to GIT."
         )
@@ -337,3 +475,27 @@ class ComponentsChangeRefusedError(ValueError):
         )
         self.key = key
         self.reasons = tuple(reasons)
+
+
+class UnknownWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, installed: Sequence[str]) -> None:
+        super().__init__(
+            f"no installed warehouse declares the kind {kind!r}; the installed kinds are "
+            f"{', '.join(installed) or 'none'}"
+        )
+        self.kind = kind
+        self.installed = tuple(installed)
+
+
+class DuplicateWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, entry_points: Sequence[str]) -> None:
+        super().__init__(
+            f"more than one installed warehouse declares the kind {kind!r}: "
+            f"{', '.join(entry_points)}"
+        )
+        self.kind = kind
+        self.entry_points = tuple(entry_points)

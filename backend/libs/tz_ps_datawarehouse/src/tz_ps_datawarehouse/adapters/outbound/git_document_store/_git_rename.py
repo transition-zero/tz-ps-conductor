@@ -7,36 +7,51 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import TypeAdapter, ValidationError
-from tz_ps_models import ProjectAlias, ProjectModel, ProjectRecord
+from tz_ps_models import ProjectAlias, ProjectModel, WorkflowRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
     _json_rename,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
+    CurrentNetworkIndex,
+    NetworkSegments,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_network_record_path_from_segments,
     build_project_aliases_path,
     build_project_record_path,
     encode_project_segment,
+    holds_views_alone,
     list_network_record_paths,
     record_lock,
+    rename_views_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     build_project_current_ref,
+    has_json_project,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError, ProjectNotFoundError
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (  # noqa: E501
+        GitJsonWorkflowWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +83,21 @@ class _ProjectMove(NamedTuple):
     tip: str
     mirror: str | None
     commit_sha: str
-    record: ProjectRecord
-    old_record: ProjectRecord
+    stored: StoredProject
+    old_stored: StoredProject
+
+
+def build_git_workflows(root: Path) -> GitJsonWorkflowWarehouse:
+    """Built here rather than passed in, as ``ProjectMirror`` builds its own warehouses:
+    a rename being rolled forward at construction has no adapter to borrow. The import is
+    inside the call because the workflow adapter imports this package's paths."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (  # noqa: E501
+        GitJsonWorkflowWarehouse,
+    )
+
+    # The finisher is a no-op: this warehouse is built inside the roll-forward, so a
+    # write of its own that finished the renames again would recurse.
+    return GitJsonWorkflowWarehouse(root, partial(has_json_project, root), lambda project: None)
 
 
 def build_intent_ref(old: str) -> str:
@@ -98,18 +126,31 @@ def _find_intent(root: Path, old: str) -> tuple[RenameIntent, str] | None:
     return None if sha is None else (_read_intent(root, sha), sha)
 
 
-def finish_every_pending_rename(root: Path) -> None:
+def is_a_rename_pending_naming(root: Path, *names: str) -> bool:
+    """Only an intent the finish can find, or a misfiled one would loop forever."""
+    for _, sha in _git.list_refs(root, _RENAMES_REF):
+        listed = _read_intent(root, sha)
+        if listed.old not in names and listed.new not in names:
+            continue
+        if _find_intent(root, listed.old) is not None:
+            return True
+    return False
+
+
+def finish_every_pending_rename(root: Path, *, index: CurrentNetworkIndex) -> None:
     """Run before any mirror scan. The network renames go first, so a project rename
     moves each network under the name it was renamed to. Building the mirror finishes
     every JSON intent first; the git intents follow."""
-    _git_network_rename.rename_every_pending_network(root)
+    _git_network_rename.rename_every_pending_network(root, index=index)
     mirror = ProjectMirror(root)
-    finish_the_pending_renames_naming(root, mirror)
+    finish_the_pending_renames_naming(root, mirror, index=index)
     _import_the_json_aliases(root)
     _git_network_rename.import_the_json_aliases(root)
 
 
-def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names: str) -> None:
+def finish_the_pending_renames_naming(
+    root: Path, mirror: ProjectMirror, *names: str, index: CurrentNetworkIndex
+) -> None:
     """Only those naming one of ``names`` on either side, when given. Each is looked up
     again under its project locks, since another process may have finished it."""
     # Read before any lock: `record_lock` creates the directory this asks about.
@@ -122,7 +163,7 @@ def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names:
             found = _find_intent(root, listed.old)
             if found is None:
                 continue
-            _finish_or_discard(root, mirror, *found, is_mirror_root_present)
+            _finish_or_discard(root, mirror, *found, is_mirror_root_present, index)
         logger.warning("finished the rename of project %r to %r", listed.old, listed.new)
 
 
@@ -132,6 +173,7 @@ def _finish_or_discard(
     intent: RenameIntent,
     intent_sha: str,
     is_mirror_root_present: bool,
+    index: CurrentNetworkIndex,
 ) -> None:
     """Call under ``hold_both_projects``."""
     if _is_the_restamp_pending(root, intent):
@@ -147,7 +189,7 @@ def _finish_or_discard(
             intent.old,
         )
     else:
-        rename(root, mirror, intent, intent_sha=intent_sha)
+        rename(root, mirror, intent, index=index, intent_sha=intent_sha)
 
 
 def _was_the_mirror_changed_since(root: Path, intent: RenameIntent) -> bool:
@@ -167,12 +209,16 @@ def _build_current_ref(project: str) -> str:
 
 
 def build_network_moves(
-    root: Path, old: str, new: str, refs: dict[tuple[str, str], _git.RecordRefs] | None = None
+    root: Path,
+    old: str,
+    new: str,
+    refs: dict[tuple[str, str], _git.RecordRefs] | None = None,
+    *,
+    reads: _git.CachedReads,
 ) -> NetworkMoves:
     """No partition is extracted: each commit reuses its parent's tree but for the
     document, which is the one entry naming the project."""
     held = refs if refs is not None else _read_the_network_refs(root, old)
-    reads = _git.CachedReads(root)
     return NetworkMoves(
         held,
         [
@@ -196,7 +242,11 @@ def _commit_the_network(
 ) -> str:
     root = reads.root
     document_name = f"{name_segment}.json"
-    document = json.loads(reads.read_blob_at_path(tip, document_name))
+    # The figures the filling job added live in a ref keyed by the old commit, and this
+    # makes a new one, so they go into the document the rename writes.
+    document = _git.read_document_with_added_figures(
+        root, tip, json.loads(reads.read_blob_at_path(tip, document_name)), reader=reads.reader
+    )
     document["project_name"] = new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
     tree_sha = _git.write_tree_from_entries(
@@ -225,8 +275,9 @@ def rename(
     intent: RenameIntent,
     moves: NetworkMoves | None = None,
     *,
+    index: CurrentNetworkIndex,
     intent_sha: str | None = None,
-) -> ProjectRecord:
+) -> StoredProject:
     """Call under ``hold_both_projects``, with git holding ``intent.old``. ``intent_sha``
     is an intent ref already written, for a rename being finished; None starts one. Only a
     rename that starts here restamps: one being finished released its locks when it
@@ -235,27 +286,63 @@ def rename(
     with _hold_every_network_and_the_aliases(root, intent.old):
         held = _read_the_network_refs(root, intent.old)
         if moves is None or moves.refs != held:
-            moves = build_network_moves(root, intent.old, intent.new, held)
-        project = _build_project_move(root, intent)
+            moves = build_network_moves(root, intent.old, intent.new, held, reads=index.reads)
+        project = _build_project_move(root, intent, index.reads)
         starting = intent_sha is None
+        # Before the intent ref, as the network payloads are read before the JSON intent:
+        # a workflow this move cannot read would otherwise leave a ref that every later
+        # build of a warehouse on this root raises where it tries to finish it.
+        workflow_records = build_git_workflows(root).read_every_record_to_move(intent.old)
         written = _write_the_intent_ref(root, intent) if intent_sha is None else intent_sha
         mtime_ns = _UNCHECKED_MTIME_NS
         if starting or not _has_the_mirror_moved(root, intent):
-            mtime_ns = _move_the_mirror(root, mirror, intent, project)
+            mtime_ns = _move_the_mirror(root, mirror, intent, project, workflow_records)
+        _rename_the_views(root, intent, held)
         _update_every_ref(
             root,
             [
-                *_build_network_ref_updates(root, intent, moves),
+                *_build_network_ref_updates(root, intent, moves, index.reads.reader),
                 *_build_project_ref_updates(root, intent, project, mtime_ns),
                 _build_alias_ref_update(root, intent),
                 *([] if starting else [_build_intent_deletion(intent, written)]),
             ],
         )
+        _write_the_moved_rows(index, intent, moves)
         if starting:
             _restamp_the_alias(root, *_record_the_restamp(root, intent, written))
         else:
             logger.warning("kept the first stamp of the rename of project %r", intent.old)
-    return project.record
+    return project.stored
+
+
+def _rename_the_views(
+    root: Path, intent: RenameIntent, held: dict[tuple[str, str], _git.RecordRefs]
+) -> None:
+    """Call under ``hold_every_network``, before the refs move: once they have, no
+    intent is left to find these by. The JSON steps move the views of a network
+    whose mirror record they find, and git holds networks whose record is missing."""
+    new_segment = encode_project_segment(intent.new)
+    for old_segment, name in held:
+        old_record = build_network_record_path_from_segments(root, old_segment, name)
+        # A record here was made under the old name since the mirror moved, as
+        # NON_VERSIONED can while a rename is stopped, and the views are its own.
+        if not old_record.exists():
+            rename_views_if_present(
+                old_record, build_network_record_path_from_segments(root, new_segment, name)
+            )
+
+
+def _write_the_moved_rows(
+    index: CurrentNetworkIndex, intent: RenameIntent, moves: NetworkMoves
+) -> None:
+    """Each moved network has a new commit, so it moves to the top of newest-first."""
+    old_segment = encode_project_segment(intent.old)
+    new_segment = encode_project_segment(intent.new)
+    for move in moves.networks:
+        index.delete_network(NetworkSegments(old_segment, move.name_segment))
+        index.save_network_from_git(
+            NetworkSegments(new_segment, move.name_segment), move.commit_sha
+        )
 
 
 def _finish_the_restamp(root: Path, intent: RenameIntent, intent_sha: str) -> None:
@@ -321,9 +408,10 @@ def _hold_every_network_and_the_aliases(root: Path, old: str) -> Iterator[None]:
 
 
 @contextmanager
-def hold_every_network(root: Path, project: str) -> Iterator[None]:
-    """Every network of ``project`` that git or the mirror holds, sorted by path. Call
-    under the project lock, so no network of ``project`` arrives after the listing."""
+def hold_every_network(root: Path, project: str) -> Iterator[list[Path]]:
+    """The record path of every network of ``project`` that git or the mirror holds,
+    sorted, with each one's lock held. Call under the project lock, so no network of
+    ``project`` arrives after the listing."""
     segment = encode_project_segment(project)
     paths = {
         build_network_record_path_from_segments(root, segment, name)
@@ -333,17 +421,16 @@ def hold_every_network(root: Path, project: str) -> Iterator[None]:
     with ExitStack() as held:
         for path in sorted(paths):
             held.enter_context(record_lock(path))
-        yield
+        yield sorted(paths)
 
 
-def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
+def _build_project_move(root: Path, intent: RenameIntent, reads: _git.CachedReads) -> _ProjectMove:
     old_segment = encode_project_segment(intent.old)
-    tip = _git.find_ref_sha(root, build_project_current_ref(old_segment))
+    tip = _git.find_ref_sha(root, build_project_current_ref(old_segment), reader=reads.reader)
     if tip is None:
         raise_logged(logger, ProjectNotFoundError(intent.old))
-    reads = _git.CachedReads(root)
-    old_record = _git.read_project_record(reads, old_segment, tip)
-    kept = old_record.project.description
+    old_stored = _git.read_stored_project(reads, old_segment, tip)
+    kept = old_stored.project.description
     project = ProjectModel(
         name=intent.new, description=kept if intent.description is None else intent.description
     )
@@ -360,10 +447,10 @@ def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
     )
     return _ProjectMove(
         tip,
-        _git.find_ref_sha(root, _git.build_project_mirror_ref(old_segment)),
+        _git.find_ref_sha(root, _git.build_project_mirror_ref(old_segment), reader=reads.reader),
         commit_sha,
-        _git.read_project_record(reads, new_segment, commit_sha),
-        old_record,
+        _git.read_stored_project(reads, new_segment, commit_sha),
+        old_stored,
     )
 
 
@@ -383,20 +470,31 @@ def _has_the_mirror_moved(root: Path, intent: RenameIntent) -> bool:
 
 
 def _move_the_mirror(
-    root: Path, mirror: ProjectMirror, intent: RenameIntent, project: _ProjectMove
+    root: Path,
+    mirror: ProjectMirror,
+    intent: RenameIntent,
+    project: _ProjectMove,
+    records: Sequence[WorkflowRecord],
 ) -> int:
     """Writes git's own project record, so both backends read the same stamps, and
     answers its mtime for the publish marker. Publishes the old record first when the
-    mirror lacks both, so the JSON adapter alone can finish the JSON intent."""
+    mirror lacks both, so the JSON adapter alone can finish the JSON intent.
+
+    ``records`` are the workflows the caller read before it wrote either intent.
+    """
     old_path = build_project_record_path(root, intent.old)
     if not old_path.exists() and not build_project_record_path(root, intent.new).exists():
-        mirror.save_project(project.old_record)
+        mirror.save_project(project.old_stored)
     with _json_rename.hold_every_network_and_the_aliases(root, intent.old) as paths:
         payloads = _json_rename.read_network_payloads(paths)
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
-        mtime_ns = mirror.save_project(project.record)
+        # Inside the intent, so a stop here is rolled forward with the networks.
+        workflows = build_git_workflows(root)
+        for record in records:
+            workflows.update_project(record.key, intent.new)
+        mtime_ns = mirror.save_project(project.stored)
         old_path.unlink(missing_ok=True)
         _json_rename.add_alias(root, intent)
         _json_rename.clear_intent(root, intent)
@@ -408,12 +506,14 @@ def _update_every_ref(root: Path, updates: list[_git.RefUpdate]) -> None:
 
 
 def _build_network_ref_updates(
-    root: Path, intent: RenameIntent, moves: NetworkMoves
+    root: Path, intent: RenameIntent, moves: NetworkMoves, reader: GitReader | None
 ) -> list[_git.RefUpdate]:
     old_segment = encode_project_segment(intent.old)
     new_segment = encode_project_segment(intent.new)
     markers = _git.read_published_mirror_markers(
-        root, [((old_segment, move.name_segment), move.refs) for move in moves.networks]
+        root,
+        [((old_segment, move.name_segment), move.refs) for move in moves.networks],
+        reader=reader,
     )
     updates: list[_git.RefUpdate] = []
     for move in moves.networks:
@@ -432,7 +532,8 @@ def _build_network_ref_updates(
         if move.refs.mirror is not None:
             updates.append(_git.RefUpdate(f"{old}/mirror", _git.UNBORN, move.refs.mirror))
             marker = markers.get((old_segment, move.name_segment))
-            if marker is not None:
+            moved = build_network_record_path_from_segments(root, new_segment, move.name_segment)
+            if marker is not None and not holds_views_alone(moved):
                 updates.append(
                     _git.RefUpdate(
                         f"{new}/mirror", _carry_the_marker(root, marker, move), _git.UNBORN

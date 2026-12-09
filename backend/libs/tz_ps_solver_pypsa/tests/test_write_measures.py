@@ -10,10 +10,10 @@ from typing import Any
 
 import pypsa
 import pytest
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey, SeriesIdentity
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_solver_pypsa.solver import PyPSASolver
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
@@ -81,7 +81,7 @@ def old_run(request: pytest.FixtureRequest) -> tuple[NetworkHandover, pypsa.Netw
         store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
     )
     solver = PyPSASolver(SolverDependencies(object_store=store))
-    solver.solve(SolveRequest("run-1", {}, source, output))
+    solver.solve(SolveRequest("run-1", {}, source, output, method="optimize"))
     version = _write_solved_version(store, build(), output)
     solver.write_measures(MeasuresRequest("run-1", ASKED, version))
     network = build_pypsa_network(build())

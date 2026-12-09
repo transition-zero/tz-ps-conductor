@@ -5,7 +5,19 @@ from collections.abc import Callable, Iterable
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord
 
-from tz_ps_workflow._step_keys import iterate_keys_around
+from tz_ps_workflow._step_keys import build_pass_row_key, iterate_keys_around
+
+# Answers the row of a step key in the run that recorded its output.
+type RecordingRowFinder = Callable[[str], StepRecord | None]
+
+
+def read_pass_count(find_recording_row: RecordingRowFinder, loop_key: str) -> int:
+    """A run that reuses a loop, or a pass around it, writes no row of its passes, so
+    their count comes from the run that recorded them."""
+    count = 0
+    while find_recording_row(build_pass_row_key(loop_key, count + 1)) is not None:
+        count += 1
+    return count
 
 
 class RecordingRuns:
@@ -54,9 +66,28 @@ def build_recording_run_finder(
     store: WorkflowRunStore,
 ) -> Callable[[str], str] | None:
     """``None`` for a run that is not from a step, because it reuses no output."""
+    runs = _build_recording_runs(record, list_own_steps, store)
+    return None if runs is None else runs.read_recording_run_id
+
+
+def build_recording_row_finder(
+    record: WorkflowRunRecord,
+    list_own_steps: Callable[[], Iterable[StepRecord]],
+    store: WorkflowRunStore,
+) -> Callable[[str], StepRecord | None] | None:
+    """``None`` for a run that is not from a step, because it reuses no row."""
+    runs = _build_recording_runs(record, list_own_steps, store)
+    return None if runs is None else runs.find_recording_row
+
+
+def _build_recording_runs(
+    record: WorkflowRunRecord,
+    list_own_steps: Callable[[], Iterable[StepRecord]],
+    store: WorkflowRunStore,
+) -> RecordingRuns | None:
     if record.request.from_run_id is None:
         return None
-    return RecordingRuns(record.run_id, list_own_steps, store).read_recording_run_id
+    return RecordingRuns(record.run_id, list_own_steps, store)
 
 
 def _find_reused_from(steps: Iterable[StepRecord], step_key: str) -> str | None:

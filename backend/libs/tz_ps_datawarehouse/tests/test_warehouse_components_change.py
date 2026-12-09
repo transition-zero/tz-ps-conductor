@@ -9,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import pytest
 from tz_ps_datawarehouse import (
     ComponentsChange,
@@ -34,6 +33,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ComponentType,
+    CustomConstraint,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -50,6 +50,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
+from tz_ps_testing.held_statements import set_duckdb_refusal_outside_held_statements
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 FRAMEWORK = "components_fw"
@@ -63,6 +64,8 @@ WIND = ComponentKey(name="wind", component_type="Generator")
 CAPABLE = frozenset({"p", "p_max_pu", "p_nom"})
 
 LONG = 600
+
+CAP = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 500")
 
 
 def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> ParameterType:
@@ -353,6 +356,41 @@ class TestAComponentsChange:
         assert changed.description == "a new grid"
         assert warehouse.get_record(KEY).description == "a new grid"
 
+    def test_it_replaces_the_constraints(self, warehouse: NetworkWarehouse) -> None:
+        # Act
+        changed = _change(warehouse, ComponentsChange(constraints=(CAP,)))
+
+        # Assert
+        assert changed.constraints == (CAP,)
+        assert warehouse.get_record(KEY).constraints == (CAP,)
+
+    def test_a_change_that_names_no_constraints_keeps_the_parent_s(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        warehouse.update(KEY, ComponentsChange(constraints=(CAP,)), "add a constraint")
+
+        # Act
+        changed = _change(warehouse, ComponentsChange(network_description="a new grid"))
+
+        # Assert
+        assert changed.constraints == (CAP,)
+
+    def test_a_change_of_constraints_alone_writes_a_version(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        warehouse.update(KEY, ComponentsChange(constraints=(CAP,)), "add a constraint")
+        before = warehouse.get_record(KEY).version.version_id
+
+        # Act
+        info = warehouse.update(KEY, ComponentsChange(constraints=()), "remove every constraint")
+
+        # Assert
+        assert info.version_id != before
+        assert warehouse.get_record(KEY).constraints == ()
+        assert warehouse.get_version(KEY, version_id=info.version_id).network.constraints == ()
+
     @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(
         self, warehouse: NetworkWarehouse, count: int, tmp_path: Path, writes_json_records: bool
@@ -383,7 +421,7 @@ class TestAComponentsChange:
 
         # Act
         with monkeypatch.context() as refusing:
-            refusing.setattr(duckdb, "connect", _refuse)
+            set_duckdb_refusal_outside_held_statements(refusing, _refuse)
             refusing.setattr(StoredSeries, "read", _refuse)
             refusing.setattr(StoredSeries, "write", _refuse)
             refusing.setattr(_git, "extract_series", _refuse)

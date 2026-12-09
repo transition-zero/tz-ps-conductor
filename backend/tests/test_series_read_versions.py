@@ -14,8 +14,8 @@ from tz_ps_models import (
     ProjectModel,
 )
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_warehouse
 
 _RENAMING_FRAMEWORK = "renaming_fw"
 

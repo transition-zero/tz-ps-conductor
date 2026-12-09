@@ -8,7 +8,7 @@ from typing import Annotated, Final
 
 from tz_ps_models import NetworkRef
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import three_valued
 from tz_ps_workflow._conditions import THREE_VALUED_FUNCTIONS
 from tz_ps_workflow._frameworks import OfFramework
@@ -40,7 +40,7 @@ FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
 # Each name that the generator imports from a module that is not a step module.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "typing": {"Annotated": ImportedName("typing", "Annotated", Annotated)},
-    "tz_ps_composer": {"Network": ImportedName("tz_ps_composer", "Network", Network)},
+    "tz_ps_conductor": {"Network": ImportedName("tz_ps_conductor", "Network", Network)},
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
     "tz_ps_workflow": {
         "Finished": FINISHED,
@@ -99,10 +99,11 @@ class _ImportCheck:
                 statement, "a generated module names each module in full"
             )
         if module not in self.announced and module not in _WORKFLOW_NAMES:
-            raise self.source.build_refusal(
+            raise self.source.build_unannounced_module_refusal(
                 statement,
                 f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "
                 "generated module imports steps from an announced module alone",
+                module,
             )
         return module
 

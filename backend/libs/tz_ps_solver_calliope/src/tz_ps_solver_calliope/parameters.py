@@ -4,33 +4,41 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import pandas as pd
+from tz_ps_calliope.methods import CALLIOPE_METHODS
 from tz_ps_calliope.solve_options import (
     ACCEPTED_BACKENDS,
-    ACCEPTED_PARAMETERS,
     ACCEPTED_SOLVER_OPTIONS,
     BACKEND,
     DEFAULT_BACKEND,
+    HORIZON,
+    OPERATE_SOLVE_OPTIONS,
     SOLVER_OPTIONS,
+    WINDOW,
 )
 from tz_ps_models import FailureReason
 from tz_ps_ports import SolveError
+
+_BUILD_OPERATE: frozenset[str] = frozenset({WINDOW, HORIZON})
 
 
 @dataclass(frozen=True)
 class RunParameters:
     backend: str = DEFAULT_BACKEND
+    operate: dict[str, Any] = field(default_factory=dict)
+    """Passed to ``Model.build`` as its ``operate`` configuration."""
     solve: dict[str, Any] = field(default_factory=dict)
     """Passed to ``Model.solve`` as keyword arguments; Calliope checks each value."""
 
 
-def validate_run_parameters(params: Mapping[str, object]) -> RunParameters:
-    unknown = sorted(key for key in params if key not in ACCEPTED_PARAMETERS)
+def validate_run_parameters(params: Mapping[str, object], method: str) -> RunParameters:
+    accepted = _list_accepted(method)
+    unknown = sorted(key for key in params if key not in accepted)
     if unknown:
         named = ", ".join(repr(key) for key in unknown)
-        accepted = ", ".join(ACCEPTED_PARAMETERS)
         raise SolveError(
             FailureReason.SOLVER_ERROR,
-            detail=f"unknown run parameter {named}; accepted: {accepted}",
+            detail=f"unknown run parameter {named}; accepted: {', '.join(accepted) or 'none'}",
         )
     backend = str(params.get(BACKEND, DEFAULT_BACKEND))
     if backend not in ACCEPTED_BACKENDS:
@@ -39,10 +47,41 @@ def validate_run_parameters(params: Mapping[str, object]) -> RunParameters:
             detail=f"backend {backend!r} is not allowed; accepted: {', '.join(ACCEPTED_BACKENDS)}",
         )
     _validate_solver_options(params.get(SOLVER_OPTIONS, {}))
+    operate = {key: value for key, value in params.items() if key in _BUILD_OPERATE}
+    if WINDOW in accepted:
+        _validate_horizon(operate)
     return RunParameters(
         backend=backend,
-        solve={key: value for key, value in params.items() if key != BACKEND},
+        operate=operate,
+        solve={
+            key: value
+            for key, value in params.items()
+            if key != BACKEND and key not in _BUILD_OPERATE
+        },
     )
+
+
+def _list_accepted(method: str) -> tuple[str, ...]:
+    """A method Calliope does not declare runs plan, as every run did before methods: a run
+    stored then may read as ``optimize``."""
+    declared = next((held for held in CALLIOPE_METHODS if held.name == method), CALLIOPE_METHODS[0])
+    return tuple(option.name for option in declared.options.options)
+
+
+def _validate_horizon(operate: Mapping[str, Any]) -> None:
+    """Calliope keeps of each window only the part before the next window starts, so a
+    horizon shorter than its window leaves timesteps no window solves."""
+    window = operate.get(WINDOW, OPERATE_SOLVE_OPTIONS.get_option(WINDOW).default)
+    horizon = operate.get(HORIZON, OPERATE_SOLVE_OPTIONS.get_option(HORIZON).default)
+    try:
+        is_shorter = pd.Timedelta(str(horizon)) < pd.Timedelta(str(window))
+    except ValueError:
+        return
+    if is_shorter:
+        raise SolveError(
+            FailureReason.SOLVER_ERROR,
+            detail=f"the horizon {horizon!r} is shorter than the window {window!r}",
+        )
 
 
 def _validate_solver_options(options: object) -> None:

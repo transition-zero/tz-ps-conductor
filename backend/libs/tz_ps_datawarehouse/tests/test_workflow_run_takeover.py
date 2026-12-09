@@ -20,6 +20,8 @@ _STEP = RequiredStep(name="costs.set_fuel_cost", version=2, module="costs.steps"
 
 _REQUEST = WorkflowRunRequest(code_hash="abc", values={"step_mw": 20.0}, steps=(_STEP,))
 
+_NOW = 1_800_000_000.0
+
 
 @pytest.fixture
 def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:
@@ -40,9 +42,11 @@ def test_a_run_keeps_its_executor_and_the_version_of_each_step(store: WorkflowRu
 
 
 def test_the_unowned_runs_are_the_live_runs_of_each_executor_that_is_not_live(
-    store: WorkflowRunStore,
+    store: WorkflowRunStore, heartbeats: ExecutorHeartbeatStore
 ) -> None:
     # Arrange
+    heartbeats.record_beat("alive", 100.0)
+    heartbeats.record_beat("dead", 10.0)
     store.create("of-the-live", _REQUEST, executor_id="alive")
     store.create("queued-of-the-dead", _REQUEST, executor_id="dead")
     store.create("running-of-the-dead", _REQUEST, executor_id="dead")
@@ -51,7 +55,7 @@ def test_the_unowned_runs_are_the_live_runs_of_each_executor_that_is_not_live(
     store.record_outcome("ended-of-the-dead", "dead", WorkflowRunStatus.FAILED)
 
     # Act
-    unowned = store.list_unowned_runs({"alive"})
+    unowned = store.list_unowned_runs(since=50.0)
 
     # Assert
     assert [run.run_id for run in unowned] == ["queued-of-the-dead", "running-of-the-dead"]
@@ -184,15 +188,17 @@ def test_the_beats_before_a_time_are_discarded(heartbeats: ExecutorHeartbeatStor
 
 
 def test_a_cancel_request_marks_a_live_run_and_leaves_an_ended_one(
-    store: WorkflowRunStore,
+    store: WorkflowRunStore, heartbeats: ExecutorHeartbeatStore
 ) -> None:
     # Arrange
     store.create("live", _REQUEST, executor_id="alive")
     store.create("ended", _REQUEST, executor_id="alive")
     store.record_outcome("ended", "alive", WorkflowRunStatus.SUCCEEDED)
+    # The process holds the run, so the cancel marks it rather than ending it here.
+    heartbeats.record_beat("alive", _NOW)
 
     # Act
-    results = (store.record_cancel_request("live"), store.record_cancel_request("ended"))
+    results = (store.record_cancel("live", _NOW - 1.0), store.record_cancel("ended", _NOW - 1.0))
 
     # Assert
     assert results == (RecordResult.APPLIED, RecordResult.CONFLICT)
@@ -201,3 +207,52 @@ def test_a_cancel_request_marks_a_live_run_and_leaves_an_ended_one(
         False,
     )
     assert str(store.get("live").state) == "queued, cancel requested"
+
+
+def test_a_discarded_beat_leaves_its_executor_out_of_the_live_ones(
+    heartbeats: ExecutorHeartbeatStore,
+) -> None:
+    # Arrange
+    heartbeats.record_beat("stopping", _NOW)
+    heartbeats.record_beat("running", _NOW)
+
+    # Act
+    heartbeats.discard_beat("stopping")
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) == ["running"]
+
+
+def test_a_second_discard_of_one_beat_is_not_an_error(
+    heartbeats: ExecutorHeartbeatStore,
+) -> None:
+    heartbeats.record_beat("stopping", _NOW)
+
+    heartbeats.discard_beat("stopping")
+    heartbeats.discard_beat("stopping")
+
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+
+
+def test_a_discard_of_a_beat_that_was_never_written_is_not_an_error(
+    heartbeats: ExecutorHeartbeatStore,
+) -> None:
+    heartbeats.discard_beat("never-started")
+
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+
+
+def test_a_cancel_after_a_discarded_beat_ends_the_run(
+    store: WorkflowRunStore, heartbeats: ExecutorHeartbeatStore
+) -> None:
+    """A clean stop discards its beat, so a cancel does not wait out the take-over limit."""
+    # Arrange
+    store.create("live", _REQUEST, executor_id="stopping")
+    heartbeats.record_beat("stopping", _NOW)
+    heartbeats.discard_beat("stopping")
+
+    # Act
+    store.record_cancel("live", since=0.0)
+
+    # Assert
+    assert store.get("live").status is WorkflowRunStatus.CANCELLED

@@ -25,6 +25,36 @@ Feature: Reading the graph of a workflow run, and the status of each node
     Then the API answers 200
     And the graph holds the JSON form of the ten-years workflow
 
+  Scenario: The nodes of a run from a step after a loop answer each pass of the loop it reuses
+    Given workflow run "first" of the raise-gas workflow is stored in project "Demo"
+    And workflow run "first" records these steps
+      | step_key           | status    | error_type | error_message | detail |
+      | load               | succeeded |            |               |        |
+      | check-gas          | succeeded |            |               |        |
+      | raise-loop         | succeeded |            |               |        |
+      | raise-loop/1       | succeeded |            |               |        |
+      | raise-loop/1/solve | succeeded |            |               |        |
+      | raise-loop/1/raise | succeeded |            |               |        |
+      | raise-loop/2       | succeeded |            |               |        |
+      | raise-loop/2/solve | succeeded |            |               |        |
+      | save               | succeeded |            |               |        |
+    And workflow run "again" of the raise-gas workflow is stored from step "save" of workflow run "first" in project "Demo"
+    And workflow run "again" starts
+    And workflow run "again" records these steps
+      | step_key   | status  | error_type | error_message | detail | reused_from_run_id |
+      | load       | reused  |            |               |        | first              |
+      | check-gas  | reused  |            |               |        | first              |
+      | raise-loop | reused  |            |               |        | first              |
+      | save       | running |            |               |        |                    |
+    When the nodes of workflow run "again" are read
+    Then the API answers 200
+    And the nodes read the run as "running"
+    And node "raise-loop/2/solve" reads "reused"
+    And the pass listing reads
+      | loop_key   | passes | status | detail |
+      | raise-loop | 1      | reused |        |
+      | raise-loop | 2      | reused |        |
+
   Scenario: A run whose step package the server does not install answers 409 with the reason
     Given workflow run "foreign" of a workflow whose step module no package announces is stored
     When the graph of workflow run "foreign" is read

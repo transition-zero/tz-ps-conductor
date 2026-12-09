@@ -8,16 +8,16 @@ import threading
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-import httpx
+import httpx2
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from filelock import FileLock
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     NetworkWarehouse,
@@ -68,10 +68,10 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tests.steps.workflow_run_reads import create_workflow_run
-from tz_ps_composer import get_runner, get_warehouse
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_runner, get_warehouse
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _UNMAPPED = "an unmapped failure"
 _TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
@@ -160,10 +160,7 @@ class _SupersededNetworks:
 
 def _superseding_warehouse() -> Warehouse:
     real = get_warehouse()
-    return Warehouse(
-        networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
-        projects=real.projects,
-    )
+    return replace(real, networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)))
 
 
 def _unknown_project(client: TestClient) -> Response:
@@ -311,10 +308,6 @@ def _rename_to_a_taken_name(client: TestClient) -> Response:
     return _patch_project(client, PROJECT, {"name": "zenith"})
 
 
-def _rename_the_unassigned_project(client: TestClient) -> Response:
-    return _patch_project(client, UNASSIGNED_PROJECT_TOKEN, {"name": "zenith"})
-
-
 def _rename_an_absent_project(client: TestClient) -> Response:
     return _patch_project(client, "ghost", {"name": "zenith"})
 
@@ -353,6 +346,7 @@ def _results_of_a_run_that_writes_a_handover(client: TestClient) -> Response:
         get_runner()
         .runs.submit(
             RunRequest(
+                method="optimize",
                 input=HandoverInput(
                     framework=FRAMEWORK, keys=build_handover_keys("workflow-run/run-7/load")
                 ),
@@ -579,7 +573,7 @@ def _import_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
     create_project(client)
     response: Response = client.post(
         f"{networks_url()}:import",
-        params={"name": "imported", "framework": "pypsa", **text},
+        params={"name": "imported", "format": "pypsa-netcdf", **text},
         files={"file": ("network.nc", b"not a network")},
     )
     return response
@@ -618,7 +612,6 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a network name already in the project": _duplicate_network,
     "a project name already in the warehouse": _duplicate_project,
     "a rename to a name already taken": _rename_to_a_taken_name,
-    "a rename of the unassigned project": _rename_the_unassigned_project,
     "a rename of a project that is absent": _rename_an_absent_project,
     "a rename to _unassigned": _rename_to_the_unassigned_token,
     "a project change holding only a null": _a_project_change_holding_only_a_null,
@@ -668,7 +661,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     storage = storage_by_backend[backend]
@@ -709,7 +702,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(problem_context: ProblemContext, case: str) -> None:
     served = problem_context.server
     assert served is not None, "no API is served by uvicorn"
-    with httpx.Client(base_url=served.url) as client:
+    with httpx2.Client(base_url=served.url) as client:
         problem_context.response = _REQUEST_BY_CASE[case](cast(TestClient, client))
     # uvicorn logs an escaped exception after it has answered, and stops once it has.
     served.stop()
@@ -729,7 +722,7 @@ def _(problem_context: ProblemContext, case: str) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
-    versioned_storage: dict[str, str],
+    versioned_storage: dict[str, object],
     name: str,
     component_type: str,
 ) -> None:
@@ -961,7 +954,7 @@ def _(problem_context: ProblemContext, name: str, bus: str, p_nom: str, curve: s
 def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
     # configure_logging stops its packages' records reaching the root logger, where
     # caplog listens, so the handler goes on the logger that writes the line.
-    logger = logging.getLogger("tz_ps_http.app")
+    logger = logging.getLogger("tz_ps_http.problems")
     level = logger.level
     logger.addHandler(caplog.handler)
     logger.setLevel(logging.INFO)
@@ -1018,7 +1011,7 @@ def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    default_storage: dict[str, str],
+    default_storage: dict[str, object],
 ) -> None:
     log_file = tmp_path / "server.log"
     logging_section = {"file": {"path": str(log_file), "level": "DEBUG"}}

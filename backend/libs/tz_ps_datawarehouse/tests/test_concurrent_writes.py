@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ProjectWarehouse,
     SolveResult,
     StorageConfig,
@@ -35,10 +37,16 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     WarehouseKind,
+    WorkflowChangedError,
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    json_network_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
     ProjectMirror,
@@ -47,11 +55,17 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
+    GitJsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
@@ -59,8 +73,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.errors import GitCommandError
-from tz_ps_datawarehouse.warehouse import RESERVED_PROJECT
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -69,8 +86,11 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
     VersionInfo,
+    WorkflowKey,
+    WorkflowSave,
 )
 from tz_ps_models.types import NetworkStatus
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -457,10 +477,14 @@ def _postgresql_racing(tmp_path: Path, request: pytest.FixtureRequest) -> _Racin
 
 def _postgresql_warehouses(tmp_path: Path, request: pytest.FixtureRequest) -> Warehouses:
     warehouse = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=request.getfixturevalue("postgresql_url"),
-            root_path=str(tmp_path),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(
+                    url=request.getfixturevalue("postgresql_url")
+                ),
+                root_path=str(tmp_path),
+            )
         )
     )
     request.addfinalizer(warehouse.stop)
@@ -583,10 +607,12 @@ class TestDeleteRacesAConcurrentWrite:
         release = threading.Event()
         real_delete_refs = _git.delete_refs
 
-        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+        def blocking_delete_refs(
+            root: Path, refs: list[str], *, writer: GitWriter | None = None
+        ) -> None:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_delete_refs(root, refs)
+            real_delete_refs(root, refs, writer=writer)
 
         monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
 
@@ -640,10 +666,12 @@ class TestARunVersionRacesADelete:
         release = threading.Event()
         real_delete_refs = _git.delete_refs
 
-        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+        def blocking_delete_refs(
+            root: Path, refs: list[str], *, writer: GitWriter | None = None
+        ) -> None:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_delete_refs(root, refs)
+            real_delete_refs(root, refs, writer=writer)
 
         monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
 
@@ -817,31 +845,98 @@ class TestAddRacesAProjectDelete:
         assert isinstance(networks, GitJsonNetworkWarehouse)
         real_commit = networks._commit_network
 
+        order: list[str] = []
+
         def blocking_commit(name_segment: str, save: Any, partitions: StoredSeries) -> Any:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
+            order.append("add-wrote")
             return real_commit(name_segment, save, partitions)
 
         monkeypatch.setattr(networks, "_commit_network", blocking_commit)
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with (
+            ThreadPoolExecutor(max_workers=2) as pool,
+            _watch_the_project_lock(monkeypatch, order) as attempting,
+        ):
             adding = pool.submit(warehouses.networks.add, _network(), title="create")
             assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
 
             deleting = pool.submit(warehouses.projects.delete, PROJECT)
-            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
-                "the delete proceeded while add held the project lock"
-            )
-
-            release.set()
+            try:
+                assert attempting.wait(timeout=_HELD_WRITE_SECONDS), _why(deleting)
+            finally:
+                release.set()
             adding.result(timeout=_HELD_WRITE_SECONDS)
             # The network landed first, so the delete now has a reason to refuse -
             # rather than removing the project from under it.
             with pytest.raises(ProjectHasNetworksError):
                 deleting.result(timeout=_HELD_WRITE_SECONDS)
 
+        assert order[:2] == ["add-wrote", "delete-locked"]
         assert warehouses.projects.exists(PROJECT)
         assert warehouses.networks.exists(KEY)
+
+
+class TestWorkflowAddRacesAProjectDelete:
+    """WorkflowWarehouse.add validates the project and then writes the workflow; a
+    project delete checks for remaining workflows and then removes the project's
+    record. Neither guard sees the other unless both are held under the same project
+    lock, and then they interleave into the one state ``add`` exists to refuse: the add
+    sees the project, the delete sees no workflows, and the workflow lands after the
+    record is gone. ``_write`` recreates the directory, so the orphan is then readable,
+    and a later project of the same name inherits it.
+
+    Project lock outside, record lock inside, which is the order `_paths` documents and
+    ``JsonProjectWarehouse.delete`` already nests them in. This is the workflow twin of
+    TestAddRacesAProjectDelete above.
+    """
+
+    def test_a_project_delete_waits_for_a_workflow_being_added(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        workflows = GitJsonWorkflowWarehouse(
+            tmp_path,
+            partial(has_json_project, tmp_path),
+            networks.rename_every_pending_project,
+        )
+        projects = GitJsonProjectWarehouse(tmp_path, networks, workflows)
+        projects.create(ProjectModel(name=PROJECT))
+        entered, release = threading.Event(), threading.Event()
+        real_write = workflows._write
+        order: list[str] = []
+
+        def blocking_write(document: Any, code: str) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            order.append("add-wrote")
+            real_write(document, code)
+
+        monkeypatch.setattr(workflows, "_write", blocking_write)
+        save = WorkflowSave(key=WorkflowKey(PROJECT, "raise-gas"), code="# plan\n", title="First")
+
+        with (
+            ThreadPoolExecutor(max_workers=2) as pool,
+            _watch_the_project_lock(monkeypatch, order) as attempting,
+        ):
+            adding = pool.submit(workflows.add, save)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
+
+            deleting = pool.submit(projects.delete, PROJECT)
+            try:
+                assert attempting.wait(timeout=_HELD_WRITE_SECONDS), _why(deleting)
+            finally:
+                release.set()
+            adding.result(timeout=_HELD_WRITE_SECONDS)
+            # The workflow landed first, so the delete now has a reason to refuse -
+            # rather than removing the project from under it.
+            with pytest.raises(ProjectHasWorkflowsError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert order[:2] == ["add-wrote", "delete-locked"]
+        assert projects.exists(PROJECT)
+        assert workflows.exists(save.key)
 
 
 class TestProjectUpdateRacesADelete:
@@ -871,10 +966,10 @@ class TestProjectUpdateRacesADelete:
             *,
             title: str,
             expected: str | None,
-        ) -> None:
+        ) -> StoredProject:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_commit_project(self, project, title=title, expected=expected)
+            return real_commit_project(self, project, title=title, expected=expected)
 
         monkeypatch.setattr(GitJsonProjectWarehouse, "_commit_project", blocking_commit_project)
 
@@ -978,7 +1073,7 @@ class TestACreateThatLosesTheRace:
         networks = warehouses.networks
         assert isinstance(networks, GitJsonNetworkWarehouse)
 
-        def refuse(root: Path, updates: list[_git.RefUpdate]) -> None:
+        def refuse(root: Path, updates: list[_git.RefUpdate], **_: object) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         with pytest.MonkeyPatch.context() as patch:
@@ -1015,59 +1110,6 @@ def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None
         return commit_sha
 
     projects._commit_project_onto = commit_then_hand_over  # type: ignore[method-assign]
-
-
-class TestAReaderMeetsTheUnassignedProjectBeingMaterialized:
-    """The first read of the unassigned project writes it. A second read that arrives
-    meanwhile waits for every part of that write, so none outlives its answer."""
-
-    @pytest.mark.parametrize("held_in", ["update_refs", "record_mirror_publish"])
-    def test_the_reader_waits_and_commits_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held_in: str
-    ) -> None:
-        # Arrange
-        networks = GitJsonNetworkWarehouse(tmp_path)
-        projects = GitJsonProjectWarehouse(tmp_path, networks)
-        entered = threading.Event()
-        release = threading.Event()
-        real_call = getattr(_git, held_in)
-
-        def held_call(*args: Any) -> Any:
-            monkeypatch.setattr(_git, held_in, real_call)
-            entered.set()
-            release.wait(timeout=_HELD_WRITE_SECONDS)
-            return real_call(*args)
-
-        monkeypatch.setattr(_git, held_in, held_call)
-
-        # Act
-        with (
-            _contended_record_lock(monkeypatch, ProjectMirror) as at_the_lock,
-            ThreadPoolExecutor(max_workers=2) as pool,
-        ):
-            materializing = pool.submit(projects.get, RESERVED_PROJECT)
-            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(materializing)
-            reading = pool.submit(projects.get, RESERVED_PROJECT)
-            reached_the_lock = at_the_lock.wait(timeout=_HELD_WRITE_SECONDS)
-            answered_early = wait([reading], timeout=_BLOCKED_SECONDS).done
-            release.set()
-            materializing.result(timeout=_HELD_WRITE_SECONDS)
-            reading.result(timeout=_HELD_WRITE_SECONDS)
-
-        # Assert
-        assert reached_the_lock, "the reader answered without waiting for the write"
-        assert not answered_early, "the reader answered while the write was held"
-        ref = GitJsonProjectWarehouse.build_project_current_ref(
-            encode_project_segment(RESERVED_PROJECT)
-        )
-        commits = subprocess.run(
-            ["git", "rev-list", "--count", ref],
-            cwd=tmp_path,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        assert int(commits) == 1
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
@@ -1198,6 +1240,33 @@ class TestAReadDuringAWrite:
         assert record.read(warehouses) == _marker_of(_WRITES_IN_THE_RACE - 1)
 
 
+@contextmanager
+def _watch_the_project_lock(
+    monkeypatch: pytest.MonkeyPatch, order: list[str]
+) -> Iterator[threading.Event]:
+    """A project delete takes the project record's lock through ``ProjectMirror.hold``,
+    where an add takes the same lock through ``_project_gate.project_lock``, so this
+    catches the delete alone.
+
+    The event fires as the delete arrives at that lock, and ``order`` records the moment
+    the lock is granted. A test then proves exclusion by the order of its entries, rather
+    than by waiting a timeout out: without the writer's project lock the delete is granted
+    the lock while the writer is still blocked, so ``delete-locked`` comes first.
+    """
+    attempting = threading.Event()
+    held = ProjectMirror.hold
+
+    @contextmanager
+    def hold(mirror: ProjectMirror, name: str) -> Iterator[None]:
+        attempting.set()
+        with held(mirror, name):
+            order.append("delete-locked")
+            yield
+
+    monkeypatch.setattr(ProjectMirror, "hold", hold)
+    yield attempting
+
+
 def _why(writing: Future[Any]) -> str:
     """A writer that failed before write_text reports its own error rather than the
     "no writer arrived" the wait would otherwise time out into."""
@@ -1239,10 +1308,12 @@ def _every_ref_transaction_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_AB
     blocked = _ABlockedWrite(threading.Event(), threading.Event())
     real_update_refs = _git.update_refs
 
-    def blocking_update_refs(root: Path, updates: list[_git.RefUpdate]) -> None:
+    def blocking_update_refs(
+        root: Path, updates: list[_git.RefUpdate], *, writer: GitWriter | None = None
+    ) -> None:
         blocked.entered.set()
         blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        real_update_refs(root, updates)
+        real_update_refs(root, updates, writer=writer)
 
     monkeypatch.setattr(_git, "update_refs", blocking_update_refs)
     try:
@@ -1309,7 +1380,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
 
         assert history[0].version_id == before
 
-    def test_list_records_is_not_raced_by_a_write(
+    def test_list_summaries_is_not_raced_by_a_write(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
@@ -1319,7 +1390,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             _every_version_info_held(monkeypatch) as blocked,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            reading = pool.submit(warehouses.networks.list_records)
+            reading = pool.submit(warehouses.networks.list_summaries, limit=10)
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
             writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
             # An unguarded writer needs no lock here, so this is enough time for it to
@@ -1327,37 +1398,36 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             # guards against. A guarded writer stays blocked past this window instead.
             wait([writing], timeout=_BLOCKED_SECONDS)
             blocked.release.set()
-            records = reading.result(timeout=_HELD_WRITE_SECONDS)
+            page = reading.result(timeout=_HELD_WRITE_SECONDS)
             writing.result(timeout=_HELD_WRITE_SECONDS)
 
-        assert records[0].version.version_id == before
+        assert page.items[0].version_id == before
 
 
 @contextmanager
 def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
-    """Stop the first reader inside _version_info, which reads a version_id from
-    the record file - separately from the content read it must be paired with.
-    Only the first call blocks, so the racing writer's own reads and writes proceed
-    normally; released on the way out, so a failing assertion does not leave the
-    reader waiting.
+    """Stop the first reader where it builds the version info, after its content read,
+    since the version_id must come from that same read. Only the first call blocks, so
+    the racing writer's own reads and writes proceed normally; released on the way out,
+    so a failing assertion does not leave the reader waiting.
 
-    Patches the method rather than Path.stat directly: Path.exists() (used by the
+    Patches the function rather than Path.stat directly: Path.exists() (used by the
     lock acquisition every read and write starts with) calls Path.stat() too, so
     blocking there stops a caller before it ever takes the lock this is meant to
     check the scope of.
     """
     blocked = _ABlockedWrite(threading.Event(), threading.Event())
-    real_version_info = JsonNetworkWarehouse._build_version_info
+    real_version_info = json_network_warehouse._build_version_info_in
 
     def blocking_version_info(
-        self: JsonNetworkWarehouse, path: Path, created_at: datetime, status: NetworkStatus
+        payload: dict[str, Any], path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
         if not blocked.entered.is_set():
             blocked.entered.set()
             blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        return real_version_info(self, path, created_at, status)
+        return real_version_info(payload, path, created_at, status)
 
-    monkeypatch.setattr(JsonNetworkWarehouse, "_build_version_info", blocking_version_info)
+    monkeypatch.setattr(json_network_warehouse, "_build_version_info_in", blocking_version_info)
     try:
         yield blocked
     finally:
@@ -1436,3 +1506,49 @@ class TestASecondProcess:
         finally:
             child.kill()
             child.wait()
+
+
+class TestTwoWorkflowSavesRaceForTheNextVersion:
+    """Both writers name the same current version, so exactly one may append. The record
+    lock is what decides it: without it the two read that version together, and the second
+    write lands on top of the first rather than being refused.
+    """
+
+    @pytest.fixture
+    def workflows(self, tmp_path: Path) -> JsonWorkflowWarehouse:
+        networks = JsonNetworkWarehouse(tmp_path)
+        projects = JsonProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+        return JsonWorkflowWarehouse(tmp_path, projects.exists, lambda project: None)
+
+    def test_the_second_save_waits_at_the_lock_and_is_then_refused(
+        self, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        current = workflows.add(_a_workflow_save("First")).version.version_id
+
+        with (
+            _every_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            saving = pool.submit(workflows.save, _a_workflow_save("A"), expected_version_id=current)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(saving)
+            waiting = pool.submit(
+                workflows.save, _a_workflow_save("B"), expected_version_id=current
+            )
+            assert not wait([waiting], timeout=_BLOCKED_SECONDS).done, (
+                "the second save proceeded while the first held the record lock"
+            )
+
+            blocked.release.set()
+            saving.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(WorkflowChangedError):
+                waiting.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert len(workflows.list_versions(_WORKFLOW_KEY)) == 2
+
+
+_WORKFLOW_KEY = WorkflowKey(PROJECT, "raise-gas")
+
+
+def _a_workflow_save(title: str) -> WorkflowSave:
+    return WorkflowSave(key=_WORKFLOW_KEY, code=f"# {title}\nTARGET = 1\n", title=title)

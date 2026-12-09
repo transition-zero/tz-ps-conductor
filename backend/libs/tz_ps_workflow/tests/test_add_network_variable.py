@@ -33,7 +33,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow.steps import save, solve
 
 _PAIRED_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import Recovery, step
 
 
@@ -59,7 +59,7 @@ def build_network_ref(name: str) -> NetworkRef:
 
 
 _OPTIONAL_NETWORK_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import Recovery, step
 
 

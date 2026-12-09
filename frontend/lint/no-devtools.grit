@@ -1,0 +1,20 @@
+// What: TanStack devtools are imported only by src/devtools.tsx.
+// Why: inside the route tree they throw on unmount under jsdom, and they are opt-in
+//   through VITE_TANSTACK_DEVTOOLS.
+// Fails: import { TanStackDevtools } from "@tanstack/react-devtools"; in __root.tsx, or
+//   import("@tanstack/react-devtools") there
+// Passes: the same import in src/devtools.tsx
+// Scope: src/, except src/devtools.tsx, set in biome.json
+
+language js
+
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: `import($source, $...)`,
+		$source <: JsStringLiteralExpression()
+	}
+} where {
+	$source <: r"[\"']@tanstack/[a-z-]*devtools.*",
+	register_diagnostic(span=$source, message="The devtools load only from src/devtools.tsx: inside the route tree they throw on unmount under jsdom.")
+}
