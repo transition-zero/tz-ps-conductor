@@ -648,6 +648,7 @@ function DataStep({
 				<div className="flex gap-4">
 					<Switch
 						id="welcome-usage-data"
+						aria-describedby="welcome-usage-data-hint"
 						checked={view.usageData}
 						disabled={busy}
 						onCheckedChange={(on) =>
@@ -659,7 +660,7 @@ function DataStep({
 						<label htmlFor="welcome-usage-data" className="font-medium">
 							{t`Share usage data with TransitionZero`}
 						</label>
-						<p className="text-muted-foreground">
+						<p id="welcome-usage-data-hint" className="text-muted-foreground">
 							{t`Help us improve Conductor, and see the occasional tip or survey.`}
 						</p>
 					</div>
