@@ -5,6 +5,8 @@ solve authored is."""
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -478,6 +480,109 @@ def test_a_network_that_cannot_be_reached_leaves_the_part_whole(
     monkeypatch.setattr(type(runner.networks), "list_versions", refuse)
 
     assert backfill.run_scheduled_job(MEASURES_JOB.name) is False
+
+
+def _delete_the_network(name: str) -> None:
+    get_warehouse().networks.delete(NetworkKey(project="acme", name=name))
+
+
+def _replace_the_network(name: str) -> None:
+    """The network stays and the version the walk found goes, as a delete and a new
+    network of the same name leave it."""
+    _delete_the_network(name)
+    _store(name)
+
+
+def _act_once_after_the_walk_reads_a_version(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch, act: Callable[[], None]
+) -> None:
+    """``act`` runs after the walk's last read of the first version it reads, so the walk
+    answers that version and the part then works on what ``act`` left."""
+    networks_type = type(runner.networks)
+    list_measure_failures = networks_type.list_measure_failures
+    acted: list[bool] = []
+
+    def list_then_act(self: Any, *args: Any, **kwargs: Any) -> Any:
+        answered = list_measure_failures(self, *args, **kwargs)
+        if not acted:
+            acted.append(True)
+            act()
+        return answered
+
+    monkeypatch.setattr(networks_type, "list_measure_failures", list_then_act)
+
+
+def _record_the_started_processes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    started: list[str] = []
+
+    def record(solver: LocalProcessSolver, request: Any) -> None:
+        started.append(request.work_id)
+
+    monkeypatch.setattr(LocalProcessSolver, "write_measures", record)
+    return started
+
+
+def _list_skips(caplog: pytest.LogCaptureFixture) -> list[tuple[int, str]]:
+    return [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if "starts no process" in record.getMessage()
+    ]
+
+
+def test_a_part_whose_network_a_delete_removed_starts_no_process(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    old_run: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A delete between the walk's read and the part leaves the part nothing to work on."""
+    # Arrange
+    _, version = runner.get_authored_version(old_run)
+    started = _record_the_started_processes(monkeypatch)
+    _act_once_after_the_walk_reads_a_version(
+        runner, monkeypatch, lambda: _delete_the_network("old")
+    )
+
+    # Act
+    with caplog.at_level(logging.INFO, logger="tz_ps_conductor.measures_backfill"):
+        answered = backfill.run_scheduled_job(MEASURES_JOB.name)
+
+    # Assert
+    assert started == []
+    assert _list_skips(caplog) == [
+        (logging.INFO, f"version {version} of network 'old' is gone; the part starts no process")
+    ]
+    assert answered is True
+
+
+def test_a_part_whose_version_a_delete_removed_starts_no_process(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    old_run: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The network is still there and the version the walk found is not."""
+    # Arrange
+    key, version = runner.get_authored_version(old_run)
+    started = _record_the_started_processes(monkeypatch)
+    _act_once_after_the_walk_reads_a_version(
+        runner, monkeypatch, lambda: _replace_the_network("old")
+    )
+
+    # Act
+    with caplog.at_level(logging.INFO, logger="tz_ps_conductor.measures_backfill"):
+        answered = backfill.run_scheduled_job(MEASURES_JOB.name)
+
+    # Assert
+    assert runner.networks.exists(key)
+    assert started == []
+    assert _list_skips(caplog) == [
+        (logging.INFO, f"version {version} of network 'old' is gone; the part starts no process")
+    ]
+    assert answered is True
 
 
 def test_a_version_whose_measures_could_not_be_worked_out_records_why_for_each(

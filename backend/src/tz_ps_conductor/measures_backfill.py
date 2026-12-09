@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, NamedTuple
 
-from tz_ps_datawarehouse import NetworkWarehouse, VersionNotFoundError, Warehouse
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    NetworkWarehouse,
+    VersionNotFoundError,
+    Warehouse,
+)
 from tz_ps_models import (
     Measure,
     MeasureFailure,
@@ -171,6 +176,14 @@ def _build_measures_log_name(found: MissingMeasures) -> str:
     return f"measures:{found.key.project}/{found.key.name}@{found.version}"
 
 
+def _log_a_deleted_version(found: MissingMeasures) -> None:
+    logger.info(
+        "version %s of network %r is gone; the part starts no process",
+        found.version,
+        found.key.name,
+    )
+
+
 def _log_a_moved_version(found: MissingMeasures) -> None:
     logger.info(
         "version %s of network %r moved; the next part fills it", found.version, found.key.name
@@ -262,11 +275,23 @@ class MeasuresBackfill:
         fresh version id, which the next part finds and fills."""
         with set_log_context(job=_build_measures_log_name(found)):
             try:
-                self._write_measures_of_version(found.key, found.version)
+                if self._is_still_stored(found):
+                    self._write_measures_of_version(found.key, found.version)
             except VersionNotFoundError:
                 _log_a_moved_version(found)
             except Exception:
                 _log_an_unfilled_version(found)
+
+    def _is_still_stored(self, found: MissingMeasures) -> bool:
+        """A delete lands between the walk's read and the part. Without this check the
+        measures read raises for the deleted version, which logs a warning and a traceback
+        for ordinary work."""
+        try:
+            self._networks.get_record(found.key, version_id=found.version)
+        except (NetworkNotFoundError, VersionNotFoundError):
+            _log_a_deleted_version(found)
+            return False
+        return True
 
     def _iterate_missing_in(self, key: NetworkKey) -> Iterator[MissingMeasures]:
         """A network no read can reach is left out, and a later part reaches it again. One
