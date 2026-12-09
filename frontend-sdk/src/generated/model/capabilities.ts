@@ -63,14 +63,12 @@ export interface Capabilities {
   network_history: Capability;
   /** Whether the server keeps the measures each run computes, such as a component's supply or capex. When it does not, a solve still succeeds, and its measures and per-cell constraint duals cannot be read. */
   run_measures: Capability;
-  /** Whether this server installs a workflow engine. When it does not, it neither shows a workflow run nor starts one, and every workflow-run route answers for a server that holds none. */
-  workflow_runs: Capability;
-  /** Whether this server keeps the earlier runs of a workflow. `latest-run-only` keeps only the latest run of each workflow; `every-run` keeps the earlier runs. Either way the server keeps a run for a fixed number of days, which the `detail` gives. */
-  run_history: Capability;
   /** Which network file formats the server can import or export. A format comes from an installed file package, so a server without that package does not list it. */
   network_files: NetworkFilesCapability;
   /** Whether this server installs a workflow engine. When it does not, no workflow run can run here: a start is accepted, the run waits queued while this server lives, and the first server that takes the run over records it failed. The run routes still answer for the runs that the server holds. */
   workflow_runs: Capability;
+  /** Whether this server keeps the earlier runs of a workflow. `latest-run-only` keeps only the latest run of each workflow; `every-run` keeps the earlier runs. Either way the server keeps a run for a fixed number of days, which the `detail` gives. */
+  run_history: Capability;
   /** Whether this server serves MCP at `/api/mcp`. It does so when `mcp.enabled` is true: on the API's port when that host is loopback, or on port 8081 when `mcp.own_port` is true, as in the Docker image. When it does not, `is_available` is false and `reason` is `configured`. */
   mcp_server: Capability;
 }

@@ -64,6 +64,12 @@
  *     step, or a field of it.
  *   * `{"$loop_input": {}}`: the input of the current pass of a loop.
  *   * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
+ *   * `{"$branch_start": {}}`: the network that every branch of a branches step
+ *     starts from.
+ *   * `{"$branch_value": <name>}`: one named value of the current branch.
+ *   * `{"$component_result": {"component_type": <type>, "name": <name>,
+ *     "attribute": <attribute>}}` and `{"$objective": {}}`: one number that a
+ *     `workflow.read_results` step reads from a solve.
  *   * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
  *   * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
  *     pass 1 it gives no value, and a comparison with it does not hold.
