@@ -391,8 +391,8 @@ class ConstraintCheckProblem(BaseModel):
 
 
 class QuantityMatchCount(BaseModel):
-    """For a PyPSA capacity, a variable is an extendable component and a constant a fixed
-    one."""
+    """A capacity is a variable where the solve decides it, even between equal bounds, and a
+    constant where the framework holds it as a number."""
 
     quantity: str
     position: int
@@ -1305,6 +1305,8 @@ class WorkflowRunStep(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     detail: str | None
+    item: JsonValue
+    reused_from_run_id: str | None
 
 
 class WorkflowRunStepPage(BaseModel):
@@ -1337,6 +1339,7 @@ class WorkflowRunPass(BaseModel):
     passes: list[int]
     status: NodeStatus
     detail: str | None
+    item: JsonValue
 
 
 class WorkflowRunNodes(BaseModel):

@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 import pytest
-from tz_ps_testing.paths import BACKEND
+from tz_ps_http.app import build_app
+from tz_ps_testing.paths import BACKEND, REPOSITORY
 
 
 def _read_shared_contract() -> dict[str, Any]:
@@ -188,6 +189,20 @@ def test_no_shared_package_holds_a_framework_s_name_or_words() -> None:
         "declare it on the framework or its component models, or, if it is not one "
         "framework's, give it a reason in _ALLOWED:\n" + "\n".join(leaks)
     )
+
+
+def test_the_published_contract_names_no_framework() -> None:
+    lines = (
+        (REPOSITORY / "contracts/openapi/core-api.yaml").read_text(encoding="utf-8").splitlines()
+    )
+
+    assert [f"{at}: {line}" for at, line in enumerate(lines, 1) if _NAME.search(line)] == []
+
+
+def test_the_api_s_own_description_names_no_framework() -> None:
+    texts = _iterate_json_texts(build_app().openapi())
+
+    assert [text for text in texts if _NAME.search(text)] == []
 
 
 @pytest.mark.parametrize(
