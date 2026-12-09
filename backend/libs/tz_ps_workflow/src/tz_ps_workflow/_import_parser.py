@@ -36,6 +36,7 @@ LOOP_PASS: Final = ImportedName("tz_ps_workflow", "LoopPass", LoopPass)
 # The parser reads a loop call by its name alone, so it needs no object.
 LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
 FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
+RUN_BRANCHES: Final = ImportedName("tz_ps_workflow", "run_branches", None)
 
 # Each name that the generator imports from a module that is not a step module.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
@@ -51,6 +52,7 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
         "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
         "for_each": FOR_EACH,
         "loop_until": LOOP_UNTIL,
+        "run_branches": RUN_BRANCHES,
     },
     three_valued.__name__: {
         function.__name__: ImportedName(three_valued.__name__, function.__name__, function)

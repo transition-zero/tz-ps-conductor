@@ -5,12 +5,23 @@ from dataclasses import dataclass, field, replace
 
 from tz_ps_workflow._frameworks import holds_network_or_network_ref
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._references import LoopInput, LoopItem, Output, Reference, Var
+from tz_ps_workflow._references import (
+    BranchStart,
+    BranchValue,
+    LoopInput,
+    LoopItem,
+    Output,
+    Reference,
+    Var,
+)
 from tz_ps_workflow._types import build_type_text, find_field_type
 from tz_ps_workflow.errors import (
+    BranchStartOutsideBranchesError,
+    BranchValueOutsideBranchesError,
     LoopInputOutsideLoopError,
     LoopItemOutsideForEachError,
     StepNotFoundError,
+    UnknownBranchValueError,
     UnknownOutputAttributeError,
     UnresolvedAnnotationError,
 )
@@ -38,6 +49,10 @@ class Scope:
     loop_input: TypedValue | None = None
     # None outside the body of a loop over a list.
     loop_item: TypedValue | None = None
+    # None outside the body of a branches step.
+    branch_start: TypedValue | None = None
+    # The type of each branch value by its name, and None outside the body of a branches step.
+    branch_values: Mapping[str, TypedValue] | None = None
 
     def build_with_output(self, step_id: str, output: TypedValue) -> Scope:
         return replace(self, outputs={**self.outputs, step_id: output})
@@ -45,6 +60,13 @@ class Scope:
     def build_body_scope(self, loop_input: TypedValue, loop_item: TypedValue | None) -> Scope:
         """A pass is its own function, so it reads none of the outputs before its loop."""
         return Scope(self.graph, {}, loop_input, loop_item)
+
+    def build_branch_scope(
+        self, branch_start: TypedValue, branch_values: Mapping[str, TypedValue]
+    ) -> Scope:
+        """A branch is its own function, so it reads none of the outputs before its branches
+        step."""
+        return Scope(self.graph, {}, branch_start=branch_start, branch_values=branch_values)
 
     def get_reference_type(self, reference: Reference, place: str) -> object:
         return self.get_reference_value(reference, place).value_type
@@ -57,10 +79,19 @@ class Scope:
             return self._get_loop_input(place)
         if isinstance(reference, LoopItem):
             return self._get_loop_item(place)
+        if isinstance(reference, BranchStart):
+            return self._get_branch_start(place)
+        if isinstance(reference, BranchValue):
+            return self._get_branch_value(reference, place)
         return self._get_output_value(reference, place)
 
     @property
     def _reach(self) -> str:
+        if self.branch_start is not None:
+            return (
+                "a branch body reads only its own steps, BranchStart(), BranchValue(...) and the "
+                "variables"
+            )
         if self.loop_input is None:
             return "no step before it has that id at its level or a level that holds it"
         return "a loop body reads only its own steps, LoopInput() and the variables"
@@ -80,6 +111,28 @@ class Scope:
                 "and it is not in the body of one"
             )
         return self.loop_item
+
+    def _get_branch_start(self, place: str) -> TypedValue:
+        if self.branch_start is None:
+            raise BranchStartOutsideBranchesError(
+                f"{place} reads BranchStart(), which names the network that every branch of a "
+                "branches step starts from, and it is not in the body of one"
+            )
+        return self.branch_start
+
+    def _get_branch_value(self, reference: BranchValue, place: str) -> TypedValue:
+        if self.branch_values is None:
+            raise BranchValueOutsideBranchesError(
+                f"{place} reads BranchValue({reference.name!r}), which names one value of one "
+                "branch, and it is not in the body of a branches step"
+            )
+        if reference.name not in self.branch_values:
+            named = ", ".join(repr(name) for name in self.branch_values) or "no branch value"
+            raise UnknownBranchValueError(
+                f"{place} reads BranchValue({reference.name!r}), and its branches step names "
+                f"{named}"
+            )
+        return self.branch_values[reference.name]
 
     def _get_output_value(self, output: Output, place: str) -> TypedValue:
         if output.step_id not in self.outputs:

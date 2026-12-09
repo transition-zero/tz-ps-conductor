@@ -7,8 +7,20 @@ from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._layout import Bracketed, Code, ValueCode, build_flat_text
-from tz_ps_workflow._names import LOOP_INPUT_NAME, LOOP_ITEM_NAME, build_output_name
-from tz_ps_workflow._references import LoopInput, LoopItem, Output, Var
+from tz_ps_workflow._names import (
+    BRANCH_START_NAME,
+    LOOP_INPUT_NAME,
+    LOOP_ITEM_NAME,
+    build_output_name,
+)
+from tz_ps_workflow._references import (
+    BranchStart,
+    BranchValue,
+    LoopInput,
+    LoopItem,
+    Output,
+    Var,
+)
 from tz_ps_workflow._values import build_written_fields
 
 _Collection: TypeAlias = list[object] | dict[object, object]
@@ -25,6 +37,10 @@ def build_value_code(value: object, prefix: str = "") -> ValueCode:
         return f"{prefix}{LOOP_INPUT_NAME}"
     if isinstance(value, LoopItem):
         return f"{prefix}{LOOP_ITEM_NAME}"
+    if isinstance(value, BranchStart):
+        return f"{prefix}{BRANCH_START_NAME}"
+    if isinstance(value, BranchValue):
+        return f"{prefix}{value.name}"
     if isinstance(value, Enum):
         return f"{prefix}{type(value).__name__}.{value.name}"
     if isinstance(value, AttributeChange):
@@ -32,6 +48,8 @@ def build_value_code(value: object, prefix: str = "") -> ValueCode:
         return Bracketed(f"{prefix}{type(value).__name__}(", changed, ")")
     if isinstance(value, BaseModel):
         return Bracketed(f"{prefix}{type(value).__name__}(", _build_field_items(value), ")")
+    if isinstance(value, tuple):
+        return _build_tuple_code(value, prefix)
     if isinstance(value, list | dict) and value:
         return _build_collection_code(value, prefix)
     return f"{prefix}{_build_literal(value)}"
@@ -50,6 +68,17 @@ def _build_field_items(model: BaseModel) -> tuple[Code, ...]:
 
 def _build_attribute_text(output: Output) -> str:
     return "".join(f".{name}" for name in output.attributes)
+
+
+def _build_tuple_code(value: tuple[object, ...], prefix: str) -> ValueCode:
+    """A tuple of one member needs its trailing comma, which a broken bracket writes and a
+    flat one does not, so the one-member form is written as text. Every member of a written
+    tuple is a scalar, so that text always fits one line."""
+    if not value:
+        return f"{prefix}()"
+    if len(value) == 1:
+        return f"{prefix}({build_flat_text(build_value_code(value[0]))},)"
+    return Bracketed(f"{prefix}(", tuple(build_value_code(item) for item in value), ")")
 
 
 def _build_collection_code(value: _Collection, prefix: str) -> Bracketed:

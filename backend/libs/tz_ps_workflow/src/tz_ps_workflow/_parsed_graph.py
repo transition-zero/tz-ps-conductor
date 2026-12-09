@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import cast
 
-from tz_ps_workflow._blocks import Branch, LoopBody, StepBlock
+from tz_ps_workflow._blocks import Branch, BranchBody, LoopBody, StepBlock
 from tz_ps_workflow._comparisons import Equal
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import parse_python_name
 from tz_ps_workflow._parsed import (
     ParsedBody,
+    ParsedBranches,
     ParsedCondition,
     ParsedForEach,
     ParsedLoop,
@@ -19,7 +20,7 @@ from tz_ps_workflow._parsed import (
     ParsedVariable,
     ParsedWorkflow,
 )
-from tz_ps_workflow._references import LoopInput, Reference
+from tz_ps_workflow._references import BranchStart, LoopInput, Reference
 from tz_ps_workflow._source import NESTED_TOO_DEEP, Positioned, Source
 from tz_ps_workflow._workflow_builder import WorkflowBuilder
 from tz_ps_workflow.errors import NotGeneratedCodeError, WorkflowError
@@ -97,6 +98,8 @@ def _add_built_statement(build: _Build, statement: ParsedStatement, block: StepB
         _add_built_loop(build, statement, block)
     elif isinstance(statement, ParsedForEach):
         _add_built_for_each(build, statement, block)
+    elif isinstance(statement, ParsedBranches):
+        _add_built_branches(build, statement, block)
     else:
         # The parse reads a stop test at the top level of a pass function alone.
         cast(LoopBody, block).set_finished_when(statement.condition, value=statement.value)
@@ -119,6 +122,29 @@ def _add_built_for_each(build: _Build, loop: ParsedForEach, block: StepBlock) ->
     body = _build_for_each_body(build, loop.pass_name)
     start, items = cast(Reference, loop.start), cast(Reference, loop.items)
     block.add_for_each(loop.loop_id, start=start, items=items, body=body)
+
+
+def _add_built_branches(build: _Build, branches: ParsedBranches, block: StepBlock) -> None:
+    body = _build_branch_body(build, branches.body_name)
+    over = cast("Mapping[str, tuple[object, ...]]", branches.over)
+    start, limit = cast(Reference, branches.start), cast("int | Reference", branches.max_parallel)
+    block.add_branches(branches.branches_id, over=over, body=body, max_parallel=limit, start=start)
+
+
+def _build_branch_body(build: _Build, body_name: str) -> BranchBody:
+    parsed = build.parsed.find_branch_body(body_name)
+    if parsed is None:
+        # A condition that gives the branch start stands in for an unread body, as it does for a
+        # loop, so a later step that reads the branches step's output still builds.
+        return BranchBody().add_condition(
+            parse_python_name(body_name),
+            Equal(BranchStart(), BranchStart()),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    body = BranchBody()
+    _add_built_statements(build, parsed.statements, body)
+    return body
 
 
 def _build_for_each_body(build: _Build, pass_name: str) -> LoopBody:

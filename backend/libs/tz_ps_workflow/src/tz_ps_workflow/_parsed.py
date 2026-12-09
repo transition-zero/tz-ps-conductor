@@ -51,6 +51,18 @@ class ParsedForEach:
 
 
 @dataclass(frozen=True)
+class ParsedBranches:
+    """``body_name`` names the function that holds the branches step's body."""
+
+    node: ast.Call
+    branches_id: str
+    body_name: str
+    over: object
+    start: object
+    max_parallel: object
+
+
+@dataclass(frozen=True)
 class ParsedCondition:
     node: ast.If
     condition_id: str
@@ -67,12 +79,18 @@ class ParsedStopTest:
 
 
 ParsedStatement: TypeAlias = (
-    ParsedStep | ParsedLoop | ParsedForEach | ParsedCondition | ParsedStopTest
+    ParsedStep | ParsedLoop | ParsedForEach | ParsedBranches | ParsedCondition | ParsedStopTest
 )
 
 
 @dataclass(frozen=True)
 class ParsedPass:
+    node: ast.FunctionDef
+    statements: tuple[ParsedStatement, ...]
+
+
+@dataclass(frozen=True)
+class ParsedBranchBody:
     node: ast.FunctionDef
     statements: tuple[ParsedStatement, ...]
 
@@ -93,6 +111,7 @@ class ParsedBody:
 
     workflow: ParsedWorkflow | None = None
     passes: dict[str, ParsedPass] = field(default_factory=dict)
+    branch_bodies: dict[str, ParsedBranchBody] = field(default_factory=dict)
     refusal: NotGeneratedCodeError | None = None
 
     def get_refusal(self) -> NotGeneratedCodeError:
@@ -102,3 +121,6 @@ class ParsedBody:
 
     def find_pass(self, name: str) -> ParsedPass | None:
         return self.passes.get(name)
+
+    def find_branch_body(self, name: str) -> ParsedBranchBody | None:
+        return self.branch_bodies.get(name)
