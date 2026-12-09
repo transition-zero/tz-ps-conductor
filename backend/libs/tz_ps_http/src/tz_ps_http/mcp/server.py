@@ -270,7 +270,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
         """Read one network's facts, with no values: the same facts as its list_networks
-        entry, plus its project.
+        entry, plus its project. read_timesteps reads the timestep labels and the snapshot
+        weightings.
 
         ``project`` and ``network`` are exact names. ``version_id`` omitted reads the
         current version.
@@ -356,6 +357,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest. A series' ``total`` is the plain sum of its finite values: it
         ignores the snapshot weightings, so for a power series it is not the energy.
+        read_input_series reads the values of a window of timesteps.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
         of theirs. The series come sorted by type, attribute and component; the page's

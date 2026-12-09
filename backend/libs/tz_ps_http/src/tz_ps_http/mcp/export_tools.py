@@ -91,7 +91,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         ``version_id`` omitted reads the current version. The server names the file for
         the network, its version number, the type and the attribute, in a folder for
         its project, and a later call for the same four replaces the file. write_series
-        reads such a file from the import folder.
+        reads such a file from the import folder. export_results writes a whole solved
+        network instead.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -157,7 +158,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         waits for it and puts the file in the export folder. The server names the file,
         for the network, its version number and the export.
         A version with no results is refused, and so is a network whose framework has no
-        file format that holds results.
+        file format that holds results. export_series writes one input series as a CSV.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
