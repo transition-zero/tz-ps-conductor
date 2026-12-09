@@ -207,7 +207,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved, before)
 
 
 def _build_listed_version(info: VersionInfo, history: Sequence[VersionInfo]) -> ListedVersion:

@@ -594,7 +594,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved, before)
 
     @server.tool(annotations=REPLACES)
     def write_series(
@@ -634,7 +634,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, summary.version.version_id, before)
+        return build_saved_version(owner, network, summary.version, before)
 
     @server.tool(annotations=CREATES)
     @takes_framework
