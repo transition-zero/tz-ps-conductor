@@ -599,6 +599,36 @@ test("a column the draft creates takes edits under its name", async () => {
 	});
 });
 
+test("a stale draft's create sharing a saved name is one column, the create's", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				id: "g2",
+				body: { bus: "Z2" },
+			},
+		],
+		series: {},
+		values: {
+			generators: { p_max_pu: { G2: new Float64Array([0.9, 0.9, 0.9]) } },
+		},
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(cell(0, "G2")).toHaveTextContent("0.9"));
+	const columns = [
+		...document.querySelectorAll('[role="columnheader"][col-id]'),
+	].map((header) => header.getAttribute("col-id"));
+	expect(columns.filter((id) => id?.startsWith("c:G2"))).toEqual(["c:G2"]);
+});
+
 test("a draft resting on another version takes no write from the page", async () => {
 	// Arrange
 	const user = userEvent.setup();

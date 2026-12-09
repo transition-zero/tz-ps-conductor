@@ -37,7 +37,7 @@ function PlaceholderRow() {
 function Placeholder() {
 	return (
 		<>
-			<div className="mx-1 rounded-xl bg-background p-1">
+			<div className="mx-1 rounded-inset bg-background p-1">
 				<div className="flex flex-col gap-2 p-2">
 					{PLACEHOLDERS.map((key) => (
 						<Skeleton key={key} className="h-5 w-full bg-foreground/8" />

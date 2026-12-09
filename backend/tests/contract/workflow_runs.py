@@ -292,6 +292,28 @@ def test_refused_values_answer_422_with_one_entry_for_each_variable(
     ]
 
 
+def test_run_solve_params_that_tick_a_fix_answer_422_and_start_no_run(
+    client: TestClient,
+) -> None:
+    _store_workflow(client)
+
+    answered = _start(
+        client,
+        {
+            "values": {"base": dict(_BASE)},
+            "solve_params": {"pypsa": {"fix_optimal_dispatch": True}},
+        },
+    )
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-solve-params")
+    assert [error["location"] for error in body["errors"]] == [
+        "body.solve_params.pypsa.fix_optimal_dispatch"
+    ]
+    assert get(client, _RUN_LISTING).json()["total"] == 0
+
+
 def test_a_network_version_that_is_not_current_answers_422(client: TestClient) -> None:
     _store_workflow(client)
     network = get(client, f"/api/projects/{_PROJECT}/networks/{_NETWORK}").json()

@@ -57,7 +57,6 @@ function RowExportItems({
 			name={name}
 			framework={framework}
 			drafted={drafted}
-			extension={false}
 		/>
 	);
 }

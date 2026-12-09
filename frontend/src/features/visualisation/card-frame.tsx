@@ -118,7 +118,7 @@ export function CardFrame({
 			className={cn(
 				"relative size-full",
 				resizing &&
-					"pointer-events-none select-none overflow-hidden rounded-lg",
+					"pointer-events-none select-none overflow-hidden rounded-xl",
 			)}
 			data-stored-cols={cols}
 		>
@@ -132,7 +132,7 @@ export function CardFrame({
 			<div
 				aria-hidden
 				className={cn(
-					"pointer-events-none absolute inset-0 rounded-lg ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
+					"pointer-events-none absolute inset-0 rounded-xl ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
 					sizing && "opacity-100",
 				)}
 			/>
