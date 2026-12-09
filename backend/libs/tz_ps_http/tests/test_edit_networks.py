@@ -1229,3 +1229,40 @@ def test_compare_versions_lists_a_changed_weighting_with_the_count_of_each_value
         }
     ]
     assert difference["counts"] == {"snapshot_weightings": {"changed": 1}}
+
+
+def test_write_series_refuses_an_attribute_its_type_does_not_declare_and_still_removes_one(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    held_network.write_series(
+        "zonal", {"generators": {"p_typo": {"solar": [1.0, 2.0, 3.0]}}}, title="a stray series"
+    )
+    kept = _version_numbers(held_network)
+
+    # Act
+    refused, removed = (
+        _edit(
+            call_tool,
+            "write_series",
+            {
+                **_NETWORK,
+                "series": [
+                    {
+                        "type": "Generator",
+                        "attribute": attribute,
+                        "component": "solar",
+                        "values": values,
+                    }
+                ],
+            },
+        )
+        for attribute, values in (("p_mx_pu", [0.1, 0.5, 0.9]), ("p_typo", None))
+    )
+
+    # Assert
+    assert refused.is_error
+    assert "Generator declares no attribute 'p_mx_pu'" in _text(refused)
+    assert not removed.is_error, _text(removed)
+    assert _version_numbers(held_network) == [*kept, kept[-1] + 1]
+    assert not held_network.get_series_index("zonal").series

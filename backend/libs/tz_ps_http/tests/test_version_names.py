@@ -563,14 +563,44 @@ def test_an_export_names_its_version_until_its_names_reach_no_network(
     assert renamed["path"] == ended["path"]
 
 
-_UNNAMED_IDS = {
-    # The version itself, whose title is ``title``.
-    ("ListedVersion", "version_id"),
-    # Another entry of the same list.
-    ("ListedVersion", "parent_version_id"),
-    # A version of another network, which a rename or a delete can leave naming nothing.
-    ("CopiedVersion", "version_id"),
+def test_list_versions_names_the_parent_the_restored_and_the_copied_version(
+    call_tool: CallTool, held_series: Project
+) -> None:
+    # Arrange
+    first = str(held_series.list_versions("zonal")[0].version_id)
+    _content(_edit(call_tool, "restore_version", {**_NETWORK, "version_id": first}))
+    restore = held_series.get_network_record("zonal").version
+    _content(call_tool("copy_network", {"project": "iberia", "name": "zonal", "to_name": "nodal"}))
+    copy = {"project": "iberia", "network": "nodal"}
+
+    # Act
+    restored, _, oldest = _content(call_tool("list_versions", _NETWORK))["versions"]
+    [copied] = _content(call_tool("list_versions", copy))["versions"]
+    _content(_edit(call_tool, "rename_network", {**_NETWORK, "new_name": "regional"}))
+    [left] = _content(call_tool("list_versions", copy))["versions"]
+
+    # Assert
+    assert _names(restored, "parent_") == (2, "Add hydro with a profile", False)
+    assert _names(restored, "restored_from_") == (1, "Build the zones", False)
+    assert _names(oldest, "parent_") == (None, None, None)
+    assert _names(oldest, "restored_from_") == (None, None, None)
+    assert _names(copied["copied_from"], "") == (3, restore.title, False)
+    assert _names(left["copied_from"], "") == (None, None, None)
+    assert left["copied_from"]["version_id"] == copied["copied_from"]["version_id"]
+
+
+# The version itself, whose title is ``title``.
+_NAMES_BY_ID: dict[tuple[Any, str], tuple[str, ...]] = {
+    ("ListedVersion", "version_id"): ("version_number", "title", "version_number_is_shared")
 }
+
+
+def _list_names(key: str) -> tuple[str, ...]:
+    prefix = "restored_from_" if key == "restored_from" else key.removesuffix("version_id")
+    return tuple(
+        f"{prefix}{suffix}"
+        for suffix in ("version_number", "version_title", "version_number_is_shared")
+    )
 
 
 def _list_shapes(schema: Any) -> list[dict[str, Any]]:
@@ -594,9 +624,9 @@ def test_each_answer_that_holds_a_version_id_holds_its_number_and_title(
         for name, tool in tools.items()
         for shape in _list_shapes(tool.output_schema)
         for key in shape["properties"]
-        if key.endswith("version_id") and (shape.get("title"), key) not in _UNNAMED_IDS
-        for suffix in ("version_number", "version_title", "version_number_is_shared")
-        if f"{key.removesuffix('version_id')}{suffix}" not in shape["properties"]
+        if key.endswith("version_id") or key == "restored_from"
+        for named in _NAMES_BY_ID.get((shape.get("title"), key), _list_names(key))
+        if named not in shape["properties"]
     ]
     assert unnamed == []
 

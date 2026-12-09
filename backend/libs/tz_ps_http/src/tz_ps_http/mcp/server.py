@@ -622,7 +622,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         Pass exactly one of ``series`` or ``csv``. Each entry of ``series`` names the
         component's ``type``, the ``attribute``, the ``component`` and one value for
         each timestep, in the network's timestep order. ``values`` null removes the
-        series; an empty list is refused, and so is a series named twice. ``csv`` reads
+        series; an empty list is refused, and so are a series named twice and an
+        attribute the type does not declare. ``csv`` reads
         one attribute's series from a file in the import folder, so a long series does
         not pass through the call; export_series writes such a file. A write that
         changes nothing writes no version.
@@ -960,6 +961,9 @@ def _build_series_patch(
         # Project.write_series reads an empty list as a removal, as it reads null.
         if values is not None and not values:
             raise EmptySeriesError(declared.name, attribute, component)
+        # A removal passes, so a series written before this check can still be removed.
+        if values is not None and declared.find_parameter_type(attribute) is None:
+            raise UnknownAttributeError(f"{declared.name} declares no attribute {attribute!r}")
         by_component = patch.setdefault(declared.url_token, {}).setdefault(attribute, {})
         if component in by_component:
             raise DuplicateSeriesError(declared.name, attribute, component)

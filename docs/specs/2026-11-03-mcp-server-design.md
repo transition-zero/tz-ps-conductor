@@ -219,18 +219,17 @@ A tool that answers a network's version names it as the History tab does (#3164)
 `version_number` and `version_title` stand beside each `version_id` an answer holds.
 An id with a prefix takes the prefix on its names: a run answers `input_version_number`
 and `output_version_title`, a results read `current_version_number`, and `copy_network`
-`source_version_title`. `test_version_names.py` fails a new answer that holds an id
-alone. Two ids keep no name: `parent_version_id` in `list_versions`, whose parent is
-another entry of the list, and the `version_id` of `copied_from`, a version of another
-network.
+`source_version_title`. `list_versions` names the parent, the version a restore copied
+(`restored_from_version_number`) and the version a copy came from, inside `copied_from`.
+`test_version_names.py` fails a new answer that holds an id alone.
 
 The instructions tell the agent to name a version by its number and title, and never to
 write a `version_id` in a reply to the user (owner, 2026-12-09): Conductor's UI shows no
 id. The answers keep each id, because a tool takes one as `version_id` or
 `expected_version_id`, and a number is not unique.
 
-A run, an import and an export keep the project and network names they started under.
-After a rename or a delete those names reach no network, and the answer then holds null
+A run, an import, an export and a `copied_from` keep the project and network names they
+started under. After a rename or a delete those names reach no network, and the answer then holds null
 for the number, the title and `version_number_is_shared`. A page of `list_runs` lists
 the versions of each network one time.
 
@@ -294,7 +293,11 @@ registers, read when the server is built.
   is unbounded by default (owner, 2026-12-08).
 - `write_series` writes series onto components that exist, as one version. `null`
   removes a series; an empty list is refused, since the warehouse reads it as a removal,
-  and so is a series named twice.
+  and so is a series named twice. The tool refuses a series for an attribute the type
+  does not declare (owner, 2026-12-09), as its `csv` form does. The warehouse accepts
+  one, so that a network of a framework this server does not register stays writable,
+  and the REST API does too. A removal of such a series passes, so a series written
+  before the check can be removed.
 - `import_network_file` submits the same durable import the REST API uses, and answers an
   import id. `get_import` waits up to `wait_seconds`, at most 50, under the 60 seconds
   after which the clients tested give up on a call, and sends progress while it waits.
@@ -508,8 +511,8 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 116,337 bytes: the
-output shapes are 47% of it, the input shapes 26% and the descriptions 21%. The limit is
+context of every session. With every tool registered the list holds 118,898 bytes: the
+output shapes are 48% of it, the input shapes 26% and the descriptions 21%. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 
@@ -747,11 +750,6 @@ says a deleted network cannot be brought back.
   reads, which a CSV could be turned into.
 - A comparison of series values between two versions with different timesteps, by label.
 - An export of an output series to a CSV in the export folder.
-- A refusal of a series for an attribute its type does not declare. `write_series`
-  accepts one, because `is_writable_outside_a_solve` answers True for an attribute the
-  framework does not declare, so that a network of a framework this server does not
-  register stays writable. Whether a tool refuses one for a framework the server does
-  register waits on a decision.
 - The empty project name over the REST API, which was not tested for it.
 - A copy of a curve between components.
 - A copy of a series between components that decodes no value. `copy_component_values`
