@@ -39,6 +39,9 @@ export interface ValueChecklistProps {
 
 const ROW = "cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
 const COUNT = "ms-auto text-muted-foreground tabular-nums";
+// Rows with an Only button end in a fixed-width slot, so every count shares one right edge.
+const WITH_ONLY = "flex items-center pe-2 hover:bg-accent";
+const ONLY_WIDTH = "w-10 shrink-0";
 
 export function ValueOption({
 	option: { label, name, count, swatch, special },
@@ -52,47 +55,54 @@ export function ValueOption({
 	onOnly?: () => void;
 }) {
 	const { t, i18n } = useLingui();
-	return (
-		<div className="group/option flex items-center pe-2 hover:bg-accent">
-			<Label className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>
-				<Checkbox
-					aria-label={name}
-					checked={ticked}
-					onCheckedChange={(next) => onTick(next)}
-				/>
-				{swatch !== undefined && (
-					<span
-						aria-hidden
-						data-slot="swatch"
-						className="size-2 shrink-0 rounded-full"
-						style={{ backgroundColor: swatch }}
-					/>
-				)}
+	const row = (
+		<>
+			<Checkbox
+				aria-label={name}
+				checked={ticked}
+				onCheckedChange={(next) => onTick(next)}
+			/>
+			{swatch !== undefined && (
 				<span
-					className={cn(
-						count !== undefined && "min-w-0 truncate",
-						special && "text-muted-foreground italic",
-					)}
-					title={count === undefined ? undefined : label}
-				>
-					{label}
-				</span>
-				{count !== undefined && (
-					<span className={COUNT}>{i18n.number(count)}</span>
-				)}
-			</Label>
-			{onOnly !== undefined && (
-				<Button
-					type="button"
-					variant="ghost"
-					size="xs"
-					aria-label={t`Only ${label}`}
-					className="font-normal opacity-0 group-focus-within/option:opacity-100 group-hover/option:opacity-100 pointer-coarse:opacity-100"
-					onClick={onOnly}
-				>
-					{t`Only`}
-				</Button>
+					aria-hidden
+					data-slot="swatch"
+					className="size-2 shrink-0 rounded-full"
+					style={{ backgroundColor: swatch }}
+				/>
 			)}
+			<span
+				className={cn(
+					count !== undefined && "min-w-0 truncate",
+					special && "text-muted-foreground italic",
+				)}
+				title={count === undefined ? undefined : label}
+			>
+				{label}
+			</span>
+			{count !== undefined && (
+				<span className={COUNT}>{i18n.number(count)}</span>
+			)}
+		</>
+	);
+	if (onOnly === undefined) return <Label className={ROW}>{row}</Label>;
+	return (
+		<div className={cn(WITH_ONLY, "group/option")}>
+			<Label className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>
+				{row}
+			</Label>
+			<Button
+				type="button"
+				variant="ghost"
+				size="xs"
+				aria-label={t`Only ${label}`}
+				className={cn(
+					ONLY_WIDTH,
+					"font-normal opacity-0 group-focus-within/option:opacity-100 group-hover/option:opacity-100 pointer-coarse:opacity-100",
+				)}
+				onClick={onOnly}
+			>
+				{t`Only`}
+			</Button>
 		</div>
 	);
 }
@@ -148,7 +158,7 @@ export function ValueChecklist({
 				</InputGroup>
 			</div>
 			{tickAll && matches.length > 0 && (
-				<Label className={ROW}>
+				<TickAllRow onOnly={onOnly !== undefined}>
 					<Checkbox
 						checked={every}
 						indeterminate={on > 0 && !every}
@@ -169,7 +179,7 @@ export function ValueChecklist({
 								: matches.length,
 						)}
 					</span>
-				</Label>
+				</TickAllRow>
 			)}
 			<ScrollArea className="flex max-h-80 min-h-0 flex-col border-t">
 				<div className="flex flex-col py-1">
@@ -203,5 +213,23 @@ export function ValueChecklist({
 						</p>
 					)}
 		</>
+	);
+}
+
+function TickAllRow({
+	onOnly,
+	children,
+}: {
+	onOnly: boolean;
+	children: ReactNode;
+}) {
+	if (!onOnly) return <Label className={ROW}>{children}</Label>;
+	return (
+		<div className={WITH_ONLY}>
+			<Label className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>
+				{children}
+			</Label>
+			<span aria-hidden className={ONLY_WIDTH} />
+		</div>
 	);
 }

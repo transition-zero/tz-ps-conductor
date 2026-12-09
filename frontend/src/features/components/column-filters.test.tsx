@@ -303,7 +303,7 @@ describe("the checklist", () => {
 	});
 
 	test.each([
-		["a composition", { isComposing: true, keyCode: 229 }],
+		["a composition", { isComposing: true }],
 		["a composition Safari reports", { keyCode: 229 }],
 	])("Enter that ends %s changes nothing", async (_, composing) => {
 		// Arrange
