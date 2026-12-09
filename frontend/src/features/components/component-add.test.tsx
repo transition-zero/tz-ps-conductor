@@ -899,6 +899,32 @@ describe("an added row's colour", () => {
 		);
 	});
 
+	test("an Add that reuses a renamed row's name before the rename is stored keeps its own colour memory", async () => {
+		// Arrange
+		await open();
+		const add = screen.getByRole("button", { name: "Add generator" });
+		await userEvent.click(add);
+		await waitFor(() => cell("New generator 2", "color"));
+		const release = holdIndexedDbWrites();
+		onTestFinished(release);
+		await rename("New generator 2", "Solar");
+		await waitFor(() => cell("Solar", "color"));
+		await userEvent.click(add);
+		await waitFor(() =>
+			expect(cell("New generator 2", "color")).toHaveTextContent("#ea6c5a"),
+		);
+
+		// Act
+		act(() => release());
+		await act(async () => draftsSettled());
+		await rename("New generator 2", "Wind");
+
+		// Assert
+		await waitFor(() =>
+			expect(cell("Wind", "color")).toHaveTextContent("#2a9d8f"),
+		);
+	});
+
 	test("follows its name when renamed in the form panel", async () => {
 		// Arrange
 		await open();

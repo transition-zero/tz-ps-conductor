@@ -1140,10 +1140,8 @@ export function DataGrid<TRow>({
 				onColumnResized={({ api, finished, source, columns }) => {
 					if (source === "autosizeColumns" && columns) {
 						capWidths(api, columns);
-						if (columns.some((c) => revealed.current?.ids.has(c.getColId()))) {
-							restoreSiblings(api);
-							revealed.current = undefined;
-						}
+						restoreSiblings(api);
+						revealed.current = undefined;
 					}
 					if (finished) fitToRows(api);
 				}}

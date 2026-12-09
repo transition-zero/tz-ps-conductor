@@ -6,6 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
 import {
+	autoColourEntry,
 	forgetAutoColour,
 	isAutoColour,
 	recordAutoColour,
@@ -617,6 +618,7 @@ export function useTypeEditScope({
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
 					const from = row.body.name;
+					const remembered = autoColourEntry(project, name, type, from);
 					void renaming(
 						row,
 						to,
@@ -640,7 +642,7 @@ export function useTypeEditScope({
 						false,
 						undefined,
 						false,
-						() => forgetAutoColour(project, name, type, from, row.body.color),
+						() => forgetAutoColour(project, name, type, from, remembered),
 					);
 				},
 			}),
@@ -751,6 +753,7 @@ export function useTypeEditScope({
 					return outcome === "changed" ? "dropped" : "applied";
 				}
 				const from = row.body.name;
+				const remembered = autoColourEntry(project, name, type, from);
 				const outcome = await renaming(
 					row,
 					to,
@@ -783,7 +786,7 @@ export function useTypeEditScope({
 					true,
 					() => {
 						clearWritten();
-						forgetAutoColour(project, name, type, from, row.body.color);
+						forgetAutoColour(project, name, type, from, remembered);
 					},
 				);
 				return outcome;

@@ -1,4 +1,8 @@
-const picked = new Map<string, string>();
+interface AutoColour {
+	colour: string;
+}
+
+const picked = new Map<string, AutoColour>();
 
 const keyOf = (project: string, network: string, type: string, row: string) =>
 	JSON.stringify([project, network, type, row]);
@@ -12,7 +16,7 @@ export function recordAutoColour(
 	row: string,
 	colour: string,
 ) {
-	picked.set(keyOf(project, network, type, row), normal(colour));
+	picked.set(keyOf(project, network, type, row), { colour: normal(colour) });
 }
 
 export function isAutoColour(
@@ -22,17 +26,25 @@ export function isAutoColour(
 	row: string,
 	colour: string,
 ) {
-	return picked.get(keyOf(project, network, type, row)) === normal(colour);
+	return (
+		picked.get(keyOf(project, network, type, row))?.colour === normal(colour)
+	);
 }
+
+export const autoColourEntry = (
+	project: string,
+	network: string,
+	type: string,
+	row: string,
+) => picked.get(keyOf(project, network, type, row));
 
 export function forgetAutoColour(
 	project: string,
 	network: string,
 	type: string,
 	row: string,
-	colour?: unknown,
+	entry?: AutoColour,
 ) {
 	const key = keyOf(project, network, type, row);
-	if (colour === undefined || picked.get(key) === normal(String(colour)))
-		picked.delete(key);
+	if (entry === undefined || picked.get(key) === entry) picked.delete(key);
 }

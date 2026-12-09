@@ -1353,9 +1353,7 @@ export function ComponentGrid({
 	);
 }
 
-// Out of the tab order, so Enter on the cell opens its editor rather than pressing the
-// box.
-// A double-click on the box is two flips, not a request for the editor.
+// A double-click on the box is the box's to handle, not a request for the editor.
 const BOOL_CELL_PARAMS = {
 	suppressMouseEventHandling: ({ event }: { event: Event | null }) =>
 		event?.type === "dblclick" &&
@@ -1363,6 +1361,8 @@ const BOOL_CELL_PARAMS = {
 		event.target.closest("[role=checkbox]") !== null,
 };
 
+// Out of the tab order, so Enter on the cell opens its editor rather than pressing the
+// box.
 function BoolCell({
 	label,
 	checked,
