@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from typing import Any
 
+import duckdb
 import pytest
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _mirrored_series,
+    json_network_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
     AGGREGATES_FILE,
     AGGREGATES_REFS_PREFIX,
@@ -15,13 +24,32 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
     write_object,
     write_tree,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_network_record_path,
+    build_series_directory,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    SERIES_KEY,
+    StoredNetwork,
+)
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_models import (
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    Parameter,
+    ProjectModel,
+    SeriesAggregate,
+    SeriesIdentity,
+    VersionId,
+)
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -150,3 +178,91 @@ def test_a_deleted_project_leaves_no_aggregates_behind(
     GitJsonProjectWarehouse(tmp_path, warehouse).delete(KEY.project, cascade=True)
 
     assert _list_aggregates_refs(tmp_path) == []
+
+
+_VALUES = (0.1, 0.25, 0.5)
+
+_HELD_APART = 1
+"""An inline limit of one value, so this short series is in parquet and the mirror holds
+a partition to read."""
+
+_GAS_P_MAX = SeriesIdentity("Generator", "gas", "p_max_pu")
+
+_GAS: dict[str, Any] = {"name": "gas", "component_type": "Generator", "bus": "north"}
+
+
+def _build_network_holding_a_series() -> NetworkModel:
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name="pypsa",
+        timesteps=tuple(f"t{index}" for index in range(len(_VALUES))),
+    )
+    network.add_or_replace(ComponentModel(name="north", component_type="Bus"))
+    generator = ComponentModel(**_GAS)
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", values=_VALUES), capable=frozenset({"p_max_pu"})
+    )
+    network.add_or_replace(generator)
+    return network
+
+
+def _build_warehouse_of_a_save_that_stored_no_aggregates(
+    root: Path, patch: pytest.MonkeyPatch
+) -> GitJsonNetworkWarehouse:
+    """A version as a release before the aggregates file left it: neither the mirror nor
+    the commit holds the file, which is the version the job answers."""
+    warehouse = GitJsonNetworkWarehouse(root, _HELD_APART)
+    GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=KEY.project))
+    patch.setattr(_git, "write_stored_aggregates", _refuse_the_write)
+    patch.setattr(json_network_warehouse, "write_stored_aggregates", _refuse_the_write)
+    warehouse.add(_build_network_holding_a_series(), "create network")
+    patch.undo()
+    return warehouse
+
+
+def _refuse_the_write(partitions: StoredSeries, destination: Path, limits: DuckdbLimits) -> bool:
+    return False
+
+
+def _find_the_mirrors_partitions(root: Path) -> StoredSeries:
+    record = build_network_record_path(root, KEY.project, KEY.name)
+    payload = StoredNetwork.payload_in(record)
+    directory = build_series_directory(record, str(payload[SERIES_KEY]))
+    return StoredSeries(directory, DuckdbLimits.build_default(root))
+
+
+def _damage_the_mirrors_partitions(partitions: StoredSeries) -> None:
+    """One row where the document names three, so a read of the values cannot answer the
+    mean. Each file keeps its name and its mtime, so the mirror still answers the read."""
+    for file in sorted(partitions.location.rglob("*.parquet")):
+        stamp = file.stat().st_mtime_ns
+        connection = duckdb.connect()
+        connection.execute(
+            "CREATE TABLE s AS SELECT 'Generator' AS component_type, 'gas' AS component_name, "
+            "'p_max_pu' AS attribute, 0 AS timestep_index, 9.0::DOUBLE AS value"
+        )
+        connection.execute(f"COPY s TO '{file.as_posix()}' (FORMAT parquet)")
+        connection.close()
+        os.utime(file, ns=(stamp, stamp))
+
+
+@pytest.mark.skipif(
+    not _mirrored_series.READS_THE_MIRROR,
+    reason="this platform takes the commit for every read, so no read reaches the mirror",
+)
+def test_the_stored_aggregates_answer_a_read_of_the_current_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mirror holds no aggregates file, so the read must take the job's file from git."""
+    # Arrange
+    warehouse = _build_warehouse_of_a_save_that_stored_no_aggregates(tmp_path, monkeypatch)
+    partitions = _find_the_mirrors_partitions(tmp_path)
+    assert warehouse.write_missing_commit_aggregates(KEY, _current(warehouse))
+    _damage_the_mirrors_partitions(partitions)
+
+    # Act
+    found = warehouse.read_series_aggregates(KEY, [SeriesAggregate.MEAN])
+
+    # Assert
+    assert found.aggregates == {_GAS_P_MAX: {SeriesAggregate.MEAN: pytest.approx(0.2833333)}}
