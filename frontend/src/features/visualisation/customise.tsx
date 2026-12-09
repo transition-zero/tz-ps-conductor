@@ -492,10 +492,10 @@ function CustomiseOptions({
 	if (draft.writing !== undefined && tab === "chart") return <>{formula}</>;
 	const chartForm = (
 		<ScrollArea className="h-full">
-			<div className="flex flex-col gap-3.5 p-4">
+			<div className="flex flex-col gap-3 p-4">
 				<CustomiseSelect
 					id={`${id}-component`}
-					icon={<Blocks />}
+					icon={<Blocks strokeWidth={1.75} />}
 					label={t`Component`}
 					value={settings.componentType}
 					items={catalogue.types.map((type) => ({
@@ -560,7 +560,7 @@ function CustomiseOptions({
 								/>
 								<CustomiseSelect
 									id={`${id}-facet`}
-									icon={<Grid2x2 />}
+									icon={<Grid2x2 strokeWidth={1.5} />}
 									label={t`Facet by`}
 									value={facet ?? NONE}
 									items={facetItems}
@@ -572,7 +572,7 @@ function CustomiseOptions({
 						)}
 						<CustomiseSelect
 							id={`${id}-aggregate`}
-							icon={<Sigma />}
+							icon={<Sigma strokeWidth={1.75} />}
 							label={t`Aggregation`}
 							value={settings.aggregate}
 							items={Object.entries(AGGREGATES).map(([key, label]) => ({
@@ -594,7 +594,7 @@ function CustomiseOptions({
 						{x === "time" && (
 							<CustomiseSelect
 								id={`${id}-resolution`}
-								icon={<Clock3 />}
+								icon={<Clock3 strokeWidth={1.75} />}
 								label={t`Time resolution`}
 								value={settings.resolution}
 								// The resolution held stays in view when the window rules it out.
@@ -620,7 +620,7 @@ function CustomiseOptions({
 						)}
 						<CustomiseSelect
 							id={`${id}-type`}
-							icon={<BarChart3 />}
+							icon={<BarChart3 strokeWidth={1.75} />}
 							label={t`Chart type`}
 							value={settings.type}
 							items={[
@@ -829,7 +829,7 @@ export function CustomiseValueField({
 	return (
 		<CustomiseOption
 			id={id}
-			icon={<Hash />}
+			icon={<Hash strokeWidth={1.75} />}
 			label={t`Value`}
 			className={cn(
 				"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
@@ -1113,10 +1113,10 @@ export function CustomiseOption({
 	children: ReactNode;
 }) {
 	return (
-		<div className={cn("flex flex-col gap-1.5", className)}>
+		<div className={cn("flex flex-col gap-1", className)}>
 			<Label
 				htmlFor={id}
-				className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:text-muted-foreground"
+				className="flex items-center gap-1.75 text-foreground-secondary leading-5 [&_svg]:size-3.75"
 			>
 				{icon}
 				{label}
@@ -1168,7 +1168,7 @@ export function CustomiseSelect({
 					if (next !== null && next !== value) onChange(next);
 				}}
 			>
-				<SelectTrigger id={id} className="w-full">
+				<SelectTrigger id={id} className="w-full text-sm">
 					<SelectValue>
 						{(current: string) => {
 							const item = items.find((each) => each.value === current);
