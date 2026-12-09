@@ -933,7 +933,7 @@ test("a page of series reading says so, with the count it waits on", async () =>
 	expect(screen.queryByRole("grid", { name: "Values" })).toBeNull();
 });
 
-test("a failed read says so with the server's detail, and Retry reads again", async () => {
+test("a failed read says so with the server's detail, and Try again reads again", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let answered = 0;

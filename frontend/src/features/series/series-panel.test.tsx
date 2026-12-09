@@ -399,7 +399,7 @@ test("a statistic's hover shows every digit, even when the tile shows them all",
 	);
 });
 
-test("a failed read shows the server's detail, and Retry reads it again", async () => {
+test("a failed read shows the server's detail, and Try again reads it again", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let failing = true;
@@ -1099,7 +1099,7 @@ test("a series only the draft holds runs along the time axis of the version the 
 	).toHaveTextContent("2019-01-07 00:00");
 });
 
-test("a series only the draft holds says so when its version's time axis cannot be read, and Retry reads it", async () => {
+test("a series only the draft holds says so when its version's time axis cannot be read, and Try again reads it", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();

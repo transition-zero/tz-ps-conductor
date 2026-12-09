@@ -128,7 +128,7 @@ test.each(["-2", "200000000000000000"])(
 	},
 );
 
-test("a failed read shows the server's detail, and Retry shows the cards once it answers", async () => {
+test("a failed read shows the server's detail, and Try again shows the cards once it answers", async () => {
 	// Arrange
 	const answered = projects;
 	projects = [];

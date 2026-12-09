@@ -650,7 +650,7 @@ test("a failed read offers Try again, which reads the map again", async () => {
 	expect(reads).toBe(2);
 });
 
-test("a basemap that fails to load leaves the network on the dot grid with Retry", async () => {
+test("a basemap that fails to load leaves the network on the dot grid with Try again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -665,7 +665,7 @@ test("a basemap that fails to load leaves the network on the dot grid with Retry
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 });
 
-test("a device without WebGL2 says it can't draw the map, with no Retry", async () => {
+test("a device without WebGL2 says it can't draw the map, with no Try again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -720,7 +720,7 @@ test("a map read slower than the pending delay builds the map once", async () =>
 	expect(mapDouble.mounts).toBe(1);
 });
 
-test("a basemap that fails to load on a change of theme falls back with Retry", async () => {
+test("a basemap that fails to load on a change of theme falls back with Try again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -740,7 +740,7 @@ test("a basemap that fails to load on a change of theme falls back with Retry", 
 	expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
-test("a basemap tile that fails after load shows Retry and keeps the basemap", async () => {
+test("a basemap tile that fails after load shows Try again and keeps the basemap", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1207,7 +1207,7 @@ test("Tab stays inside Full view, and Esc then returns focus to its trigger", as
 	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });
 
-test("Esc closes Full view after Retry, which leaves with the pill", async () => {
+test("Esc closes Full view after Try again, which leaves with the pill", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });

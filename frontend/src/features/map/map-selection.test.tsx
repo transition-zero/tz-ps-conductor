@@ -1230,7 +1230,7 @@ test("loading a link to a selection opens its inspector once the map has loaded"
 	expect(router.history.length).toBe(1);
 });
 
-test("a tiles Retry does not open an inspector the user left closed", async () => {
+test("a tiles Try again does not open an inspector the user left closed", async () => {
 	// Arrange
 	await openMap(`${NETWORK}/map?selected=buses/North`);
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));

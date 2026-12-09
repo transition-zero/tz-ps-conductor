@@ -9,6 +9,8 @@ import { TriangleAlertIcon } from "@/ui/icons";
 export class ErrorBoundary extends Component<
 	{
 		fallback: (error: unknown, reset: () => void) => ReactNode;
+		/** A new value clears a failure, as when what is drawn has changed. */
+		resetKey?: unknown;
 		children: ReactNode;
 	},
 	{ error: unknown; failed: boolean }
@@ -20,6 +22,11 @@ export class ErrorBoundary extends Component<
 	}
 
 	reset = () => this.setState({ error: undefined, failed: false });
+
+	componentDidUpdate(previous: { resetKey?: unknown }) {
+		if (this.state.failed && previous.resetKey !== this.props.resetKey)
+			this.reset();
+	}
 
 	render() {
 		if (!this.state.failed) return this.props.children;

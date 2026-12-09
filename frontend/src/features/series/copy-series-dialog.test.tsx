@@ -319,7 +319,7 @@ test("a source with no unit says so in a whole message", async () => {
 	expect(await dialog.findByText("No unit into p.u.")).toBeVisible();
 });
 
-test("Copy stays off until the source field is read, and Retry reads it again", async () => {
+test("Copy stays off until the source field is read, and Try again reads it again", async () => {
 	// Arrange
 	let down = true;
 	server.use(
@@ -571,7 +571,7 @@ const down = (detail: string) =>
 		{ status: 503, headers: { "content-type": "application/problem+json" } },
 	);
 
-test("a source network whose series list cannot be read says why, and Retry reads it again", async () => {
+test("a source network whose series list cannot be read says why, and Try again reads it again", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -596,7 +596,7 @@ test("a source network whose series list cannot be read says why, and Retry read
 	).toHaveTextContent("Iberia wind");
 });
 
-test("a project whose network list cannot be read says why, and Retry offers the other networks", async () => {
+test("a project whose network list cannot be read says why, and Try again offers the other networks", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -618,7 +618,7 @@ test("a project whose network list cannot be read says why, and Retry offers the
 	expect(await screen.findByRole("option", { name: /^iberia/ })).toBeVisible();
 });
 
-test("a source series that cannot be read says why, and Retry reads it again", async () => {
+test("a source series that cannot be read says why, and Try again reads it again", async () => {
 	// Arrange
 	let failing = false;
 	server.use(

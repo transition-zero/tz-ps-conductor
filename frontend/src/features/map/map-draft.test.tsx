@@ -328,7 +328,7 @@ test("a draft whose rename cannot be read offers Try again, which draws it", asy
 	await waitFor(() => expect(names("buses")).toContain("N2"));
 });
 
-test("a rename made mid-visit whose types cannot be read keeps the map, with Retry", async () => {
+test("a rename made mid-visit whose types cannot be read keeps the map, with Try again", async () => {
 	// Arrange
 	let fail = true;
 	server.use(
@@ -508,7 +508,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	).toBeVisible();
 });
 
-test("a failed read of the saved version's map keeps the draft drawn with Retry, which draws the saved version", async () => {
+test("a failed read of the saved version's map keeps the draft drawn with Try again, which draws the saved version", async () => {
 	// Arrange
 	seed(ADD_EAST);
 	const { release, failReads } = serveSave();

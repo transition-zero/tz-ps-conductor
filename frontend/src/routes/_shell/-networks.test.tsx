@@ -407,7 +407,7 @@ test("while the networks load, the table's header is drawn over placeholder rows
 	expect(document.querySelectorAll("[data-slot=skeleton]")).toHaveLength(0);
 });
 
-test("a failed read shows the server's detail, and Retry shows the networks once it answers", async () => {
+test("a failed read shows the server's detail, and Try again shows the networks once it answers", async () => {
 	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(() => {
@@ -837,7 +837,7 @@ test("while page 2 loads, the ticks left on page 1's rows cannot be deleted", as
 	expect(bar()).toBeNull();
 });
 
-test("when page 2 fails to load, page 1's ticks do not come back, before or after Retry", async () => {
+test("when page 2 fails to load, page 1's ticks do not come back, before or after Try again", async () => {
 	// Arrange
 	let failed = false;
 	server.use(

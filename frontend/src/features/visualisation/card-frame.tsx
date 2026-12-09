@@ -64,6 +64,8 @@ export interface CardFrameProps {
 	id: string;
 	/** What a card that throws while drawing still shows, so it can be moved, edited or removed. */
 	broken: {
+		/** The card's settings: a change draws the card again. */
+		card: unknown;
 		title: string;
 		handle: ReactNode;
 		menu: ReactNode;
@@ -145,6 +147,7 @@ export function CardFrame({
 				style={laid ?? { contentVisibility: "auto" }}
 			>
 				<ErrorBoundary
+					resetKey={broken.card}
 					fallback={(error, reset) => (
 						<section className="flex size-full min-w-0 flex-col rounded-lg bg-card">
 							<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
@@ -161,14 +164,7 @@ export function CardFrame({
 								onRetry={reset}
 							>
 								{broken.onEdit && (
-									<Button
-										variant="outline"
-										size="sm"
-										onClick={() => {
-											reset();
-											broken.onEdit?.();
-										}}
-									>
+									<Button variant="outline" size="sm" onClick={broken.onEdit}>
 										{t`Customise`}
 									</Button>
 								)}

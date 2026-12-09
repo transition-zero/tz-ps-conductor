@@ -182,7 +182,7 @@ test("Overwrite with mine saves this browser's copy over the server's", async ()
 	expect(screen.queryByText("This dashboard changed elsewhere.")).toBeNull();
 });
 
-test("a save refused for another reason keeps the change on screen and offers Retry", async () => {
+test("a save refused for another reason keeps the change on screen and offers Try again", async () => {
 	// Arrange
 	server.use(
 		getWriteNetworkViewMockHandler(() => {

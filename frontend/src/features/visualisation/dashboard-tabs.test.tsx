@@ -272,7 +272,7 @@ test("a renamed tab shows its new name at once and keeps it while the save is in
 	expect(await tab("Summary")).toBeVisible();
 });
 
-test("a rename the server refuses for another reason puts the old name back, and Retry renames", async () => {
+test("a rename the server refuses for another reason puts the old name back, and Try again renames", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	server.use(
@@ -430,7 +430,7 @@ test("a title renamed to a name in use keeps the field open and says why", async
 	expect(await tab("Overview")).toBeVisible();
 });
 
-test("a title rename the server refuses for another reason puts the old name back, with Retry", async () => {
+test("a title rename the server refuses for another reason puts the old name back, with Try again", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	server.use(

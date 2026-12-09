@@ -9,16 +9,17 @@ function Chart() {
 	return <p>Chart drawn</p>;
 }
 
-test("a card that throws keeps its title, grip and menu, and offers Try again and Customise", async () => {
+test("a card that throws keeps its title, grip and menu, offers Try again and Customise, and draws again once its settings change", async () => {
 	// Arrange
 	broken = true;
 	const onEdit = vi.fn();
-	render(
+	const frame = (card: object) => (
 		<CardFrame
 			cols={6}
 			fits={new Map()}
 			id="card"
 			broken={{
+				card,
 				title: "Generation by carrier",
 				handle: <button type="button">Move</button>,
 				menu: <button type="button">Card menu</button>,
@@ -26,8 +27,9 @@ test("a card that throws keeps its title, grip and menu, and offers Try again an
 			}}
 		>
 			{() => <Chart />}
-		</CardFrame>,
+		</CardFrame>
 	);
+	const { rerender } = render(frame({ type: "bar" }));
 	const alert = screen.getByRole("alert");
 
 	// Assert
@@ -47,6 +49,28 @@ test("a card that throws keeps its title, grip and menu, and offers Try again an
 
 	// Act
 	broken = false;
+	rerender(frame({ type: "line" }));
+
+	// Assert
+	expect(screen.getByText("Chart drawn")).toBeVisible();
+});
+
+test("Try again draws a broken card again", async () => {
+	// Arrange
+	broken = true;
+	render(
+		<CardFrame
+			cols={6}
+			fits={new Map()}
+			id="card"
+			broken={{ card: {}, title: "Buses", handle: null, menu: null }}
+		>
+			{() => <Chart />}
+		</CardFrame>,
+	);
+
+	// Act
+	broken = false;
 	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 	// Assert
@@ -63,7 +87,7 @@ test("a card with no editor offers only Try again", () => {
 			cols={6}
 			fits={new Map()}
 			id="card"
-			broken={{ title: "Buses", handle: null, menu: null }}
+			broken={{ card: {}, title: "Buses", handle: null, menu: null }}
 		>
 			{() => <Chart />}
 		</CardFrame>,
@@ -81,7 +105,7 @@ test("a throw while the card is built is caught by its frame too", () => {
 			cols={6}
 			fits={new Map()}
 			id="card"
-			broken={{ title: "Buses", handle: null, menu: null }}
+			broken={{ card: {}, title: "Buses", handle: null, menu: null }}
 		>
 			{() => {
 				throw new TypeError("No settings");

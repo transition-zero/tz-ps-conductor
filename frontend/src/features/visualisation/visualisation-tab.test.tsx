@@ -3821,7 +3821,7 @@ test("a dashboard of cards this build does not draw shows them though the chart 
 	expect(screen.queryByText("The store is down.")).toBeNull();
 });
 
-test("a read that fails under a card's editor address leaves Retry within reach", async () => {
+test("a read that fails under a card's editor address leaves Try again within reach", async () => {
 	// Arrange
 	serve([presetCard("installed-capacity")]);
 	server.use(PRESETS_DOWN);

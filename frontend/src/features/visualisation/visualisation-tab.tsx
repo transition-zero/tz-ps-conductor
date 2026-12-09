@@ -1108,6 +1108,7 @@ function VisualisationTabCharts({
 					card={
 						<>
 							<ErrorBoundary
+								resetKey={target}
 								fallback={(error, reset) => (
 									<ErrorBoundaryFallback
 										title={t`This card could not be drawn`}
@@ -1430,6 +1431,7 @@ function VisualisationTabCharts({
 											key={`${network.version_id}/${network.results_run_id}`}
 											{...frame(card)}
 											broken={{
+												card,
 												title,
 												handle: grip,
 												menu,
@@ -1783,6 +1785,7 @@ function VisualisationTabChart({
 			{...frame}
 			onFit={fit}
 			broken={{
+				card: props.settings,
 				title,
 				handle: grip,
 				menu: <ChartCardMenu title={title} {...actions} onFit={fit} />,
