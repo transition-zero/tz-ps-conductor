@@ -8,6 +8,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { settingsOf } from "@/features/visualisation/cards";
 import { FACET_LIMIT, GROUPS_KEPT } from "@/features/visualisation/constants";
+import { savedFilter } from "@/features/visualisation/filters";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import type {
 	Card,
@@ -306,7 +307,7 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 					...(card.value && { expression: card.value.expression }),
 					group_by: groupBy(card.x, card.colour, card.facet),
 					aggregate: card.aggregate,
-					filter: card.filter,
+					filter: savedFilter(card.filter),
 					...windowedQuery(
 						settings,
 						openingTime(settings, period),
@@ -339,7 +340,7 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 						: expressions.length > 1 && { expressions }),
 					group_by: groupBy(card.group_by),
 					...(card.aggregate && { aggregate: card.aggregate }),
-					filter: card.filter,
+					filter: savedFilter(card.filter),
 					...NO_WINDOW,
 				},
 				display: {
@@ -368,7 +369,7 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 							component_type: source.component_type,
 							expression: source.value.expression,
 							aggregate: source.aggregate,
-							filter: source.filter,
+							filter: savedFilter(source.filter),
 							...NO_WINDOW,
 						},
 						display: {
