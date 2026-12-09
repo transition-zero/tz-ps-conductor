@@ -27,8 +27,16 @@ export function PageHeaderTitle({ children }: { children: ReactNode }) {
 	);
 }
 
-export function PageHeaderActions({ children }: { children: ReactNode }) {
+export function PageHeaderActions({
+	children,
+	className,
+}: {
+	children: ReactNode;
+	className?: string;
+}) {
 	return (
-		<div className="contents sm:flex sm:items-center sm:gap-3">{children}</div>
+		<div className={cn("contents sm:flex sm:items-center sm:gap-3", className)}>
+			{children}
+		</div>
 	);
 }
