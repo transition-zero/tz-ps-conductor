@@ -146,11 +146,13 @@ release:
 release-metadata-check:
 	uv run twine check --strict build/release/dist/*
 
-# Writes the wheel's CycloneDX SBOM beside it, from uv.lock and the frontend's lock.
+# Writes the wheel's CycloneDX SBOM to build/release/sbom/, from uv.lock and the frontend's
+# lock. Not into dist/: PyPI takes every file there, and twine refuses a .cdx.json.
 release-sbom:
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release-sbom VERSION=0.1.0))
 	$(if $(filter 1,$(words $(wildcard build/release/dist/*.whl))),,$(error expected one wheel in build/release/dist; run `make release` first))
-	uv run python ci_scripts/sbom.py wheel --version '$(VERSION)' --output '$(wildcard build/release/dist/*.whl).cdx.json'
+	mkdir -p build/release/sbom
+	uv run python ci_scripts/sbom.py wheel --version '$(VERSION)' --output 'build/release/sbom/$(notdir $(wildcard build/release/dist/*.whl)).cdx.json'
 
 release-smoke:
 	uv run python ci_scripts/smoke_test_wheel.py build/release/dist

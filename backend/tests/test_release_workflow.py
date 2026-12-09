@@ -107,6 +107,40 @@ def test_nothing_is_released_unless_the_wheel_and_each_installer_has_an_sbom(
     assert '"$RUNNER_TEMP/release"/desktop/*' in runs[check]
 
 
+_WHEEL_ARTIFACT = "tz-ps-conductor-${{ inputs.version }}"
+_SBOM_ARTIFACT = "tz-ps-conductor-${{ inputs.version }}-sbom"
+
+
+def test_the_wheel_sbom_is_kept_apart_from_the_files_pypi_uploads() -> None:
+    # The pypi job uploads every file of the wheel artifact and runs no step of its own,
+    # and twine refuses a `.cdx.json` as an unknown distribution format.
+    makefile = (Path(__file__).parents[1] / "Makefile").read_text(encoding="utf-8")
+    recipe = makefile.split("\nrelease-sbom:", 1)[1].split("\n\n", 1)[0]
+    steps = _load("build-wheel.yml")["jobs"]["build"]["steps"]
+    uploads = {
+        step["with"]["name"]: step["with"]["path"]
+        for step in steps
+        if str(step.get("uses", "")).startswith("actions/upload-artifact")
+    }
+
+    assert "--output 'build/release/sbom/" in recipe
+    assert uploads[_WHEEL_ARTIFACT] == "backend/build/release/dist/"
+    assert uploads[_SBOM_ARTIFACT] == "backend/build/release/sbom/"
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_a_github_release_takes_the_wheel_sbom_beside_the_wheel(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+    downloads = {
+        _compact(step["with"]["name"]): step["with"]["path"]
+        for step in _steps_using(jobs[_job_running(jobs, "gh release create")], _DOWNLOAD_ARTIFACT)
+        if "name" in step["with"]
+    }
+    version = "${{needs.plan.outputs.version}}"
+
+    assert downloads[f"tz-ps-conductor-{version}-sbom"] == downloads[f"tz-ps-conductor-{version}"]
+
+
 def test_the_wheel_sbom_is_written_into_the_kept_folder_after_the_smoke_test() -> None:
     runs = [str(step.get("run", "")) for step in _load("build-wheel.yml")["jobs"]["build"]["steps"]]
     smoke = next(i for i, run in enumerate(runs) if "release-smoke" in run)
@@ -320,7 +354,10 @@ def test_the_built_wheel_and_sdist_are_kept_as_a_workflow_artifact() -> None:
     steps = _load("build-wheel.yml")["jobs"]["build"]["steps"]
     uploads = [step for step in steps if str(step.get("uses", "")).startswith("actions/upload-")]
 
-    assert [step["with"]["path"] for step in uploads] == ["backend/build/release/dist/"]
+    assert [step["with"]["path"] for step in uploads] == [
+        "backend/build/release/dist/",
+        "backend/build/release/sbom/",
+    ]
 
 
 def test_a_nightly_runs_at_three_utc_and_on_dispatch_with_an_opt_in_dry_run() -> None:
@@ -552,7 +589,7 @@ def test_pypi_takes_the_files_the_smoke_test_proved() -> None:
     [github] = [
         step
         for step in _steps_using(jobs[_job_running(jobs, "gh release create")], _DOWNLOAD_ARTIFACT)
-        if "name" in step["with"]
+        if "name" in step["with"] and not str(step["with"]["name"]).endswith("-sbom")
     ]
 
     assert download["with"]["name"] == github["with"]["name"]
