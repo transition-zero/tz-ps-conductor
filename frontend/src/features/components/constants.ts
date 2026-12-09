@@ -17,4 +17,4 @@ export const GREY_BAND =
 	"color-mix(in srgb, var(--foreground) 30%, var(--background))";
 
 export const ADD_OUTLINE =
-	"border-primary/30 text-primary hover:bg-primary/5 hover:text-primary aria-expanded:bg-primary/5 aria-expanded:text-primary bg-card dark:bg-card dark:hover:bg-primary/10";
+	"border-primary/30 bg-card text-primary hover:bg-accent hover:text-primary aria-expanded:bg-brand/9 aria-expanded:text-primary dark:border-primary/45 dark:bg-card dark:hover:bg-primary/14 dark:aria-expanded:bg-primary/14";
