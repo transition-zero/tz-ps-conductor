@@ -766,6 +766,41 @@ describe("the rows", () => {
 		// Assert
 		await shows("Z2 wind");
 	});
+
+	test("a row renamed in the draft is judged apart from a create that takes its old name", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, DRAFT, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z1 coal",
+					patch: { name: "Z1 lignite" },
+					before: { name: "Z1 coal" },
+				},
+				{
+					op: "create",
+					type: "generators",
+					name: "Z1 coal",
+					id: "c1",
+					body: { bus: "Z1", p_nom: 5 },
+				},
+			],
+			series: {},
+		});
+
+		// Act
+		await open(withFilter({ carrier: { notKind: ["empty"] } }));
+
+		// Assert
+		await shows(
+			"Edited in your draftZ1 lignite",
+			"Z1 wind",
+			"Z2 wind",
+			"Z2 solar",
+		);
+	});
 });
 
 describe("the URL", () => {

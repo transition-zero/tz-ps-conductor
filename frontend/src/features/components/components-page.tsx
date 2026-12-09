@@ -668,7 +668,7 @@ export function ComponentsPageCard({
 		only.size > 0 || changedOnly || columnFilters.chips.length > 0;
 	const { hidden } = columnFilters;
 	const rowFilter = useCallback(
-		(row: DraftRow) => keeps(row) && !hidden.has(row.key),
+		(row: DraftRow) => keeps(row) && !hidden.has(tickId(row)),
 		[keeps, hidden],
 	);
 	const [quickFiltered, setQuickFiltered] = useState<ReadonlySet<string>>();
@@ -2118,7 +2118,7 @@ export function ComponentsPageCard({
 										const row = draftRows.find(
 											(each) => tickId(each) === rowId,
 										);
-										if (row === undefined || !hidden.has(row.key)) return;
+										if (row === undefined || !hidden.has(tickId(row))) return;
 										clearedFilters.current = true;
 										columnFilters.clear();
 									}}

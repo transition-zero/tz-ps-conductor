@@ -20,6 +20,7 @@ import {
 	type OutputValues,
 	readOnlyNames,
 	type TypeSeries,
+	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { sameSet } from "@/lib/same-set";
@@ -86,7 +87,7 @@ export function useColumnFilters({
 		[columns],
 	);
 	const filters = useMemo(() => known(held), [known, held]);
-	// By column id, the keys of the rows its filter hides.
+	// By column id, the `tickId`s of the rows its filter hides.
 	const hiddenBy = useMemo(
 		() =>
 			new Map(
@@ -98,7 +99,7 @@ export function useColumnFilters({
 						colId,
 						new Set(
 							rows.flatMap((row) =>
-								cell === undefined || keeps(cell(row)) ? [] : [row.key],
+								cell === undefined || keeps(cell(row)) ? [] : [tickId(row)],
 							),
 						),
 					] as const;
@@ -160,7 +161,7 @@ export function useColumnFilters({
 		return (row: DraftRow) =>
 			row.status !== "deleted" &&
 			counts(row) &&
-			others.every(([, keys]) => !keys.has(row.key));
+			others.every(([, keys]) => !keys.has(tickId(row)));
 	};
 
 	return {
