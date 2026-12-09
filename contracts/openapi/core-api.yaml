@@ -478,10 +478,10 @@ components:
           description: >-
             The network-level values that solve produced, such as the objective.
             Read at the version this body reports, on every route that answers a
-            network. `objective` and `objective_constant` add up to the whole cost
-            the solve reached, which is the objective every run and results route
-            reports where a number can hold it. A solve that kept the fixed cost
-            inside the objective stores an `objective_constant` of 0.
+            network. `objective` and `objective_constant` add up to the objective
+            every run and results route reports, where a number can hold it. A solve
+            that kept the fixed cost inside the objective stores an
+            `objective_constant` of 0.
         results_run_id:
           type: [string, 'null']
           description: >-
@@ -1289,9 +1289,10 @@ components:
         objective:
           type: [number, 'null']
           description: >-
-            The whole cost the solve reached, so the capital cost of the capacity an
-            extendable component already holds is inside it. Null for a method that
-            reports no objective, such as a power flow.
+            The objective the solve reached, with the objective constant included, so
+            the capital cost of the capacity an extendable component already holds is
+            inside it. Null for a method that reports no objective, such as a power
+            flow.
         snapshots:
           type: array
           items: {type: string}
@@ -4116,8 +4117,9 @@ components:
             - $ref: '#/components/schemas/ExtendedFloat'
             - type: 'null'
           description: >-
-            The whole cost the solve reached, so the capital cost of the capacity an
-            extendable component already holds is inside it. Null until the run
+            The objective the solve reached, with the objective constant included, so
+            the capital cost of the capacity an extendable component already holds is
+            inside it. Null until the run
             succeeds; for a run that succeeded before runs kept it; for a solver that
             reported none; and when the solved version's record could not be read. A
             null objective therefore does not mean an old run.
@@ -5552,9 +5554,10 @@ components:
         objective:
           type: [number, 'null']
           description: >-
-            The whole cost the optimisation reached, so the capital cost of the
-            capacity an extendable component already holds is inside it. Null for a
-            method that reports no objective, such as a power flow.
+            The objective the optimisation reached, with the objective constant
+            included, so the capital cost of the capacity an extendable component
+            already holds is inside it. Null for a method that reports no objective,
+            such as a power flow.
         snapshots:
           type: array
           items: {type: string}

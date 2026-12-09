@@ -37,9 +37,9 @@ every path that clears results clears the metadata, and this with it."""
 
 
 def find_total_objective(metadata: Mapping[str, object]) -> ExtendedFloat | None:
-    """The whole cost the solve reached: the stored objective plus the stored objective
-    constant. None where the metadata holds no objective. A sum no number can hold comes
-    back as its sentinel, so a constant that is not finite is never read as zero."""
+    """The stored objective with the stored objective constant included. None where the
+    metadata holds no objective. A sum no number can hold comes back as its sentinel, so a
+    constant that is not finite is never read as zero."""
     objective = _as_objective(metadata.get(OBJECTIVE))
     constant = _as_objective(metadata.get(OBJECTIVE_CONSTANT))
     if objective is None or constant is None:

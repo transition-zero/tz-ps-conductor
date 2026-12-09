@@ -69,7 +69,7 @@ import type { RunResultsOutputs } from './runResultsOutputs.ts';
 export interface RunResults {
   run_id: string;
   /**
-     * The whole cost the optimisation reached, so the capital cost of the capacity an extendable component already holds is inside it. Null for a method that reports no objective, such as a power flow.
+     * The objective the optimisation reached, with the objective constant included, so the capital cost of the capacity an extendable component already holds is inside it. Null for a method that reports no objective, such as a power flow.
      * @nullable
      */
   objective: number | null;

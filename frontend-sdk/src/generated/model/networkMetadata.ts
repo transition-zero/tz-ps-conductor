@@ -54,6 +54,6 @@
  */
 
 /**
- * The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. `objective` and `objective_constant` add up to the whole cost the solve reached, which is the objective every run and results route reports where a number can hold it. A solve that kept the fixed cost inside the objective stores an `objective_constant` of 0.
+ * The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. `objective` and `objective_constant` add up to the objective every run and results route reports, where a number can hold it. A solve that kept the fixed cost inside the objective stores an `objective_constant` of 0.
  */
 export type NetworkMetadata = {[key: string]: string | number | boolean};

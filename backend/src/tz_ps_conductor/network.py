@@ -531,7 +531,7 @@ class Network:
 
     @property
     def objective(self) -> float:
-        """The stored objective plus the stored objective constant, so the whole cost:
+        """The stored objective with the stored objective constant included:
         NaN when a succeeded solve recorded none. Raises NetworkNotSolvedError unless the
         status is SUCCEEDED."""
         if self._model.status is not NetworkStatus.SUCCEEDED:

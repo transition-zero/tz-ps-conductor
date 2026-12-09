@@ -40,7 +40,7 @@ def build_run_facts(
             label="Objective",
             value=_as_finite(objective),
             unit=None,
-            description="The whole cost the solve reached.",
+            description="The objective the solve reached, with the objective constant included.",
         ),
         RunFact(
             name=SOLVE_SECONDS_FACT,

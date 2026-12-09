@@ -96,7 +96,7 @@ const PYPSA_METHODS = [
 			"boolean",
 			PYPSA,
 			{
-				default: false,
+				default: true,
 			},
 		),
 	]),

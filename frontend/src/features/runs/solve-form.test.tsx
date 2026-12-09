@@ -119,7 +119,7 @@ const METHODS = [
 		}),
 		option("include_objective_constant", "boolean", {
 			label: "Store the cost of existing capacity apart",
-			default: false,
+			default: true,
 		}),
 	]),
 	method("pf", "Power flow", [
@@ -569,7 +569,7 @@ test("the solver control and the option group read the names the server sends", 
 					}),
 					option("include_objective_constant", "boolean", {
 						label: "Store the cost of existing capacity apart",
-						default: false,
+						default: true,
 					}),
 				]),
 			],

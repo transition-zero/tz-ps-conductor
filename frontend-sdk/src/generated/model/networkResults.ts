@@ -68,7 +68,7 @@ export interface NetworkResults {
      */
   authoring_run_id?: string | null;
   /**
-     * The whole cost the solve reached, so the capital cost of the capacity an extendable component already holds is inside it. Null for a method that reports no objective, such as a power flow.
+     * The objective the solve reached, with the objective constant included, so the capital cost of the capacity an extendable component already holds is inside it. Null for a method that reports no objective, such as a power flow.
      * @nullable
      */
   objective: number | null;
