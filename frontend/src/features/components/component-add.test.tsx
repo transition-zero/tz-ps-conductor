@@ -7,10 +7,10 @@ import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/network
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import {
 	holdIndexedDbWrites,
 	storedInIndexedDb,
@@ -73,13 +73,11 @@ function storeCreate(body: object) {
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	return rendered;
 }
 
-function cell(row: string, column: string) {
-	return screen.getByTestId(gridTestId.cell(row, column));
-}
+const cell = cellOf;
 
 async function stored() {
 	await act(async () => draftsSettled());
@@ -142,16 +140,14 @@ test("one Undo takes back an added row", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+	await findCellOf("New generator 2", "name");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("New generator 2", "name")),
-		).toBeNull(),
+		expect(queryCellOf("New generator 2", "name")).toBeNull(),
 	);
 	expect(await stored()).toBeUndefined();
 });
@@ -201,6 +197,73 @@ test("Add a row lands and takes focus when the browser refuses to store the way"
 	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
 });
 
+test("renaming a row just added, then Tab, edits its next cell under the new name", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "G9");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	const next = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: / of G9$/,
+	});
+	await waitFor(() => expect(next).toHaveFocus());
+	await userEvent.keyboard("x");
+	expect(next.value).toMatch(/x$/);
+	expect(cell("G9", "name")).toBeInTheDocument();
+});
+
+test("renaming a row just added, then typing straight after Tab, types into its next cell", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "G9");
+
+	// Act
+	await userEvent.keyboard("{Tab}55");
+
+	// Assert
+	const next = screen.getByRole<HTMLInputElement>("textbox", {
+		name: / of G9$/,
+	});
+	expect(next).toHaveFocus();
+	expect(next.value).toMatch(/55$/);
+});
+
+test("renaming a row just added, then Shift+Tab, edits the cell before it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "G9");
+
+	// Act
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	const before = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: "P nom of New generator 1",
+	});
+	await waitFor(() => expect(before).toHaveFocus());
+	await userEvent.keyboard("7");
+	expect(before.value).toMatch(/7$/);
+	expect(cell("G9", "name")).toBeInTheDocument();
+});
+
 test("Import CSV… is never remembered: the main click still adds a row", async () => {
 	// Arrange
 	await open();
@@ -220,16 +283,14 @@ test("Import CSV… is never remembered: the main click still adds a row", async
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
 
 	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("New generator 2", "name")),
-	).toBeVisible();
+	expect(await findCellOf("New generator 2", "name")).toBeVisible();
 });
 
 test("a required field an added row leaves empty shows on its cell and blocks Save", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+	await findCellOf("New generator 2", "name");
 
 	// Act
 	await userEvent.click(
@@ -278,7 +339,7 @@ test("a sort takes a required field an added row leaves empty as no value, not i
 	// Arrange
 	arrangeRequiredDefault();
 	await open();
-	await screen.findByTestId(gridTestId.cell("G9", "name"));
+	await findCellOf("G9", "name");
 	const header = await screen.findByRole("columnheader", { name: /^bus/ });
 
 	// Act
@@ -296,7 +357,7 @@ test("quick search skips the default of a required field an added row leaves emp
 	// Arrange
 	arrangeRequiredDefault();
 	await open();
-	await screen.findByTestId(gridTestId.cell("G9", "name"));
+	await findCellOf("G9", "name");
 
 	// Act
 	await userEvent.type(
@@ -305,10 +366,8 @@ test("quick search skips the default of a required field an added row leaves emp
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
-	);
-	expect(screen.queryByTestId(gridTestId.cell("G9", "name"))).toBeNull();
+	await waitFor(() => expect(queryCellOf("Z1 gas", "name")).toBeNull());
+	expect(queryCellOf("G9", "name")).toBeNull();
 });
 
 test("Space ticks a required true/false field an added row leaves empty, whatever its default", async () => {
@@ -331,9 +390,7 @@ test("Space ticks a required true/false field an added row leaves empty, whateve
 	});
 	storeCreate({ bus: "Z1" });
 	await open();
-	await userEvent.click(
-		await screen.findByTestId(gridTestId.cell("G9", "committable")),
-	);
+	await userEvent.click(await findCellOf("G9", "committable"));
 
 	// Act
 	await userEvent.keyboard(" ");
@@ -348,7 +405,7 @@ test("filling the required field lets Save through", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+	await findCellOf("New generator 2", "name");
 	await userEvent.dblClick(cell("New generator 2", "bus"));
 	const input = await screen.findByRole("textbox", {
 		name: "Bus of New generator 2",
@@ -502,7 +559,7 @@ test("a refusal on a cell an added row leaves empty still shows", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+	await findCellOf("New generator 2", "name");
 
 	// Act
 	act(() =>
@@ -655,7 +712,7 @@ test("a refused cell an added row leaves empty shows the server's words on hover
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+	await findCellOf("New generator 2", "name");
 
 	// Act
 	act(() =>

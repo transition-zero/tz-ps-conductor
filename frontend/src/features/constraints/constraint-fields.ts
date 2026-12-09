@@ -21,6 +21,26 @@ export const resultFigureHints = (): Record<keyof Figures, string> => ({
 	binding: t`Binding`,
 });
 
+/** The number filter over a results column; "cells" is neither a number nor Empty. */
+export const figureFilter = (
+	label: string,
+	figureOf: (row: DraftRow) => number | boolean | "cells" | null,
+	unread: boolean,
+): FilterColumn => ({
+	label,
+	unread,
+	numbers: { unit: null, kinds: false },
+	cell: (row) => {
+		const figure = figureOf(row);
+		if (figure === null) return { kind: "empty" };
+		return {
+			kind: "set",
+			...(typeof figure === "number" && { number: figure }),
+		};
+	},
+	valueLabel: (value) => value,
+});
+
 /** The checklist over `binding`: whether a row binds, or how many of its cells do. */
 export const bindingFilter = (
 	bindingOf: (
