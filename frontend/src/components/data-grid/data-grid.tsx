@@ -51,6 +51,7 @@ import {
 	toColDefs,
 	withColumnIds,
 } from "@/components/data-grid/columns";
+import { focusEditedCell } from "@/components/data-grid/editor";
 import { guardFormula } from "@/components/data-grid/formula-guard";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import {
@@ -1050,6 +1051,7 @@ export function DataGrid<TRow>({
 				{...rowFilters}
 				onCellEditingStopped={({ api }) => dropEdited(api)}
 				onModelUpdated={({ api }) => {
+					focusEditedCell(api);
 					fitToRows(api);
 					fitRoom();
 					range.shownChanged();

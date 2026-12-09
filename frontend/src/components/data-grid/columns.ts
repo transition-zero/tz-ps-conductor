@@ -6,6 +6,7 @@ import { onCellItself } from "@/components/data-grid/cell-range";
 import type { GridEditionName } from "@/components/data-grid/edition";
 import {
 	type DataGridEditorProps,
+	focusEditedCell,
 	PopupEditor,
 } from "@/components/data-grid/editor";
 import { ColumnHeader } from "@/components/data-grid/header";
@@ -229,7 +230,9 @@ export function toColDef<TRow>(
 		...(editor === undefined && onSpace === undefined && onClear === undefined
 			? {}
 			: {
-					suppressKeyboardEvent: ({ editing, event, data }) => {
+					suppressKeyboardEvent: ({ api, editing, event, data }) => {
+						// `onModelUpdated` comes a task after the rows change, and Tab can come first.
+						if (editing && event.key === "Tab") focusEditedCell(api);
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
 						// Enter on a cell that holds a control reaches the control (`DataGrid`'s

@@ -700,3 +700,160 @@ test("the empty grid's Clear filters is reached with Tab, and Enter on it shows 
 		page.getByRole("gridcell", { name: "generator 01" }),
 	).toBeFocused();
 });
+
+const filterInPlace = (page: Page, filter: object) =>
+	page.evaluate(
+		(text) =>
+			history.pushState(
+				history.state,
+				"",
+				`${location.pathname}?filter=${encodeURIComponent(text)}`,
+			),
+		JSON.stringify(filter),
+	);
+
+test("a row above an open editor that goes and comes back leaves its text, selection and place, and Tab goes on from it", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	const hidden = { name: { not: ["generator 01"] } };
+	const shown = { name: { not: ["generator 04"] } };
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify(shown))}`,
+	);
+	const first = page.getByRole("gridcell", { name: "generator 01" });
+	const row = page.locator('.ag-row[row-id="generator 03"]');
+	await row.locator('[col-id="p_nom"]').dblclick();
+	const input = page.getByRole("textbox", { name: / of generator 03$/ });
+	await input.fill("12345");
+	await input.evaluate((element: HTMLInputElement) => {
+		element.setSelectionRange(1, 3, "backward");
+		element.addEventListener("blur", () => {
+			element.dataset.blurred = "";
+		});
+	});
+	const state = () =>
+		input.evaluate((element: HTMLInputElement) => [
+			element.value,
+			element.selectionStart,
+			element.selectionEnd,
+			element.selectionDirection,
+			element === document.activeElement,
+			element.dataset.blurred,
+		]);
+	const kept = ["12345", 1, 3, "backward", true, undefined];
+	const overCell = () =>
+		expect
+			.poll(async () => {
+				const cell = await box(row.locator('[col-id="p_nom"]'));
+				return Math.abs((await box(input)).y - cell.y);
+			})
+			.toBeLessThan(4);
+
+	for (const [filter, count] of [
+		[hidden, 0],
+		[shown, 1],
+		[hidden, 0],
+	] as const) {
+		// Act
+		await filterInPlace(page, filter);
+
+		// Assert
+		await expect(first).toHaveCount(count);
+		await overCell();
+		expect(await state()).toEqual(kept);
+	}
+
+	// Act
+	await page.keyboard.type("9");
+	await page.keyboard.press("Tab");
+
+	// Assert
+	await expect(row.locator('[col-id="p_nom"]')).toContainText("1,945");
+	await expect(page.locator(":focus")).toHaveAccessibleName(
+		/ of generator 03$/,
+	);
+});
+
+test("a row above an open reference list that goes leaves its search and list, and Tab goes on from it", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify({ name: { not: ["generator 04"] } }))}`,
+	);
+	const row = page.locator('.ag-row[row-id="generator 03"]');
+	await row.locator('[col-id="bus"]').dblclick();
+	const input = page.getByRole("combobox", { name: "Bus of generator 03" });
+	await input.fill("nor");
+	await input.evaluate((element: HTMLInputElement) =>
+		element.setSelectionRange(1, 2),
+	);
+	const option = page.getByRole("option", { name: "north" });
+	await expect(option).toBeVisible();
+
+	// Act
+	await filterInPlace(page, { name: { not: ["generator 01"] } });
+
+	// Assert
+	await expect(page.locator('.ag-row[row-id="generator 04"]')).toBeVisible();
+	await expect(page.locator('.ag-row[row-id="generator 01"]')).toHaveCount(0);
+	await expect(option).toBeVisible();
+	await expect(input).toBeFocused();
+	await expect(input).toHaveValue("nor");
+	expect(
+		await input.evaluate((element: HTMLInputElement) => [
+			element.selectionStart,
+			element.selectionEnd,
+		]),
+	).toEqual([1, 2]);
+
+	// Act
+	await page.keyboard.press("Tab");
+
+	// Assert
+	await expect(page.locator(":focus")).toHaveAccessibleName(
+		/ of generator 03$/,
+	);
+	await expect(input).toHaveCount(0);
+});
+
+test("a row above an open switch that goes leaves the switch focused, and Space flips it for its own row", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify({ name: { not: ["generator 04"] } }))}`,
+	);
+	const cellOf = (name: string) =>
+		page.locator(`.ag-row[row-id="${name}"] [col-id="p_nom_extendable"]`);
+	await cellOf("generator 03").dblclick();
+	const control = page.getByRole("switch", { name: / of generator 03$/ });
+	await expect(control).toBeFocused();
+
+	// Act
+	await filterInPlace(page, { name: { not: ["generator 01"] } });
+	await expect(cellOf("generator 04")).toBeVisible();
+	await expect(cellOf("generator 01")).toHaveCount(0);
+	await page.keyboard.press("Space");
+
+	// Assert
+	await expect(control).toBeChecked();
+	await expect(control).toBeFocused();
+
+	// Act
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Tab");
+
+	// Assert
+	await expect(control).toHaveCount(0);
+	await expect(page.locator(":focus")).toHaveAccessibleName(
+		/ of generator 03$/,
+	);
+});

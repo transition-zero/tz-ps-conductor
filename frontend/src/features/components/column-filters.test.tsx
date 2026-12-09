@@ -1479,3 +1479,90 @@ test("a row an edit filters out stays while Tab edits its next cell, and goes on
 		),
 	);
 });
+
+describe("once Tab has left a row the filter drops, with the next row's editor open", () => {
+	async function tabOffDroppedRow() {
+		const user = userEvent.setup();
+		await open(withFilter({ bus: { not: ["Z9"] } }));
+		await shows(...ALL);
+		await user.dblClick(screen.getByTestId(gridTestId.cell("Z1 wind", "bus")));
+		const bus = await screen.findByRole("textbox", { name: /of Z1 wind$/ });
+		await user.clear(bus);
+		await user.type(bus, "Z9");
+		for (let tabs = 0; tabs < 12; tabs += 1) {
+			await user.tab();
+			if (document.activeElement?.getAttribute("aria-label") === "Name") break;
+		}
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"Z2 wind",
+		);
+		await shows("Z1 coal", "Z2 wind", "Z2 solar", "Z3 none");
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+		return user;
+	}
+
+	test("Tab goes on along that row, and what is typed is written there", async () => {
+		// Arrange
+		const user = await tabOffDroppedRow();
+
+		// Act
+		await user.tab();
+		const bus = await screen.findByRole("textbox", { name: /^bus of /i });
+		await user.clear(bus);
+		await user.type(bus, "Z7{Enter}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z2 wind", "bus")),
+			).toHaveTextContent("Z7"),
+		);
+		expect(
+			screen.getByTestId(gridTestId.cell("Z2 solar", "bus")),
+		).toHaveTextContent("Z2");
+	});
+
+	test("Shift+Tab goes back to the row above it", async () => {
+		// Arrange
+		const user = await tabOffDroppedRow();
+
+		// Act
+		await user.tab({ shift: true });
+
+		// Assert
+		await waitFor(() =>
+			expect(document.activeElement).toHaveAccessibleName(/ of Z1 coal$/),
+		);
+	});
+});
+
+test("a checklist opened after a search and an edit counts the rows as they are", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(withFilter({ bus: { not: ["Z9"] } }));
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await shows("Z1 wind", "Z2 wind");
+	await user.dblClick(screen.getByTestId(gridTestId.cell("Z1 wind", "bus")));
+	const bus = await screen.findByRole("textbox", { name: /of Z1 wind$/ });
+	await user.clear(bus);
+	await user.type(bus, "Z5{Enter}");
+
+	// Act
+	const popover = await openFilter("bus");
+
+	// Assert
+	await waitFor(() =>
+		expect(entries(popover)).toEqual([
+			"Select all2",
+			"Z10",
+			"Z21",
+			"Z30",
+			"Z51",
+			"Z90",
+		]),
+	);
+	expect(popover.getByText("2 of 5 rows")).toBeVisible();
+});

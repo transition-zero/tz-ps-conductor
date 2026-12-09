@@ -13,6 +13,7 @@ import {
 } from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { SHEET_SELECTION_COLUMN } from "@/components/data-grid/data-grid";
+import { endPopupEdit } from "@/components/data-grid/editor";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import { captureDownloads } from "@/test/download";
@@ -1461,6 +1462,130 @@ test.each([
 		);
 	},
 );
+
+describe("a row above an open editor", () => {
+	const grid = (kept: (row: Plant) => boolean, rows = PLANTS) =>
+		sortedByCapacity([], kept)(rows);
+	const all = () => true;
+	const notFirst = (plant: Plant) => plant.id !== FIRST.id;
+	const byCapacity = [...PLANTS].sort((a, b) => a.capacity - b.capacity);
+	const [FIRST, SECOND, THIRD] = byCapacity as [Plant, Plant, Plant];
+
+	test.each([
+		["dropped by a filter", grid(all), grid(notFirst)],
+		["returned by a filter", grid(notFirst), grid(all)],
+		["removed by an update", grid(all), grid(all, PLANTS.filter(notFirst))],
+		[
+			"moved below it by an update",
+			grid(all),
+			grid(
+				all,
+				PLANTS.map((plant) =>
+					plant === FIRST ? { ...plant, capacity: 1e6 } : plant,
+				),
+			),
+		],
+	])(
+		"%s leaves the editor as it was, and Tab goes on from it",
+		async (_, before, after) => {
+			// Arrange
+			const { rerender } = render(before);
+			await userEvent.dblClick(
+				await screen.findByTestId(gridTestId.cell(SECOND.id, "capacity")),
+			);
+			const input = await screen.findByRole<HTMLInputElement>("textbox", {
+				name: `Capacity of ${SECOND.name}`,
+			});
+			const index = rowIndexOf(SECOND.id);
+			await userEvent.clear(input);
+			await userEvent.type(input, "123");
+			input.setSelectionRange(1, 2);
+			const blurred = vi.fn();
+			input.addEventListener("blur", blurred);
+
+			// Act
+			rerender(after);
+			await waitFor(() => expect(rowIndexOf(SECOND.id)).not.toBe(index));
+
+			// Assert
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			});
+			expect(input).toHaveFocus();
+			expect(input).toHaveValue("123");
+			expect([input.selectionStart, input.selectionEnd]).toEqual([1, 2]);
+			expect(blurred).not.toHaveBeenCalled();
+
+			// Act
+			await userEvent.tab();
+
+			// Assert
+			await waitFor(() =>
+				expect(
+					screen.getByRole("textbox", { name: `Capacity of ${THIRD.name}` }),
+				).toHaveFocus(),
+			);
+		},
+	);
+
+	test.each([
+		["Escape", () => userEvent.keyboard("{Escape}")],
+		["the page", async () => void act(() => endPopupEdit())],
+	])(
+		"that a filter drops leaves the focus on the edited row once %s closes the editor",
+		async (_, close) => {
+			// Arrange
+			const { rerender } = render(grid(all));
+			await userEvent.dblClick(
+				await screen.findByTestId(gridTestId.cell(SECOND.id, "capacity")),
+			);
+			await screen.findByRole("textbox", {
+				name: `Capacity of ${SECOND.name}`,
+			});
+			rerender(grid(notFirst));
+			await waitFor(() =>
+				expect(screen.queryByText(FIRST.name)).not.toBeInTheDocument(),
+			);
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			});
+
+			// Act
+			await close();
+
+			// Assert
+			await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+			await waitFor(() =>
+				expect(
+					screen.getByTestId(gridTestId.cell(SECOND.id, "capacity")),
+				).toHaveFocus(),
+			);
+		},
+	);
+
+	test("that a filter drops just before Tab is pressed does not send Tab to another row", async () => {
+		// Arrange
+		const { rerender } = render(grid(all));
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell(SECOND.id, "capacity")),
+		);
+		const input = await screen.findByRole("textbox", {
+			name: `Capacity of ${SECOND.name}`,
+		});
+
+		// Act
+		// In one task, so the grid has not yet told its listeners of the new rows.
+		rerender(grid(notFirst));
+		fireEvent.keyDown(input, { key: "Tab", code: "Tab" });
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByRole("textbox", { name: `Capacity of ${THIRD.name}` }),
+			).toHaveFocus(),
+		);
+	});
+});
 
 test("closing the editor of a row the filter keeps does not filter the rows again", async () => {
 	// Arrange

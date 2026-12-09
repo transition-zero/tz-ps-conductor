@@ -136,6 +136,14 @@ export function PopupEditor<TRow>({
 			tellClosed();
 		};
 	}, [stopEditing]);
+	// The grid loses count of where its popup belongs when the cell slides under it.
+	useLayoutEffect(() => {
+		api.setGridOption("animateRows", false);
+		return () => {
+			if (!api.isDestroyed())
+				api.setGridOption("animateRows", api.getEditingCells().length === 0);
+		};
+	}, [api]);
 	const hidden = useHiddenOutOfView(api, node, column, eGridCell);
 	const Editor = (
 		colDef.cellEditorParams as {
@@ -300,6 +308,28 @@ const focusCell = <TRow,>(
 	api.ensureColumnVisible(column);
 	api.setFocusedCell(row.rowIndex, column, row.rowPinned);
 };
+
+/**
+ * Puts the grid's focused cell back on the cell being edited. The grid holds it as a row
+ * index, which rows that come, go or move leave on another row, and Tab starts from it.
+ */
+export function focusEditedCell<TRow>(api: GridApi<TRow>) {
+	const edited = api.getEditingCells().find(({ state }) => state === "editing");
+	const focused = api.getFocusedCell();
+	if (
+		edited === undefined ||
+		edited.rowIndex === null ||
+		focused === null ||
+		(focused.rowIndex === edited.rowIndex &&
+			focused.column.getColId() === edited.colId &&
+			(focused.rowPinned ?? null) === (edited.rowPinned ?? null))
+	)
+		return;
+	// Suppressed, as the grid would otherwise take browser focus from the editor.
+	api.setGridOption("suppressCellFocus", true);
+	api.setFocusedCell(edited.rowIndex, edited.colId, edited.rowPinned);
+	api.setGridOption("suppressCellFocus", false);
+}
 
 // The edit just kept can re-sort the rows, or filter its own row out, once its own
 // update arrives, after the focus has moved, and the grid's focus follows an index, so

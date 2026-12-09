@@ -1988,7 +1988,7 @@ export function ComponentsPageCard({
 									}}
 									noMatch={
 										<NoMatchingRows
-											noun={lower}
+											lower={lower}
 											columns={columnFilters.chips
 												.filter(
 													({ key }) => !columnFilters.columns.get(key)?.pending,

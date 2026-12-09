@@ -6651,16 +6651,13 @@ msgid "No {kinds} named {name}."
 msgstr "No {kinds} named {name}."
 
 #: src/features/components/components-page.tsx
+#: src/features/components/no-matching-rows.tsx
 msgid "No {lower} match these filters"
 msgstr "No {lower} match these filters"
 
 #: src/features/series/import-sheet-columns.tsx
 msgid "No {noun} by this name"
 msgstr "No {noun} by this name"
-
-#: src/features/components/no-matching-rows.tsx
-msgid "No {noun} match these filters"
-msgstr "No {noun} match these filters"
 
 #: src/features/series/series-page.tsx
 msgid "No {noun} match."

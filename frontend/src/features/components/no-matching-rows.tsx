@@ -14,13 +14,13 @@ import { ListFilterIcon } from "@/ui/icons";
 const NAMED = 3;
 
 export function NoMatchingRows({
-	noun,
+	lower,
 	columns,
 	others,
 	total,
 	onClear,
 }: {
-	noun: string;
+	lower: string;
 	columns: readonly string[];
 	// What else narrows the rows, such as the search.
 	others: readonly string[];
@@ -57,7 +57,7 @@ export function NoMatchingRows({
 					<ListFilterIcon />
 				</EmptyMedia>
 				<EmptyTitle className="font-semibold">
-					{t`No ${noun} match these filters`}
+					{t`No ${lower} match these filters`}
 				</EmptyTitle>
 				<EmptyDescription className="wrap-anywhere">
 					{others.length > 0
