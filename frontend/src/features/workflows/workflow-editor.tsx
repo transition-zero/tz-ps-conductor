@@ -47,6 +47,7 @@ const FILL = { height: "calc(100svh - 3rem)" };
 
 /** The workflow editor: the bar, the canvas and the dock. */
 export function WorkflowEditor() {
+	const { t } = useLingui();
 	const { project, workflow: name } = routeApi.useParams();
 	const draftKey = buildDraftKey(project, name);
 	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
@@ -78,7 +79,8 @@ export function WorkflowEditor() {
 
 	// A workflow that was never saved has a draft and no stored version.
 	const isNew = draft !== undefined && draft.baseVersionId === undefined;
-	if (isApiNotFound(stored.error) && !isNew) throw notFound();
+	if (isApiNotFound(stored.error) && !isNew)
+		throw notFound({ data: { title: t`Workflow not found` } });
 	const failed =
 		(stored.error !== null && !isApiNotFound(stored.error)) ||
 		(stored.data !== undefined && stored.data.workflow === null) ||

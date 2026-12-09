@@ -11,7 +11,8 @@ import {
 } from "@/ui/empty";
 import { CustomBrokenBulb } from "@/ui/icons";
 
-export function ShellNotFound() {
+/** `title` names what is missing, for a route that throws `notFound({ data: { title } })`. */
+export function ShellNotFound({ title }: { title?: string }) {
 	const { t } = useLingui();
 	return (
 		<Empty>
@@ -22,7 +23,7 @@ export function ShellNotFound() {
 					</span>
 				</EmptyMedia>
 				<EmptyTitle className="text-3xl font-semibold">
-					<h1>{t`Page not found`}</h1>
+					<h1>{title ?? t`Page not found`}</h1>
 				</EmptyTitle>
 			</EmptyHeader>
 			<EmptyContent>

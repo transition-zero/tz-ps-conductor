@@ -36,9 +36,9 @@ export const Route = createFileRoute("/_shell")({
 			<WelcomeDialog />
 		</ShellFrame>
 	),
-	notFoundComponent: () => (
+	notFoundComponent: ({ data }) => (
 		<ShellFrame>
-			<ShellNotFound />
+			<ShellNotFound title={(data as { title?: string } | undefined)?.title} />
 			<ExportTrackers />
 			<NewNetworkDialog />
 			<NewProjectDialog />
