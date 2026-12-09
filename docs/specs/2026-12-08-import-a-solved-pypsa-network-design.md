@@ -222,7 +222,9 @@ Nothing. The model already keeps a result entry while the status is not `not_run
 
 ### Every other package
 
-Nothing.
+Nothing. The measures job of issue 3157 walks every version whose status is `succeeded`,
+and it asks the status, not the author, so it gives an imported version its measures as it
+gives a solved one.
 
 ## Test plan
 
@@ -245,8 +247,5 @@ Nothing.
 ## What this leaves undone
 
 - Calliope. A solved Calliope file still imports as inputs alone.
-- The stored measures, which the charts read, are worked out for each run. An imported
-  version has no run, so nothing backfills them, and a page that needs one works it out on
-  demand. A measures write keyed by the version belongs to the work that first needs it.
 - A page that tells the user that the results came from a file, rather than from a solve
   here. The version records its author, so a page can say so when a design asks for it.
