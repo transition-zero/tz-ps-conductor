@@ -5866,6 +5866,7 @@ msgstr "Leave {other} already in the table as they are"
 msgid "Left out"
 msgstr "Left out"
 
+#: src/components/chart/legend.tsx
 #: src/features/map/map-legend.tsx
 msgid "Legend"
 msgstr "Legend"

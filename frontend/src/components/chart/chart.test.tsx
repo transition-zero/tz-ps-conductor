@@ -10,6 +10,7 @@ import { MIN_BAR_WIDTH } from "@/components/chart/chart";
 import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { stubPlotRect } from "@/components/chart/testing";
 import {
+	act,
 	fireEvent,
 	renderWithQuery as render,
 	screen,
@@ -172,7 +173,8 @@ test.each(["pie", "column"] as const)(
 	async (type) => {
 		// Arrange
 		const user = userEvent.setup();
-		renderChart({ type });
+		// Four entries in three columns leave Show all a cell of its own.
+		renderChart({ type, entries: [WIND, GAS, SOLAR, STORAGE] });
 		const cell = legendEntry("Gas").parentElement;
 		const row = (type === "pie" ? cell : cell?.parentElement) as HTMLElement;
 		const reserved = within(row).getByText("Show all").closest("button");
@@ -1573,7 +1575,6 @@ test("a filter that matches nothing says so, with no count, Show only these or H
 
 	// Assert
 	expect(screen.getByText("No entry matches “MANILLA”")).toBeInTheDocument();
-	expect(screen.queryByText("Show all")).toBeNull();
 	expect(screen.queryByText(/ of 40 /)).toBeNull();
 	expect(screen.queryByRole("button", { name: "Show only these" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Hide these" })).toBeNull();
@@ -1595,6 +1596,7 @@ test("a legend drawn for an export lists every entry, wrapped, with no +N more o
 	);
 	expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
 	expect(filterBox()).toBeNull();
+	expect(screen.queryByText("Show all")).toBeNull();
 });
 
 test("the clear button empties the filter and gives the focus back to the box", async () => {
@@ -1732,4 +1734,89 @@ test("a column chart painted on a canvas still fades the entries the filter does
 	await waitFor(() =>
 		expect(fills).toContain("color(srgb 0 0 0.00784314 / 0.2)"),
 	);
+});
+
+const widen = (
+	rerender: (ui: React.ReactElement) => void,
+	count: number,
+	width: number,
+) =>
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(count)}
+			positions={HOURS}
+			unit="MW"
+			width={width}
+			height={HEIGHT}
+		/>,
+	);
+
+test("a legend whose last row its entries fill keeps Show all's place beside the last entry, short of three rows too", () => {
+	// Act
+	renderChart({ type: "column", entries: units(7), width: FULL_WIDTH });
+
+	// Assert
+	const reserved = screen.getByText("Show all").closest("button");
+	expect(reserved?.parentElement).toBe(legendEntry("Unit 1").parentElement);
+});
+
+test("a filter that matches nothing keeps Show all beside the message while entries are hidden", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.click(legendEntry("Unit 40"));
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "MANILLA");
+	await user.click(screen.getByRole("button", { name: "Show all" }));
+
+	// Assert
+	await user.clear(filterBox() as HTMLElement);
+	expect(legendEntry("Unit 40")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Escape with no filter closes an opened legend and gives the focus back to +N more", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.click(screen.getByRole("button", { name: "+20 more" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(legendNames()).toHaveLength(20);
+	expect(screen.getByRole("button", { name: "+20 more" })).toHaveFocus();
+});
+
+test.each(["+2 more", "Show fewer"])(
+	"a resize that removes a focused %s gives the focus to the last entry",
+	async (name) => {
+		// Arrange
+		const user = userEvent.setup();
+		const { rerender } = renderChart({
+			type: "column",
+			entries: units(7),
+			width: 324,
+		});
+		if (name === "Show fewer")
+			await user.click(screen.getByRole("button", { name: "+2 more" }));
+		act(() => screen.getByRole("button", { name }).focus());
+
+		// Act
+		widen(rerender, 7, FULL_WIDTH);
+
+		// Assert
+		expect(legendEntry("Unit 1")).toHaveFocus();
+	},
+);
+
+test("the legend is a group named Legend", () => {
+	// Act
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Assert
+	expect(screen.getByRole("group", { name: "Legend" })).toBeInTheDocument();
 });

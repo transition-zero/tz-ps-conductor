@@ -79,6 +79,9 @@ export const ChartLegend = memo(function ChartLegend({
 	const focused = useRef<string | null>(null);
 	const pressing = useRef(false);
 	const pointed = useRef<string | null>(null);
+	// "+N more" or "Show fewer" while it holds the focus: a resize can remove either, which
+	// fires no blur.
+	const held = useRef<HTMLElement | null>(null);
 	const sorted = useMemo(
 		() =>
 			entries
@@ -135,20 +138,37 @@ export const ChartLegend = memo(function ChartLegend({
 		pointed.current = nowPointed;
 		highlight(nowFocused ?? nowPointed);
 	});
+	useEffect(() => {
+		if (held.current?.isConnected !== false) return;
+		held.current = null;
+		if (document.activeElement && document.activeElement !== document.body)
+			return;
+		grid.current?.lastElementChild?.querySelector("button")?.focus();
+	});
 
 	const changeFilter = (text: string) => {
 		setFilter(text);
 		setOpened(false);
 	};
-	const clearOnEscape = (event: KeyboardEvent) => {
-		if (event.key !== "Escape" || !filter) return;
-		// Clears the text, not the dialog the chart may sit in.
+	const onEscape = (event: KeyboardEvent) => {
+		if (event.key !== "Escape" || !(filter || expanded)) return;
+		// Clears the text or closes the legend, not the dialog the chart may sit in.
 		event.preventDefault();
 		event.stopPropagation();
+		if (!filter) return open(false, false);
 		changeFilter("");
 		box.current?.focus();
 	};
+	const holds = {
+		onFocus: (event: { currentTarget: HTMLElement }) => {
+			held.current = event.currentTarget;
+		},
+		onBlur: () => {
+			held.current = null;
+		},
+	};
 	const open = (next: boolean, pointer: boolean) => {
+		held.current = null;
 		flushSync(() => setOpened(next));
 		// The control pressed is gone: the focus moves to the first entry it showed, or back.
 		pressing.current = pointer;
@@ -285,9 +305,14 @@ export const ChartLegend = memo(function ChartLegend({
 			{t`Show all`}
 		</Button>
 	);
-	// Entries that fill all three rows share their last cell with Show all, as "+N more"
+	// Entries that fill their last row share its last cell with Show all, as "+N more"
 	// does, so no legend grows at rest.
-	const full = !whole && !cut && !expanded && listed.length === slots;
+	const full =
+		!cut &&
+		!expanded &&
+		columns !== undefined &&
+		listed.length > 0 &&
+		listed.length % columns === 0;
 
 	if (pie)
 		return (
@@ -315,8 +340,9 @@ export const ChartLegend = memo(function ChartLegend({
 
 	return (
 		<fieldset
+			aria-label={t`Legend`}
 			className="flex min-h-0 min-w-0 flex-col gap-2"
-			onKeyDown={clearOnEscape}
+			onKeyDown={onEscape}
 		>
 			{filterable && (
 				<div className="flex flex-wrap items-center gap-2">
@@ -401,7 +427,7 @@ export const ChartLegend = memo(function ChartLegend({
 							style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
 						>
 							{button(entry, total, index)}
-							{full && index === slots - 1 && showAllButton}
+							{!whole && full && index === listed.length - 1 && showAllButton}
 						</div>
 					))}
 					{cut && (
@@ -412,6 +438,7 @@ export const ChartLegend = memo(function ChartLegend({
 								size="xs"
 								aria-expanded={false}
 								className="font-medium text-brand"
+								{...holds}
 								onClick={(event) => open(true, event.detail > 0)}
 							>
 								{t`+${i18n.number(matching.length - listed.length)} more`}
@@ -419,12 +446,20 @@ export const ChartLegend = memo(function ChartLegend({
 							{showAllButton}
 						</div>
 					)}
-					{!cut && !expanded && !full && matching.length > 0 && showAllButton}
+					{!whole &&
+						!cut &&
+						!expanded &&
+						!full &&
+						matching.length > 0 &&
+						showAllButton}
 				</div>
 				{matching.length === 0 && (
-					<p className="px-2 text-muted-foreground text-xs/6">
-						{t`No entry matches “${query}”`}
-					</p>
+					<div className="flex items-center gap-2">
+						<p className="px-2 text-muted-foreground text-xs/6">
+							{t`No entry matches “${query}”`}
+						</p>
+						{showAllButton}
+					</div>
 				)}
 			</ScrollArea>
 			{expanded && (
@@ -434,6 +469,7 @@ export const ChartLegend = memo(function ChartLegend({
 						size="xs"
 						aria-expanded
 						className="font-medium text-brand"
+						{...holds}
 						onClick={(event) => open(false, event.detail > 0)}
 					>
 						{t`Show fewer`}
