@@ -173,7 +173,8 @@ test.each(["pie", "column"] as const)(
 		// Arrange
 		const user = userEvent.setup();
 		renderChart({ type });
-		const row = legendEntry("Gas").parentElement as HTMLElement;
+		const cell = legendEntry("Gas").parentElement;
+		const row = (type === "pie" ? cell : cell?.parentElement) as HTMLElement;
 		const reserved = within(row).getByText("Show all").closest("button");
 
 		// Assert
@@ -1324,6 +1325,34 @@ test("a legend its entries fill to three rows keeps Show all's place beside the 
 	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
 });
 
+test("the last of three full rows keeps the focus when a wider legend gives Show all a cell of its own", async () => {
+	// Arrange
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(21),
+		width: FULL_WIDTH,
+	});
+	await userEvent.tab();
+	while (document.activeElement !== legendEntry("Unit 1"))
+		await userEvent.tab();
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(21)}
+			positions={HOURS}
+			unit="MW"
+			width={1308}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(legendEntry("Unit 1")).toHaveFocus();
+});
+
 test("an entry cut from the legend while it holds the keyboard's focus stops dimming the others", async () => {
 	// Arrange
 	const { rerender } = renderChart({
@@ -1378,6 +1407,7 @@ test("Escape in an opened legend clears the filter, not the dialog it sits in", 
 	await user.type(filterBox() as HTMLElement, "unit");
 	screen.getByRole("button", { name: "+20 more" }).focus();
 	await user.keyboard("{Enter}");
+	screen.getByRole("button", { name: "Show fewer" }).focus();
 
 	// Act
 	await user.keyboard("{Escape}");

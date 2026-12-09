@@ -153,7 +153,7 @@ export const ChartLegend = memo(function ChartLegend({
 		// The control pressed is gone: the focus moves to the first entry it showed, or back.
 		pressing.current = pointer;
 		if (next)
-			(grid.current?.children[slots - 1] as HTMLElement | null)?.focus();
+			grid.current?.children[slots - 1]?.querySelector("button")?.focus();
 		else more.current?.focus();
 		pressing.current = false;
 	};
@@ -287,7 +287,7 @@ export const ChartLegend = memo(function ChartLegend({
 	);
 	// Entries that fill all three rows share their last cell with Show all, as "+N more"
 	// does, so no legend grows at rest.
-	const full = !cut && !expanded && listed.length === slots;
+	const full = !whole && !cut && !expanded && listed.length === slots;
 
 	if (pie)
 		return (
@@ -314,12 +314,12 @@ export const ChartLegend = memo(function ChartLegend({
 		);
 
 	return (
-		<div className="flex min-h-0 flex-col gap-2">
+		<fieldset
+			className="flex min-h-0 min-w-0 flex-col gap-2"
+			onKeyDown={clearOnEscape}
+		>
 			{filterable && (
-				<search
-					className="flex flex-wrap items-center gap-2"
-					onKeyDown={clearOnEscape}
-				>
+				<div className="flex flex-wrap items-center gap-2">
 					<InputGroup className="h-7 w-70 max-w-full">
 						<InputGroupAddon>
 							<SearchIcon />
@@ -375,11 +375,10 @@ export const ChartLegend = memo(function ChartLegend({
 							</Button>
 						</>
 					)}
-				</search>
+				</div>
 			)}
 			<ScrollArea
 				className={cn("flex min-h-0 flex-col", expanded && "max-h-39")}
-				onKeyDown={clearOnEscape}
 			>
 				<div
 					ref={grid}
@@ -393,20 +392,18 @@ export const ChartLegend = memo(function ChartLegend({
 							: { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
 					}
 				>
-					{listed.map(({ entry, total }, index) =>
-						full && index === slots - 1 ? (
-							<div
-								key={entryId(entry)}
-								className="grid min-w-0 items-center"
-								style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
-							>
-								{button(entry, total, index)}
-								{showAllButton}
-							</div>
-						) : (
-							button(entry, total, index)
-						),
-					)}
+					{/* Every entry sits in a cell, so the one that takes Show all in is not
+						replaced, and keeps the focus. */}
+					{listed.map(({ entry, total }, index) => (
+						<div
+							key={entryId(entry)}
+							className="grid min-w-0 items-center"
+							style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
+						>
+							{button(entry, total, index)}
+							{full && index === slots - 1 && showAllButton}
+						</div>
+					))}
 					{cut && (
 						<div className="flex min-w-0 items-center">
 							<Button
@@ -444,6 +441,6 @@ export const ChartLegend = memo(function ChartLegend({
 					{showAllButton}
 				</div>
 			)}
-		</div>
+		</fieldset>
 	);
 });
