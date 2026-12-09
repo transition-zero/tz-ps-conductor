@@ -33,10 +33,10 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 				<CardAction>
 					<Link
 						{...link}
-						className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand-hover underline-offset-4 hover:underline"
+						className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 					>
 						{t`Open table`}
-						<ArrowRight className="size-3.25" />
+						<ArrowRight className="size-3.5" />
 					</Link>
 				</CardAction>
 			</CardHeader>
