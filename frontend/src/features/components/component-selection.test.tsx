@@ -256,9 +256,7 @@ test("Edit in the selection bar opens the edit panel for the one ticked row", as
 	await userEvent.click(bar().getByRole("button", { name: "Edit" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("form", { name: "Edit Z2 wind" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "Z2 wind" })).toBeVisible();
 });
 
 test("in Full view, the first Escape clears the ticks and the second leaves Full view", async () => {
