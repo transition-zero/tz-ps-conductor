@@ -32,7 +32,7 @@ from tz_ps_testing.workflow_runs import (
 from tests.acceptance.support.server import start_server
 from tests.support.served_workflow_runs import (
     LIVE_STATUSES,
-    SHORT_TAKE_OVER,
+    SHORT_TAKEOVER,
     build_client,
     count_runs,
     count_the_jobs_by_step,
@@ -115,7 +115,7 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
 ) -> None:
     # Arrange
     with (
-        start_server(served_storage, durable=SHORT_TAKE_OVER) as first,
+        start_server(served_storage, SHORT_TAKEOVER) as first,
         build_client(first) as client,
     ):
         _create_the_proving_network(client)
@@ -142,7 +142,7 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with (
-        start_server(served_storage, durable=SHORT_TAKE_OVER) as second,
+        start_server(served_storage, SHORT_TAKEOVER) as second,
         build_client(second) as client,
     ):
         wait_until(

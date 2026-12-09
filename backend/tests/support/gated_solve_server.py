@@ -29,7 +29,7 @@ from tz_ps_runner import SolveProcessSettings
 from tz_ps_runner.process_work import PreparedSolve, SolveProcessLog
 
 from tests.acceptance.support.server import ConductorServer, start_server
-from tests.support.served_workflow_runs import SHORT_TAKE_OVER
+from tests.support.served_workflow_runs import SHORT_TAKEOVER
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.solve_process import build_prepared_solve
 
@@ -57,7 +57,7 @@ def start_a_server_that_holds_one_solve(
     server that follows takes the run over on the short limit."""
     state_dir.mkdir(parents=True, exist_ok=True)
     command = [sys.executable, "-m", _MODULE, str(state_dir), str(gated_pass)]
-    with start_server(storage, command=command, durable=SHORT_TAKE_OVER) as server:
+    with start_server(storage, SHORT_TAKEOVER, command=command) as server:
         yield server
 
 

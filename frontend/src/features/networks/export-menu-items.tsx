@@ -11,7 +11,8 @@ import { DownloadIcon, Loader2Icon } from "@/ui/icons";
 /**
  * `framework` is undefined while it is read and null when it could not be. `drafted`
  * says the draft has changes the file will not hold. `separated` draws a separator
- * before the items, only when there are items.
+ * before the items, only when there are items. `extension` shows each format's file
+ * extension beside it.
  */
 export function ExportMenuItems({
 	project,
@@ -20,6 +21,7 @@ export function ExportMenuItems({
 	version,
 	drafted,
 	separated = false,
+	extension = true,
 }: {
 	project: string;
 	name: string;
@@ -27,6 +29,7 @@ export function ExportMenuItems({
 	version?: string;
 	drafted: boolean;
 	separated?: boolean;
+	extension?: boolean;
 }) {
 	const { t } = useLingui();
 	const formats = useExportableFormats(framework);
@@ -68,12 +71,14 @@ export function ExportMenuItems({
 				>
 					<DownloadIcon />
 					{t`Export as ${title}`}
-					<DropdownMenuShortcut
-						className="tracking-normal whitespace-nowrap"
-						tone={drafted ? "warning" : undefined}
-					>
-						{drafted ? t`Saved version` : file_extension}
-					</DropdownMenuShortcut>
+					{(drafted || extension) && (
+						<DropdownMenuShortcut
+							className="tracking-normal whitespace-nowrap"
+							tone={drafted ? "warning" : undefined}
+						>
+							{drafted ? t`Saved version` : file_extension}
+						</DropdownMenuShortcut>
+					)}
 				</DropdownMenuItem>
 			))}
 		</>

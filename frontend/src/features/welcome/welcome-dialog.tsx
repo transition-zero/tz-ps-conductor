@@ -269,7 +269,7 @@ function Steps({ step }: { step: number }) {
 					>
 						<span
 							className={cn(
-								"grid size-5 place-items-center rounded-full border text-xs",
+								"grid size-5 place-items-center rounded-full border text-2xs",
 								index === step &&
 									"border-primary bg-primary text-primary-foreground",
 								index < step && "border-info/50 text-info",

@@ -87,9 +87,15 @@
 	--color-syntax-number: var(--syntax-number);
 }
 
-/* The same in both modes: the easing curves and animations Tailwind has no utility for,
-   and the colour of each component type that has no dark-mode value. */
+/* The same in both modes: the design's readable text floor (no UI text below 13px, but
+   for the 11px it keeps for badges and shortcuts), the easing curves and animations
+   Tailwind has no utility for, and the colour of each component type that has no
+   dark-mode value. */
 @theme {
+	--text-xs: 0.8125rem;
+	--text-xs--line-height: 1.45;
+	--text-2xs: 0.6875rem;
+	--text-2xs--line-height: 1.45;
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
@@ -148,8 +154,7 @@
 .light {
 	color-scheme: light;
 	--float-shadow:
-		0 0 0 1px rgb(28 25 23 / 4%), 0 2px 6px rgb(28 25 23 / 4%),
-		0 4px 12px rgb(28 25 23 / 8%);
+		0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -8px rgb(20 20 40 / 18%);
 	--menu-shadow:
 		0 0 0 1px rgb(0 0 0 / 6%), 0 4px 10px rgb(0 0 0 / 6%),
 		0 14px 40px rgb(0 0 0 / 20%);
@@ -224,8 +229,7 @@
 .dark {
 	color-scheme: dark;
 	--float-shadow:
-		0 0 0 1px rgb(255 255 255 / 6%), 0 4px 12px rgb(0 0 0 / 50%),
-		0 8px 24px rgb(0 0 0 / 50%);
+		0 0 0 1px rgb(255 255 255 / 6%), 0 16px 48px -12px rgb(0 0 0 / 70%);
 	--menu-shadow:
 		0 0 0 1px rgb(255 255 255 / 8%), 0 4px 10px rgb(0 0 0 / 40%),
 		0 14px 40px rgb(0 0 0 / 50%);

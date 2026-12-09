@@ -30,7 +30,7 @@ from tests.support.gated_solve_server import (
 )
 from tests.support.served_workflow_runs import (
     LIVE_STATUSES,
-    SHORT_TAKE_OVER,
+    SHORT_TAKEOVER,
     build_client,
     count_runs,
     count_the_jobs_by_step,
@@ -130,7 +130,7 @@ def test_a_restart_during_year_5_continues_at_year_5_and_solves_no_earlier_year_
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with (
-        start_server(served_storage, durable=SHORT_TAKE_OVER) as second,
+        start_server(served_storage, SHORT_TAKEOVER) as second,
         build_client(second) as client,
     ):
         wait_until(
