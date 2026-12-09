@@ -11,9 +11,15 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
+from tz_ps_expressions import (
+    build_figure_key,
+    find_stored_figure,
+    is_a_figure_key,
+    list_framework_figures,
+)
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
@@ -28,10 +34,9 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_COUPLED, SINGLE_SNAPSHOT_EXPANSION
 from tests.steps.api_client import (
-    COUPLED_COMPONENTS,
     DISPATCH_PER_SNAPSHOT,
-    EXPANSION_COMPONENTS,
     FRAMEWORK,
     OBJECTIVE,
     SNAPSHOT,
@@ -40,6 +45,7 @@ from tests.steps.api_client import (
     add_dispatch_components,
     build_client,
     build_client_on,
+    build_component_bodies,
     components_url,
     create_network,
     create_project,
@@ -53,7 +59,7 @@ from tests.steps.api_client import (
     store_dispatch_network,
     use_storage,
 )
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_config,
     get_persistence,
@@ -245,7 +251,7 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
@@ -314,7 +320,7 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
     name: str,
 ) -> None:
@@ -472,6 +478,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.project_updated_at = body["updated_at"]
 
 
+@given("the clock passes a whole second")
 @when("the clock passes a whole second")
 def _() -> None:
     time.sleep(1.0 - time.time() % 1.0 + 0.01)
@@ -510,6 +517,12 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
     expected = [name.strip().strip('"') for name in names.split(",")]
     listed = [item["name"] for item in _body(lifecycle_context)["items"]]
     assert listed == expected, listed
+
+
+@then("the project listing is empty")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert (body["items"], body["total"]) == ([], 0), body
 
 
 @when(parsers.parse('the times of listed project "{name}" are remembered'))
@@ -612,14 +625,20 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 @when(parsers.parse('the expansion components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.component_responses = add_components(
-        _client(lifecycle_context), EXPANSION_COMPONENTS, project, network
+        _client(lifecycle_context),
+        build_component_bodies(SINGLE_SNAPSHOT_EXPANSION),
+        project,
+        network,
     )
 
 
 @when(parsers.parse('the sector-coupling components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.component_responses = add_components(
-        _client(lifecycle_context), COUPLED_COMPONENTS, project, network
+        _client(lifecycle_context),
+        build_component_bodies(SINGLE_SNAPSHOT_COUPLED),
+        project,
+        network,
     )
 
 
@@ -692,6 +711,7 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
 
 
+@given(parsers.parse('network "{network}" of "{project}" is deleted'))
 @when(parsers.parse('network "{network}" of "{project}" is deleted'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), network_url(project, network))
@@ -714,11 +734,24 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert fetched == run["output_version_id"], (fetched, run)
 
 
-@then(parsers.parse('the network reports status "{status}" and no metadata'))
+@then(parsers.parse('the network reports status "{status}" and no metadata from a solve'))
 def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    """A write stores each figure it works out under a metadata key of its own, whatever
+    the network's status, so only the keys a solve wrote say whether results are held. A
+    result figure reads what only a solve gives, so this version must hold no number for
+    one; an input figure may hold its own."""
     body = _body(lifecycle_context)
     assert body["status"] == status, body
-    assert body["metadata"] == {}, body
+    metadata = body["metadata"]
+    from_a_solve = {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+    assert from_a_solve == {}, body
+    for figure in list_framework_figures(body["framework"]):
+        if not figure.is_result_figure:
+            continue
+        held = find_stored_figure(
+            metadata.get(build_figure_key(figure.name), ""), is_grouped=figure.is_grouped
+        )
+        assert held is None or held.value is None, (figure.name, metadata)
 
 
 @when(parsers.parse('the versions of network "{network}" of "{project}" are listed'))
@@ -816,6 +849,9 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
 @then(parsers.parse('the problem is a "{slug}"'))
 def _(lifecycle_context: LifecycleContext, slug: str) -> None:
     assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
+    assert lifecycle_context.response is not None
+    media_type = lifecycle_context.response.headers["content-type"]
+    assert media_type.startswith("application/problem+json"), media_type
 
 
 @then("the results name the run that wrote them")
@@ -898,6 +934,11 @@ def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
 @then(parsers.parse("the objective is {objective:f}"))
 def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
+
+
+@then("the results report no objective")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["objective"] is None
 
 
 @then(parsers.parse("the snapshots are {labels}"))
@@ -998,6 +1039,31 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
         "/api/projects/acme/networks/baseline/components/buses",
         {"component_type": declared, "name": name},
     )
+
+
+def _post_bus_body(lifecycle_context: LifecycleContext, body: bytes, media_type: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).post(
+        "/api/projects/acme/networks/baseline/components/buses",
+        content=body,
+        headers={"Content-Type": media_type},
+    )
+
+
+@when(parsers.parse('a bus named "{name}" is posted in "{media_type}"'))
+def _(lifecycle_context: LifecycleContext, name: str, media_type: str) -> None:
+    body = json.dumps({"component_type": "Bus", "name": name})
+    _post_bus_body(lifecycle_context, body.encode("utf-8"), media_type)
+
+
+@when(parsers.parse('a malformed body is posted in "{media_type}"'))
+def _(lifecycle_context: LifecycleContext, media_type: str) -> None:
+    _post_bus_body(lifecycle_context, b"{", media_type)
+
+
+@then(parsers.parse("the response is served as {media_type}"))
+def _(lifecycle_context: LifecycleContext, media_type: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.headers["content-type"].startswith(media_type)
 
 
 @given(parsers.parse('network "{network}" of project "{project}" holds bus "{bus}"'))

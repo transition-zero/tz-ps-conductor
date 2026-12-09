@@ -139,7 +139,14 @@ Keep the entry-point walk plus `_OWN_LOGGER_NAMES`. Every shipped `tz_ps_*` pack
 `__init__` installs a `NullHandler`. `test_every_package_that_logs_is_configured` also
 asserts the `NullHandler`s. Not `packages_distributions()`.
 
-**Decided:** as above, by @jdunkerley (2026-10-23).
+The root logger takes the same handlers, at a floor of WARNING, so a logger nothing names
+reaches the console and the file in our format at WARNING and above, and its INFO is not
+made. The root's handlers make the `logging.basicConfig(level=INFO)` that every
+`pypsa.Network()` calls do nothing, in the parent and in the solve child, whose root holds
+its forwarding handler instead.
+
+**Decided:** as above, by @jdunkerley (2026-10-23). The root's handlers were added by
+#1131; before it, only the named loggers were routed.
 
 ### 2. Where pypsa and linopy records go — **Decided**
 

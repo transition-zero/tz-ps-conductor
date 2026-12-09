@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
 
-from tz_ps_models import FailureReason, ObjectKey
+from tz_ps_models import FailureReason, LocatedMessage, ObjectKey
+from tz_ps_models.errors import build_located_listing
 
 
 class LoadFailureReason(StrEnum):
@@ -13,7 +15,7 @@ class LoadFailureReason(StrEnum):
     local file at all, a directory included.
 
     No member names a framework or a file format. This vocabulary belongs to the
-    ``FileLoader`` contract, which every framework's reader raises against, so a member
+    ``NetworkFileReader`` contract, which every format's reader raises against, so a member
     naming either would leave a second reader reporting its failure in the wrong terms,
     or growing the vocabulary one member per format. ``LOAD_FAILED`` is the catch-all,
     and which reader failed, in what format, is in the detail.
@@ -56,6 +58,37 @@ class NetworkLoadError(Exception):
 
     def __str__(self) -> str:
         return self.detail or self.reason.value
+
+
+class UnwritableNetworkError(Exception):
+    """A format's writer refused the network it was given.
+
+    ``problems`` names each place the writer refused, and a writer that locates none
+    raises it with ``detail`` alone, which is then every word the export has.
+
+    A writer raises this and never ``SolveError``, which would carry an export's words
+    into a solve of the code they share.
+    """
+
+    def __init__(self, problems: Sequence[LocatedMessage] = (), detail: str = "") -> None:
+        self.problems = tuple(problems)
+        self.detail = detail
+        super().__init__(detail or self._build_listing())
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"this format cannot write {count} part{'' if count == 1 else 's'} of this network"
+
+    def _build_listing(self) -> str:
+        return f"{self.summary}: {build_located_listing(self.problems)}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[UnwritableNetworkError], tuple[tuple[LocatedMessage, ...], str]]:
+        return (type(self), (self.problems, self.detail))
 
 
 class SolveError(Exception):
@@ -131,6 +164,18 @@ class DuplicateHandoverKeyError(Exception):
         return f"a handover's objects cannot share the key {str(self.key)!r}"
 
 
+class UnknownScheduledJobError(Exception):
+    """The name reaches ``Exception.__init__`` so that ``args`` matches the constructor, as
+    ``ObjectNotFoundError`` does."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+    def __str__(self) -> str:
+        return f"no scheduled job is named {self.name!r}"
+
+
 class StepNotRecordedError(Exception):
     """A ``StepRecorder`` raises it when it cannot record a step, so the step runs again when
     the run continues.
@@ -145,3 +190,20 @@ class StepNotRecordedError(Exception):
 
     def __str__(self) -> str:
         return f"the recorder did not record the step {self.step_key!r}"
+
+
+class WorkflowRunStoppedError(BaseException):
+    """``WorkflowRuns.stop_runs`` raises it inside the run it stops, and ``run`` passes it
+    on.
+
+    It is not an ``Exception`` on purpose: a caller's ``except Exception``, DBOS's
+    included, must not catch it, because anything that records an outcome for the run or
+    its step would stop another process continuing it.
+    """
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(run_id)
+        self.run_id = run_id
+
+    def __str__(self) -> str:
+        return f"this process stopped the workflow run {self.run_id!r}"

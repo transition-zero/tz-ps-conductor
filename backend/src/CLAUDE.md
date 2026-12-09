@@ -1,4 +1,4 @@
-# tz_ps_composer
+# tz_ps_conductor
 
 Rules that only a change inside this package can break. `backend/CLAUDE.md` holds the
 rest.

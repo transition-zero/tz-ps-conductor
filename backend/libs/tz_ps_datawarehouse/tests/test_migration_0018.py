@@ -1,23 +1,16 @@
-"""Revision 0018 keeps the item of a pass of a loop over a list."""
+"""Revision 0018 keeps a run's warnings. A run from before reads as having none."""
 
 from __future__ import annotations
-
-from datetime import UTC, datetime
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
-from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
-    SqliteWorkflowRunStore,
-)
-from tz_ps_models import StepRecord, StepStatus
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 
-_REVISION_BEFORE_THE_ITEM = "0017"
+_REVISION_BEFORE_THE_WARNINGS = "0017"
 
-_RUN = "workflow-run-before"
-
-_STARTED = datetime(2020, 1, 1, tzinfo=UTC)
+_STORED = "run-stored-version"
 
 
 def _configuration(database_url: str) -> Config:
@@ -26,52 +19,43 @@ def _configuration(database_url: str) -> Config:
     return configuration
 
 
-def _insert_step_at_0017(database_url: str) -> None:
-    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_ITEM)
+def _insert_run_at_0017(database_url: str) -> None:
+    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_WARNINGS)
     with create_engine(database_url).begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO workflow_runs (run_id, code_hash, values_json, status, created_at) "
-                "VALUES (:run_id, 'abc', '{}', 'running', :started_at)"
+                "INSERT INTO runs (run_id, input_kind, network_project, network_name, "
+                "network_version_id, target_kind, solve_params_json, method, created_at, "
+                "finished_at) VALUES (:run_id, 'stored-version', 'acme', 'baseline', 'v1', "
+                "'new-version', '{}', 'optimize', '2020-01-01T00:00:00+00:00', "
+                "'2020-01-01T00:01:00+00:00')"
             ),
-            {"run_id": _RUN, "started_at": _STARTED.isoformat()},
-        )
-        connection.execute(
-            text(
-                "INSERT INTO workflow_steps (run_id, step_key, status, started_at) "
-                "VALUES (:run_id, 'raise-loop/1/solve', 'running', :started_at)"
-            ),
-            {"run_id": _RUN, "started_at": _STARTED.isoformat()},
+            {"run_id": _STORED},
         )
 
 
-def test_a_step_from_before_the_item_reads_back_with_no_item(database_url: str) -> None:
+def test_a_run_from_before_reads_as_having_no_warnings(database_url: str) -> None:
     # Arrange
-    _insert_step_at_0017(database_url)
+    _insert_run_at_0017(database_url)
 
     # Act
-    steps = SqliteWorkflowRunStore(database_url).list_steps(_RUN)
+    run = SqliteRunStore(database_url).get(_STORED)
 
     # Assert
-    assert steps == [
-        StepRecord(step_key="raise-loop/1/solve", status=StepStatus.RUNNING, started_at=_STARTED)
-    ]
+    assert run.warnings == ()
 
 
-def test_the_downgrade_removes_the_item_and_keeps_the_steps(database_url: str) -> None:
+def test_the_downgrade_removes_the_warnings_and_keeps_the_runs(database_url: str) -> None:
     # Arrange
-    _insert_step_at_0017(database_url)
-    passed = StepRecord(
-        step_key="years/1", status=StepStatus.RUNNING, started_at=_STARTED, item=2025
-    )
-    SqliteWorkflowRunStore(database_url).record_steps(_RUN, [passed])
+    _insert_run_at_0017(database_url)
+    SqliteRunStore(database_url)
 
     # Act
-    command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_ITEM)
+    command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_WARNINGS)
 
     # Assert
-    columns = inspect(create_engine(database_url)).get_columns("workflow_steps")
-    assert "item" not in {column["name"] for column in columns}
+    columns = inspect(create_engine(database_url)).get_columns("runs")
+    assert "warnings" not in {column["name"] for column in columns}
     with create_engine(database_url).connect() as connection:
-        keys = connection.execute(text("SELECT step_key FROM workflow_steps")).scalars().all()
-    assert sorted(keys) == ["raise-loop/1/solve", "years/1"]
+        run_ids = connection.execute(text("SELECT run_id FROM runs")).scalars().all()
+    assert run_ids == [_STORED]

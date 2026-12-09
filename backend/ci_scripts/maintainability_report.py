@@ -44,7 +44,7 @@ W_FUNCTION: float = 0.7
 W_FILE: float = 0.3
 
 _FIXED_SOURCE_ROOTS: tuple[Path, ...] = (
-    Path("src/tz_ps_composer"),
+    Path("src/tz_ps_conductor"),
     Path("ci_scripts"),
 )
 

@@ -18,7 +18,7 @@ from tz_ps_testing.solve_process_stand_ins import (
     build_failing_solve_under_the_storage_root,
 )
 
-from tz_ps_composer import dependencies
+from tz_ps_conductor import dependencies
 
 __all__ = ["ATTEMPTS", "HEARTBEATS", "build_stand_in_settings_builder"]
 

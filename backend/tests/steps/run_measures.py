@@ -21,9 +21,9 @@ from tests.steps.api_client import (
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_config, get_object_store, get_runner
-from tz_ps_composer.measures_backfill import MeasuresBackfill
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_config, get_object_store, get_runner
+from tz_ps_conductor.measures_backfill import MeasuresBackfill
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "north"},
@@ -221,6 +221,15 @@ def run_two_bus_network(
 @given(parsers.parse('a succeeded run of the two-bus network in "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     run_two_bus_network(lifecycle_context, project, network)
+
+
+@given(parsers.parse('a later succeeded run of "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    """The run the scenario names stays the earlier one."""
+    client = _client(lifecycle_context)
+    later = post(client, f"{network_url(project, network)}/runs").json()["id"]
+    finished = poll_until_terminal(client, later)
+    assert finished.json()["status"] == "succeeded", finished.json()
 
 
 @given(

@@ -2,8 +2,8 @@
 end, then run it from ``years/8`` after the design's change to the load of 2032, and block in
 the solve of 2033, so the parent can kill this process there.
 
-Run: python workflow_run_from_child.py <state_dir> <seconds>, where ``seconds`` is the
-parent's ``TIMEOUT_SECONDS``, as this script cannot import ``tests``.
+Run from backend/: python -m tests.support.workflow_run_from_child <state_dir> <seconds>,
+where ``seconds`` is the parent's ``TIMEOUT_SECONDS``.
 
 The composition root's solvers are replaced before the runtime starts, so each solve runs in
 this process and notes the year that it solves.
@@ -31,9 +31,9 @@ from tz_ps_testing.workflow_runs import (
     get_finished_run,
 )
 
-from tz_ps_composer import dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 RUN_ID = "run_id.txt"
 EARLIER_RUN_ID = "earlier_run_id.txt"

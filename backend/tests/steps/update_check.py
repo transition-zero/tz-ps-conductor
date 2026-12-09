@@ -2,14 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import socket
-import sys
 import threading
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,10 +14,11 @@ from pytest_bdd import given, parsers, then, when
 
 from tests.steps.api_client import build_config, get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tests.support.waits import TIMEOUT_SECONDS
+from tz_ps_conductor import update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
-_REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
+_REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-conductor/releases/tag"
 
 
 def _releases(tags: str) -> list[dict[str, Any]]:
@@ -28,7 +26,7 @@ def _releases(tags: str) -> list[dict[str, Any]]:
         {
             "tag_name": tag,
             "draft": False,
-            "prerelease": "-nightly." in tag,
+            "prerelease": "-" in tag,
             "html_url": f"{_REPOSITORY_PAGE}/{tag}",
         }
         for tag in (part.strip() for part in tags.split(","))
@@ -88,64 +86,6 @@ def release_clock(monkeypatch: pytest.MonkeyPatch) -> ReleaseClock:
     real = update_check._clock
     monkeypatch.setattr(update_check, "_clock", lambda: real() + clock.elapsed)
     return clock
-
-
-@dataclass
-class FakeGh:
-    directory: Path
-    runs: Path
-
-    def install(self, script: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        count = f"with open({str(self.runs)!r}, 'a') as runs:\n    runs.write('run\\n')\n"
-        body = f"import sys\n{count}{script}\n"
-        (self.directory / "gh_stub.py").write_text(body, encoding="utf-8")
-        python = sys.executable
-        if os.name == "nt":
-            launcher = self.directory / "gh.cmd"
-            launcher.write_text(f'@"{python}" "%~dp0gh_stub.py" %*\r\n', encoding="utf-8")
-        else:
-            launcher = self.directory / "gh"
-            launcher.write_text(
-                f'#!/bin/sh\nexec "{python}" "$(dirname "$0")/gh_stub.py" "$@"\n', encoding="utf-8"
-            )
-            launcher.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{self.directory}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setattr(update_check, "GH_EXECUTABLE", "gh")
-
-    def run_count(self) -> int:
-        return len(self.runs.read_text().splitlines()) if self.runs.exists() else 0
-
-
-@pytest.fixture
-def fake_gh(tmp_path: Path) -> FakeGh:
-    directory = tmp_path / "gh-bin"
-    directory.mkdir()
-    return FakeGh(directory, tmp_path / "gh-runs")
-
-
-@given(parsers.parse('the GitHub CLI is logged in and lists the releases "{tags}"'))
-def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch, tags: str) -> None:
-    listing = fake_gh.directory / "releases.json"
-    listing.write_text(json.dumps(_releases(tags)), encoding="utf-8")
-    fake_gh.install(
-        "expected = 'repos/transition-zero/tz-ps-composer/releases'\n"
-        "if sys.argv[1:2] == ['api'] and sys.argv[2].startswith(expected):\n"
-        f"    sys.stdout.write(open({str(listing)!r}).read())\n"
-        "else:\n"
-        "    sys.stderr.write('unexpected arguments\\n')\n"
-        "    sys.exit(2)",
-        monkeypatch,
-    )
-
-
-@given("the GitHub CLI is not logged in")
-def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_gh.install(
-        'print(\'{"message": "Requires authentication"}\')\n'
-        "sys.stderr.write('gh: Requires authentication (HTTP 401)\\n')\n"
-        "sys.exit(4)",
-        monkeypatch,
-    )
 
 
 @given(parsers.parse('GitHub\'s REST API lists the releases "{tags}"'))
@@ -220,7 +160,7 @@ def _(github_rest: GitHubRest) -> None:
 
 
 @given(parsers.parse('the config sets "updates.check_releases" to {value}'))
-def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str], value: str) -> None:
+def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], value: str) -> None:
     config = build_config(default_storage, {"updates": {"check_releases": json.loads(value)}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
@@ -241,7 +181,7 @@ def _(github_rest: GitHubRest) -> None:
 @when("the version is read twice")
 def _(lifecycle_context: LifecycleContext) -> None:
     get(_client(lifecycle_context), "/api/version")
-    update_check.wait_for_lookup(10)
+    update_check.wait_for_lookup(TIMEOUT_SECONDS)
     lifecycle_context.response = get(_client(lifecycle_context), "/api/version")
 
 
@@ -264,11 +204,6 @@ def _(lifecycle_context: LifecycleContext, url: str) -> None:
 @then("there is no newer release")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["newer_release"] is None
-
-
-@then(parsers.parse("the GitHub CLI has been run {count:d} times"))
-def _(fake_gh: FakeGh, count: int) -> None:
-    assert fake_gh.run_count() == count
 
 
 @then("GitHub has not answered yet")

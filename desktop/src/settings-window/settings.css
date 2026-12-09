@@ -1,5 +1,5 @@
-/* The colour tokens and radius are copied from frontend/src/ui/styles.css; a change there
-reaches this window only when it is copied here too. */
+/* The colour tokens and radius are copied by hand, and follow no file in frontend/: a
+change to the app's tokens reaches this window only when it is copied here too. */
 :root {
 	color-scheme: light dark;
 	--background: oklch(1 0 0);
@@ -374,4 +374,46 @@ footer {
 	gap: 8px;
 	padding: 12px 24px;
 	border-top: 1px solid var(--border);
+}
+
+#mcp-connect[hidden] {
+	display: none;
+}
+
+#mcp-connect figure {
+	margin: 16px 0 0;
+}
+
+#mcp-connect figcaption {
+	margin-bottom: 4px;
+	color: var(--muted-foreground);
+}
+
+#mcp-connect pre,
+#mcp-url {
+	user-select: text;
+	font:
+		12px / 1.4 ui-monospace,
+		monospace;
+}
+
+#mcp-connect pre {
+	margin: 0;
+	padding: 8px 10px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--muted);
+}
+
+#copy-prompt {
+	margin-top: 8px;
+}
+
+#gurobi-status {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }

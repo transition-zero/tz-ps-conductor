@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pydantic import JsonValue
 from tz_ps_models import Framework, InvalidSolveParamsError, SolveParamFailure
 
-from tz_ps_composer import get_runner
+from tz_ps_conductor import get_runner
 
 SolveParamsByFramework = Mapping[str, Mapping[str, JsonValue]]
 """The solve params of a run, under the name of the framework whose options they choose."""

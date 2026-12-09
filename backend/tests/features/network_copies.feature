@@ -66,7 +66,7 @@ Feature: Copying a network under a new name
     Then the run succeeded
     When network "baseline" of "acme" is copied as "scenario-a"
     Then the API answers 201
-    And the network reports status "not_run" and no metadata
+    And the network reports status "not_run" and no metadata from a solve
     When the results of network "scenario-a" of "acme" are fetched
     Then the API answers 409
     And the problem is a "network-not-solved"
@@ -107,14 +107,16 @@ Feature: Copying a network under a new name
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When network "baseline" of "acme" is copied with {"name": "scenario-a", "description": " "}
     Then the API answers 201
+    And the network reports description "The source's own description"
     When every version of network "scenario-a" of "acme" is listed
     Then the first listed version is described by its request note
 
-  Scenario: The copy's first version takes the title and description sent
+  Scenario: The copy and its first version take the description sent
     Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When network "baseline" of "acme" is copied with {"name": "scenario-a", "title": "High demand", "description": "Demand up a tenth"}
     Then the API answers 201
+    And the network reports description "Demand up a tenth"
     When every version of network "scenario-a" of "acme" is listed
     Then the first listed version is titled "High demand"
     And the first listed version is described as "Demand up a tenth"

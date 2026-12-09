@@ -12,7 +12,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     ComponentKey,
     Framework,
-    InvalidNetworkValuesError,
+    InvalidNetworkFileError,
     NetworkFileWarning,
     NetworkModel,
 )
@@ -316,6 +316,103 @@ class TestCheckNonDefaultEdgeCases:
         assert widgets["widget_1"].metadata == {}
         assert widgets["widget_2"].metadata == {"nan_attr": 3.5}
 
+    def test_a_narrow_float_that_differs_from_the_default_is_kept(self) -> None:
+        """A ``float32`` column holds 0.1 as 0.10000000149011612, which is not the
+        framework default of 0.1. The comparison must not take the narrower width, which
+        reads the two as one number and leaves the value out."""
+        defaults_df = pd.DataFrame({"default": {"p_max_pu": 0.1}})
+        static_df = pd.DataFrame({"p_max_pu": pd.Series({"gen_1": 0.1}, dtype="float32")})
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = result.list_components("Generator")
+        assert generators[0].metadata == {"p_max_pu": pytest.approx(0.1)}
+        assert generators[0].metadata["p_max_pu"] != 0.1
+
+    def test_a_column_name_the_frame_holds_twice_reads_the_first_of_them(self) -> None:
+        """A caller can hand the importer a frame holding two columns of one name, where
+        ``statics[name]`` answers a frame rather than a column. The reader must take the
+        first of them, which is the one a row held under that name."""
+        defaults_df = pd.DataFrame({"default": {"p_nom": 0.0}})
+        static_df = pd.DataFrame(
+            [[40.0, 50.0, 1.0, 2.0]],
+            index=["gen_1"],
+            columns=["p_nom", "p_nom", "x_coord", "x_coord"],
+        )
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = result.list_components("Generator")
+        assert generators[0].metadata == {"p_nom": 40.0}
+        assert generators[0].unmapped == {"x_coord": 1.0}
+
+    def test_an_integer_a_float_default_cannot_tell_apart_is_kept(self) -> None:
+        """An ``int64`` column compared against a float default takes the float's 53 bits
+        of mantissa, which reads 2**53 + 1 as equal to a default of 2**53. The import must
+        keep the value the file holds."""
+        defaults_df = pd.DataFrame({"default": {"p_nom": float(2**53)}})
+        static_df = pd.DataFrame({"p_nom": pd.Series({"gen_1": 2**53 + 1}, dtype="int64")})
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = result.list_components("Generator")
+        assert generators[0].metadata == {"p_nom": 2**53 + 1}
+
+    def test_a_sparse_column_still_imports(self) -> None:
+        """A caller can hand the importer a column of a sparse dtype, which reports no
+        width. The comparison must read it rather than fail on the dtype."""
+        defaults_df = pd.DataFrame({"default": {"p_nom": 0.0}})
+        static_df = pd.DataFrame(
+            {"p_nom": pd.Series(pd.arrays.SparseArray([0.0, 40.0]), index=["gen_1", "gen_2"])}
+        )
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = {one.name: one for one in result.list_components("Generator")}
+        assert generators["gen_1"].metadata == {}
+        assert generators["gen_2"].metadata == {"p_nom": 40.0}
+
+    def test_a_nullable_column_with_an_absent_value_still_imports(self) -> None:
+        """A caller can hand the importer a column of a nullable dtype, whose absent
+        value is ``pd.NA``. The column comparison must not fail the file over it: every
+        row imports, and the absent value is left out."""
+        defaults_df = pd.DataFrame({"default": {"p_nom": 0.0}})
+        static_df = pd.DataFrame(
+            {"p_nom": pd.Series({"gen_1": 1.5, "gen_2": pd.NA, "gen_3": 0.0}, dtype="Float64")}
+        )
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = {one.name: one for one in result.list_components("Generator")}
+        assert generators["gen_1"].metadata == {"p_nom": 1.5}
+        assert generators["gen_2"].metadata == {}
+        assert generators["gen_3"].metadata == {}
+
 
 # --- FakeNetwork: a pypsa-free stand-in whose *fresh* instances carry a standard
 # type set, so type(instance)() reconstructs it exactly as type(pypsa.Network)()
@@ -582,9 +679,10 @@ class TestRowsWithNoName:
         with caplog.at_level("WARNING"):
             _import(self._carrier_network({"": {"co2_emissions": 0.9}, "coal": {}}))
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("Carrier" in message for message in warnings)
-        assert any("co2_emissions" in message for message in warnings)
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        [warning] = [found for found in located if found is not None]
+        assert warning.location == "Carrier"
+        assert "co2_emissions" in warning.message
 
     def test_a_value_only_in_an_undeclared_column_is_warned_about(
         self, caplog: pytest.LogCaptureFixture
@@ -623,8 +721,8 @@ class TestTheGenericFallback:
         with caplog.at_level("WARNING"):
             _import(self._network_with_a_bad_row())
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("Widget" in message and "z1" in message for message in warnings)
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        assert "Widget.z1" in [found.location for found in located if found is not None]
 
     def test_falling_back_is_located_at_the_component(
         self, caplog: pytest.LogCaptureFixture
@@ -688,8 +786,9 @@ class TestUndeclaredColumnsThatAreAwkward:
         with caplog.at_level("WARNING"):
             _import(self._bus_network({"commissioned": pd.Timestamp("2020-01-01")}))
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("commissioned" in message for message in warnings)
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        places = [found.location for found in located if found is not None]
+        assert "Bus.z1.commissioned" in places
 
     def test_the_rest_of_the_row_survives_a_value_that_cannot_be_held(self) -> None:
         model = _import(
@@ -783,8 +882,10 @@ class TestASpellingThatDiffersOnlyByCase:
         with caplog.at_level("WARNING"):
             _import(self._network())
 
-        reported = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("V_nom" in m and "v_nom" in m for m in reported), reported
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        [warning] = [found for found in located if found is not None]
+        assert warning.attribute == "V_nom"
+        assert "'v_nom'" in warning.message
 
     def test_the_clash_is_located_at_the_column_without_reading_as_a_component(
         self, caplog: pytest.LogCaptureFixture
@@ -826,11 +927,13 @@ class TestImportRefusesAComponentWithoutItsRequiredValue:
         network = SimpleNamespace(name="n", components=[generators], snapshots=None)
 
         # Act
-        with pytest.raises(InvalidNetworkValuesError) as refused:
+        with pytest.raises(InvalidNetworkFileError) as refused:
             _import(network)
 
         # Assert
-        assert [problem.location for problem in refused.value.problems] == ["Generator.gen_1.bus"]
+        assert [(problem.type, problem.location) for problem in refused.value.problems] == [
+            ("value-required", "Generator.gen_1.bus")
+        ]
 
 
 class TestImportLeavesOutEveryInvalidPortValue:

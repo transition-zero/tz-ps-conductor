@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import components_url

@@ -13,8 +13,8 @@ from tz_ps_models.network import parse_network_without_series
 from tz_ps_pypsa.models import Generator
 
 from tests.conftest import SolvedGenerators
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _CAPITAL_COST_CURVE = {"0": 0.0, "500": 400000.0}
 

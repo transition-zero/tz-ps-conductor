@@ -5,7 +5,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import ValidationError
-from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
+from tz_ps_models import (
+    CustomConstraint,
+    NetworkFileWarning,
+    NetworkModel,
+    build_refusal_detail,
+)
+
+from tz_ps_pypsa.conductor_meta import find_conductor_meta
 
 logger = logging.getLogger(__name__)
 
@@ -13,21 +20,25 @@ _LOCATION = "constraints"
 
 
 def import_constraints(model: NetworkModel, meta: Any) -> None:
-    """Reads ``meta["composer"]["constraints"]``, a list of ``{name, expression,
+    """Reads ``meta["conductor"]["constraints"]``, a list of ``{name, expression,
     description?}``, onto ``model``. A malformed one, or one whose name an earlier one
     holds in any case, is reported and left out. The expressions are checked above this
     package, by the caller that imported the file."""
-    if not isinstance(meta, Mapping) or "composer" not in meta:
+    found = find_conductor_meta(meta)
+    if found is None:
         return
-    composer = meta["composer"]
-    if not isinstance(composer, Mapping):
-        _warn("`composer` must be an object holding `constraints`.")
+    key, conductor = found
+    if not isinstance(conductor, Mapping):
+        _log_warning(
+            f"`{key}` must be an object, so the constraints, the description and the "
+            "derived values it holds are left out."
+        )
         return
-    if "constraints" not in composer:
+    if "constraints" not in conductor:
         return
-    held = composer["constraints"]
+    held = conductor["constraints"]
     if not isinstance(held, list):
-        _warn("`composer.constraints` must be a list of constraint objects.")
+        _log_warning(f"`{key}.constraints` must be a list of constraint objects.")
         return
     model.constraints = tuple(_read_candidates(held))
 
@@ -35,29 +46,21 @@ def import_constraints(model: NetworkModel, meta: Any) -> None:
 def _read_candidates(held: list[Any]) -> list[CustomConstraint]:
     candidates: list[CustomConstraint] = []
     names: set[str] = set()
-    for number, item in enumerate(held, start=1):
+    for number, entry in enumerate(held, start=1):
         try:
-            constraint = CustomConstraint.model_validate(item)
+            constraint = CustomConstraint.model_validate(entry)
         except ValidationError as refusal:
-            _warn(f"Constraint {number} was left out: {_describe(refusal)}.")
+            _log_warning(f"Constraint {number} was left out: {build_refusal_detail(refusal)}.")
             continue
         if constraint.name.lower() in names:
-            _warn(f"Constraint {number} repeats the name `{constraint.name}`, so it is left out.")
+            _log_warning(
+                f"Constraint {number} repeats the name `{constraint.name}`, so it is left out."
+            )
             continue
         names.add(constraint.name.lower())
         candidates.append(constraint)
     return candidates
 
 
-def _describe(refusal: ValidationError) -> str:
-    first = refusal.errors()[0]
-    field = ".".join(str(part) for part in first["loc"])
-    return f"`{field}` {first['msg']}" if field else str(first["msg"])
-
-
-def _warn(message: str, name: str | None = None, attribute: str | None = None) -> None:
-    logger.warning(
-        "%s",
-        message,
-        extra=NetworkFileWarning.build_log_extra(_LOCATION, name, attribute),
-    )
+def _log_warning(message: str) -> None:
+    logger.warning("%s", message, extra=NetworkFileWarning.build_log_extra(_LOCATION))

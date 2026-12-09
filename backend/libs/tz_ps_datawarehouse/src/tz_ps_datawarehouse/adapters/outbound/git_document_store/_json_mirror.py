@@ -2,9 +2,8 @@
 NON_VERSIONED adapters read - so switching ``storage.warehouse_kind`` away from GIT
 needs no separate step. Kept up to date by the git adapters, which write through this
 module on every call that moves current (``_create_the_first_version``, ``update`` in each
-of its content forms, project ``create``, ``update``, and the reserved-project
-materialize) and never on one that does not - a run's version whose results a person's
-save overtook.
+of its content forms, project ``create`` and ``update``) and never on one that does not - a
+run's version whose results a person's save overtook.
 
 ``NetworkMirror.save_network`` writes whether or not a record is already there, rather than trusting
 whatever the git side knows about insert against update: a mirror record can be missing, or
@@ -21,15 +20,19 @@ finished committing.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import AuthoringStep, NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
+    holds_every_series_named,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -37,6 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
+    ParentSeriesLayout,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
@@ -124,6 +128,7 @@ class NetworkMirror:
         authoring_import_id: str | None = None,
         run_values: Path | None = None,
         authoring_step: AuthoringStep | None = None,
+        aggregates: Path | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
@@ -139,39 +144,85 @@ class NetworkMirror:
                 authoring_import_id,
                 run_values=run_values,
                 authoring_step=authoring_step,
+                aggregates=aggregates,
             )
+            return int(path.stat().st_mtime_ns)
+
+    def save_network_over_carried_partitions(
+        self,
+        key: NetworkKey,
+        document: dict[str, Any],
+        partitions: StoredSeries,
+        carried: Collection[str],
+        parent_layout: ParentSeriesLayout | None,
+    ) -> int | None:
+        """Call under ``hold(key)``, and only while the mirror record holds the version
+        this one builds on, whose files ``carried`` names. ``partitions`` holds every
+        other file the document names. Returns as ``save_network`` does, or None when the
+        record does not hold the parent's layout, which the caller answers by
+        publishing the whole version."""
+        path = build_network_record_path(self._root, key.project, key.name)
+        with record_lock(path):
+            if not self._warehouse._write_document_over_carried_partitions(
+                path, document, StoredNetwork.payload_in(path), partitions, carried, parent_layout
+            ):
+                return None
             return int(path.stat().st_mtime_ns)
 
     def save_network_onto_held_partitions(
         self, key: NetworkKey, document: dict[str, Any], *, keeps_run_values: bool = False
-    ) -> int:
+    ) -> int | None:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``
-        does."""
+        does, and None where the record holds no parquet for a series ``document`` names.
+
+        None rather than a write, because a record written under another inline limit holds
+        inline what ``document`` sends to parquet, and such a record reads as a series of no
+        values on this adapter and on NON_VERSIONED alike. The caller writes the whole
+        version instead.
+        """
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
+            payload = StoredNetwork.payload_in(path)
+            if not holds_every_series_named(
+                self._warehouse._build_stored_series(payload, path), payload, document
+            ):
+                return None
             self._warehouse._write_document_onto_held_partitions(
-                path,
-                document,
-                StoredNetwork.created_at_in(path),
-                keeps_run_values=keeps_run_values,
+                path, document, payload, keeps_run_values=keeps_run_values
             )
             return int(path.stat().st_mtime_ns)
 
     def list(self, project: str) -> list[NetworkKey]:
         return self._warehouse.list(project)
 
+    def write_missing_series_aggregates(self) -> None:
+        self._warehouse.write_missing_series_aggregates()
+
     def discard_network(self, key: NetworkKey) -> None:
         """Call under ``hold(key)``. A mirror record already absent is not a fault -
-        it may never have existed on a root older than this feature."""
-        with suppress(NetworkNotFoundError):
-            self._warehouse.delete(key)
+        it may never have existed on a root older than this feature. Leaves the
+        views, which the caller removes once git's refs have gone."""
+        with (
+            suppress(NetworkNotFoundError),
+            self._warehouse._hold_existing_record(key) as path,
+        ):
+            self._warehouse._delete_held_record(path, key)
 
 
 class ProjectMirror:
     def __init__(self, root: Path) -> None:
+        # The git adapter, not the plain JSON one: building this finishes a pending rename,
+        # and the only move of a workflow's git ref is the one its adapter makes. With the
+        # JSON adapter the roll-forward moves the document and strands the ref.
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename import (
+            build_git_workflows,
+        )
+
         self._root = root
-        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
+        self._warehouse = JsonProjectWarehouse(
+            root, JsonNetworkWarehouse(root), build_git_workflows(root)
+        )
 
     @contextmanager
     def hold(self, name: str) -> Iterator[None]:
@@ -179,21 +230,19 @@ class ProjectMirror:
         with record_lock(build_project_record_path(self._root, name)):
             yield
 
-    def save_project(self, record: ProjectRecord) -> int:
-        """Call under ``hold(record.project.name)``. Returns the mirror's resulting
+    def save_project(self, stored: StoredProject) -> int:
+        """Call under ``hold(stored.project.name)``. Returns the mirror's resulting
         mtime, for the caller to record as this write's publish marker -
         JsonProjectWarehouse has no version concept of its own to read one off, unlike
         NetworkMirror.save_network.
 
         Writes through the adapter's internal ``_write_record`` rather than its public
-        create and update: the stamps are git's, not this write's clock, and the
-        reserved project's materialise publishes through here, so no reserved-project
-        guard may sit on this path.
+        create and update: the stamps are git's, not this write's clock.
         """
         self._warehouse._write_record(
-            record.project, created_at=record.created_at, updated_at=record.updated_at
+            stored.project, created_at=stored.created_at, updated_at=stored.updated_at
         )
-        return build_project_record_path(self._root, record.project.name).stat().st_mtime_ns
+        return build_project_record_path(self._root, stored.project.name).stat().st_mtime_ns
 
     def discard_project(self, name: str) -> None:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""
