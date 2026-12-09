@@ -269,10 +269,15 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 	const list = within(
 		screen.getByRole("navigation", { name: "Component types" }),
 	);
-	expect(list.getByTitle("1 edited in your draft")).toHaveTextContent("1");
 	expect(
 		list.getByRole("link", { name: /1 edited in your draft/ }),
 	).toBeVisible();
+	await userEvent.hover(list.getByText("1 edited in your draft"));
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("1 edited in your draft"),
+	);
 });
 
 test("Changed shows only the rows the draft changes, and pressed again shows every row", async () => {
@@ -1361,7 +1366,7 @@ test("an earlier version shows none of the draft", async () => {
 		screen.getByRole("navigation", { name: "Component types" }),
 	);
 	expect(list.getByRole("link", { name: /^Generators/ })).toBeVisible();
-	expect(list.queryByTitle(/edited in your draft/)).toBeNull();
+	expect(list.queryByText(/edited in your draft/)).toBeNull();
 });
 
 test("Enter on a drafted cell opens its editor holding the draft value", async () => {
