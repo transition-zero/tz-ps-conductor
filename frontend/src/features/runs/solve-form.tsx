@@ -187,7 +187,6 @@ export function SolveForm({
 	saveFirst,
 	chosen,
 	onPage,
-	secondary = false,
 }: {
 	project: string;
 	name: string;
@@ -198,7 +197,6 @@ export function SolveForm({
 	// Shown as a summary and solved as they are, in place of the form.
 	chosen?: Chosen;
 	onPage?: OnPage;
-	secondary?: boolean;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -293,7 +291,6 @@ export function SolveForm({
 					saveFirst={saveFirst}
 					chosen={chosen}
 					onPage={onPage}
-					secondary={secondary}
 					versionNumber={n}
 				/>
 			)}
@@ -316,7 +313,6 @@ function OptionsForm({
 	saveFirst,
 	chosen,
 	onPage,
-	secondary,
 	versionNumber,
 }: {
 	project: string;
@@ -333,7 +329,6 @@ function OptionsForm({
 	saveFirst: SaveFirst | undefined;
 	chosen: Chosen | undefined;
 	onPage: OnPage | undefined;
-	secondary: boolean;
 	versionNumber: number | undefined;
 }) {
 	const { t, i18n } = useLingui();
@@ -1282,11 +1277,7 @@ function OptionsForm({
 					<Button
 						type="submit"
 						size="lg"
-						variant={
-							draft?.stale === true || (draft === undefined && secondary)
-								? "outline"
-								: "default"
-						}
+						variant={draft?.stale === true ? "outline" : "default"}
 						className="w-full"
 						disabled={submitting || live || cannotSolve}
 						aria-describedby={drafting ? `${uid}-draft` : repeatedBy}

@@ -53,7 +53,6 @@ export function SolvePage({
 							project={project}
 							name={name}
 							post={post.current}
-							secondary={step.next !== undefined}
 							onStarted={
 								runId === undefined
 									? undefined

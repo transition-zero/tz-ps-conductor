@@ -248,7 +248,7 @@ test("?run= of a run the server does not know is not found", async () => {
 	).toBeVisible();
 });
 
-test("an earlier run's next step is the one the card and the Solver panel both use", async () => {
+test("an earlier run's card offers View results on the version it wrote, and the page's Solve stays primary", async () => {
 	// Arrange
 	listed = [LATEST, run("earlier-run", "id4", { output_version_id: "id5" })];
 
@@ -263,10 +263,8 @@ test("an earlier run's next step is the one the card and the Solver panel both u
 		"/projects/gb/networks/zonal/versions/id5/components",
 	);
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
-	await waitFor(() =>
-		expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-			"bg-primary",
-		),
+	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+		"bg-primary",
 	);
 });
 
