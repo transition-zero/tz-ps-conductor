@@ -1618,7 +1618,7 @@ def find_aggregates_sha(
     if in_tree is not None:
         return in_tree
     held = find_aggregates_ref_sha(root, commit_sha, reader=reader)
-    if held == UNBORN or _read_object_size(root, held) == 0:
+    if held == UNBORN or _read_object_size(root, held, reader=reader) == 0:
         return None
     return held
 
@@ -1636,9 +1636,11 @@ def _find_aggregates_tree_sha(
     )
 
 
-def _read_object_size(root: Path, sha: str) -> int:
+def _read_object_size(root: Path, sha: str, *, reader: GitReader | None = None) -> int:
     """Asked of git rather than read off the object, which holds a row for every series
-    of the version."""
+    of the version. A missing object answers 0, as a version holding no aggregates does."""
+    if reader is not None:
+        return reader.find_object_size(sha) or 0
     return int(_run_git(["cat-file", "-s", sha], cwd=root).strip())
 
 

@@ -165,6 +165,23 @@ class TestTheReaderSeesWhatAnotherProcessWrites:
         assert _git.find_ref_sha(repo, _REF, reader=reader) == second
 
 
+class TestTheSizeOfAnObject:
+    def test_it_is_the_size_the_object_holds(self, repo: Path, reader: GitReader) -> None:
+        # Arrange
+        commit_sha = _commit(repo, b"one")
+        (entry,) = [
+            found
+            for found in _git.list_tree_entries(repo, commit_sha, reader=reader)
+            if found.name == "doc.json"
+        ]
+
+        # Act, Assert
+        assert reader.find_object_size(entry.sha) == 3
+
+    def test_a_missing_object_is_none(self, repo: Path, reader: GitReader) -> None:
+        assert reader.find_object_size("0" * 40) is None
+
+
 class TestAnAbsentNameReadsAsItDidWithoutTheReader:
     def test_a_missing_ref_is_none(self, repo: Path, reader: GitReader) -> None:
         assert _git.find_ref_sha(repo, _REF, reader=reader) is None
