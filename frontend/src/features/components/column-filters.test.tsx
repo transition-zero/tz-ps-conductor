@@ -5,6 +5,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { filterOf } from "@/features/components/column-filters";
 import { readOnlyNames } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -131,6 +132,12 @@ const removeFilter = async (column: string) =>
 	userEvent.click(
 		await screen.findByRole("button", { name: `Remove the ${column} filter` }),
 	);
+
+// The count the title shows, which screen readers hear in words of their own.
+const titleCount = () =>
+	screen
+		.getByRole("heading", { level: 1, name: /^Generators/ })
+		.querySelector("span.tabular-nums")?.textContent;
 
 const filterIn = (router: {
 	history: { location: { search: string } };
@@ -649,6 +656,42 @@ describe("the rows", () => {
 	});
 
 	test.each([
+		[{ keep: ["wind"] }, ["Z1 wind", "Z2 wind"]],
+		[{ keep: ["coal"], keepKind: ["empty"] }, ["Z1 coal", "Z3 none"]],
+		[{ keepKind: ["empty"] }, ["Z3 none"]],
+		[{ keep: [] }, []],
+	])(
+		"a filter that lists what it keeps hides the rest: %o",
+		async (filter, names) => {
+			// Act
+			await open(withFilter({ carrier: filter }));
+			await waitFor(() => expect(titleCount()).toBe(`${names.length} of 5`));
+
+			// Assert
+			await shows(...names);
+			expect(
+				screen.getByRole("button", { name: "Remove the carrier filter" }),
+			).toBeVisible();
+		},
+	);
+
+	test("a value an edit adds later is hidden by a filter that lists what it keeps", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const filter = { carrier: { keep: ["wind", "coal"] } };
+		const { router } = await open(withFilter(filter));
+		await shows("Z1 coal", "Z1 wind", "Z2 wind");
+		await user.click(screen.getByTestId(gridTestId.cell("Z1 wind", "carrier")));
+
+		// Act
+		await user.paste("gas");
+
+		// Assert
+		await shows("Z1 coal", "Z2 wind");
+		expect(filterIn(router)).toEqual(filter);
+	});
+
+	test.each([
 		[{ notKind: ["default"] }, ["Z1 coal", "Z1 wind"]],
 		[{ not: ["false"] }, ["Z1 coal", "Z2 wind", "Z2 solar", "Z3 none"]],
 	])(
@@ -726,6 +769,225 @@ describe("the rows", () => {
 });
 
 describe("the URL", () => {
+	test("holds the ticked values instead, when they are fewer", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^coal/);
+		await toggle(popover, /^solar/);
+		await toggle(popover, /^Empty/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: ["wind"] } }),
+		);
+		await shows("Z1 wind", "Z2 wind");
+	});
+
+	test("a tick on a list of what is kept writes what is hidden once that is no longer", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { keep: ["wind"] } }));
+		const popover = await openFilter("carrier");
+		expect(
+			popover
+				.getAllByRole("checkbox")
+				.map((box) => [box.closest("label")?.textContent, box.ariaChecked]),
+		).toEqual([
+			["Select all5", "mixed"],
+			["coal1", "false"],
+			["solar1", "false"],
+			["wind2", "true"],
+			["Empty1", "false"],
+		]);
+
+		// Act
+		await toggle(popover, /^coal/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				carrier: { not: ["solar"], notKind: ["empty"] },
+			}),
+		);
+		await shows("Z1 coal", "Z1 wind", "Z2 wind");
+	});
+
+	test("an untick on a list of what is kept keeps the rest hidden", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ bus: { keep: ["Z1", "Z2"] } }));
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		const popover = await openFilter("bus");
+
+		// Act
+		await toggle(popover, /^Z1/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { keep: ["Z2"] } }),
+		);
+		await shows("Z2 wind", "Z2 solar");
+	});
+
+	test("a value no row holds, ticked, stays ticked through an untick of another value", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ bus: { not: ["Z1", "gone"] } }));
+		const popover = await openFilter("bus");
+		await toggle(popover, /^gone/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { not: ["Z1"] } }),
+		);
+
+		// Act
+		await toggle(popover, /^Z2/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { not: ["Z1", "Z2"] } }),
+		);
+		await shows("Z3 none");
+		expect(popover.getByRole("checkbox", { name: /^gone/ })).toBeChecked();
+	});
+
+	test("a value no row holds, unticked, stays unticked through ticks on other values", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { not: ["gone"] } }));
+		const popover = await openFilter("carrier");
+		await toggle(popover, /^coal/);
+		await toggle(popover, /^solar/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				carrier: { keep: ["wind"], keepKind: ["empty"] },
+			}),
+		);
+
+		// Act
+		await toggle(popover, /^coal/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				carrier: { not: ["gone", "solar"] },
+			}),
+		);
+		expect(popover.getByRole("checkbox", { name: /^gone/ })).not.toBeChecked();
+	});
+
+	test("Every match on a list of what is kept ticks the matches and keeps the rest", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { keep: ["wind"] } }));
+		const popover = await openFilter("carrier");
+		await userEvent.type(
+			popover.getByRole("searchbox", { name: "Search carrier values" }),
+			"o",
+		);
+
+		// Act
+		await toggle(popover, /^Every match for "o"/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { notKind: ["empty"] } }),
+		);
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+	});
+
+	test("weighs every row of the column, also those another column's filter hides", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ bus: { not: ["Z1", "Z2"] } }));
+		await shows("Z3 none");
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^Empty/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				bus: { not: ["Z1", "Z2"] },
+				carrier: { notKind: ["empty"] },
+			}),
+		);
+	});
+
+	test("unticking every value holds an empty list of what is kept, which hides every row", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^Select all/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: [] } }),
+		);
+		await shows();
+		for (const box of popover.getAllByRole("checkbox"))
+			expect(box).not.toBeChecked();
+		await userEvent.keyboard("{Escape}");
+		const icon = await screen.findByRole("button", {
+			name: "Filter carrier, filtered",
+		});
+		expect(icon.querySelector("[data-slot=dot]")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Remove the carrier filter" })
+				.parentElement,
+		).toHaveTextContent("carrierevery value hidden");
+
+		// Act
+		await toggle(await openFilter("carrier"), /^Select all/);
+
+		// Assert
+		await waitFor(() => expect(filterIn(router)).toBeNull());
+		await shows(...ALL);
+	});
+
+	test("a value no row holds stays ticked when the list of what is kept empties and fills again", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { keep: ["gone"] } }));
+		await shows();
+		const popover = await openFilter("carrier");
+		await toggle(popover, /^gone/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: [] } }),
+		);
+
+		// Act
+		await toggle(popover, /^gone/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: ["gone"] } }),
+		);
+		expect(popover.getByRole("checkbox", { name: /^gone/ })).toBeChecked();
+	});
+
+	test("a value an edit adds after the checklist wrote what is kept starts hidden", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("bus");
+		await toggle(popover, /^Z1/);
+		await toggle(popover, /^Z2/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { keep: ["Z3"] } }),
+		);
+		await userEvent.keyboard("{Escape}");
+		await shows("Z3 none");
+		const user = userEvent.setup();
+		await user.click(screen.getByTestId(gridTestId.cell("Z3 none", "bus")));
+
+		// Act
+		await user.paste("Z9");
+
+		// Assert
+		await shows();
+		expect(
+			(await openFilter("bus")).getByRole("checkbox", { name: /^Z9/ }),
+		).not.toBeChecked();
+	});
+
 	test("holds the unticked values and kinds, keeping the other parameters, and Back undoes a tick", async () => {
 		// Arrange
 		const { router } = await open(`${PAGE}?x=1`);
@@ -877,6 +1139,12 @@ describe("the URL", () => {
 		["an unknown kind", { carrier: { notKind: ["other"] } }],
 		["a list for a column", { carrier: ["wind"] }],
 		["nothing hidden", { carrier: { not: [] } }],
+		[
+			"both what it hides and what it keeps",
+			{ carrier: { not: ["coal"], keep: ["wind"] } },
+		],
+		["kept values that are not text", { carrier: { keep: [1] } }],
+		["an unknown kind kept", { carrier: { keepKind: ["other"] } }],
 	])("%s shows every row", async (_, filter) => {
 		// Act
 		await open(withFilter(filter));
@@ -977,6 +1245,39 @@ describe("the header icon and the chips", () => {
 			name: "Remove the carrier filter",
 		});
 		expect(remove.parentElement).toHaveTextContent(`carrier${text}`);
+	});
+
+	test.each([
+		["the values kept", { keep: ["wind"], keepKind: ["empty"] }, "wind, Empty"],
+		["what it leaves out", { keep: ["coal", "wind", "solar"] }, "not Empty"],
+		[
+			"how many it keeps, when it hides none",
+			{ keep: ["coal", "wind", "solar"], keepKind: ["empty"] },
+			"4 values kept",
+		],
+	])("a filter that lists what it keeps names %s", async (_, filter, text) => {
+		// Act
+		await open(withFilter({ carrier: filter }));
+
+		// Assert
+		const remove = await screen.findByRole("button", {
+			name: "Remove the carrier filter",
+		});
+		expect(remove.parentElement).toHaveTextContent(`carrier${text}`);
+	});
+
+	test("a filter that keeps nothing, on a type with no rows, hides every value", async () => {
+		// Arrange
+		arrangeGenerators({ rows: { generators: [] } });
+
+		// Act
+		await open(withFilter({ carrier: { keep: [] } }));
+
+		// Assert
+		const remove = await screen.findByRole("button", {
+			name: "Remove the carrier filter",
+		});
+		expect(remove.parentElement).toHaveTextContent("carrierevery value hidden");
 	});
 
 	test("a chip counts the values it leaves out, when both lists are long", async () => {
@@ -1634,4 +1935,138 @@ test("a checklist opened after a search and an edit counts the rows as they are"
 		]),
 	);
 	expect(popover.getByText("2 of 5 rows")).toBeVisible();
+});
+
+test("a checklist opened after a search counts a row the draft adds", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, DRAFT, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z4 wind",
+				id: "c1",
+				body: { bus: "Z2", carrier: "wind" },
+			},
+		],
+		series: {},
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await shows("Z1 wind", "Z2 wind", "Added in your draftZ4 wind");
+
+	// Act
+	const popover = await openFilter("bus");
+
+	// Assert
+	await waitFor(() =>
+		expect(entries(popover)).toEqual(["Select all3", "Z11", "Z22", "Z30"]),
+	);
+	expect(popover.getByText("3 of 6 rows")).toBeVisible();
+});
+
+describe("filterOf", () => {
+	const value = (each: string) => ({ kind: "value" as const, value: each });
+	const CELLS = [
+		value("a"),
+		value("b"),
+		value("c"),
+		{ kind: "empty" as const },
+	];
+
+	test.each([
+		["what it hides, when fewer", [value("a")], { not: ["a"] }],
+		[
+			"what it keeps, when fewer",
+			[value("a"), value("b"), { kind: "empty" as const }],
+			{ keep: ["c"] },
+		],
+		[
+			"what it hides, on a tie",
+			[value("a"), { kind: "empty" as const }],
+			{ not: ["a"], notKind: ["empty"] },
+		],
+		[
+			"what it keeps, a kind among them",
+			[value("a"), value("b"), value("c")],
+			{ keepKind: ["empty"] },
+		],
+		["an empty list, when it hides every cell", CELLS, { keep: [] }],
+		["nothing, when it hides none", [], {}],
+	])("lists %s", (_, hidden, filter) => {
+		// Act
+		const built = filterOf(CELLS, hidden);
+
+		// Assert
+		expect(built).toEqual(filter);
+	});
+});
+
+describe("the title count", () => {
+	test("is the type's total while nothing is hidden, a filter that hides no row included", async () => {
+		// Act
+		await open(withFilter({ carrier: { not: ["gone"] } }));
+
+		// Assert
+		await shows(...ALL);
+		expect(titleCount()).toBe("5");
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Generators" }),
+		).toBeVisible();
+	});
+
+	test.each([
+		["a column filter", withFilter({ carrier: { not: ["wind"] } }), "3 of 5"],
+		[
+			"a column filter that lists what it keeps",
+			withFilter({ carrier: { keep: ["wind"] } }),
+			"2 of 5",
+		],
+		["Only", `${PAGE}?only=Z1%20coal`, "1 of 5"],
+		[
+			"a column filter and Only",
+			withFilter(
+				{ carrier: { not: ["wind"] } },
+				"&only=Z1%20coal&only=Z1%20wind",
+			),
+			"1 of 5",
+		],
+	])("counts the rows %s leaves of the total", async (_, path, count) => {
+		// Act
+		await open(path);
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe(count));
+		expect(
+			screen.getByRole("heading", {
+				level: 1,
+				name: `Generators, ${count} shown`,
+			}),
+		).toBeVisible();
+	});
+
+	test("counts the rows the search leaves, and the total again once it is cleared", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["coal"] } }));
+		await waitFor(() => expect(titleCount()).toBe("4 of 5"));
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+
+		// Act
+		await userEvent.type(search, "Z2");
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe("2 of 5"));
+
+		// Act
+		await removeFilter("carrier");
+		await userEvent.clear(search);
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe("5"));
+	});
 });

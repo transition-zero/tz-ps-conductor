@@ -510,6 +510,18 @@ test.each([
 		PLUGIN.intl,
 	],
 	[
+		"Intl beside a Collator",
+		"src/features/x.ts",
+		`export const x = [new Intl.Collator(), new Intl.DateTimeFormat()];`,
+		PLUGIN.intl,
+	],
+	[
+		"Intl inside a Collator's arguments",
+		"src/features/x.ts",
+		`export const x = new Intl.Collator(new Intl.Locale("en"));`,
+		PLUGIN.intl,
+	],
+	[
 		"a dynamic import of cn",
 		"src/features/x.ts",
 		`export const x = () => import("cn");`,
@@ -673,6 +685,11 @@ test.each([
 		"Intl in a type",
 		"src/features/x.ts",
 		`export const x = (options: Intl.DateTimeFormatOptions) => options;`,
+	],
+	[
+		"Intl.Collator to sort",
+		"src/features/x.ts",
+		`export const x = new Intl.Collator(undefined, { numeric: true });`,
 	],
 	[
 		"fetch in an end-to-end test",

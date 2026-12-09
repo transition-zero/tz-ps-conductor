@@ -933,6 +933,9 @@ describe("a column that can hold a series", () => {
 
 		// Assert
 		await shows("zero");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ p_max_pu: { keepKind: ["series"] } }),
+		);
 	});
 
 	test("keeps a kind no row holds listed once ticked", async () => {
@@ -967,6 +970,37 @@ describe("a column that can hold a series", () => {
 		expect(await chip("p_max_pu")).toHaveTextContent(
 			/^p_max_puSeries, Set · ≥ 0.5$/,
 		);
+	});
+
+	test("keeps the kinds a kept list names, and a row must pass its range too", async () => {
+		// Act
+		await open(withFilter({ p_max_pu: { keepKind: ["set"], min: 0.5 } }));
+
+		// Assert
+		await shows("six hundred");
+		expect(await chip("p_max_pu")).toHaveTextContent(/^p_max_puSet · ≥ 0.5$/);
+	});
+
+	test("ticks the kinds a kept list names, and a tick keeps the range", async () => {
+		// Arrange
+		const { router } = await open(
+			withFilter({ p_max_pu: { keepKind: ["series", "set"], max: 0.5 } }),
+		);
+		const popover = await openFilter("p_max_pu");
+		expect(popover.getByRole("checkbox", { name: /^Series/ })).toBeChecked();
+		expect(popover.getByRole("checkbox", { name: /^Set/ })).toBeChecked();
+		expect(
+			popover.getByRole("checkbox", { name: /^Default/ }),
+		).not.toBeChecked();
+
+		// Act
+		await userEvent.click(popover.getByRole("checkbox", { name: /^Default/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ p_max_pu: { max: 0.5 } }),
+		);
+		await shows("fifty");
 	});
 
 	test("a column that cannot lists no kinds", async () => {
@@ -1086,6 +1120,17 @@ describe("the address", () => {
 		["a list of values for a number column", { limit: { not: ["50"] } }],
 		["a range for a text column", { bus: { min: 5 } }],
 		["a kind for a column of one kind", { limit: { notKind: ["default"] } }],
+		["kept values for a number column", { limit: { keep: ["50"] } }],
+		["an empty kept list for a column of one kind", { limit: { keep: [] } }],
+		["kept kinds for a column of one kind", { limit: { keepKind: ["set"] } }],
+		[
+			"a range beside both what it hides and what it keeps",
+			{ p_max_pu: { notKind: ["default"], keepKind: ["set"], min: 0 } },
+		],
+		[
+			"a range for a text column that keeps a list",
+			{ bus: { keep: ["Z1"], min: 5 } },
+		],
 	])("%s shows every row and goes", async (_, filter) => {
 		// Act
 		const { router } = await open(withFilter(filter));

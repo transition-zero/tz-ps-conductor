@@ -5,11 +5,11 @@ import {
 	type BesideFilterColumns,
 	type ColumnFilter,
 	type ColumnFilters,
+	columnFilterOf,
 	type FilterColumn,
 	fieldFilterColumn,
 	filterEntries,
 	filterKeeps,
-	filterOf,
 	filterSummary,
 	fitsColumn,
 	readColumnFilters,
@@ -93,7 +93,7 @@ export function useColumnFilters({
 				Object.entries(filters).map(([colId, filter]) => {
 					const keeps = filterKeeps(filter);
 					const column = columns.get(colId);
-					const cell = column?.pending ? undefined : column?.cell;
+					const cell = column?.unread ? undefined : column?.cell;
 					return [
 						colId,
 						new Set(
@@ -175,7 +175,7 @@ export function useColumnFilters({
 			if (column === undefined) return [];
 			return filterEntries(
 				column,
-				filterOf(filters, colId),
+				columnFilterOf(filters, colId),
 				rows,
 				countedBeside(colId, counts),
 			);
@@ -192,10 +192,21 @@ export function useColumnFilters({
 				const { [colId]: _, ...rest } = all;
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}, replace),
-		tick: (colId: string, ids: readonly string[], on: boolean) =>
+		/** `listed` holds the ids the open checklist lists, every row's among them. */
+		tick: (
+			colId: string,
+			ids: readonly string[],
+			on: boolean,
+			listed: readonly string[],
+		) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
-				const filter = withTicks(filterOf(all, colId), ids, on);
+				const filter = withTicks(
+					columnFilterOf(all, colId),
+					ids,
+					on,
+					columns.get(colId)?.unread ? undefined : listed,
+				);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
 		remove: without,

@@ -49,7 +49,7 @@ Out of scope:
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| Unticking a value hides its rows; a value an edit adds later shows | `components-page.test.tsx`: render the page, tick and untick in the header popover, assert the rows |
+| Unticking a value hides its rows; a value an edit adds later shows while the URL lists what is hidden, and is hidden while it lists what is kept, whichever list is shorter | `components-page.test.tsx`: render the page, tick and untick in the header popover, assert the rows |
 | The filter lives in the URL and survives a reload, under a base path too, keeping the other parameters; a switch of type drops it; an unknown column is dropped once its data has loaded; a hidden or output column's filter survives a reload | `components-page.test.tsx` through `renderWithRouter` with a `filter` search |
 | The counts are faceted and leave out struck rows | `components-page.test.tsx` |
 | The number range, Zero, Not zero, Empty (and Unbounded, by decision 13) select the right rows | `components-page.test.tsx` |
@@ -58,5 +58,7 @@ Out of scope:
 | Revealing a filtered-out row clears the filters and says so | `components-page.test.tsx`; the `data-grid.test.tsx` focus tests updated |
 | An edit does not drop its own row until the editor closes | `data-grid.test.tsx` (replacing the behaviour pinned at `:1375`) |
 | No match shows "No <noun> match these filters" and Clear filters | `components-page.test.tsx` |
+| While any filter hides rows (column filters, the row filter, the search, Changed or Only), the title reads "14 of 48", the rows shown then the type's total, and says so to a screen reader; with none hidden it shows the total alone | `column-filters.test.tsx`, "the title count" |
+| With no solve, a filter on a custom constraint's result column keeps its chip and hides no rows, as it does while the results load or when they cannot be read | `constraint-results.test.tsx`, "with no solve the binding column is still drawn, and a filter on it keeps its chip but hides nothing" |
 | Export says "Filtered" when a column filter is on | `components-page.test.tsx` via the Export menu |
 | The end-to-end journey: filter a number column, then a text column, reload | `frontend/e2e/components-grid.spec.ts` |

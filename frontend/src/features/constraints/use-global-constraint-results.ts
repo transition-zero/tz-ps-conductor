@@ -127,7 +127,7 @@ export function useGlobalConstraintResults({
 		);
 		return { [BESIDE]: columns };
 	}, [t, ownResult, hints]);
-	const pending = read && data === undefined;
+	const unread = !read || data === undefined;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
@@ -137,17 +137,17 @@ export function useGlobalConstraintResults({
 						figureFilter(
 							field,
 							(row) => figureOf(ownResult(row), field),
-							pending,
+							unread,
 						),
 					]),
 				),
 				[columnOf("binding")]: bindingFilter((row) => {
 					const result = ownResult(row);
 					return result?.is_applied === true ? result.binding : null;
-				}, pending),
+				}, unread),
 			},
 		}),
-		[ownResult, pending],
+		[ownResult, unread],
 	);
 	const besideFields = useMemo(
 		() =>

@@ -1696,12 +1696,14 @@ export function ComponentsPageCard({
 	const narrowed = view?.filtered ?? false;
 	const noneMatch =
 		showsGrid && draftRows.length > 0 && narrowed && view?.none === true;
+	const hidesRows = narrowed && shownRows < liveRows;
 	const shownColumnCount = countShown(visible);
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
 	);
 	const countsRow = (row: DraftRow) =>
-		keeps(row) && (quickFiltered === undefined || quickFiltered.has(row.key));
+		keeps(row) &&
+		(quickFiltered === undefined || quickFiltered.has(tickId(row)));
 	const checklists: ColumnChecklistSource = {
 		project,
 		name,
@@ -1770,6 +1772,7 @@ export function ComponentsPageCard({
 								type={type}
 								declared={typeItems ?? []}
 								counts={shownCounts}
+								{...(hidesRows && { shown: shownRows })}
 								quickFilter={quickFilter}
 								onQuickFilterChange={setQuickFilter}
 								listCovered={full}
@@ -2007,7 +2010,7 @@ export function ComponentsPageCard({
 											lower={lower}
 											columns={columnFilters.chips
 												.filter(
-													({ key }) => !columnFilters.columns.get(key)?.pending,
+													({ key }) => !columnFilters.columns.get(key)?.unread,
 												)
 												.map((chip) => chip.label)}
 											others={[

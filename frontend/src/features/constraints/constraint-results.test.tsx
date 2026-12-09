@@ -1054,32 +1054,106 @@ test.each([
 	["value", { is: "not_zero" }],
 	["dual", { max: 0 }],
 ])(
-	"with no solve the %s column is still drawn, so a filter hiding its empty cells holds until its chip is removed",
-	async (figure, hides) => {
+	"with no solve the %s column is still drawn, and a filter on it keeps its chip but hides nothing",
+	async (figure, filter) => {
 		// Arrange
 		arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
-		const filter = { [`result:${figure}`]: hides };
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
 
 		// Act
-		await renderWithRouter({
-			initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
-		});
+		const { router } = await renderWithRouter({ initialLocation: path });
 
 		// Assert
-		const remove = await screen.findByRole("button", {
-			name: `Remove the ${figure} filter`,
-		});
+		await screen.findByRole("button", { name: `Remove the ${figure} filter` });
 		await waitFor(() => expect(leafColumns()).toContain(`result:${figure}`));
-		await waitFor(() => expect(shownRows()).toEqual([]));
+		// The grid filters its rows once it has them, and has done so once it sorts.
+		const header = screen.getByRole("columnheader", { name: /^name/i });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+		expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
+		expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
+		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test("with no solve a number filter's popover counts every row and still sets the filter", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:value": { is: "zero" } }))}`,
+	});
+	await waitFor(() => expect(leafColumns()).toContain("result:value"));
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: /^Filter value\b/ }),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter value" }),
+	);
+
+	// Assert
+	expect(popover.getByText("2 of 2 rows")).toBeVisible();
+	expect(popover.queryByRole("checkbox")).toBeNull();
+	expect(popover.getByRole("button", { name: "Zero" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+
+	// Act
+	await userEvent.click(popover.getByRole("button", { name: "Unbounded" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(
+				new URLSearchParams(router.history.location.search).get("filter") ??
+					"null",
+			),
+		).toEqual({ "result:value": { is: "unbounded" } }),
+	);
+	expect(shownRows()).toEqual(["wind_share", "battery_ratio"]);
+});
+
+test.each([
+	[undefined, false, { notKind: ["empty"] }],
+	[{ not: ["false"] }, false, { not: ["false"], notKind: ["empty"] }],
+	[{ keep: ["true"] }, true, { keep: ["true"], keepKind: ["empty"] }],
+])(
+	"with no solve, a tick on Empty in binding from %o edits only that filter's own list",
+	async (filter, on, written) => {
+		// Arrange
+		arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+		const { router } = await renderWithRouter({
+			initialLocation:
+				filter === undefined
+					? PAGE
+					: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": filter }))}`,
+		});
+		await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+		await userEvent.click(
+			screen.getByRole("button", { name: /^Filter binding/ }),
+		);
+		const popover = within(
+			await screen.findByRole("dialog", { name: "Filter binding" }),
+		);
+		const empty = popover.getByRole("checkbox", { name: /^Empty/ });
+		expect(empty).toHaveAttribute("aria-checked", String(!on));
 
 		// Act
-		await userEvent.click(remove);
+		await userEvent.click(empty);
 
 		// Assert
 		await waitFor(() =>
-			expect(shownRows()).toEqual(["wind_share", "battery_ratio"]),
+			expect(
+				JSON.parse(
+					new URLSearchParams(router.history.location.search).get("filter") ??
+						"null",
+				),
+			).toEqual({ "result:binding": written }),
 		);
-		expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 	},
 );
 

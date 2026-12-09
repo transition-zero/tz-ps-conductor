@@ -8,10 +8,10 @@ import { namesCarrier } from "@/features/component-panel/panel-fields";
 import {
 	type ColumnFilter,
 	type ColumnFilters,
+	columnFilterOf,
 	type FilterCell,
 	type FilterColumn,
 	type FilterEntry,
-	filterOf,
 	inReadingOrder,
 	kindName,
 	ticksOf,
@@ -37,7 +37,12 @@ export interface ColumnChecklistSource {
 	cellsOf: (colId: string) => FilterCell[];
 	shown: number;
 	total: number;
-	onTick: (colId: string, ids: readonly string[], on: boolean) => void;
+	onTick: (
+		colId: string,
+		ids: readonly string[],
+		on: boolean,
+		listed: readonly string[],
+	) => void;
 	onClear: (colId: string) => void;
 	// Undefined removes the filter; `replace` adds no step of Back. Settles once the page
 	// shows the URL it wrote.
@@ -61,7 +66,7 @@ export function ColumnChecklist({ colId }: { colId: string }) {
 	return (
 		<ColumnFilterButton
 			label={column.label}
-			filtered={filterOf(source.filters, colId) !== undefined}
+			filtered={columnFilterOf(source.filters, colId) !== undefined}
 		>
 			{column.numbers === undefined ? (
 				<Checklist source={source} colId={colId} column={column} />
@@ -103,11 +108,11 @@ function Checklist({
 			field?.name === "color" ? value : (colours?.get(value) ?? undefined);
 		return colour === undefined ? undefined : cssColour(colour);
 	};
-	const filter = filterOf(filters, colId);
+	const filter = columnFilterOf(filters, colId);
 	const held = new Map(source.entriesOf(colId).map((each) => [each.id, each]));
 	// Every entry since the checklist opened, as ticking a value no row holds would otherwise
 	// remove its own box. Sorted again only for a new entry: a column of 20,000 values takes
-	// most of a second.
+	// about 50 ms.
 	const listed = useRef<ReadonlyMap<string, FilterEntry>>(new Map());
 	if ([...held.keys()].some((id) => !listed.current.has(id)))
 		listed.current = new Map(
@@ -133,7 +138,9 @@ function Checklist({
 			total={source.total}
 			ticked={ticksOf(filter)}
 			filtered={filter !== undefined}
-			onTick={(ids, on) => source.onTick(colId, ids, on)}
+			onTick={(ids, on) =>
+				source.onTick(colId, ids, on, [...listed.current.keys()])
+			}
 			onClear={() => source.onClear(colId)}
 		/>
 	);
