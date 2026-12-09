@@ -136,6 +136,33 @@ def test_a_branch_value_that_is_not_a_tuple_is_refused() -> None:
         add_branches("sweep", over={"price": [80.0, 120.0]}, body=_build_set_price())
 
 
+@pytest.mark.parametrize("held", [[1.0, 2.0], {"a": 1.0}])
+def test_a_branch_value_that_is_not_a_scalar_is_refused(held: object) -> None:
+    """A branch value becomes a column of the report and a field of the branch outcome, and
+    both hold a scalar, so a list reaches the outcome and cannot be built."""
+    from tz_ps_testing.workflow_steps import set_description
+
+    body = BranchBody().add_step(
+        "describe", set_description, BranchStart(), description=BranchValue("selection")
+    )
+
+    with pytest.raises(InvalidBranchValuesError, match="one bool, int, float, str or None"):
+        _add_sweep(_start_workflow(), body, selection=(held,))
+
+
+def test_a_branch_value_that_is_an_enum_member_is_accepted() -> None:
+    """The check reads the serialized form, so a member passes on the scalar it writes as."""
+    from tz_ps_testing.workflow_steps import Fuel, set_carrier
+
+    body = BranchBody().add_step(
+        "carrier", set_carrier, BranchStart(), generators=["gas"], carrier=BranchValue("fuel")
+    )
+
+    workflow = _add_sweep(_start_workflow(), body, fuel=(Fuel.GAS,))
+
+    assert isinstance(workflow, Workflow)
+
+
 def test_a_branch_value_name_that_is_not_a_python_name_is_refused() -> None:
     with pytest.raises(MalformedNameError, match="variable name 'Price'"):
         _add_sweep(_start_workflow(), _build_set_price(), Price=_PRICES)

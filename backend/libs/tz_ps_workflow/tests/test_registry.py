@@ -183,6 +183,8 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         "slice_year",
         "add_built_assets",
         "calculate",
+        "read_results",
+        "collect",
         "save",
     )
     built_in = [listed[f"workflow.{name}"] for name in names]
@@ -197,6 +199,8 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         ("Slice year", "Model", Recovery.RECOMPUTE),
         ("Add built assets", "Model", Recovery.RECOMPUTE),
         ("Calculate", "Calculate", Recovery.RECORD),
+        ("Read results", "Calculate", Recovery.RECORD),
+        ("Collect", "Calculate", Recovery.RECORD),
         ("Save", "Storage", Recovery.RECORD),
     ]
     assert {step.package for step in built_in} == {"tz-ps-workflow"}
@@ -217,6 +221,8 @@ def test_each_built_in_step_has_a_description() -> None:
         "workflow.slice_year",
         "workflow.add_built_assets",
         "workflow.calculate",
+        "workflow.read_results",
+        "workflow.collect",
         "workflow.save",
     }
     assert [step.name for step in built_in if not step.description] == []

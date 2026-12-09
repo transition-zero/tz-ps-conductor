@@ -26,6 +26,7 @@ from tz_ps_workflow._references import (
     Var,
 )
 from tz_ps_workflow._registry import StepDescription, list_steps
+from tz_ps_workflow._reports import Report, ReportRow
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._saved_versions import list_saved_versions, list_saved_versions_in
 from tz_ps_workflow._step import step
@@ -58,6 +59,7 @@ from tz_ps_workflow.errors import (
     MalformedNameError,
     MissingAnnotationError,
     MissingArgumentError,
+    MissingReportValueError,
     MissingStopConditionError,
     NetworkNotInOutputError,
     NotAStepError,
@@ -65,6 +67,7 @@ from tz_ps_workflow.errors import (
     NotOneNumberError,
     PassReadOutsideLoopTestError,
     PreviousNotRecordedError,
+    ReportNotFoundError,
     ReservedNameError,
     RunValueFailure,
     SaveInBranchError,
@@ -90,6 +93,7 @@ from tz_ps_workflow.errors import (
     UnknownOutputAttributeError,
     UnknownStepError,
     UnreadableOutputError,
+    UnreadableResultError,
     UnresolvedAnnotationError,
     UnsavedNetworkError,
     UnsupportedConditionError,
@@ -147,6 +151,7 @@ __all__ = [
     "MissingAnnotationError",
     "InvalidRunValuesError",
     "MissingArgumentError",
+    "MissingReportValueError",
     "MissingStopConditionError",
     "NetworkNotInOutputError",
     "NextPass",
@@ -164,6 +169,9 @@ __all__ = [
     "PreviousNotRecordedError",
     "ProjectWorkflows",
     "Recovery",
+    "Report",
+    "ReportNotFoundError",
+    "ReportRow",
     "ReservedNameError",
     "SAVE_TITLE",
     "SaveInBranchError",
@@ -191,6 +199,7 @@ __all__ = [
     "UnknownOutputAttributeError",
     "UnknownStepError",
     "UnreadableOutputError",
+    "UnreadableResultError",
     "UnresolvedAnnotationError",
     "RunValueFailure",
     "UnsavedNetworkError",

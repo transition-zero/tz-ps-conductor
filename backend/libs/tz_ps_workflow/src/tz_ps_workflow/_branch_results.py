@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict
 from tz_ps_models import StepStatus
 
 
@@ -14,7 +12,9 @@ class BranchOutcome[T](BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     branch_key: str
-    values: Mapping[str, JsonValue]
+    values: dict[str, bool | int | float | str | None]
+    """The branch values by name. Each is a scalar, and never a JsonValue, because a step
+    output holds no collection of a type that the output check cannot see through."""
     status: StepStatus
     reason: str | None = None
     output: T | None = None
