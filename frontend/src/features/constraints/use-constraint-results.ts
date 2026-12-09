@@ -235,6 +235,7 @@ export function useConstraintResults({
 				default_rank: null,
 				group: "constraint",
 				paired_input: null,
+				allowed_values: null,
 			}),
 		);
 		return { beside: { [BESIDE]: columns }, besideFields: fields };

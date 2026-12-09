@@ -1714,6 +1714,10 @@ msgstr "{name} now has a newer version, so nothing was solved."
 msgid "{name} spans several lines"
 msgstr "{name} spans several lines"
 
+#: src/features/components/utils.ts
+msgid "{name} takes only its listed values"
+msgstr "{name} takes only its listed values"
+
 #. placeholder {0}: choiceLabel(chosenChoice)
 #: src/features/statistics/custom-statistic-value.tsx
 msgid "{name}: {0}"
@@ -5273,6 +5277,10 @@ msgstr "Filters need a value that reads every {one}, not one named component."
 msgid "Find a name…"
 msgstr "Find a name…"
 
+#: src/features/components/reference-editor.tsx
+msgid "Find a value…"
+msgstr "Find a value…"
+
 #: src/features/series/fit-section.tsx
 msgid "Finer than the timesteps"
 msgstr "Finer than the timesteps"
@@ -6974,7 +6982,10 @@ msgstr "No unit into {unit}"
 msgid "No value"
 msgstr "No value"
 
+#: src/components/set-cells-dialog.tsx
 #: src/components/value-checklist.tsx
+#: src/features/components/range-column.ts
+#: src/features/components/reference-editor.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."

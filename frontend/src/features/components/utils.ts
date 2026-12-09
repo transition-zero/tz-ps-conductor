@@ -14,6 +14,7 @@ import {
 	type Network,
 	ParameterGroup,
 	type PortFamily,
+	type SolveOptionChoice,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -1037,11 +1038,16 @@ export function shownDefault(
 ): string | undefined {
 	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
+	const choice = field.allowed_values?.find((each) => each.value === fallback);
+	if (choice !== undefined) return choiceLabel(choice);
 	return shownValue(
 		i18n,
 		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
 	);
 }
+
+export const choiceLabel = (choice: SolveOptionChoice) =>
+	choice.label ?? choice.value;
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
 	const shown = shownDefault(i18n, field);
@@ -1169,6 +1175,19 @@ const blank = (value: unknown) =>
 	value === undefined ||
 	(typeof value === "string" && value.trim() === "");
 
+// Null is a reset, which the required check decides. A copied value is checked as
+// stored, whitespace and all, so fill down cannot spread one.
+const isOutsideAllowed = (field: FieldDescription, value: unknown) =>
+	field.allowed_values != null &&
+	value !== null &&
+	value !== undefined &&
+	!field.allowed_values.some((choice) => choice.value === value);
+
+const typedChoice = (text: string) => {
+	const trimmed = text.trim();
+	return trimmed === "" ? null : trimmed;
+};
+
 export interface CellWrite {
 	row: DraftRow;
 	field: string;
@@ -1205,8 +1224,8 @@ const readOnly = (name: string) => t`${name} is read-only`;
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
  * deleted row is listed once. An expression over several lines, held or written, is
  * listed. A cell the text leaves as it is is neither written nor listed, but is
- * accepted, as every cell written is. `ruled` holds the skipped cells the type's own
- * `rules` refused.
+ * accepted, as every cell written is. `ruled` holds the skipped cells a rule refused:
+ * the type's own `rules` or a field's allowed values.
  */
 export function planCells(
 	cells: readonly GridCell[],
@@ -1296,6 +1315,13 @@ export function planCells(
 			rule(t`${name} spans several lines`);
 		} else if (problem !== undefined) {
 			rule(problem);
+		} else if (
+			isOutsideAllowed(
+				field,
+				"text" in cell ? typedChoice(cell.text) : cell.value,
+			)
+		) {
+			rule(t`${name} takes only its listed values`);
 		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)
