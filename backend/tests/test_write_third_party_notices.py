@@ -250,9 +250,64 @@ def test_each_library_the_psycopg_binary_wheels_bundle_has_its_project() -> None
     assert found == PSYCOPG_BINARY_LIBRARIES
 
 
+@pytest.mark.parametrize("release", ["1.15.1", "1.18.2", "1.21.3"])
+def test_kerberos_takes_the_notice_of_the_release_its_libkrb5_names(
+    tmp_path: Path, release: str
+) -> None:
+    # Arrange
+    _install(
+        tmp_path,
+        "psycopg-binary",
+        "3.3.4",
+        "LGPL-3.0-only",
+        {
+            "psycopg_binary-3.3.4.dist-info/licenses/LICENSE.txt": "LGPL",
+            "psycopg_binary.libs/libkrb5-fcafa220.so.3.3": f"MIT krb5-{release} build",
+            "psycopg_binary.libs/libk5crypto-b1f99d5c.so.3.1": "",
+        },
+    )
+    licence = f"LicenseRef-MIT-Kerberos-{release}"
+
+    # Act
+    text = _build(tmp_path)
+
+    # Assert
+    lgpl = text.partition("Packages under the GNU LGPL")[2]
+    assert f"libkrb5-fcafa220.so.3.3: MIT Kerberos, {licence}" in lgpl
+    assert f"libk5crypto-b1f99d5c.so.3.1: MIT Kerberos, {licence}" in lgpl
+    assert f"\n{licence} licence text\n" in lgpl
+    assert (notices.LICENCE_TEXTS / f"{licence}.txt").is_file()
+
+
+def test_kerberos_with_no_single_release_is_unresolved(tmp_path: Path) -> None:
+    # Arrange
+    _install(
+        tmp_path,
+        "psycopg-binary",
+        "3.3.4",
+        "LGPL-3.0-only",
+        {
+            "psycopg_binary-3.3.4.dist-info/licenses/LICENSE.txt": "LGPL",
+            "psycopg_binary.libs/libkrb5-fcafa220.so.3.3": "no release string",
+        },
+    )
+
+    # Act
+    text = _build(tmp_path)
+
+    # Assert
+    assert "psycopg-binary: libkrb5-fcafa220.so.3.3" in _unresolved(text)
+    assert "LicenseRef-MIT-Kerberos" not in text.partition("\nUnresolved\n")[0]
+
+
 def test_a_library_licence_names_only_ids_with_a_text() -> None:
     # Arrange
-    expressions = [library.licence for library in notices.BUNDLED_LIBRARIES]
+    # The Kerberos releases psycopg-binary 3.3.4's wheels bundle.
+    expressions = [
+        library.licence.format(krb5=release)
+        for library in notices.BUNDLED_LIBRARIES
+        for release in ("1.15.1", "1.18.2", "1.21.3")
+    ]
     expressions += [library.licence for library in notices.INNER_LGPL_LIBRARIES]
 
     # Act

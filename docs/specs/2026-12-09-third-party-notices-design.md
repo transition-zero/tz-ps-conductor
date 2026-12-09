@@ -49,7 +49,9 @@ licence files each installed package ships, it adds:
 - **Native libraries bundled in an LGPL package.** `BUNDLED_LIBRARIES` matches each file
   in psycopg-binary's `.libs` or `.dylibs` folder by name, first match first, to its
   project and an SPDX licence expression. A file that no pattern matches is listed under
-  "Unresolved".
+  "Unresolved". The Kerberos libraries take the NOTICE of the release that the package's
+  libraries name (`krb5-1.15.1`), as the wheels for each platform bundle a different
+  release. With no single release found, they are listed under "Unresolved".
 - **LGPL libraries inside another package.** `INNER_LGPL_LIBRARIES` names GEOS inside
   shapely. The version is read from the library's own bytes (`3.13.1-CAPI-`), because the
   Windows file names hold none. The entry gives the source at that version and how to

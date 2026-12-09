@@ -30,7 +30,17 @@
 			"version": "3, 29 June 2007",
 			"sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
 		},
-		"LicenseRef-MIT-Kerberos": {
+		"LicenseRef-MIT-Kerberos-1.15.1": {
+			"source": "https://github.com/krb5/krb5/blob/krb5-1.15.1-final/NOTICE",
+			"version": "krb5-1.15.1-final",
+			"sha256": "f83512c49bc8cbc44ca6b8783e989a03b4051508b30563b3f9d7956eefae9151"
+		},
+		"LicenseRef-MIT-Kerberos-1.18.2": {
+			"source": "https://github.com/krb5/krb5/blob/krb5-1.18.2-final/NOTICE",
+			"version": "krb5-1.18.2-final",
+			"sha256": "b7a5f14a8719bce5e49a761998aa55438fc890fb40f71228d6a49546f6d5690d"
+		},
+		"LicenseRef-MIT-Kerberos-1.21.3": {
 			"source": "https://github.com/krb5/krb5/blob/krb5-1.21.3-final/NOTICE",
 			"version": "krb5-1.21.3-final",
 			"sha256": "7601361a275aadbe35c90185519323c28730d60c553683e56fd06cf9c5f749a6"

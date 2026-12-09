@@ -60,13 +60,13 @@ BUNDLED_LIBRARIES = (
     BundledLibrary(
         re.compile(r"^lib(gssapi_krb5|krb5|k5crypto|krb5support)[-.]"),
         "MIT Kerberos",
-        "LicenseRef-MIT-Kerberos",
+        "LicenseRef-MIT-Kerberos-{krb5}",
     ),
     BundledLibrary(
         re.compile(r"^libcom_err[-.].*\.so\.2"), "com_err (e2fsprogs)", "LicenseRef-com_err"
     ),
     BundledLibrary(
-        re.compile(r"^libcom_err[-.]"), "com_err (MIT Kerberos)", "LicenseRef-MIT-Kerberos"
+        re.compile(r"^libcom_err[-.]"), "com_err (MIT Kerberos)", "LicenseRef-MIT-Kerberos-{krb5}"
     ),
     BundledLibrary(re.compile(r"^lib(ldap|lber)[-.]"), "OpenLDAP", "OLDAP-2.8"),
     BundledLibrary(re.compile(r"^libsasl2[-.]"), "Cyrus SASL", "BSD-Attribution-HPND-disclaimer"),
@@ -137,6 +137,10 @@ INNER_LGPL_LIBRARIES = (
 )
 
 BUNDLED_LIBRARY = re.compile(r"\.(so|dylib|dll)\b")
+
+# Kerberos's NOTICE changes between releases, so its text is chosen by the release that
+# the package's own libraries name. On Linux only libkrb5 holds the string.
+KERBEROS_RELEASE = re.compile(rb"krb5-(\d+\.\d+(?:\.\d+)?)")
 
 RULE = "=" * 79
 
@@ -321,8 +325,22 @@ def _render_lgpl(packages: Sequence[Package], unresolved: list[Unresolved], text
         ]
         if package.bundled_libraries:
             lines += ["", "Native libraries bundled in this package:"]
+            kerberos = {
+                match.group(1).decode()
+                for library in package.bundled_libraries
+                if (match := KERBEROS_RELEASE.search(library.read_bytes()))
+            }
             for library in package.bundled_libraries:
                 found = _find_bundled_library(library.name)
+                if found is not None and "{krb5}" in found.licence and len(kerberos) != 1:
+                    unresolved.append(
+                        Unresolved(
+                            f"{package.name}: {library.name}",
+                            "no single Kerberos release found in the bundled libraries",
+                        )
+                    )
+                    lines.append(f"  {library.name}: not recorded, see Unresolved")
+                    continue
                 if found is None:
                     unresolved.append(
                         Unresolved(
@@ -332,8 +350,9 @@ def _render_lgpl(packages: Sequence[Package], unresolved: list[Unresolved], text
                     )
                     lines.append(f"  {library.name}: not recorded, see Unresolved")
                     continue
-                texts.update(list_licence_ids(found.licence))
-                lines.append(f"  {library.name}: {found.project}, {found.licence}")
+                licence = found.licence.format(krb5=next(iter(kerberos), ""))
+                texts.update(list_licence_ids(licence))
+                lines.append(f"  {library.name}: {found.project}, {licence}")
         lines += ["", REPLACING.format(name=package.name)]
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
