@@ -66,7 +66,7 @@ describe("the accessibility audit's findings", () => {
 
 		// Assert
 		expect([...failures.keys()]).toEqual([]);
-		expect(report(["/projects", "/x (hovered)"], failures)).toContain(
+		expect(report(["/projects", "/x"], failures)).toContain(
 			"**No accessibility audit fails.**",
 		);
 	});
@@ -82,7 +82,7 @@ describe("the accessibility audit's findings", () => {
 		});
 
 		// Act
-		const markdown = report(["/projects", "/x (hovered)"], audited(result));
+		const markdown = report(["/projects", "/x"], audited(result));
 
 		// Assert
 		expect(markdown).toContain("**1 audits fail, on 1 of the 2 audited.**");

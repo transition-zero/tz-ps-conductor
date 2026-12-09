@@ -62,6 +62,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     RUN_LOG_RESTARTS,
     RUNS,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
@@ -74,11 +75,7 @@ from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest
 logger = logging.getLogger(__name__)
 
 
-def _serialize_time(at: datetime) -> str:
-    return at.astimezone(UTC).isoformat()
-
-
-_STATEMENTS = RunStatements(RUNS, JOBS, _serialize_time)
+_STATEMENTS = RunStatements(RUNS, JOBS, serialize_time)
 
 _DEFAULT_LOG_CAP = LogCap()
 
@@ -153,6 +150,14 @@ class SqliteRunStore(DurableRunStore):
         logger.debug("read run %r", run_id)
         return run
 
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        validate_storable_text(idempotency_key)
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                _STATEMENTS.build_claimed_run_query(idempotency_key)
+            ).one_or_none()
+        return None if row is None else build_run(row)
+
     def get_view(self, run_id: str) -> RunView:
         statement = _STATEMENTS.build_run_view_query(run_id)
         with self._engine.connect() as connection:
@@ -226,12 +231,14 @@ class SqliteRunStore(DurableRunStore):
         values = {
             "status": outcome.status.value,
             "outcome_json": serialize_model(outcome),
-            "finished_at": _serialize_time(datetime.now(UTC)),
+            "finished_at": serialize_time(datetime.now(UTC)),
         }
         with self._engine.begin() as connection:
             if not _update_live_job(connection, job_id, values):
                 return report_refused_outcome(self._get_job(connection, job_id), outcome)
-            closing = RunClosing(outcome.is_success, output_version_id, measurements)
+            closing = RunClosing(
+                outcome.is_success, output_version_id, measurements, outcome.warnings
+            )
             connection.execute(_STATEMENTS.build_run_close(job_id, closing))
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
@@ -354,10 +361,7 @@ def _build_append_to_a_live_job(logged: LoggedAttempt, lines: Sequence[LogLine])
 
 def _serialize_appended_lines(lines: Sequence[LogLine]) -> str:
     return json.dumps(
-        [
-            {"at": line.at.isoformat(), "source": line.source.value, "text": line.text}
-            for line in lines
-        ]
+        [{"at": line.at.isoformat(), "source": line.source, "text": line.text} for line in lines]
     )
 
 

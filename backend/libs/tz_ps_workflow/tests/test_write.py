@@ -44,7 +44,7 @@ def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:
 """
 
 _MY_COST_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import Recovery, step
 
 
@@ -125,11 +125,11 @@ def retire_coal_and_raise_the_cost_of_gas(
         recarry_output,
         component_type="Generator",
         name="gas-plant-1",
-        marginal_cost=gas_cost_per_mwh,
         carrier=fuel,
+        marginal_cost=gas_cost_per_mwh,
         id="raise-gas",
     )
-    calculate_component_count(load_output, "Generator", id="count")
+    calculate_component_count(load_output, component_type="Generator", id="count")
     save(raise_gas_output, title=title, id="save")
 """
 
@@ -435,7 +435,8 @@ def test_a_step_that_names_its_input_by_keyword_gets_no_other_input(tmp_path: Pa
     )
 
     second = _list_calls(tmp_path / "chain.py")["second"]
-    assert (second.args, ast.unparse(second.keywords[0])) == ([], "net=load_output")
+    # The input is written by position whichever form the call gave it in (#1438, decision 14).
+    assert [ast.unparse(given) for given in second.args] == ["load_output"]
 
 
 def test_only_an_output_that_a_later_step_reads_gets_a_name(tmp_path: Path) -> None:
@@ -474,7 +475,7 @@ def test_each_plain_value_is_written_as_code_that_gives_the_same_value(
 _SORTING_STEPS = """\
 from enum import Enum
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

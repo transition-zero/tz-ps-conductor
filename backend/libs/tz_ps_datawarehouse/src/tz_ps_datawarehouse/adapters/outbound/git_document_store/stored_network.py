@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -15,7 +16,10 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
+    NetworkSummary,
     SeriesIdentity,
+    VersionId,
     VersionInfo,
 )
 from tz_ps_ports import StoredObject
@@ -32,6 +36,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
+    build_aggregates_path,
+    build_run_values_path,
     build_series_directory,
     record_lock,
 )
@@ -174,8 +180,14 @@ class StoredNetwork:
 
     @classmethod
     def created_at_in(cls, path: Path) -> datetime:
+        return cls.parse_created_at(cls.payload_in(path), path)
+
+    @classmethod
+    def parse_created_at(cls, payload: Mapping[str, Any], path: Path) -> datetime:
+        """When the record was first written, from a payload a caller already read, so a
+        write that holds one parses the record once."""
         try:
-            return datetime.fromisoformat(cls.payload_in(path)["created_at"])
+            return datetime.fromisoformat(payload["created_at"])
         except (KeyError, TypeError, ValueError) as unreadable:
             raise CorruptRecordError(path) from unreadable
 
@@ -220,16 +232,82 @@ def build_record(
     )
 
 
+class CurrentVersion(NamedTuple):
+    """What the summary of a stored document takes from the version that holds it."""
+
+    version_id: str
+    updated_at: datetime
+    status: str
+
+
+def build_summary(
+    document: Mapping[str, Any], *, created_at: datetime, current: CurrentVersion
+) -> NetworkSummary:
+    """Raises KeyError/TypeError/ValueError as ``build_record`` does."""
+    return NetworkSummary(
+        key=NetworkKey(project=document["project_name"], name=document["name"]),
+        framework_name=document["framework_name"],
+        created_at=created_at,
+        updated_at=current.updated_at,
+        version_id=VersionId(current.version_id),
+        status=NetworkStatus(current.status),
+        component_counts=_count_components_by_type(document),
+        snapshot_count=len(document.get("timesteps") or ()),
+    )
+
+
+def read_network_document(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Raises KeyError/TypeError as ``build_record`` does."""
+    return _validate_mapping(payload["network"], "network")
+
+
 def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
+    components = (
+        _validate_mapping(entry, "component") for entry in document.get("components") or ()
+    )
     return dict(
         Counter(
             str(component["component_type"])
-            for component in document.get("components") or ()
+            for component in components
             if component.get("component_type")
         )
     )
 
 
+def _validate_mapping(value: Any, subject: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"a stored {subject} must be a JSON object, not {type(value).__name__}")
+    return value
+
+
 def find_run_values_name(payload: dict[str, Any]) -> str | None:
     name = payload.get(RUN_VALUES_KEY)
     return name if isinstance(name, str) else None
+
+
+def rename_record_sidecars(old_path: Path, new_path: Path, payload: dict[str, Any]) -> None:
+    """Every file a record owns beside its document, put where the renamed document will
+    name it: the partitions, their stored aggregates and the run values.
+
+    Both renames call this, so a sidecar added later is carried by each of them. A record
+    need not hold every one of them, so an absent sidecar is not a fault.
+    """
+    series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+    new_path.parent.mkdir(parents=True, exist_ok=True)
+    _rename_if_present(
+        build_series_directory(old_path, series), build_series_directory(new_path, series)
+    )
+    _rename_if_present(
+        build_aggregates_path(old_path, series), build_aggregates_path(new_path, series)
+    )
+    run_values = find_run_values_name(payload)
+    if run_values is not None:
+        _rename_if_present(
+            build_run_values_path(old_path, run_values),
+            build_run_values_path(new_path, run_values),
+        )
+
+
+def _rename_if_present(source: Path, destination: Path) -> None:
+    if source.exists():
+        os.replace(source, destination)

@@ -19,6 +19,8 @@ def _plan(
     open_issues: list[dict[str, object]],
     legs: dict[str, str] | None = None,
     mac: str = "online",
+    kind: str = "nightly",
+    legs_the_release_does_not_wait_on: tuple[str, ...] = (),
 ) -> dict[str, str]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     issues = tmp_path / "issues.json"
@@ -26,8 +28,12 @@ def _plan(
     plan = tmp_path / "plan"
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), str(issues), str(plan)]
-        + ["--sha", _SHA, "--run-url", _URL, "--mac", mac]
-        + [f"--leg={name}={result}" for name, result in (legs or _GREEN).items()],
+        + ["--sha", _SHA, "--run-url", _URL, "--mac", mac, "--kind", kind]
+        + [f"--leg={name}={result}" for name, result in (legs or _GREEN).items()]
+        + [
+            f"--leg-the-release-does-not-wait-on={name}"
+            for name in legs_the_release_does_not_wait_on
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -73,6 +79,42 @@ def test_a_failing_leg_opens_an_issue_naming_it(tmp_path: Path) -> None:
     assert "| Windows | failed |" in plan["body.md"]
     assert "| Linux | passed |" in plan["body.md"]
     assert _URL in plan["body.md"]
+    assert "no nightly was released" in plan["body.md"]
+
+
+def test_a_night_whose_release_went_out_anyway_does_not_say_it_was_held_back(
+    tmp_path: Path,
+) -> None:
+    """The nightly does not wait on every leg, and a reader told that no nightly exists
+    looks for a release blocker that is not there. The sentence says nothing about whether
+    a nightly was published, which this script is never told."""
+    # Act
+    plan = _plan(
+        tmp_path,
+        open_issues=[],
+        legs=_GREEN | {"The last release's data": "failure"},
+        legs_the_release_does_not_wait_on=("The last release's data",),
+    )
+
+    # Assert
+    assert plan["action"] == "create"
+    assert "| The last release's data | failed |" in plan["body.md"]
+    assert "only a leg the release does not wait on failed" in plan["body.md"]
+    assert "released" not in plan["body.md"]
+
+
+def test_a_night_that_failed_a_leg_the_release_waits_on_says_it_was_held_back(
+    tmp_path: Path,
+) -> None:
+    # Act
+    plan = _plan(
+        tmp_path,
+        open_issues=[],
+        legs=_GREEN | {"Windows": "failure", "The last release's data": "failure"},
+        legs_the_release_does_not_wait_on=("The last release's data",),
+    )
+
+    # Assert
     assert "no nightly was released" in plan["body.md"]
 
 
@@ -137,3 +179,32 @@ def test_an_issue_without_the_marker_is_never_edited_or_closed(tmp_path: Path) -
     # Assert
     assert failing["action"] == "create"
     assert green == {"action": "none"}
+
+
+def test_a_failure_on_main_opens_its_own_issue_beside_the_nightlys(tmp_path: Path) -> None:
+    # Arrange
+    nightly = {"number": 7, "body": _tracking_body(tmp_path)}
+
+    # Act
+    plan = _plan(
+        tmp_path, open_issues=[nightly], legs={"Tests": "failure", "Drift": "success"}, kind="main"
+    )
+
+    # Assert
+    assert plan["action"] == "create"
+    assert "| Tests | failed |" in plan["body.md"]
+    assert "nightly" not in plan["body.md"]
+
+
+def test_a_green_main_closes_only_the_main_issue(tmp_path: Path) -> None:
+    # Arrange
+    nightly = {"number": 7, "body": _tracking_body(tmp_path)}
+    failing = _plan(tmp_path / "main", open_issues=[], legs={"Tests": "failure"}, kind="main")
+    main = {"number": 8, "body": failing["body.md"]}
+
+    # Act
+    plan = _plan(tmp_path, open_issues=[nightly, main], legs={"Tests": "success"}, kind="main")
+
+    # Assert
+    assert plan["action"] == "close"
+    assert plan["number"] == "8"

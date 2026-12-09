@@ -63,6 +63,41 @@ def _build_timeline(
     )
 
 
+@dataclass(frozen=True)
+class RenameTimeline:
+    """Every rename of a project and of a network, oldest first. A listing that maps many
+    keys builds one and reads each key through it, because each build sorts the whole
+    history of renames."""
+
+    renames: tuple[_Rename, ...]
+
+    def find_current_key(self, key: NetworkKey, *, as_of: datetime) -> NetworkKey | None:
+        """Where the network a run submitted at ``as_of`` named ``key`` is now, or None when
+        no rename has moved it. Each step continues from its rename's time, so a rename and
+        its reverse cannot loop."""
+        current, since, renamed = _Name(key.project, key.name), as_of, False
+        while True:
+            step = next(
+                (
+                    (rename, moved)
+                    for rename in self.renames
+                    if rename.renamed_at > since and (moved := rename.find_moved(current))
+                ),
+                None,
+            )
+            if step is None:
+                if not renamed or current.network is None:
+                    return None
+                return NetworkKey(project=current.project, name=current.network)
+            current, since, renamed = step[1], step[0].renamed_at, True
+
+
+def build_rename_timeline(
+    project_aliases: Sequence[ProjectAlias], network_aliases: Sequence[NetworkAlias]
+) -> RenameTimeline:
+    return RenameTimeline(tuple(_build_timeline(project_aliases, network_aliases)))
+
+
 def find_current_key(
     project_aliases: Sequence[ProjectAlias],
     network_aliases: Sequence[NetworkAlias],
@@ -70,25 +105,10 @@ def find_current_key(
     *,
     as_of: datetime,
 ) -> NetworkKey | None:
-    """Where the network a run submitted at ``as_of`` named ``key`` is now, or None when
-    no rename has moved it. Each step continues from its rename's time, so a rename and
-    its reverse cannot loop."""
-    timeline = _build_timeline(project_aliases, network_aliases)
-    current, since, renamed = _Name(key.project, key.name), as_of, False
-    while True:
-        step = next(
-            (
-                (rename, moved)
-                for rename in timeline
-                if rename.renamed_at > since and (moved := rename.find_moved(current))
-            ),
-            None,
-        )
-        if step is None:
-            if not renamed or current.network is None:
-                return None
-            return NetworkKey(project=current.project, name=current.network)
-        current, since, renamed = step[1], step[0].renamed_at, True
+    """For one key. A caller that maps many builds the timeline once with
+    ``build_rename_timeline``."""
+    timeline = build_rename_timeline(project_aliases, network_aliases)
+    return timeline.find_current_key(key, as_of=as_of)
 
 
 def list_name_spans(
@@ -97,21 +117,22 @@ def list_name_spans(
     project: str,
     network: str | None = None,
 ) -> list[RunNameSpan]:
-    """Every name, and the window of submission times, whose runs ``find_current_key``
-    brings to ``project`` and ``network`` now; the project's runs, whatever their
-    network, when ``network`` is None. Walks the timeline backwards: a rename into a
-    tracked name adds its source, bounded above by the rename, and a rename out of one
-    bounds it below."""
+    """Every name, and the window of submission times, whose runs belong to what holds
+    ``project`` and ``network`` now; the project's runs, whatever their network, when
+    ``network`` is None. Walks the timeline backwards: a rename out of a tracked name
+    bounds it below, and so does a rename into one, which also adds its source, bounded
+    above by the rename. A rename's target was free, so a run under it before the rename
+    belongs to something deleted, though ``find_current_key`` still answers that name."""
     tracked: list[tuple[_Name, datetime | None]] = [(_Name(project, network), None)]
     spans: list[RunNameSpan] = []
     for rename in reversed(_build_timeline(project_aliases, network_aliases)):
         still: list[tuple[_Name, datetime | None]] = []
         for name, before in tracked:
-            if rename.find_moved(name) is not None:
+            source = rename.find_source(name)
+            if rename.find_moved(name) is not None or source is not None:
                 spans.append(_build_span(name, rename.renamed_at, before))
             else:
                 still.append((name, before))
-            source = rename.find_source(name)
             if source is not None:
                 still.append((source, rename.renamed_at))
         tracked = still

@@ -44,10 +44,10 @@ from tz_ps_workflow._graph import StepCall, WorkflowGraph
 from tz_ps_workflow._scopes import Scope, TypedValue
 from tz_ps_workflow._types import find_field_type
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 _OTHER_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -65,7 +65,7 @@ from typing import TYPE_CHECKING
 from tz_ps_workflow import step
 
 if TYPE_CHECKING:
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 
 @step(name="hidden.passthrough", version=1)
@@ -92,7 +92,7 @@ class Report:
 _PROTOCOL_STEPS = """\
 from typing import Protocol
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -108,7 +108,7 @@ def set_price(net: Network, price: Priced) -> Network:
 _ENUM_STEPS = """\
 from enum import Enum, Flag, auto
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -142,7 +142,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

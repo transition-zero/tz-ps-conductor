@@ -13,7 +13,7 @@ from tz_ps_calliope.component_types import TECH_NODE
 from tz_ps_calliope.constraints import TIMESTEPS
 from tz_ps_models import RUN_VALUES_COLUMNS, NetworkModel, RunValueKind
 
-from tz_ps_solver_calliope._custom_constraints import SolvedConstraint
+from tz_ps_solver_calliope._solved_constraints import SolvedConstraint
 
 if TYPE_CHECKING:
     import xarray as xr

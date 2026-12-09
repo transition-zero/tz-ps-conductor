@@ -21,6 +21,20 @@ class RunNotFinishedError(RunHasNoResultsError):
     """Raised when results are read from a run that has not finished."""
 
 
+class RunWroteNoResultsError(RunHasNoResultsError):
+    """Raised when results are read from a run whose method writes inputs, not results."""
+
+    def __init__(self, run_id: str, method: str) -> None:
+        super().__init__(run_id, "succeeded")
+        self.method = method
+
+    def __str__(self) -> str:
+        return (
+            f"run {self.run_id!r} ran method {self.method!r}, which changes inputs and writes "
+            "no results"
+        )
+
+
 class RunCancelledError(RunHasNoResultsError):
     def __init__(self, run_id: str) -> None:
         super().__init__(run_id, "cancelled")

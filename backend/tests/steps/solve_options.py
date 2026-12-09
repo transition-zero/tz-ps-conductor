@@ -1,21 +1,32 @@
 from __future__ import annotations
 
+import functools
 import json
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import linopy
 import pytest
-from httpx import Response
-from pytest_bdd import parsers, then, when
+from httpx2 import Response
+from pytest_bdd import given, parsers, then, when
+from tz_ps_solver_support import highs_build
 
-from tests.steps.api_client import get, network_url, post
+from tests.steps.api_client import build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+
+_GUROBI = "gurobi"
+_GUROBI_LICENCE_VARIABLE = "GRB_LICENSE_FILE"
+_LICENCE_TEXT = "LICENSEID=1\n"
 
 
 @dataclass
 class SolveOptionsContext:
     first: Response | None = None
+    gurobi_licence_file: Path | None = None
 
 
 @pytest.fixture
@@ -25,6 +36,10 @@ def solve_options_context() -> SolveOptionsContext:
 
 def _solve_options_url(framework: str) -> str:
     return f"/api/frameworks/{framework}/solve-options"
+
+
+def _list_offered_values(option: dict[str, Any]) -> list[str]:
+    return [choice["value"] for choice in option["allowed_values"]]
 
 
 def _find_option(context: LifecycleContext, name: str) -> dict[str, Any]:
@@ -62,26 +77,117 @@ def _(
     )
 
 
+def _forget_the_gurobi_licence_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A delenv of an absent variable records nothing to restore, so it is set first.
+    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, "unset")
+    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE)
+
+
+@given("no Gurobi licence file is named")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    _forget_the_gurobi_licence_file(monkeypatch)
+
+
 @then(
     parsers.parse(
-        'option "{name}" is a string defaulting to "{default}", offering the solvers licensed here'
+        'option "{name}" is a string defaulting to "{default}", offering the solvers licensed '
+        "here but gurobi"
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     option = _find_option(lifecycle_context, name)
     assert (option["value_type"], option["default"]) == ("string", default), option
-    assert option["allowed_values"] == list(linopy.licensed_solvers), option
+    # linopy's own licensed list would open a gurobipy.Env() here.
+    others = [solver for solver in linopy.solvers.available_solvers if solver != _GUROBI]
+    statuses = linopy.solvers.check_solver_licenses(*others) if others else {}
+    assert _list_offered_values(option) == [solver for solver in others if statuses[solver].ok], (
+        option
+    )
+
+
+@given("the config names a Gurobi package folder and a licence file that exists")
+def _(
+    solve_options_context: SolveOptionsContext,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    default_storage: dict[str, object],
+) -> None:
+    # The start-up changes the path and the variable for the whole process. linopy caches
+    # which solvers are installed for the process, so it reads them before the stand-in is
+    # there.
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    _forget_the_gurobi_licence_file(monkeypatch)
+    list(linopy.available_solvers)
+    request.addfinalizer(functools.partial(_restore_gurobipy, sys.modules.get("gurobipy")))
+    package_path = tmp_path / "solvers" / "gurobipy-14.0.0-cp313"
+    (package_path / "gurobipy").mkdir(parents=True)
+    (package_path / "gurobipy" / "__init__.py").write_text("", encoding="utf-8")
+    licence_file = tmp_path / "gurobi.lic"
+    licence_file.write_text(_LICENCE_TEXT, encoding="utf-8")
+    section = {"package_path": str(package_path), "licence_file": str(licence_file)}
+    monkeypatch.setenv(ENV_VAR, json.dumps(build_config(default_storage, {"gurobi": section})))
+    clear_dependencies()
+    solve_options_context.gurobi_licence_file = licence_file
+
+
+def _restore_gurobipy(previous: ModuleType | None) -> None:
+    sys.modules.pop("gurobipy", None)
+    if previous is not None:
+        sys.modules["gurobipy"] = previous
+
+
+def _get_gurobi_licence_file(context: SolveOptionsContext) -> Path:
+    assert context.gurobi_licence_file is not None, "the config names no Gurobi licence file"
+    return context.gurobi_licence_file
+
+
+@when("the Gurobi licence file is removed")
+def _(solve_options_context: SolveOptionsContext) -> None:
+    _get_gurobi_licence_file(solve_options_context).unlink()
+
+
+@when("the Gurobi licence file is put back")
+def _(solve_options_context: SolveOptionsContext) -> None:
+    _get_gurobi_licence_file(solve_options_context).write_text(_LICENCE_TEXT, encoding="utf-8")
+
+
+@then(parsers.parse('option "{name}" offers "{value}"'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    assert value in _list_offered_values(option), option
+
+
+@then(parsers.parse('option "{name}" does not offer "{value}"'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    assert value not in _list_offered_values(option), option
+
+
+@then(parsers.parse('option "{name}" names its values as follows'))
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]], name: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    named = [[choice["value"], choice["label"]] for choice in option["allowed_values"]]
+    assert named == datatable[1:], named
+
+
+@then(parsers.parse('option "{name}" names "{value}" for the HiGHS build installed here'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    [choice] = [found for found in option["allowed_values"] if found["value"] == value]
+    assert choice["label"] == highs_build.build_highs_label(), choice
 
 
 @then(
     parsers.parse(
-        'option "{name}" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, '
+        'option "{name}" offers simplex, ipm, ipx, hipo and pdlp, declares no default, '
         'and applies only when "{condition}" is "{value}"'
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, condition: str, value: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert option["allowed_values"] == ["simplex", "ipm", "pdlp"], option
+    assert _list_offered_values(option) == ["simplex", "ipm", "ipx", "hipo", "pdlp"], option
+    assert option.get("default") is None, option
     assert option["applies_when"] == [{"option": condition, "values": [value]}], option
 
 
@@ -112,6 +218,36 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     expected = [row[0] for row in datatable[1:]]
     assert [option["name"] for option in _body(lifecycle_context)["items"]] == expected
+
+
+@then("the options carry these labels")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    labels = {option["name"]: option["label"] for option in _body(lifecycle_context)["items"]}
+    assert {name: labels[name] for name, _ in datatable[1:]} == dict(datatable[1:]), labels
+
+
+@then(parsers.parse('every option is grouped under "{slug}" labelled "{label}"'))
+def _(lifecycle_context: LifecycleContext, slug: str, label: str) -> None:
+    options = _body(lifecycle_context)["items"]
+    assert options, "no option was served"
+    groups = {(option["group"]["slug"], option["group"]["label"]) for option in options}
+    assert groups == {(slug, label)}, groups
+
+
+_INSTALLED_HIGHS = "<the installed HiGHS build>"
+
+
+@then("the options are grouped as follows")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    grouped = [
+        [option["name"], option["group"]["slug"], option["group"]["label"]]
+        for option in _body(lifecycle_context)["items"]
+    ]
+    expected = [
+        [name, slug, highs_build.build_highs_label() if label == _INSTALLED_HIGHS else label]
+        for name, slug, label in datatable[1:]
+    ]
+    assert grouped == expected, grouped
 
 
 @when(

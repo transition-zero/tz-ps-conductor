@@ -36,11 +36,15 @@ _KEYS = HandoverKeys(
 )
 
 _HANDOVER_INTO_HANDOVER = RunRequest(
-    input=HandoverInput(framework="pypsa", keys=_KEYS), target=HandoverTarget(keys=_KEYS)
+    method="optimize",
+    input=HandoverInput(framework="pypsa", keys=_KEYS),
+    target=HandoverTarget(keys=_KEYS),
 )
 
 _STORED_VERSION_INTO_HANDOVER = RunRequest(
-    input=StoredVersionInput(network=_BASELINE), target=HandoverTarget(keys=_KEYS)
+    method="optimize",
+    input=StoredVersionInput(network=_BASELINE),
+    target=HandoverTarget(keys=_KEYS),
 )
 
 
@@ -117,7 +121,9 @@ def test_a_replayed_key_of_a_run_from_before_answers_with_that_run(database_url:
     """A replay compares the stored request with the one asked, so a run from before must
     read back as the request ``Network.solve`` builds now."""
     _insert_run_at_0010(database_url, _PINNED, _BASELINE, idempotency_key="retry-me")
-    request = RunRequest(input=StoredVersionInput(network=_BASELINE), target=NewVersionTarget())
+    request = RunRequest(
+        method="optimize", input=StoredVersionInput(network=_BASELINE), target=NewVersionTarget()
+    )
 
     submission = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
 
@@ -178,7 +184,11 @@ def test_the_downgrade_keeps_a_stored_version_into_a_new_version(database_url: s
     # Arrange
     store = SqliteRunStore(database_url)
     submission = store.submit(
-        RunRequest(input=StoredVersionInput(network=_BASELINE), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=_BASELINE),
+            target=NewVersionTarget(),
+        )
     )
 
     # Act

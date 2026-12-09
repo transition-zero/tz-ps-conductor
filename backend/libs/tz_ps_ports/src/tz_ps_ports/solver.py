@@ -55,6 +55,10 @@ class SolverDependencies:
     """How often a solver that collects its output passes the new lines to
     ``SolveRequest.log``."""
 
+    gurobi_licence_file: Path | None = None
+    """The Gurobi licence file this process published for ``gurobipy``, and ``None`` when
+    it published none, in which case Gurobi is not offered."""
+
 
 class SolverLog(Protocol):
     def write(self, lines: Sequence[LogLine]) -> None:
@@ -113,11 +117,16 @@ class SolveRequest:
     True, the solver stops, writes no output handover and raises
     ``SolveCancelledError``. A solver may ignore it."""
 
+    method: str = field(kw_only=True)
+    """The name of one of the methods the framework declares, which ``params`` are the
+    options of."""
+
     def build_record(self, framework: str) -> SolveRequestRecord:
         return SolveRequestRecord(
             framework=framework,
             solve_id=self.solve_id,
             params=dict(self.params),
+            method=self.method,
             input_handover=self.input_handover.as_record(),
             output_handover=self.output_handover.as_record(),
             log_context=dict(self.log_context),
@@ -130,6 +139,7 @@ class SolveRequest:
         return cls(
             solve_id=record.solve_id,
             params=record.params,
+            method=record.method,
             input_handover=NetworkHandover.build_from_record(record.input_handover, object_store),
             output_handover=NetworkHandover.build_from_record(record.output_handover, object_store),
             log=log,
@@ -146,6 +156,7 @@ class SolveRequestRecord:
     framework: str
     solve_id: str
     params: dict[str, object]
+    method: str
     input_handover: HandoverKeys
     output_handover: HandoverKeys
     log_context: dict[str, str] = field(default_factory=dict)
@@ -269,8 +280,8 @@ class SolveOptionsBuilder(Protocol):
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """``declared`` narrowed to what this machine can honour, such as the solvers
-        licensed there. Called per request, so it must read the machine once, at creation,
-        never here."""
+        licensed there. Called per request, so it must read the machine once, at creation. It
+        may check whether a path it already holds exists, and it must not probe a solver."""
         ...
 
 
@@ -286,6 +297,13 @@ so nothing about the machine travels with a solve call.
 @runtime_checkable
 class MeasuresWriter(Protocol):
     """A solver that can work out measures of a network it solved before."""
+
+    @property
+    def measures_revision(self) -> str:
+        """Changed whenever how this solver works out a measure changes, so the measures
+        backfill tries again each measure it could not work out under another. Empty only
+        for a solver that cannot work out measures, which the backfill then leaves out."""
+        ...
 
     def write_measures(self, request: MeasuresRequest) -> None:
         """Compute ``request.measures`` off the solved network the handover's topology and

@@ -93,7 +93,45 @@ Feature: Describing the installed frameworks over HTTP
     When the component type list of framework "pypsa" is read asking for descriptions
     Then the API answers 200
     And the listing holds 15 component types, in url token order
-    And each listed type carries its spellings, description and field count
+    And each listed type carries its spellings, description, field count and display
+
+  Scenario Outline: A component type is listed and described with how a client draws and lists it
+    Given a running API against an empty warehouse
+    When the component type list of framework "pypsa" is read
+    Then the API answers 200
+    And listed type "<url_token>" is drawn as "<glyph>" at rank <rank>, listed "<visibility>"
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is drawn as "<glyph>" at rank <rank>, listed "<visibility>"
+
+    Examples:
+      | url_token          | glyph         | rank | visibility   |
+      | buses              | node          | 10   | always       |
+      | transformers       | transformer   | 40   | when_present |
+      | line_types         | standard_type | 140  | on_expand    |
+      | carriers           | carrier       | 90   | always       |
+      | global_constraints | constraint    | 100  | always       |
+
+  # A standard-type table follows the type that names it, whatever its rank.
+  Scenario: Every PyPSA component type is listed in a section, sections and types in a stable order
+    Given a running API against an empty warehouse
+    When the component type list of framework "pypsa" is read
+    Then the API answers 200
+    And the listed types fall in these sections, in this order
+      | section           | types                                                         |
+      | nodes             | buses, shunt_impedances                                       |
+      | branches          | lines, line_types, links, processes, transformers, transformer_types |
+      | supply_and_demand | generators, loads                                             |
+      | storage           | storage_units, stores                                         |
+      | network           | carriers, global_constraints, shapes                          |
+    And listed type "line_types" is listed under "lines"
+    And listed type "transformer_types" is listed under "transformers"
+
+  Scenario: A component type is described with its section and the type it is listed under
+    Given a running API against an empty warehouse
+    When component type "line_types" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is listed in section "branches" under "lines"
 
   Scenario: A component type is described with the facts its parameter types hold
     Given a running API against an empty warehouse
@@ -150,7 +188,7 @@ Feature: Describing the installed frameworks over HTTP
     Examples:
       | url_token          | inputs                                                                                                      | outputs                     |
       | generators         | bus, carrier, p_nom, p_nom_extendable, p_nom_max, capital_cost, marginal_cost, marginal_cost_quadratic, efficiency, p_max_pu, p_min_pu | p, p_nom_opt |
-      | lines              | bus0, bus1, type, length, x, r, s_nom, s_nom_extendable, s_nom_max, capital_cost, s_max_pu                  | p0, s_nom_opt               |
+      | lines              | bus0, bus1, type, length, x, r, s_nom, s_nom_extendable, s_nom_max, capital_cost, s_max_pu                  | p0, p1, s_nom_opt           |
       | global_constraints | type, carrier_attribute, sense, constant, bus                                                               | mu                          |
       | carriers           | co2_emissions, nice_name, color                                                                             | none                        |
 
@@ -166,6 +204,20 @@ Feature: Describing the installed frameworks over HTTP
       | generators    | active      |
       | generators    | build_year  |
       | storage_units | inflow      |
+
+  Scenario Outline: A Calliope component type ranks the inputs a modeller must look at
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "calliope" is read
+    Then the API answers 200
+    And its ranked inputs are, in rank order, <inputs>
+    And its ranked outputs are, in rank order, none
+
+    Examples:
+      | url_token  | inputs                                                                                                                                                                              |
+      | techs      | base_tech, carrier_in, carrier_out, link_from, link_to, flow_cap_max, storage_cap_max, lifetime, source_use_max, source_use_equals, sink_use_equals, flow_out_eff, cost_flow_cap, cost_storage_cap, cost_flow_out, cost_interest_rate|
+      | tech_nodes | tech, node, flow_cap_max, storage_cap_max, lifetime, source_use_max, source_use_equals, sink_use_equals, flow_out_eff, cost_flow_cap, cost_storage_cap, cost_flow_out, cost_interest_rate      |
+      | nodes      | latitude, longitude                                                                                                                                                                 |
+      | globals    | mode, objective, ensure_feasibility                                                                                                                                                 |
 
   # A curve's x is the quantity its breakpoints measure, which is not always the capacity
   # that scales it: a Store's marginal cost varies against p_pu but is scaled by e_nom.

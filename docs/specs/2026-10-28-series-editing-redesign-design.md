@@ -393,6 +393,12 @@ rare mistake a version restore already covers.
 
 **Decided:** A, cell edits go to the series draft; loads, copies and removals write at once. By @jdunkerley in chat (2026-10-28).
 
+**Revised (2026-11-11):** narrowed by decision 7 of
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md`, which chose C: on a
+component the draft creates, Load from CSV and Copy go into the draft as a whole series, since
+there is no saved component to write to. On a saved component they still write at once, and
+Remove and Import a sheet keep A everywhere.
+
 ### 11. Undo when both drafts are on one page — **Decided**
 
 B opens over the type grid, which has the component draft's Undo and Ctrl/Cmd+Z
@@ -406,6 +412,11 @@ B opens over the type grid, which has the component draft's Undo and Ctrl/Cmd+Z
 stores.
 
 **Decided:** A, one history per draft, chosen by focus. By @jdunkerley in chat (2026-10-28).
+
+**Revised (2026-11-11):** reopened by decision 9 of
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md`, which chose B: with one
+draft there is one history, in the order of the edits, and Ctrl/Cmd+Z and the bar's Undo step
+back through component and series edits alike, inside B too.
 
 ### 12. How E writes a large sheet — **Decided**
 
@@ -465,6 +476,11 @@ component saved.
 **Recommendation:** A with decision 10A; B only with 10B.
 
 **Decided:** A, keep it disabled until the component is saved. By @jdunkerley in chat (2026-10-28).
+
+**Revised (2026-11-11):** reversed by
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md` (decisions 6 and 7):
+"Add series" is offered on a created row, and the series is saved with the component in one
+version.
 
 ### Claude's calls
 

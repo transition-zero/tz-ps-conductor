@@ -10,8 +10,7 @@ from typing import NamedTuple
 
 import duckdb
 import pytest
-from alembic import command
-from sqlalchemy import create_engine, text
+import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import (
     DuckdbLimits,
     NetworkWarehouse,
@@ -19,7 +18,6 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
@@ -28,22 +26,32 @@ from tz_ps_models import (
     RESULTS_RUN_ID,
     SOLVE_TIME,
     ComponentModel,
+    ComponentType,
+    Framework,
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    MethodWrites,
     NetworkKey,
     NetworkModel,
     NetworkRef,
     NewVersionTarget,
     ObjectKey,
     Parameter,
+    ParameterType,
     ProjectModel,
     RunInput,
+    RunMethod,
     RunTarget,
+    RunWarning,
     SeriesIdentity,
+    SeriesSupport,
     StoredVersionInput,
+    ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
@@ -66,6 +74,10 @@ from tz_ps_runner import (
     SolverRegistry,
 )
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
+from tz_ps_testing.handover_runs_before_run_values import (
+    HandoverRunBeforeRunValues,
+    write_handover_run_before_run_values,
+)
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
@@ -85,6 +97,7 @@ INPUT_KEYS = build_handover_keys("workflow-run/run-7/load")
 TARGET_KEYS = build_handover_keys("workflow-run/run-7/solve")
 
 HANDOVER_REQUEST = RunRequest(
+    method="optimize",
     input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
     target=HandoverTarget(keys=TARGET_KEYS),
 )
@@ -98,11 +111,18 @@ MEASURED_REQUEST = HANDOVER_REQUEST.model_copy(
 # The worker copies the object and does not read it, so any bytes stand for the parquet.
 _RUN_VALUES = b"the run values of the solve"
 
-_REVISION_BEFORE_THE_RUN_VALUES = "0016"
-
 _RUN_BEFORE = "run-before"
 
 _JOB_BEFORE = "job-before"
+
+_RUN_RECORDED_BEFORE = HandoverRunBeforeRunValues(
+    run_id=_RUN_BEFORE,
+    job_id=_JOB_BEFORE,
+    framework=FRAMEWORK,
+    input_keys=INPUT_KEYS,
+    target_keys=TARGET_KEYS,
+    created_at="2020-01-01T00:00:00+00:00",
+)
 
 
 class _DispatchingSolver:
@@ -271,6 +291,13 @@ def _read_topology(handover: NetworkHandover) -> dict[str, object]:
 
 
 class TestASolveFromAHandoverIntoAHandover:
+    def test_the_solver_is_asked_for_the_run_s_method(self, solving: _Solving) -> None:
+        # Act
+        solving.runner.solve(HANDOVER_REQUEST.model_copy(update={"method": "fix"}))
+
+        # Assert
+        assert [request.method for request in solving.solver.requests] == ["fix"]
+
     def test_the_target_holds_the_input_network_and_the_solved_series(
         self, solving: _Solving, space: HandoverSpace
     ) -> None:
@@ -345,6 +372,7 @@ class TestASolveFromAHandoverIntoAHandover:
 
         solving.runner.solve(
             RunRequest(
+                method="optimize",
                 input=HandoverInput(framework=FRAMEWORK, keys=TARGET_KEYS),
                 target=HandoverTarget(keys=later_keys),
             )
@@ -425,37 +453,6 @@ class TestATargetWhoseRunValuesAreNotWritten:
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
 
 
-def _insert_handover_run_at_0016(database_url: str) -> None:
-    configuration = build_migration_config()
-    configuration.set_main_option("sqlalchemy.url", database_url)
-    command.upgrade(configuration, _REVISION_BEFORE_THE_RUN_VALUES)
-    with create_engine(database_url).begin() as connection:
-        connection.execute(
-            text(
-                "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
-                "input_series_key, target_kind, target_topology_key, target_series_key, "
-                "solve_params_json, created_at) VALUES (:run_id, 'handover', :framework, "
-                ":input_topology, :input_series, 'handover', :target_topology, :target_series, "
-                "'{}', '2020-01-01T00:00:00+00:00')"
-            ),
-            {
-                "run_id": _RUN_BEFORE,
-                "framework": FRAMEWORK,
-                "input_topology": INPUT_KEYS.topology,
-                "input_series": INPUT_KEYS.series,
-                "target_topology": TARGET_KEYS.topology,
-                "target_series": TARGET_KEYS.series,
-            },
-        )
-        connection.execute(
-            text(
-                "INSERT INTO jobs (job_id, run_id, status, created_at) "
-                "VALUES (:job_id, :run_id, 'submitted', '2020-01-01T00:00:00+00:00')"
-            ),
-            {"job_id": _JOB_BEFORE, "run_id": _RUN_BEFORE},
-        )
-
-
 class TestARunRecordedBeforeATargetNamedRunValues:
     def test_its_job_succeeds_after_an_upgrade_and_its_target_holds_the_solved_network(
         self,
@@ -466,7 +463,7 @@ class TestARunRecordedBeforeATargetNamedRunValues:
         input_handover: NetworkHandover,
     ) -> None:
         # Arrange
-        _insert_handover_run_at_0016(database_url)
+        write_handover_run_before_run_values(database_url, _RUN_RECORDED_BEFORE)
         store = SqliteRunStore(database_url)
         worker = _build_runner(store, networks, projects, space, _DispatchingSolver()).worker
         task = SolveTask(_JOB_BEFORE, HANDOVER_REQUEST.input, HANDOVER_REQUEST.target, {}, 1)
@@ -687,10 +684,14 @@ _STORED = NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("v
     "mismatched",
     [
         RunRequest(
-            input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS), target=NewVersionTarget()
+            method="optimize",
+            input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
+            target=NewVersionTarget(),
         ),
         RunRequest(
-            input=StoredVersionInput(network=_STORED), target=HandoverTarget(keys=TARGET_KEYS)
+            method="optimize",
+            input=StoredVersionInput(network=_STORED),
+            target=HandoverTarget(keys=TARGET_KEYS),
         ),
     ],
     ids=["handover into a new version", "stored version into a handover"],
@@ -705,3 +706,130 @@ class TestATargetThatDoesNotMatchItsInputIsRefused:
             solving.runner.solve(mismatched)
 
         assert solving.runner.read_run_count() == 0
+
+
+def _faux_parameter_type(name: str, *, is_output: bool) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name=FRAMEWORK,
+        value_type=ValueType.FLOAT,
+        series_support=SeriesSupport.OPTIONAL,
+        display_name=name,
+        is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
+    )
+
+
+class _FauxFramework(Framework):
+    @property
+    def name(self) -> str:
+        return FRAMEWORK
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (
+            ComponentType(
+                name="Generator",
+                framework_name=FRAMEWORK,
+                url_token="generators",
+                parameter_types=(
+                    _faux_parameter_type("p", is_output=True),
+                    _faux_parameter_type("p_max_pu", is_output=False),
+                ),
+            ),
+        )
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return (
+            RunMethod(name="optimize", label="Optimize", description="Solves it."),
+            RunMethod(name="fix", label="Fix", description="Fixes it.", writes=MethodWrites.INPUTS),
+        )
+
+    def build_component(self, data: dict[str, object]) -> ComponentModel:
+        return ComponentModel.model_validate(data)
+
+    def import_network(self, network: object, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError("a stub framework imports nothing")
+
+
+class _FixingSolver(_DispatchingSolver):
+    """Writes a changed input beside an output series the target must not take."""
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        self.requests.append(request)
+        return write_solved_handover(
+            request.output_handover,
+            timesteps=TIMESTEPS,
+            series={_GAS_P: (30.0, 40.0), _GAS_P_MAX_PU: (0.5, 0.6)},
+        )
+
+
+@pytest.fixture
+def fixing(
+    run_store: RunStore,
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    space: HandoverSpace,
+    input_handover: NetworkHandover,
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Solving:
+    framework = _FauxFramework()
+    monkeypatch.setitem(framework_registry._frameworks, framework.normalised_name, framework)
+    return _solving(run_store, networks, projects, space, _FixingSolver())
+
+
+class _WarningFramework(_FauxFramework):
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return (RunWarning(type="costly", detail=f"It cost {metadata[OBJECTIVE]}."),)
+
+
+class _RaisingFramework(_FauxFramework):
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        raise RuntimeError("a framework's own fault")
+
+
+class _UnwritableFramework(_FauxFramework):
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return (RunWarning(type="costly", detail="caf\udce9"),)
+
+
+@pytest.mark.parametrize(
+    ("framework", "expected"),
+    [
+        (_WarningFramework(), (RunWarning(type="costly", detail="It cost 1500.0."),)),
+        (_RaisingFramework(), ()),
+        (_UnwritableFramework(), ()),
+    ],
+    ids=["warns", "raises", "unwritable"],
+)
+def test_a_handover_run_keeps_its_measurements_and_the_warnings_its_framework_lists(
+    solving: _Solving,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: Framework,
+    expected: tuple[RunWarning, ...],
+) -> None:
+    # Arrange
+    monkeypatch.setitem(framework_registry._frameworks, framework.normalised_name, framework)
+
+    # Act
+    run = solving.runner.get_run(solving.runner.solve(HANDOVER_REQUEST))
+
+    # Assert
+    assert (run.objective, run.solve_seconds, run.warnings) == (1500.0, 2.5, expected)
+
+
+class TestAFixFromAHandoverIntoAHandover:
+    def test_the_target_holds_the_changed_inputs_and_no_results(
+        self, fixing: _Solving, space: HandoverSpace
+    ) -> None:
+        # Act
+        fixing.runner.solve(HANDOVER_REQUEST.model_copy(update={"method": "fix"}))
+
+        # Assert
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert _read_rows(target) == {_GAS_P_MAX_PU: [0.5, 0.6]}
+        assert (_read_topology(target)["status"], _read_topology(target)["metadata"]) == (
+            "not_run",
+            {},
+        )

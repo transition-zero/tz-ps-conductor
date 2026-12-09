@@ -2,6 +2,10 @@
 
 Owner: @jdunkerley
 
+> The frontend's expression code, and its `make grammar`, moved from
+> `frontend/src/lib/expressions/` to `frontend-sdk/src/expressions/` in #2312. The paths
+> below are as they were when this was written.
+
 This epic holds the design. It is the source of the design until the first sub-issue's PR
 commits it to `docs/specs/2026-10-27-expressions-and-results-design.md`; after that the spec is, and
 this body links to it.
@@ -380,7 +384,8 @@ time axes: whatever is not per timestep. Each network's latest derived values ar
 
 - **Option A: each measure declares a base unit** (MW, MWh, currency, currency/MWh), and an
   output takes its unit from the field metadata (`parameter.py:177`). The API returns units
-  and never converts. The app scales with k, M, G or T per column; exports keep base units.
+  and never converts. The app scales with k, M, G or T per column, and columns of one unit in the built-in
+  statistics table share one scale; exports keep base units.
   "currency" stays generic.
 
 **Decided:** A, by @jdunkerley in chat (2026-10-27). Calliope's word units are shown as they
@@ -552,6 +557,10 @@ duals meanwhile.
 row's own bus, and the component's `bus` only for a row that has none, so a branch is no
 longer read as its `bus0`. A file written before the column, such as every solve on `main`
 before #1228, reads as if each row's bus were NULL.
+
+**Amended** for #2630: the key that reads the column is the framework's `location_key`, `bus`
+on PyPSA. The column keeps the name `bus` for every framework, because an older desktop app
+must read a newer file.
 
 ### 30. The handover — **Decided**
 

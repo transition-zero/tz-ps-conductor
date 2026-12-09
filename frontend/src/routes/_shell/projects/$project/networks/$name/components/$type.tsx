@@ -1,43 +1,62 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
+import { ComponentsPage } from "@/features/components/components-page";
 import {
-	ComponentTypePage,
-	type ComponentTypeSearch,
-	loadComponentTypePage,
-	readComponentTypeSearch,
-} from "#/features/components/component-type-page";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
-import { ShellPending } from "#/features/shell/shell-pending";
+	componentRowsQueryOptions,
+	componentSeriesQueryOptions,
+	componentTypeQueryOptions,
+	hasTypePage,
+	loadComponentTypes,
+} from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { readComponentTypeSearch } from "@/features/shell/tab-links";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/components/$type",
 )({
-	validateSearch: (search): ComponentTypeSearch =>
-		readComponentTypeSearch(search),
-	loaderDeps: ({ search }) => ({ version: search.version }),
-	loader: ({ context, params, deps }) =>
-		loadComponentTypePage(
+	validateSearch: readComponentTypeSearch,
+	beforeLoad: async ({ context, params }) => {
+		const { network, types } = await loadComponentTypes(
 			context.queryClient,
 			params.project,
 			params.name,
-			params.type,
-			deps,
-		),
-	component: ComponentTypeGridRoute,
-	pendingComponent: ShellPending,
-	errorComponent: ShellError,
-	notFoundComponent: ShellNotFound,
+		);
+		if (
+			!(await hasTypePage(
+				context.queryClient,
+				network.framework,
+				types,
+				params.type,
+			))
+		) {
+			throw notFound();
+		}
+		return { framework: network.framework };
+	},
+	// Not awaited: the page draws its list and card while the rows load.
+	loader: ({ context: { queryClient, framework }, params }) => {
+		if (params.type === CUSTOM_CONSTRAINTS) return;
+		void queryClient.prefetchQuery(
+			componentTypeQueryOptions(framework, params.type),
+		);
+		// The series are read at the version the rows answer with; a failed read
+		// shows in the page, which reads both again.
+		void queryClient
+			.fetchQuery(
+				componentRowsQueryOptions(params.project, params.name, params.type),
+			)
+			.then((page) =>
+				queryClient.prefetchQuery(
+					componentSeriesQueryOptions(
+						params.project,
+						params.name,
+						page.version_id,
+					),
+				),
+			)
+			.catch(() => {});
+	},
+	component: function Components() {
+		const { project, name, type } = Route.useParams();
+		return <ComponentsPage project={project} name={name} type={type} />;
+	},
 });
-
-function ComponentTypeGridRoute() {
-	const { project, name, type } = Route.useParams();
-	const search = Route.useSearch();
-	return (
-		<ComponentTypePage
-			project={project}
-			network={name}
-			type={type}
-			search={search}
-		/>
-	);
-}

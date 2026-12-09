@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -10,33 +11,53 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from alembic import command
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import Table, create_engine, event, insert, text
+from sqlalchemy import Connection, Table, create_engine, event, insert, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
     ExecutorHeartbeatStore,
+    ExportStore,
     ImportStore,
     LogCap,
     NetworkWarehouse,
     PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
+    ViewWarehouse,
     WarehouseKind,
     WorkflowRunStore,
+    WorkflowWarehouse,
+    build_async_warehouse,
+    build_export_store,
     build_heartbeat_store,
     build_import_store,
     build_warehouse,
     build_workflow_run_store,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_network_record_path,
+    encode_project_segment,
+    encode_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_git_project_record,
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
+    GitJsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
@@ -44,20 +65,34 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
+    build_migration_config as build_postgresql_migration_config,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_RUNS as POSTGRESQL_WORKFLOW_RUNS,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_STEPS as POSTGRESQL_WORKFLOW_STEPS,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import PostgresqlImportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import (
+    build_migration_config as build_sqlite_migration_config,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_RUNS as SQLITE_WORKFLOW_RUNS,
@@ -69,21 +104,28 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStor
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
+    SyncExportStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncViewWarehouse,
     SyncWorkflowRunStore,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
+    ThreadedExportStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedViewWarehouse,
+    ThreadedWorkflowWarehouse,
 )
-from tz_ps_models import RUN_VALUES_COLUMNS, NetworkStatus, ObjectKey
+from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 
 @pytest.fixture()
@@ -238,6 +280,108 @@ def import_store(request: pytest.FixtureRequest) -> ImportStore:
     return store
 
 
+def _sqlite_export_store(request: pytest.FixtureRequest) -> ExportStore:
+    root = request.getfixturevalue("tmp_path")
+    return build_export_store(StorageConfig(root_path=str(root)))
+
+
+def _sqlite_export_store_through_the_async_form(request: pytest.FixtureRequest) -> ExportStore:
+    threaded = ThreadedExportStore(_sqlite_export_store(request))
+    return SyncExportStore(threaded, request.getfixturevalue("event_loop_thread"))
+
+
+def _postgresql_export_store(request: pytest.FixtureRequest) -> ExportStore:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    url = request.getfixturevalue("postgresql_url")
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+    return SyncExportStore(PostgresqlExportStore(engine), loop_thread)
+
+
+@pytest.fixture(
+    params=[
+        _sqlite_export_store,
+        _sqlite_export_store_through_the_async_form,
+        _postgresql_export_store,
+    ],
+    ids=["sqlite", "sqlite-through-async", "postgresql"],
+)
+def export_store(request: pytest.FixtureRequest) -> ExportStore:
+    store: ExportStore = request.param(request)
+    return store
+
+
+_SQLITE_REVISION_BEFORE_FORMATS = "0019"
+_POSTGRESQL_REVISION_BEFORE_FORMATS = "0009"
+_INSERT_IMPORT_WITHOUT_FORMAT = (
+    "INSERT INTO imports (import_id, project, network_name, framework, file_name, staged_file, "
+    "status, created_at) VALUES (:import_id, 'acme', 'iberia', :framework, 'iberia.nc', "
+    "'0123.nc', 'queued', {created_at})"
+)
+
+
+def _build_sqlite_store_over_an_import_without_format(
+    request: pytest.FixtureRequest, import_id: str, framework: str
+) -> ImportStore:
+    storage = StorageConfig(root_path=str(request.getfixturevalue("tmp_path")))
+    storage.state_path.mkdir(parents=True)
+    configuration = build_sqlite_migration_config()
+    configuration.set_main_option("sqlalchemy.url", storage.jobs_url)
+    command.upgrade(configuration, _SQLITE_REVISION_BEFORE_FORMATS)
+    insert_statement = _INSERT_IMPORT_WITHOUT_FORMAT.format(
+        created_at="'2020-01-01T00:00:00+00:00'"
+    )
+    with create_engine(storage.jobs_url).begin() as connection:
+        connection.execute(text(insert_statement), {"import_id": import_id, "framework": framework})
+    return build_import_store(storage)
+
+
+def _build_postgresql_store_over_an_import_without_format(
+    request: pytest.FixtureRequest, import_id: str, framework: str
+) -> ImportStore:
+    url = request.getfixturevalue("postgresql_url")
+    insert_statement = text(_INSERT_IMPORT_WITHOUT_FORMAT.format(created_at="now()"))
+
+    def upgrade_and_insert(connection: Connection) -> None:
+        configuration = build_postgresql_migration_config()
+        configuration.attributes["connection"] = connection
+        command.upgrade(configuration, _POSTGRESQL_REVISION_BEFORE_FORMATS)
+        connection.execute(insert_statement, {"import_id": import_id, "framework": framework})
+
+    async def run() -> None:
+        engine = build_engine(url, PostgresqlLimits())
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(upgrade_and_insert)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+    return build_import_store(
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=url),
+        )
+    )
+
+
+@pytest.fixture(
+    params=[
+        _build_sqlite_store_over_an_import_without_format,
+        _build_postgresql_store_over_an_import_without_format,
+    ],
+    ids=["sqlite", "postgresql"],
+)
+def build_store_over_an_import_without_format(
+    request: pytest.FixtureRequest,
+) -> Callable[[str, str], ImportStore]:
+    """Records an import of the given id and framework at the revision before the ``format``
+    column, then answers the store, which migrates to head."""
+    return partial(request.param, request)
+
+
 class _WorkflowStores(NamedTuple):
     """The workflow run store and the heartbeat store of one backend, on one database."""
 
@@ -353,6 +497,8 @@ class _Warehouses(NamedTuple):
 
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    workflows: WorkflowWarehouse
+    views: ViewWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -361,6 +507,13 @@ class _Warehouses(NamedTuple):
     records_a_rename_version: bool
     """True for a backend that writes a version into each network's history when its
     project is renamed."""
+
+    open_projects_again: Callable[[], ProjectWarehouse]
+    """Opens the same warehouse again through its factory, as a new process would."""
+
+    open_views_again: Callable[[], ViewWarehouse]
+    """A second view warehouse over the same storage, for a save that overtakes
+    another's."""
 
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
@@ -379,64 +532,184 @@ class _Warehouses(NamedTuple):
 
     writes_series_inline: bool = True
     """False for a backend whose stored document holds every series apart, as its length,
-    however short."""
+    however short. Every backend here does, because ``max_inline_series_length`` keeps
+    none by default; a deployment that raises it keeps a short series in the document, which
+    ``test_series_codec`` covers."""
 
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
+    stores_series_aggregates: bool = True
+    """False for a backend that works each series aggregate out where it keeps the values,
+    rather than keeping it beside them."""
+
+    reads_a_series_at_a_write: bool = True
+    """False for a backend whose write cannot read the series the version will hold, so a
+    figure over one is stored as not worked out for the filling job to answer."""
+
+    corrupt_a_network: Callable[[NetworkKey], None] | None = None
+    """Leaves the stored document of a network unreadable. None for a backend that stores
+    rows, not documents."""
+
+    overwrite_a_network_document: Callable[[NetworkKey, Any], None] | None = None
+    """Stores the given JSON value as a network's document. None for a backend that stores
+    rows, not documents."""
+
+    update_index: Callable[[], None] = lambda: None
+    """Brings git's index file in step with a ref moved outside the warehouse, which its
+    project counts read as they stand."""
+
+
+def _build_file_storage(root: Path, kind: WarehouseKind) -> StorageConfig:
+    return StorageConfig(root_path=str(root), warehouse_kind=kind)
+
+
+def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
+    return build_warehouse(build_warehouse_dependencies(storage)).projects
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
+    workflows = JsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
+    projects = JsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
-        JsonProjectWarehouse(root, networks),
+        projects,
+        workflows,
         keeps_every_version=False,
+        writes_series_inline=False,
         records_a_rename_version=False,
+        open_projects_again=partial(
+            _open_projects, _build_file_storage(root, WarehouseKind.NON_VERSIONED)
+        ),
+        corrupt_a_network=partial(_corrupt_a_json_network, root),
+        overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
+
+
+def _corrupt_a_json_network(root: Path, key: NetworkKey) -> None:
+    build_network_record_path(root, key.project, key.name).write_text("{")
+
+
+def _overwrite_a_json_network_document(root: Path, key: NetworkKey, document: Any) -> None:
+    path = build_network_record_path(root, key.project, key.name)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "network": document}))
+
+
+def _corrupt_a_git_network(root: Path, key: NetworkKey) -> None:
+    _commit_a_git_network_blob(root, key, b"{")
+
+
+def _overwrite_a_git_network_document(root: Path, key: NetworkKey, document: Any) -> None:
+    _commit_a_git_network_blob(root, key, json.dumps(document).encode())
+
+
+def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None:
+    project_segment, name_segment = encode_project_segment(key.project), encode_segment(key.name)
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(project_segment, name_segment)
+    parent = _git.find_ref_sha(root, ref)
+    assert parent is not None
+    tree = _git.write_tree(root, {f"{name_segment}.json": _git.write_object(root, blob)})
+    commit = _git.commit_tree(root, tree, parent, "corrupt", "", 2)
+    _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
 
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
+    workflows = GitJsonWorkflowWarehouse(
+        root, partial(has_git_project_record, root), networks.rename_every_pending_project
+    )
+    projects = GitJsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
-        GitJsonProjectWarehouse(root, networks),
+        projects,
+        workflows,
         keeps_every_version=True,
+        writes_series_inline=False,
         records_a_rename_version=True,
+        open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),
+        corrupt_a_network=partial(_corrupt_a_git_network, root),
+        overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
+        update_index=networks.update_index,
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
 def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=request.getfixturevalue("postgresql_url"),
+        warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
         root_path=str(root),
     )
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     request.addfinalizer(warehouse.stop)
     return _Warehouses(
         warehouse.networks,
         warehouse.projects,
+        warehouse.workflows,
         keeps_every_version=True,
         records_a_rename_version=False,
+        open_projects_again=partial(_open_postgresql_projects, storage, request),
         writes_json_records=False,
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        views=warehouse.views,
+        open_views_again=partial(_open_postgresql_views, storage, request),
+        stores_series_aggregates=False,
+        reads_a_series_at_a_write=False,
     )
 
 
+def _open_postgresql_views(storage: StorageConfig, request: pytest.FixtureRequest) -> ViewWarehouse:
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
+    request.addfinalizer(warehouse.stop)
+    return warehouse.views
+
+
+def _open_postgresql_projects(
+    storage: StorageConfig, request: pytest.FixtureRequest
+) -> ProjectWarehouse:
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
+    request.addfinalizer(warehouse.stop)
+    return warehouse.projects
+
+
 def _through_the_async_form(
-    build_backend: Callable[[Path], _Warehouses],
+    build_backend: Callable[[Path], _Warehouses], kind: WarehouseKind
 ) -> Callable[[Path, pytest.FixtureRequest], _Warehouses]:
     def build(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
         built = build_backend(root)
         loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
-        return built._replace(networks=networks, projects=projects)
+        workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
+        views = SyncViewWarehouse(ThreadedViewWarehouse(built.views), loop_thread)
+        return built._replace(
+            networks=networks,
+            projects=projects,
+            workflows=workflows,
+            views=views,
+            open_projects_again=partial(
+                _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
+            ),
+        )
 
     return build
+
+
+def _open_projects_through_the_async_form(
+    storage: StorageConfig, loop_thread: EventLoopThread
+) -> ProjectWarehouse:
+    return SyncProjectWarehouse(
+        build_async_warehouse(build_warehouse_dependencies(storage)).projects, loop_thread
+    )
 
 
 def _directly(
@@ -449,8 +722,8 @@ def _directly(
     params=[
         _directly(_json_warehouses),
         _directly(_git_warehouses),
-        _through_the_async_form(_json_warehouses),
-        _through_the_async_form(_git_warehouses),
+        _through_the_async_form(_json_warehouses, WarehouseKind.NON_VERSIONED),
+        _through_the_async_form(_git_warehouses, WarehouseKind.GIT),
         _postgresql_warehouses,
     ],
     ids=["json", "git", "json-through-async", "git-through-async", "postgresql"],
@@ -471,6 +744,23 @@ def networks(_both_warehouses: _Warehouses) -> NetworkWarehouse:
 def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
     """The project warehouse matching `networks`."""
     return _both_warehouses.projects
+
+
+@pytest.fixture()
+def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
+    """The workflow warehouse matching `networks` and `projects`."""
+    return _both_warehouses.workflows
+
+
+@pytest.fixture()
+def views(_both_warehouses: _Warehouses) -> ViewWarehouse:
+    """The view warehouse matching `networks` and `projects`."""
+    return _both_warehouses.views
+
+
+@pytest.fixture()
+def open_views_again(_both_warehouses: _Warehouses) -> Callable[[], ViewWarehouse]:
+    return _both_warehouses.open_views_again
 
 
 @pytest.fixture()
@@ -504,14 +794,50 @@ def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
+def open_projects_again(_both_warehouses: _Warehouses) -> Callable[[], ProjectWarehouse]:
+    return _both_warehouses.open_projects_again
+
+
+@pytest.fixture()
 def keeps_run_values(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.keeps_run_values
+
+
+@pytest.fixture()
+def corrupt_a_network(_both_warehouses: _Warehouses) -> Callable[[NetworkKey], None]:
+    if _both_warehouses.corrupt_a_network is None:
+        pytest.skip("this backend stores rows, not documents")
+    return _both_warehouses.corrupt_a_network
+
+
+@pytest.fixture()
+def overwrite_a_network_document(
+    _both_warehouses: _Warehouses,
+) -> Callable[[NetworkKey, Any], None]:
+    if _both_warehouses.overwrite_a_network_document is None:
+        pytest.skip("this backend stores rows, not documents")
+    return _both_warehouses.overwrite_a_network_document
+
+
+@pytest.fixture()
+def update_index(_both_warehouses: _Warehouses) -> Callable[[], None]:
+    return _both_warehouses.update_index
 
 
 @pytest.fixture()
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
+
+
+@pytest.fixture()
+def reads_a_series_at_a_write(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.reads_a_series_at_a_write
+
+
+@pytest.fixture()
+def stores_series_aggregates(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.stores_series_aggregates
 
 
 @dataclass(frozen=True)
@@ -627,3 +953,48 @@ def build_solved_handover() -> Callable[..., SolvedFixture]:
     the bare module ``tests``.
     """
     return _build_solved_handover
+
+
+@pytest.fixture()
+def extracted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every entry the git backend extracts out of a commit from now on."""
+    names: list[str] = []
+    extract = _git.extract_blobs
+
+    def _record(root: Path, commit_sha: str, destinations: dict[str, Path]) -> None:
+        names.extend(destinations)
+        extract(root, commit_sha, destinations)
+
+    monkeypatch.setattr(_git, "extract_blobs", _record)
+    return names
+
+
+def _is_in_the_group_of(file: str, component_name: str) -> bool:
+    found = find_group_file(file)
+    return found is not None and found.group == calculate_group(component_name, found.count)
+
+
+@pytest.fixture()
+def is_in_the_group_of() -> Callable[[str, str], bool]:
+    """Whether a file's name puts it in the group the component hashes to."""
+    return _is_in_the_group_of
+
+
+@pytest.fixture()
+def corrupt_every_file_of_another_group(tmp_path: Path) -> Callable[[str, str], int]:
+    """Writes over each file of an attribute's partition that the component's group does not
+    name, and answers how many. Each file keeps its mtime, so the git mirror still holds the
+    version it published."""
+
+    def _corrupt(attribute: str, component_name: str) -> int:
+        corrupted = 0
+        for file in tmp_path.rglob(f"attribute={attribute}/*.parquet"):
+            if ".git" in file.parts or _is_in_the_group_of(file.name, component_name):
+                continue
+            held = file.stat()
+            file.write_bytes(b"not a parquet file")
+            os.utime(file, ns=(held.st_atime_ns, held.st_mtime_ns))
+            corrupted += 1
+        return corrupted
+
+    return _corrupt

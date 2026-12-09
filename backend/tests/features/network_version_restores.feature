@@ -89,7 +89,7 @@ Feature: Restoring an earlier version of a network
     And the body reports status "not_run"
     When the version the body reports is remembered as "restored"
     And network "baseline" of "acme" is fetched
-    Then the network reports status "not_run" and no metadata
+    Then the network reports status "not_run" and no metadata from a solve
     When the results of version "restored" of network "baseline" of "acme" are fetched
     Then the API answers 409
     And the problem is a "network-not-solved"
