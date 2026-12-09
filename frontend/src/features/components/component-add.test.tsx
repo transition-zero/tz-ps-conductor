@@ -1015,6 +1015,68 @@ describe("an added row's colour", () => {
 		);
 	});
 
+	test("still follows its name after Undo takes back a rename", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await waitFor(() => cell("New generator 2", "color"));
+		await rename("New generator 2", "Solar");
+		await waitFor(() =>
+			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+		);
+		await act(async () => draftsSettled());
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+		await waitFor(() =>
+			expect(cell("New generator 2", "color")).toHaveTextContent("#ea6c5a"),
+		);
+
+		// Act
+		await rename("New generator 2", "Wind");
+
+		// Assert
+		await waitFor(() =>
+			expect(cell("Wind", "color")).toHaveTextContent("#2a9d8f"),
+		);
+	});
+
+	test("still follows its name after Undo takes back its delete", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await waitFor(() =>
+			expect(cell("New generator 2", "color")).toHaveTextContent("#ea6c5a"),
+		);
+		await userEvent.click(checkboxOf("New generator 2"));
+		await userEvent.click(
+			within(screen.getByRole("toolbar", { name: "Selected" })).getByRole(
+				"button",
+				{ name: "Delete" },
+			),
+		);
+		await waitFor(() =>
+			expect(queryCellOf("New generator 2", "name")).toBeNull(),
+		);
+		await act(async () => draftsSettled());
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+		await findCellOf("New generator 2", "name");
+
+		// Act
+		await rename("New generator 2", "Solar");
+
+		// Assert
+		await waitFor(() =>
+			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+		);
+	});
+
 	test("keeps a colour the user set when renamed", async () => {
 		// Arrange
 		storeCreate({ bus: "Z1", color: COLOUR_SEQUENCE[0] });

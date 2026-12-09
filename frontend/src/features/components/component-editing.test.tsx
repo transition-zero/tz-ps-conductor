@@ -749,6 +749,20 @@ test("a click on a true/false cell's box flips it", async () => {
 	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
 });
 
+test("a click on an untouched true/false cell's box leaves focus in the grid, so Space flips it back", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(box("Z1 gas"));
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await waitFor(() => expect(box("Z1 gas")).not.toBeChecked());
+	expect(cell("Z1 gas", "p_nom_extendable")).toHaveFocus();
+});
+
 test("a second click of a double-click on a true/false cell's box flips nothing more", async () => {
 	// Arrange
 	await open();

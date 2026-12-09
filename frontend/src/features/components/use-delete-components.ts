@@ -6,7 +6,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { forgetAutoColour } from "@/features/components/auto-colour";
 import {
 	applyDeletePlan,
 	type DeletePlan,
@@ -382,21 +381,14 @@ export function useDeleteComponents({
 
 	const apply = (planned: Pending, scopes: Scopes) => {
 		let deleted: readonly EntryKey[] = [];
-		let removed: readonly EntryKey[] = [];
 		write((current) => {
 			const made = planDeletes(current, planned.roots, planned.graph);
 			deleted = [...made.deletes.map(({ key }) => key), ...made.folded];
-			removed = [
-				...made.created,
-				...made.deletes.flatMap(({ referrers }) => referrers),
-			];
 			return applyDeletePlan(current, made, (draft, key) => {
 				const held = scopes.get(keyId(key));
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
 		}, true);
-		for (const key of [...deleted, ...removed])
-			forgetAutoColour(project, name, key.type, key.name);
 		onDeleted(deleted);
 	};
 

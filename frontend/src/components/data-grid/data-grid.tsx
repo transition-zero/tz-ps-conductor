@@ -546,7 +546,11 @@ export function DataGrid<TRow>({
 		const wide = columns.filter((column) => column.getActualWidth() > cap);
 		if (wide.length > 0)
 			api.setColumnWidths(
-				wide.map((column) => ({ key: column.getColId(), newWidth: cap })),
+				// One width outside its column's bounds makes AG Grid apply none of them.
+				wide.map((column) => ({
+					key: column.getColId(),
+					newWidth: Math.max(cap, column.getMinWidth()),
+				})),
 			);
 	};
 	// Each column's width before filling: as fitted, or as a person last dragged it.

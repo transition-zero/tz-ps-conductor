@@ -6,8 +6,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
 import {
-	autoColourEntry,
-	forgetAutoColour,
 	isAutoColour,
 	recordAutoColour,
 } from "@/features/components/auto-colour";
@@ -239,15 +237,17 @@ export function useTypeEditScope({
 					),
 			);
 		const followColour = (draft: Draft, from: string, to: string) => {
-			const colour = findCreate(draft, { type, name: to }, undefined)?.body
-				.color;
+			const create = findCreate(draft, { type, name: to }, undefined);
+			const id = create?.id;
+			const colour = create?.body.color;
 			if (
+				id === undefined ||
 				typeof colour !== "string" ||
-				!isAutoColour(project, name, type, from, colour)
+				!isAutoColour(id, from, colour)
 			)
 				return draft;
 			const next = colourFor(to, coloursOf(draft, to));
-			recordAutoColour(project, name, type, to, next);
+			recordAutoColour(id, to, next);
 			return editField(draft, { type, name: to }, "color", next, undefined);
 		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
@@ -618,7 +618,6 @@ export function useTypeEditScope({
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
 					const from = row.body.name;
-					const remembered = autoColourEntry(project, name, type, from);
 					void renaming(
 						row,
 						to,
@@ -639,10 +638,6 @@ export function useTypeEditScope({
 										from,
 										to,
 									),
-						false,
-						undefined,
-						false,
-						() => forgetAutoColour(project, name, type, from, remembered),
 					);
 				},
 			}),
@@ -673,11 +668,16 @@ export function useTypeEditScope({
 				let added: string | undefined;
 				void write((record) => {
 					const name = nextFreeName(base, taken(record, ""));
-					const next = createComponent(record, type, {
-						...start?.(name, record),
-						name,
-					});
+					const values = start?.(name, record);
+					const next = createComponent(record, type, { ...values, name });
 					added = next === record ? undefined : name;
+					const id = findCreate(next, { type, name }, undefined)?.id;
+					if (
+						added !== undefined &&
+						id !== undefined &&
+						typeof values?.color === "string"
+					)
+						recordAutoColour(id, name, values.color);
 					return next;
 				});
 				return added;
@@ -753,7 +753,6 @@ export function useTypeEditScope({
 					return outcome === "changed" ? "dropped" : "applied";
 				}
 				const from = row.body.name;
-				const remembered = autoColourEntry(project, name, type, from);
 				const outcome = await renaming(
 					row,
 					to,
@@ -784,10 +783,7 @@ export function useTypeEditScope({
 							row,
 						),
 					true,
-					() => {
-						clearWritten();
-						forgetAutoColour(project, name, type, from, remembered);
-					},
+					clearWritten,
 				);
 				return outcome;
 			},

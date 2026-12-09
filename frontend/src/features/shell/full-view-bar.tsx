@@ -34,7 +34,7 @@ export function FullViewBar({
 	const access = useDraftAccess();
 	return (
 		<>
-			<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-3 max-md:py-2">
 				<div className="flex min-w-0 flex-1 items-center gap-2">
 					<Link
 						to="/"
@@ -70,7 +70,8 @@ export function FullViewBar({
 					<span className="shrink-0 px-2.5 text-sm font-medium">{tab}</span>
 				</div>
 				{!readOnly && (
-					<div className="flex shrink-0 items-center gap-2">
+					// Below md the controls take a line of their own, which keeps Exit in view.
+					<div className="flex shrink-0 flex-wrap items-center gap-2 max-md:order-last max-md:basis-full">
 						{access === "writer" ? (
 							<DraftHeaderControls
 								project={project}
@@ -95,7 +96,7 @@ export function FullViewBar({
 					onClick={onExit}
 				>
 					<Minimize2Icon />
-					{t`Exit full view`}
+					<span className="max-md:sr-only">{t`Exit full view`}</span>
 				</TooltipButton>
 			</div>
 			{!readOnly && <StaleDraftBand project={project} name={name} />}

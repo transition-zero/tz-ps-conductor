@@ -1385,6 +1385,14 @@ function BoolCell({
 				tabIndex={-1}
 				checked={checked}
 				readOnly={readOnly}
+				// The cell takes focus, not the box: the first edit unmounts the box when
+				// it marks the cell changed, which would drop focus out of the grid.
+				onMouseDown={(event) => {
+					event.preventDefault();
+					event.currentTarget
+						.closest<HTMLElement>('[role="gridcell"]')
+						?.focus();
+				}}
 				onClick={(event) => {
 					clicks.current = event.detail;
 				}}

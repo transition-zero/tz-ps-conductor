@@ -3194,6 +3194,43 @@ describe("a sheet", () => {
 		await waitFor(() => expect(header.style.width).toBe(`${cap}px`));
 	});
 
+	test("a column whose minimum width is above the cap does not stop the others being capped", async () => {
+		// Arrange
+		const cap = Math.floor(window.innerWidth * 0.85);
+
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: window.innerWidth * 3,
+					},
+					{
+						colId: "technology",
+						field: "technology",
+						headerName: "technology",
+						initialWidth: window.innerWidth * 3,
+						minWidth: cap + 50,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).toBe(`${cap}px`));
+		expect(
+			screen.getByRole("columnheader", { name: "technology" }).style.width,
+		).toBe(`${cap + 50}px`);
+	});
+
 	test("a muted group's header is marked muted", async () => {
 		// Act
 		render(
