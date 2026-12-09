@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from tz_ps_models.solve_options import SolveOptions
+from tz_ps_models.run_result import build_fix_applied_key
+from tz_ps_models.solve_options import SolveOption, SolveOptions
+from tz_ps_models.types import NUL_CHARACTER
+from tz_ps_models.values import MetadataValue
 
 
 class MethodPrecondition(BaseModel):
@@ -42,9 +46,46 @@ class RunMethod(BaseModel):
     writes: MethodWrites = MethodWrites.RESULTS
     has_objective: bool = True
     options: SolveOptions = SolveOptions()
+    is_offered: bool = True
+    """False keeps the method out of a client's list of methods to choose, while a run may
+    still name it."""
 
     def find_precondition(self, name: str) -> MethodPrecondition | None:
         return next((held for held in self.preconditions if held.name == name), None)
+
+    def is_fix_chosen(self, params: Mapping[str, JsonValue]) -> bool:
+        """Whether ``params``, or the default of an option they leave unchosen, tick a
+        ``writes_inputs`` option."""
+        return bool(self._list_chosen_fixes(params))
+
+    def list_applied_fixes(
+        self, params: Mapping[str, JsonValue], metadata: Mapping[str, MetadataValue]
+    ) -> list[str]:
+        """What each ``writes_inputs`` option ``params`` tick fixed, as the solve's metadata
+        records it, in the order the options are declared. A record under any other option,
+        or one that is not a single line of storable text, counts for nothing."""
+        return [
+            noun
+            for option in self._list_chosen_fixes(params)
+            if (noun := _find_fix_noun(metadata.get(build_fix_applied_key(option.name))))
+        ]
+
+    def _list_chosen_fixes(self, params: Mapping[str, JsonValue]) -> list[SolveOption]:
+        return [
+            option
+            for option in self.options.options
+            if option.writes_inputs
+            and (option.default if params.get(option.name) is None else params[option.name]) is True
+        ]
+
+
+def _find_fix_noun(recorded: MetadataValue | None) -> str | None:
+    """A version title carries the noun on its first line, so a record that is blank,
+    breaks a line or holds a character no text may store names nothing."""
+    if not isinstance(recorded, str):
+        return None
+    noun = recorded.strip()
+    return noun if len(noun.splitlines()) == 1 and NUL_CHARACTER not in noun else None
 
 
 class MethodAvailability(BaseModel):

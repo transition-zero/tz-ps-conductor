@@ -3600,7 +3600,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type, group]
+      required: [name, value_type, group, writes_inputs]
       properties:
         name:
           type: string
@@ -3642,6 +3642,12 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+        writes_inputs:
+          type: boolean
+          description: >-
+            Whether choosing the option changes inputs once the solve succeeds, so the
+            version the run writes holds them beside its results. The version holds them
+            only for a fix the solve applied; one that changed nothing holds none.
 
     SolveOptionChoice:
       type: object
@@ -3687,7 +3693,7 @@ components:
 
     RunMethod:
       type: object
-      required: [name, label, preconditions, writes, has_objective, options]
+      required: [name, label, preconditions, writes, has_objective, is_offered, options]
       properties:
         name:
           type: string
@@ -3704,6 +3710,11 @@ components:
         has_objective:
           type: boolean
           description: Whether a run of the method reports an objective.
+        is_offered:
+          type: boolean
+          description: >-
+            Whether a client lists the method to choose from. A run may still name a
+            method that is not offered.
         options:
           type: array
           items: {$ref: '#/components/schemas/SolveOption'}

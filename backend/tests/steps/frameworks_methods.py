@@ -7,7 +7,16 @@ import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
 from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, RunMethod
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    Framework,
+    NetworkModel,
+    RunMethod,
+    SolveOption,
+    SolveOptions,
+    SolveOptionType,
+)
 
 from tests.steps.api_client import get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
@@ -72,6 +81,53 @@ def _(
         "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
     )
     methods_context.stub = stub
+
+
+def _install_stub(
+    methods_context: MethodsContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    declared: tuple[RunMethod, ...],
+) -> None:
+    stub = _MethodsStubFramework(framework, declared)
+    installed = {held.normalised_name: held for held in Framework.list_frameworks()}
+    monkeypatch.setattr(
+        "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
+    )
+    methods_context.stub = stub
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring method "{method}" with option "{option}" that '
+        'writes inputs, and method "{hidden}" that is not offered'
+    )
+)
+def _(
+    methods_context: MethodsContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    method: str,
+    option: str,
+    hidden: str,
+) -> None:
+    writing = SolveOption(
+        name=option,
+        value_type=SolveOptionType.BOOLEAN,
+        default=False,
+        description="Fixes once the solve succeeds.",
+        writes_inputs=True,
+    )
+    declared = (
+        RunMethod(
+            name=method,
+            label="Solve",
+            description="Solves it.",
+            options=SolveOptions(options=(writing,)),
+        ),
+        RunMethod(name=hidden, label="Fix", description="Fixes it.", is_offered=False),
+    )
+    _install_stub(methods_context, monkeypatch, framework, declared)
 
 
 @when(parsers.parse('the stub framework\'s method "{method}" is labelled differently'))
@@ -187,6 +243,18 @@ def _(lifecycle_context: LifecycleContext, name: str, first: str, middle: str, l
     expected = [first, *middle.split(", "), last]
     options = _find_method(lifecycle_context, name)["options"]
     assert [option["name"] for option in options] == expected, options
+
+
+@then(parsers.parse('method "{name}" is offered, and its option "{option}" writes inputs'))
+def _(lifecycle_context: LifecycleContext, name: str, option: str) -> None:
+    method = _find_method(lifecycle_context, name)
+    writing = {held["name"]: held["writes_inputs"] for held in method["options"]}
+    assert (method["is_offered"], writing) == (True, {option: True}), method
+
+
+@then(parsers.parse('method "{name}" is not offered'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert _find_method(lifecycle_context, name)["is_offered"] is False
 
 
 @then(parsers.parse('method "{name}" is described as "{description}"'))

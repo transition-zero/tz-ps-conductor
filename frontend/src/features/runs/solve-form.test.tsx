@@ -47,6 +47,7 @@ function option(
 		value_type,
 		default: null,
 		group: { slug: "pypsa", label: "PyPSA" },
+		writes_inputs: false,
 		...extra,
 	};
 }
@@ -59,6 +60,7 @@ function method(name: string, label: string, options: SolveOption[]) {
 		preconditions: [],
 		writes: "results",
 		has_objective: name === "optimize",
+		is_offered: true,
 		options,
 	} as RunMethod;
 }
