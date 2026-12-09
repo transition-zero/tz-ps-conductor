@@ -108,7 +108,7 @@ function Row({
 			>
 				{icon}
 			</span>
-			<span className="shrink-0 text-foreground">{label}</span>{" "}
+			<span className="min-w-28 shrink-0 text-foreground">{label}</span>{" "}
 			<span
 				className={cn(
 					"ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end tabular-nums",
