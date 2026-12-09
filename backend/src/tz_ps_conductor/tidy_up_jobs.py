@@ -96,6 +96,9 @@ class MissingAnswer:
     version_id: VersionId
     digest: str
     query: ValueQuery
+    run_values_revision: str
+    """The run values revision ``digest`` was built on, so a write under ``digest`` is
+    guarded on the revision the digest itself holds."""
 
 
 class _Firing[T]:
@@ -284,7 +287,10 @@ class TidyUpJobs:
     def _record_a_tried_panel(self, found: MissingAnswer) -> None:
         try:
             self._warehouse.networks.write_query_answers(
-                found.key, {found.digest: _TRIED_AND_UNANSWERED}, version_id=found.version_id
+                found.key,
+                {found.digest: _TRIED_AND_UNANSWERED},
+                version_id=found.version_id,
+                expected_run_values=found.run_values_revision,
             )
         except Exception:
             logger.warning("a tried panel of network %r was not recorded", found.key.name)
@@ -307,10 +313,31 @@ class TidyUpJobs:
             yield from self._iterate_missing_in(record)
 
     def _iterate_missing_in(self, record: NetworkRecord) -> Iterator[MissingAnswer]:
-        for panel in self._list_first_view_panels(record):
-            found = self._find_missing_answer_of(record, panel)
+        panels = self._list_first_view_panels(record)
+        if not panels:
+            return
+        revision = self._find_run_values_revision(record)
+        if revision is None:
+            return
+        for panel in panels:
+            found = self._find_missing_answer_of(record, panel, revision)
             if found is not None:
                 yield found
+
+    def _find_run_values_revision(self, record: NetworkRecord) -> str | None:
+        """None where the read failed, which leaves the network to a later firing: an answer
+        stored under a guessed revision is an answer no reader ever finds."""
+        try:
+            return self._warehouse.networks.read_run_values_revision(
+                record.key, version_id=record.version.version_id
+            )
+        except Exception:
+            logger.warning(
+                "could not read the run values revision of network %r",
+                record.key.name,
+                exc_info=True,
+            )
+            return None
 
     def _list_first_view_panels(self, record: NetworkRecord) -> Sequence[Panel]:
         """The first view in the stored tab order, which is the view a page opens on. A
@@ -328,12 +355,18 @@ class TidyUpJobs:
         framework = get_framework_or_fallback(record.framework_name)
         return framework.starting_views.build_for_timesteps(record.timesteps)
 
-    def _find_missing_answer_of(self, record: NetworkRecord, panel: Panel) -> MissingAnswer | None:
+    def _find_missing_answer_of(
+        self, record: NetworkRecord, panel: Panel, run_values_revision: str
+    ) -> MissingAnswer | None:
         if panel.query is None:
             return None
         query = build_value_query(panel.query)
         found = MissingAnswer(
-            record.key, record.version.version_id, build_answer_key(record, query), query
+            record.key,
+            record.version.version_id,
+            build_answer_key(record, query, run_values_revision),
+            query,
+            run_values_revision,
         )
         return None if self._holds_answer_for(found) else found
 

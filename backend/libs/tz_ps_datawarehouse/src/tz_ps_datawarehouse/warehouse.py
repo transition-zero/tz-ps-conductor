@@ -1159,10 +1159,11 @@ class NetworkWarehouse(Protocol):
 
         Every answer ``write_query_answers`` stored on the version goes, because a formula
         that reads a measure answers one thing before the measure is there and another
-        after. An implementer writes the values before it drops the answers, so a read that
-        overlaps this call stores nothing: ``read_run_values_revision`` has already moved
-        when the drop runs. A stop between the two leaves answers of the values as they
-        were, and nothing drops those.
+        after. The drop frees room under the cap on how many answers a version keeps, and no
+        reader depends on it: ``build_answer_key`` digests the run values revision, so an
+        answer of the values as they were is held under a key no later reader builds. An
+        implementer still writes the values before it drops the answers, so a stop between
+        the two leaves only answers that nothing reads.
 
         Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
         NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
@@ -1214,9 +1215,10 @@ class NetworkWarehouse(Protocol):
 
         ``expected_run_values`` is what ``read_run_values_revision`` answered before the
         read the answers came from started. The write stores nothing, and raises nothing,
-        where the run values have moved since, so a read that overlapped
-        ``update_run_values`` cannot store an answer of the values as they were. A caller
-        whose answer reads no values of the version passes None and takes no guard.
+        where the run values have moved since. The guard saves a pointless write and no
+        more: a digest built on the older values is one no reader of the moved values
+        builds. A caller whose answer reads no values of the version passes None and takes
+        no guard.
 
         The version keeps its id and everything else it holds. A write that changes the
         version's values drops every answer stored on it, which is ``update_run_values``

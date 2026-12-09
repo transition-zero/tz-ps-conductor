@@ -60,12 +60,21 @@ def _build_record(
     )
 
 
+_NO_RUN_VALUES = ""
+"""What ``read_run_values_revision`` answers for a version that holds no run values."""
+
+_RUN_VALUES = "measures/run-1"
+_MOVED_RUN_VALUES = "measures/run-2"
+
+
 def test_a_network_created_again_under_one_name_gives_another_answer_key() -> None:
     query = ValueQuery(expression="Generator.p")
     before = _build_record(created_at=datetime(2026, 1, 1, tzinfo=UTC))
     again = _build_record(created_at=datetime(2026, 2, 2, tzinfo=UTC))
 
-    assert build_answer_key(before, query) != build_answer_key(again, query)
+    assert build_answer_key(before, query, _NO_RUN_VALUES) != build_answer_key(
+        again, query, _NO_RUN_VALUES
+    )
 
 
 def test_a_version_that_holds_results_now_gives_another_answer_key() -> None:
@@ -73,15 +82,29 @@ def test_a_version_that_holds_results_now_gives_another_answer_key() -> None:
     before = _build_record(status=NetworkStatus.NOT_RUN)
     solved = _build_record(status=NetworkStatus.SUCCEEDED)
 
-    assert build_answer_key(before, query) != build_answer_key(solved, query)
+    assert build_answer_key(before, query, _NO_RUN_VALUES) != build_answer_key(
+        solved, query, _NO_RUN_VALUES
+    )
+
+
+def test_a_version_whose_run_values_moved_gives_another_answer_key() -> None:
+    """A measures write moves the run values of one version and keeps its id, so the
+    revision is the only part of the key that parts the values before that write from the
+    values after it."""
+    query = ValueQuery(expression="Generator.p")
+    record = _build_record()
+
+    assert build_answer_key(record, query, _RUN_VALUES) != build_answer_key(
+        record, query, _MOVED_RUN_VALUES
+    )
 
 
 def test_two_queries_on_one_version_give_two_answer_keys() -> None:
     record = _build_record()
 
-    assert build_answer_key(record, ValueQuery(expression="Generator.p")) != build_answer_key(
-        record, ValueQuery(expression="Load.p")
-    )
+    assert build_answer_key(
+        record, ValueQuery(expression="Generator.p"), _NO_RUN_VALUES
+    ) != build_answer_key(record, ValueQuery(expression="Load.p"), _NO_RUN_VALUES)
 
 
 def test_two_spellings_of_one_query_give_one_digest() -> None:
