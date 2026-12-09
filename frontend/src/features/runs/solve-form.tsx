@@ -200,7 +200,7 @@ export function SolveForm({
 	onPage?: OnPage;
 	secondary?: boolean;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const [pinned, setPinned] = useState(
@@ -237,15 +237,8 @@ export function SolveForm({
 			{onPage === undefined && (
 				<DialogHeader>
 					<DialogTitle>{saveFirst?.heading ?? t`Solve ${name}?`}</DialogTitle>
-					{saveFirst === undefined ? (
-						<DialogDescription>
-							{n !== undefined &&
-								t`This solves v${i18n.number(n)}, the current version of ${name}.`}
-						</DialogDescription>
-					) : (
-						saveFirst.description !== undefined && (
-							<DialogDescription>{saveFirst.description}</DialogDescription>
-						)
+					{saveFirst?.description !== undefined && (
+						<DialogDescription>{saveFirst.description}</DialogDescription>
 					)}
 				</DialogHeader>
 			)}

@@ -10126,11 +10126,6 @@ msgstr "This server does not import {framework} files."
 msgid "This solve's results are no longer kept"
 msgstr "This solve's results are no longer kept"
 
-#. placeholder {0}: i18n.number(n)
-#: src/features/runs/solve-form.tsx
-msgid "This solves v{0}, the current version of {name}."
-msgstr "This solves v{0}, the current version of {name}."
-
 #: src/features/components/components-page.tsx
 msgid "This tab cannot edit the network right now."
 msgstr "This tab cannot edit the network right now."

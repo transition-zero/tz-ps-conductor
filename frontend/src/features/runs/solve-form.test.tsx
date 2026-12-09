@@ -280,13 +280,10 @@ async function pick(
 	await userEvent.click(await screen.findByRole("option", { name: value }));
 }
 
-test("Solve asks which version it solves, and solving with the defaults sends no options and shows the run queued", async () => {
+test("solving with the defaults sends no options and shows the run queued", async () => {
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	expect(
-		await dialog.findByText("This solves v5, the current version of zonal."),
-	).toBeVisible();
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
@@ -409,9 +406,6 @@ test("a network saved since the dialog opened is not solved, and Solve again sol
 		"zonal changed since you opened this, so nothing was solved.",
 	);
 	expect(networkReads).toBeGreaterThan(before);
-	expect(
-		await dialog.findByText("This solves v6, the current version of zonal."),
-	).toBeVisible();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
@@ -488,7 +482,6 @@ test("a network refetched while the dialog is open still solves the version it n
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await dialog.findByText("This solves v5, the current version of zonal.");
 
 	// Act
 	versionId = "id6";
@@ -1347,7 +1340,6 @@ test("a run that solved it since the dialog opened stops the solve on submit", a
 test("a network solved elsewhere since the dialog opened leaves the version it named unsolved", async () => {
 	// Arrange
 	const dialog = await openSolve();
-	await dialog.findByText("This solves v5, the current version of zonal.");
 
 	// Act
 	versionId = "id7";
