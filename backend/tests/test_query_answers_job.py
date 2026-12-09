@@ -12,7 +12,15 @@ from collections.abc import Callable, Sequence
 import pytest
 import tz_ps_models.query_answers as query_answers
 from tz_ps_datawarehouse import MAX_STORED_ANSWERS_FOR_A_VERSION
-from tz_ps_models import TIME_KEY, NetworkKey, Panel, PanelQuery, TimeWindow, ViewContent
+from tz_ps_models import (
+    MAXIMUM_PANELS,
+    TIME_KEY,
+    NetworkKey,
+    Panel,
+    PanelQuery,
+    TimeWindow,
+    ViewContent,
+)
 from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import MAX_STORED_ANSWER_NUMBERS
 from tz_ps_ports import UnknownScheduledJobError, build_log_context
@@ -303,6 +311,25 @@ def test_a_request_for_that_panel_reads_the_answer_the_part_stored(
     project = projects.get(KEY.project)
     planned = project.read_value_plan(KEY.name, build_value_query(panel.query))
     assert project.find_stored_values(planned) is not None
+
+
+def test_a_view_of_every_panel_it_may_hold_settles(projects: ProjectFactory) -> None:
+    """A version keeps one answer for each panel a view may hold, so the last panel answered
+    drops none of the earlier ones. Under a lower cap the firings answer the same view for
+    ever, and four such networks leave a fifth no part."""
+    # Arrange
+    panels = [_panel(f"p{index}", f"{DEMAND} + {index}") for index in range(MAXIMUM_PANELS)]
+    _save_a_view("Overview", panels)
+    job = _build_job(projects)
+
+    # Act
+    for _ in range(MAXIMUM_PANELS + 1):
+        if job.run_scheduled_job(QUERY_ANSWERS_JOB) is False:
+            break
+
+    # Assert
+    job.clear_the_walk()
+    assert job.find_next_missing_answer() is None
 
 
 def test_a_part_answers_false_once_nothing_is_left(projects: ProjectFactory) -> None:

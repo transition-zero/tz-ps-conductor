@@ -13,7 +13,14 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import MAX_STORED_ANSWERS_FOR_A_VERSION
-from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
+from tz_ps_models import (
+    MAXIMUM_PANELS,
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    ProjectModel,
+    VersionId,
+)
 from tz_ps_models.grouped_values import (
     Aggregate,
     GroupedSeries,
@@ -101,6 +108,12 @@ def _find_written(stored: NetworkWarehouse, written: Written) -> str | None:
 class TestTheAnswersOneVersionKeeps:
     """A version holds its answers together, so every read of one parses them all. A user
     who zooms a chart asks a query of its own each time, so the number kept is bounded."""
+
+    def test_the_cap_holds_an_answer_for_every_panel_one_view_may_hold(self) -> None:
+        """The job answers the panels of a network's first view. Under a lower cap those
+        panels drop each other's answers, so the job answers that view at every firing and
+        the view never settles."""
+        assert MAX_STORED_ANSWERS_FOR_A_VERSION >= MAXIMUM_PANELS
 
     def test_the_write_over_the_cap_drops_the_least_recently_written_answer(
         self, stored: NetworkWarehouse

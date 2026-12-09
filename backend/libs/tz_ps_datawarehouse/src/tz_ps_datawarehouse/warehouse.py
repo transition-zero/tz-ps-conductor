@@ -81,10 +81,11 @@ from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, Workf
 
 RESERVED_PROJECT = ""
 
-MAX_STORED_ANSWERS_FOR_A_VERSION: Final = 20
-"""The most value-query answers one version keeps. A backend holds a version's answers
-together, so every read of one parses them all, and a page load of a version a user has
-zoomed many times would cost more than working the answer out again."""
+MAX_STORED_ANSWERS_FOR_A_VERSION: Final = 40
+"""The most value-query answers one version keeps, which is the most panels one view holds
+(``MAXIMUM_PANELS``), so a view the prefill answers settles. A backend holds a version's
+answers together, so every read of one parses them all, and a lower cap would make the
+panels of one view drop each other's answers for ever."""
 
 
 def as_finite_aggregate(value: float | None) -> float | None:
