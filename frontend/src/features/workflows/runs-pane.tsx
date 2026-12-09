@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getListWorkflowVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { KeptUntil } from "@/features/workflows/kept-until";
 import { findPassPlace } from "@/features/workflows/place";
 import { RefusalMessage } from "@/features/workflows/refusal-message";
 import { StatusDot } from "@/features/workflows/status-dot";
@@ -203,6 +204,7 @@ export function RunsPane() {
 											{relative(run.submitted_at)}
 										</span>
 									</button>
+									{isShown && <KeptUntil run={run} />}
 									{isShown && problem !== undefined && (
 										<p className="mx-2 mb-1.5 rounded-md border border-destructive/40 bg-popover px-2 py-1 text-xs text-foreground-secondary">
 											<span className="font-mono">{problem.step_key}</span>
