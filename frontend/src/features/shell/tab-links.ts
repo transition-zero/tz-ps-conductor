@@ -1,4 +1,8 @@
 import { linkOptions } from "@tanstack/react-router";
+import {
+	type ColumnFilters,
+	readColumnFilters,
+} from "@/features/components/column-filters";
 import { pageSearch } from "@/features/visualisation/dashboards";
 
 export function tabLinks(
@@ -185,12 +189,18 @@ export function seriesPageLink(
 // as it mounts anyway, so there a hand-typed number reads as JSON writes it back:
 // `1e3` as `1000`, `1.50` as `1.5`.
 // `add`, any value, opens the Add panel on the current version.
+// A malformed `filter` is undefined rather than left out, as the router would then pass
+// on the raw one.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
 	only?: unknown;
 	add?: unknown;
+	filter?: ColumnFilters | undefined;
 } {
 	return {
 		...(search.only !== undefined && { only: search.only }),
 		...(search.add !== undefined && { add: search.add }),
+		...(search.filter !== undefined && {
+			filter: readColumnFilters(search.filter),
+		}),
 	};
 }
