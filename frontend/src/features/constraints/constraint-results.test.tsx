@@ -949,31 +949,24 @@ test("the address's filter on binding stays and hides nothing when the results c
 	expect(router.history.location.href).toBe(path);
 });
 
-test("with no solve the binding column is still drawn, so a filter hiding its empty cells holds until its chip is removed", async () => {
+test("with no solve the binding column is still drawn, and a filter on it keeps its chip but hides nothing", async () => {
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
-	const filter = { "result:binding": { notKind: ["empty"] } };
+	const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
 
 	// Act
-	await renderWithRouter({
-		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
-	});
+	const { router } = await renderWithRouter({ initialLocation: path });
 
 	// Assert
-	const remove = await screen.findByRole("button", {
-		name: /^Remove the binding/,
-	});
+	await screen.findByRole("button", { name: /^Remove the binding/ });
 	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
-	await waitFor(() => expect(shownRows()).toEqual([]));
-
-	// Act
-	await userEvent.click(remove);
-
-	// Assert
-	await waitFor(() =>
-		expect(shownRows()).toEqual(["wind_share", "battery_ratio"]),
-	);
+	// The grid filters its rows once it has them, and has done so once it sorts.
+	const header = screen.getByRole("columnheader", { name: /^name/i });
+	await userEvent.click(within(header).getByText("name"));
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+	expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
 	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
+	expect(router.history.location.href).toBe(path);
 });
 
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
