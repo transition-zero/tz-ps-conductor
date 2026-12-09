@@ -5,7 +5,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -151,6 +151,13 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture
+def served_storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
+    """A storage root of its own for a server a test starts. The settings stay a mapping: on
+    PostgreSQL they carry the warehouse URL under ``url``."""
+    return {"root_path": str(tmp_path), **versioned_storage}
+
+
+@pytest.fixture
 def versioned_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     if _is_on_postgresql(request.config):
         url: str = request.getfixturevalue("postgresql_url")
@@ -239,8 +246,8 @@ def no_backfill_under_a_memory_test(
         return
     start = dependencies.start_runner
 
-    def start_with_no_backfill(*, submits_the_backfills: bool) -> Runner:
-        return start(submits_the_backfills=False)
+    def start_with_no_backfill(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
+        return start(submits_the_jobs_due_at_start=False)
 
     monkeypatch.setattr(dependencies, "start_runner", start_with_no_backfill)
 

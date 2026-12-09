@@ -51,6 +51,8 @@ def postgresql_config(postgresql_url: str, tmp_path: Path, monkeypatch: pytest.M
 
 @pytest.mark.usefixtures("postgresql_config")
 def test_the_process_that_owns_the_storage_root_schedules_the_removal_of_deleted_networks() -> None:
+    """Not the only schedule: the conductor's own jobs are saved beside it, and
+    ``tests/test_dependencies.py`` holds which ones."""
     # Act
     start_root_lock()
     try:
@@ -60,7 +62,7 @@ def test_the_process_that_owns_the_storage_root_schedules_the_removal_of_deleted
         clear_dependencies()
 
     # Assert
-    assert [schedule["schedule_name"] for schedule in schedules] == [DELETED_NETWORKS_JOB]
+    assert DELETED_NETWORKS_JOB in [schedule["schedule_name"] for schedule in schedules]
 
 
 @pytest.mark.usefixtures("postgresql_config")

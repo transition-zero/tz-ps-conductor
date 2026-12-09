@@ -78,6 +78,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
+| `make release-metadata-check` | Check with twine that the metadata of the wheel and sdist `make release` built is what PyPI accepts. twine does not render a Markdown README. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
@@ -127,6 +128,13 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
+- **A test that lowers a timeout constant to run quickly keeps the value at or above one
+  second, whenever the call under test must answer within it** (Claude, 2026-12-09). A few
+  milliseconds is not enough time to start a worker thread or a child process on a loaded
+  CI machine, so the call is refused and the test fails for a reason its name does not
+  give. `_CAP_SECONDS` in `libs/tz_ps_http/tests/test_solve_networks.py` holds such a
+  value. A test of the refusal itself can use any value, because the work it waits on
+  never ends inside the test.
 - **A client of a server `start_server` started is built with `build_server_client`**
   (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx2's own client
   or its module calls (`httpx2.get`, `httpx2.request`), whose five-second default fails a
@@ -272,7 +280,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
-  lifespan, `seed` and `backfill-measures` take it; a notebook does not.
+  lifespan and `seed` take it; a notebook does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both
@@ -317,9 +325,19 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   are separate settings.
 - **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit. The one is the measures backfill's process, which runs on a queue of its own
-  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`). An export's
-  process takes the same queue (`EXPORT_QUEUE_NAME`), so the two never run at once.
+  limit. The one is a measures part's process, which takes the solve limit
+  (`MEASURES_BACKFILL_PROCESSES`). **Every solve-sized process outside a solve runs on the
+  scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
+  too), and that queue runs one part at a time across every process, so a measures part
+  and an export never run at once. Work that spawns such a process goes on that queue.
+- **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
+  the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
+  `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at
+  a time, so a job that works on a thread of the API process under the read budget never
+  waits behind a solve-sized job. **Only a job the read budget bounds takes
+  `IN_PROCESS`.** A job that starts a process keeps the default, and so does a job that
+  works in this process without that bound, such as the figures job: what it holds beside a
+  measures part is a memory decision, not a queue decision.
 
 ### Errors
 
@@ -579,10 +597,9 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably`, `import_durably`,
-  `export_durably`, `write_missing_measures_durably` or `write_missing_figures_durably`,**
-  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`,
-  `ExportOutcome`, `MeasuresWritten`, `FiguresWritten`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
+  `export_durably`,** a type another package owns included (`ImportOutcome`,
+  `NetworkFileWarning`, `ExportOutcome`). Removing a workflow is such a change too. DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve
@@ -713,7 +730,9 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   single-row custom constraint's result under `build_constraint_binding_key` and
   `build_constraint_dual_key`. A constraint with a row per cell writes its result to the
   run values instead (`RunValueKind.DUAL` and `BINDING`), and no metadata key. The runner
-  reads them only from the version the run authored, never off the solve.
+  reads them only from the version the run authored, never off the solve. The one
+  exception is the applied-fixes record (`build_fix_applied_key`), which the runner reads
+  off the solve because it decides how that version is written.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.

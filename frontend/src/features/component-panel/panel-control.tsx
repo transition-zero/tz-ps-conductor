@@ -6,6 +6,7 @@ import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import {
+	choiceLabel,
 	hasNoValue,
 	resetLabel,
 	shownDefault,
@@ -23,6 +24,13 @@ import {
 	ComboboxList,
 } from "@/ui/combobox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { Textarea } from "@/ui/textarea";
 
@@ -100,6 +108,22 @@ export function PanelControl({
 			<div className={cn("flex items-center rounded-lg border px-3", BOXED)}>
 				<Badge variant="secondary">{t`Time series`}</Badge>
 			</div>
+		);
+	if (field.allowed_values != null && !readOnly)
+		return (
+			<ChoiceControl
+				id={id}
+				field={field}
+				text={text}
+				invalid={invalid}
+				describedBy={describedBy}
+				label={label}
+				onText={onText}
+				compact={compact}
+				disabled={disabled}
+				autoFocus={autoFocus}
+				end={end}
+			/>
 		);
 	if (listed !== undefined && !readOnly)
 		return (
@@ -312,5 +336,74 @@ function ReferenceControl({
 				</ComboboxList>
 			</ComboboxContent>
 		</Combobox>
+	);
+}
+
+function ChoiceControl({
+	id,
+	field,
+	text,
+	invalid,
+	describedBy,
+	label,
+	onText,
+	compact = false,
+	disabled,
+	autoFocus,
+	end,
+}: EditableProps & Pick<PanelControlProps, "disabled" | "autoFocus" | "end">) {
+	const { t, i18n } = useLingui();
+	const defaultText = shownDefault(i18n, field);
+	const items = (field.allowed_values ?? []).map((each) => ({
+		value: each.value,
+		label: choiceLabel(each),
+	}));
+	return (
+		<div className="relative">
+			<Select<string>
+				items={items}
+				value={text === "" ? null : text}
+				disabled={disabled}
+				onValueChange={(picked) => onText?.(picked ?? "")}
+			>
+				<SelectTrigger
+					id={id}
+					autoFocus={autoFocus}
+					aria-label={label}
+					aria-invalid={invalid}
+					aria-required={field.required === true || undefined}
+					aria-describedby={describedBy}
+					className={cn(
+						"w-full",
+						!compact && cn(BOXED, "rounded-lg px-3"),
+						end !== undefined && "pe-14",
+					)}
+				>
+					<SelectValue
+						placeholder={
+							defaultText === undefined ? undefined : t`default ${defaultText}`
+						}
+						className="data-placeholder:text-foreground-faint/70 data-placeholder:italic"
+					/>
+				</SelectTrigger>
+				<SelectContent>
+					{items.map((item) => (
+						<SelectItem key={item.value} value={item.value}>
+							{item.label}
+						</SelectItem>
+					))}
+					{field.required !== true && text !== "" && (
+						<SelectItem value={null}>{resetLabel(i18n, field)}</SelectItem>
+					)}
+				</SelectContent>
+			</Select>
+			{end !== undefined && (
+				// Beside the trigger, not in it: an action is a button, and a button cannot
+				// hold another.
+				<span className="absolute inset-y-0 end-8 flex translate-y-1 items-center">
+					{end}
+				</span>
+			)}
+		</div>
 	);
 }

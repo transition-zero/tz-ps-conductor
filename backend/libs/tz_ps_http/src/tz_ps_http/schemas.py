@@ -33,6 +33,7 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
+    MethodWarning,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
@@ -47,6 +48,7 @@ from tz_ps_models import (
     RunLogLine,
     RunWarning,
     SeriesSupport,
+    SolveOptionChoice,
     SolveOptionGroup,
     StepStatus,
     StorableText,
@@ -55,6 +57,7 @@ from tz_ps_models import (
     TypeVisibility,
     ValueType,
     View,
+    ViewContent,
     ViewPreset,
     WorkflowRunStatus,
     WorkflowVersionInfo,
@@ -66,7 +69,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.query_body import FilterCondition, QueryBody
+from tz_ps_models.query_body import FilterCondition, WindowedQueryBody
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -903,6 +906,10 @@ class ViewPresetPage(BaseModel):
     items: list[ViewPreset]
 
 
+class StartingViewPage(BaseModel):
+    items: list[ViewContent]
+
+
 class ViewPage(BaseModel):
     items: list[View]
     total: int
@@ -990,6 +997,7 @@ class StandardTypePage(BaseModel):
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
     group: SolveOptionGroup
+    writes_inputs: bool
 
 
 class SolveOptionPage(BaseModel):
@@ -1003,6 +1011,7 @@ class RunMethod(BaseModel):
     preconditions: list[str]
     writes: MethodWrites
     has_objective: bool
+    is_offered: bool
     options: list[SolveOption]
 
 
@@ -1015,6 +1024,7 @@ class NetworkMethod(BaseModel):
     is_available: bool
     reason: str | None
     detail: str
+    warnings: list[MethodWarning]
 
 
 class NetworkMethodPage(BaseModel):
@@ -1053,6 +1063,7 @@ class FieldDescription(BaseModel):
     default_rank: int | None
     group: ParameterGroup | None
     paired_input: str | None
+    allowed_values: list[SolveOptionChoice] | None
 
 
 class PortFamily(BaseModel):
@@ -1627,25 +1638,7 @@ class ExpressionPreviewRequest(BaseModel):
     draft: ComponentDraft | None = None
 
 
-class TimeWindow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] | None = None
-    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
-
-
-class GroupLimit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    count: Annotated[int, Field(ge=1)]
-    other: bool = False
-
-
-class ValueQuery(QueryBody):
-    time: TimeWindow | None = None
-    limits: dict[str, GroupLimit] = {}
-    split_by_sign: bool = False
+class ValueQuery(WindowedQueryBody):
     page_conditions: list[FilterCondition] = []
 
 

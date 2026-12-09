@@ -463,6 +463,7 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
         dependencies = tomllib.load(handle)["project"]["dependencies"]
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
         "numpy",
+        "orjson",
         "pydantic",
     ]
     for module in (models / "src").rglob("*.py"):

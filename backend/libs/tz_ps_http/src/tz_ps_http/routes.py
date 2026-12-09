@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import itertools
 import json
@@ -67,10 +68,7 @@ from tz_ps_models import (
     Dimension,
     FailureReason,
     Figure,
-    FilterCondition,
-    FilterOperator,
     Framework,
-    GroupLimit,
     HeldSeries,
     ImportOutcome,
     InvalidConstraintsError,
@@ -105,12 +103,10 @@ from tz_ps_models import (
     StepRecord,
     StorableText,
     StoredVersionInput,
-    TimeWindow,
     TypeColumns,
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
-    ValueFilter,
     ValueQuery,
     VersionId,
     VersionInfo,
@@ -119,11 +115,12 @@ from tz_ps_models import (
     WorkflowRecord,
     WorkflowRunRecord,
     build_run_facts,
-    query_body,
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
+from tz_ps_models.network import build_version_revision
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
@@ -173,6 +170,7 @@ from tz_ps_conductor import (
     get_import_staging_space,
     get_import_store,
     get_runner,
+    get_scheduled_job_submitter,
     get_series_staging_space,
     get_warehouse,
 )
@@ -402,7 +400,7 @@ def build_network_imports_dependency(
     staging: ImportStagingSpaceDep,
     executor: ImportExecutorDep,
 ) -> NetworkImports:
-    return NetworkImports(projects, store, staging, executor)
+    return NetworkImports(projects, store, staging, executor, get_scheduled_job_submitter())
 
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
@@ -889,14 +887,11 @@ def get_network_snapshot_weightings(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects, version)
-    version_id = _get_version_id(network)
-    _set_etag(response, version_id)
+    found = projects.get(project).read_snapshot_weightings(name, version_id=version)
+    _set_etag(response, found.version_id)
     return schemas.NetworkSnapshotWeightings(
-        version_id=version_id,
-        weightings={
-            weighting: list(values) for weighting, values in network.snapshot_weightings.items()
-        },
+        version_id=found.version_id,
+        weightings={weighting: list(values) for weighting, values in found.weightings.items()},
     )
 
 
@@ -1158,56 +1153,48 @@ async def query_network_values(
         return owner, owner.read_value_plan(name, query, version_id=version)
 
     owner, planned = await anyio.to_thread.run_sync(read_plan)
-
-    def read_and_write() -> tuple[bytes, str]:
-        # Under the read's bytes, because the JSON holds every number again.
-        grouped = owner.read_planned_values(planned)
-        return serialize_grouped_values(grouped), grouped.version_id
-
     # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
     answered = await run_until_disconnected(
-        request, lambda: read_budget.run_read(planned.reservation_bytes, read_and_write)
+        request,
+        lambda: read_budget.run_read(
+            planned.reservation_bytes, lambda: _read_values_json(owner, planned)
+        ),
     )
     if answered is None:
         return Response(status_code=CLIENT_CLOSED_REQUEST)
-    written_body, version_id = answered
+    return _build_values_response(*answered)
+
+
+def _read_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+    """Under the bytes the read reserves, the stored answer as well as the worked out one:
+    a stored answer holds up to ``MAX_STORED_ANSWER_NUMBERS`` numbers, and is parsed and
+    serialised in this process."""
+    stored = _find_stored_values_json(owner, planned)
+    return _read_worked_out_values_json(owner, planned) if stored is None else stored
+
+
+def _find_stored_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str] | None:
+    stored = owner.find_stored_values(planned)
+    return None if stored is None else (serialize_grouped_values(stored), stored.version_id)
+
+
+def _read_worked_out_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+    # Under the read's bytes, because the JSON holds every number again.
+    grouped = owner.read_planned_values(planned)
+    owner.write_stored_values(planned, grouped)
+    return serialize_grouped_values(grouped), grouped.version_id
+
+
+def _build_values_response(written_body: bytes, version_id: str) -> Response:
     written = Response(written_body, media_type="application/json")
     _set_etag(written, version_id)
     return written
 
 
 def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
-    window = body.time or schemas.TimeWindow()
-    return ValueQuery(
-        expression=body.expression,
-        group_by=tuple(body.group_by),
-        aggregate=body.aggregate,
-        over_time=body.over_time,
-        time=TimeWindow(
-            window.offset,
-            window.limit,
-            None if window.bucket_starts is None else tuple(window.bucket_starts),
-        ),
-        limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
-        split_by_sign=body.split_by_sign,
-        filter=None
-        if body.filter is None
-        else ValueFilter(
-            body.filter.component_type,
-            body.filter.match,
-            _build_filter_conditions(body.filter.conditions),
-        ),
-        page_conditions=_build_filter_conditions(body.page_conditions),
-        expressions=tuple(body.expressions or ()),
-    )
-
-
-def _build_filter_conditions(
-    sent: Sequence[query_body.FilterCondition],
-) -> tuple[FilterCondition, ...]:
-    return tuple(
-        FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
-        for held in sent
+    return dataclasses.replace(
+        build_body_value_query(body),
+        page_conditions=build_filter_conditions(body.page_conditions),
     )
 
 
@@ -1588,7 +1575,7 @@ def _build_series_etag(record: NetworkRecord, wanted: _SeriesRequest) -> str:
     the framework gives its type, and leaves out a series of a type it does not declare."""
     revision = get_framework_or_fallback(record.framework_name).revision
     return _build_etag(
-        _hash_revisions([_build_version_revision(record), revision, *wanted.digest_parts])
+        _hash_revisions([build_version_revision(record), revision, *wanted.digest_parts])
     )
 
 
@@ -3437,7 +3424,7 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
-    return _build_etag(_hash_revisions([_build_version_revision(record), revision, *selection]))
+    return _build_etag(_hash_revisions([build_version_revision(record), revision, *selection]))
 
 
 _AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
@@ -3514,24 +3501,6 @@ def list_components(
     )
 
 
-def _build_version_revision(record: NetworkRecord) -> str:
-    """What every conditional read of a stored version digests about that version.
-
-    The version id alone is not enough. A network deleted and created again under a name
-    it held before starts its versions from 1, so a tag of the network before it would
-    still match; ``created_at`` never moves and tells the two apart. The status moves
-    without the version id on a backend that keeps no history, and a body that answers
-    results moves with the status.
-    """
-    return _hash_revisions(
-        [
-            str(record.version.version_id),
-            record.created_at.isoformat(),
-            record.version.status.value,
-        ]
-    )
-
-
 def _build_component_page_etag(
     record: NetworkRecord, outputs: bool, selection: ComponentSelection
 ) -> str:
@@ -3543,7 +3512,7 @@ def _build_component_page_etag(
     return _build_etag(
         _hash_revisions(
             [
-                _build_version_revision(record),
+                build_version_revision(record),
                 revision,
                 marker,
                 selection.component_type,
@@ -4136,6 +4105,27 @@ def list_framework_view_presets(
 
 
 @router.get(
+    "/frameworks/{framework}/starting-views",
+    operation_id="list_framework_starting_views",
+    response_model=schemas.StartingViewPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The views a network of the framework shows before anybody saves one, in the "
+        "order the tabs open, so the first is the view a page opens on. A starting view "
+        "carries no id and no revision, because the server stores none of it until a "
+        "client saves one."
+    ),
+)
+def list_framework_starting_views(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.StartingViewPage | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.StartingViewPage(items=[*found.starting_views.views])
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
     "/frameworks/{framework}/solve-options",
     operation_id="list_framework_solve_options",
     response_model=schemas.SolveOptionPage,
@@ -4686,7 +4676,8 @@ def _find_imported_network(
         "Whether each method the network's framework declares can run on the network's "
         "latest version, in the order list_framework_methods lists them. A method that "
         "cannot names the first of its preconditions the version does not meet as its "
-        "`reason`, the slug a run submitted with it is refused with."
+        "`reason`, the slug a run submitted with it is refused with. `warnings` names what "
+        "a run of the method on the version may not do as a user expects, though it can run."
     ),
 )
 def list_network_methods(
@@ -4707,6 +4698,7 @@ def list_network_methods(
                 is_available=availability.is_available,
                 reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
+                warnings=list(availability.warnings),
             )
             for availability in network.list_method_availability()
         ],

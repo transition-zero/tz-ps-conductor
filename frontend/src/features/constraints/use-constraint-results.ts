@@ -8,8 +8,13 @@ import {
 	type DataGridColumn,
 	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
+import type { BesideFilterColumns } from "@/features/components/column-filters";
 import { RESULT_FIGURES } from "@/features/constraints/constants";
-import { resultFigureHints } from "@/features/constraints/constraint-fields";
+import {
+	bindingFilter,
+	figureFilter,
+	resultFigureHints,
+} from "@/features/constraints/constraint-fields";
 import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
 import {
 	type Figures,
@@ -31,6 +36,8 @@ export interface ConstraintResults {
 	beside: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
 	// The same columns as read-only outputs, for a write over a range.
 	besideFields: readonly FieldDescription[];
+	// How the page's column filters read them, by field as `beside` is, then column id.
+	filterColumns: BesideFilterColumns;
 	// None for a row the draft changes, and none until read.
 	resultOf: (row: DraftRow) => ShownResult | undefined;
 	// While a read the table waits on is under way.
@@ -51,7 +58,7 @@ export interface ConstraintResultsOptions {
 const NOTHING = () => undefined;
 
 // What a sort and a filter read: a constraint's figure, or the summary its row shows of
-// its cells.
+// its cells, but for how many there are.
 function sortValue(result: ShownResult | undefined, field: Figure) {
 	if (result?.kind === "one") return result.figures[field];
 	if (result?.kind !== "cells") return null;
@@ -127,6 +134,37 @@ export function useConstraintResults({
 				: byName(row.key),
 		[byName],
 	);
+	const unread = !read || data === undefined;
+	const filterColumns = useMemo(
+		() => ({
+			[BESIDE]: {
+				...Object.fromEntries(
+					RESULT_FIGURES.filter((field) => field !== "binding").map((field) => [
+						columnOf(field),
+						figureFilter(
+							field,
+							(row) => {
+								const result = resultOf(row);
+								return field === "value" && result?.kind === "cells"
+									? "cells"
+									: sortValue(result, field);
+							},
+							unread,
+						),
+					]),
+				),
+				[columnOf("binding")]: bindingFilter((row) => {
+					const result = resultOf(row);
+					return result?.kind === "cells"
+						? [result.binds, result.cells.length]
+						: result?.kind === "one"
+							? result.figures.binding
+							: null;
+				}, unread),
+			},
+		}),
+		[resultOf, unread],
+	);
 	const openCells = useRef(onOpenCells);
 	useEffect(() => {
 		openCells.current = onOpenCells;
@@ -197,6 +235,7 @@ export function useConstraintResults({
 				default_rank: null,
 				group: "constraint",
 				paired_input: null,
+				allowed_values: null,
 			}),
 		);
 		return { beside: { [BESIDE]: columns }, besideFields: fields };
@@ -204,6 +243,7 @@ export function useConstraintResults({
 	return {
 		beside,
 		besideFields,
+		filterColumns,
 		resultOf,
 		loading,
 		...(failure !== undefined && { failure }),

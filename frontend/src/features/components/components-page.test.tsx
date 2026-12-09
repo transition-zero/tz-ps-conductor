@@ -139,6 +139,26 @@ test("the type list draws the sections in order, each type with its count", asyn
 	]);
 });
 
+test("Clear filter empties the row filter and goes away", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	expect(
+		screen.queryByRole("button", { name: "Clear filter" }),
+	).not.toBeInTheDocument();
+	await userEvent.type(filter, "bus");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+
+	// Assert
+	expect(filter).toHaveValue("");
+	expect(
+		screen.queryByRole("button", { name: "Clear filter" }),
+	).not.toBeInTheDocument();
+});
+
 test("Show advanced types lists every type, a standard-type table indented after its parent", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });

@@ -40,7 +40,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 					</Link>
 				</CardAction>
 			</CardHeader>
-			<CardContent className="flex flex-col gap-4">
+			<CardContent className="flex flex-col gap-4 p-4">
 				{runId == null ? (
 					<p className="text-sm text-muted-foreground">
 						{earlier

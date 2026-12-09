@@ -121,7 +121,7 @@ function StatisticsTabHeading({ children }: { children?: ReactNode }) {
 	const { t } = useLingui();
 	return (
 		<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-			<h1 className="font-semibold text-2xl">{t`Statistics`}</h1>
+			<h1 className="text-title font-semibold">{t`Statistics`}</h1>
 			{children}
 		</div>
 	);
@@ -241,7 +241,6 @@ function StatisticsTabBuiltIn({
 							</span>
 							<ToggleGroup
 								ref={groupBy}
-								size="xs"
 								className="max-w-full flex-wrap"
 								aria-label={t`Group by`}
 								value={[ready.shown]}

@@ -17,10 +17,8 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.solved_network import read_network_handover
-from tz_ps_models import NetworkRef
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
@@ -29,10 +27,10 @@ from tz_ps_testing.workflow_runs import (
     build_raised_2032_workflow,
     build_ten_years_workflow,
     get_finished_run,
+    save_ten_year_network,
 )
 
 from tz_ps_conductor import dependencies
-from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
 RUN_ID = "run_id.txt"
@@ -41,9 +39,6 @@ SOLVES = "solves.log"
 SENTINEL = "solving.sentinel"
 BLOCKED_YEAR = 2033
 _ARMED = "armed"
-_NETWORK = "ten-years"
-_YEARS = range(2025, 2035)
-_HOURS = 3
 _BLOCK_SECONDS = 600
 
 
@@ -86,24 +81,10 @@ def _read_year(handover: NetworkHandover) -> int:
     return int(read_network_handover(handover, limits).timesteps[0][:4])
 
 
-def save_ten_year_network() -> NetworkRef:
-    """Three hours of each year, a load of 100 MW and a grid of 200 MW, so a solve is short."""
-    Project.create(RUN_PROJECT)
-    network = Network(name=_NETWORK, framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.project_name = RUN_PROJECT
-    network.timesteps = tuple(
-        f"{year}-01-01T{hour:02d}:00" for year in _YEARS for hour in range(_HOURS)
-    )
-    network.add_component("Bus", "bus")
-    network.add_component("Load", "demand", bus="bus", p_set=100.0)
-    network.add_component("Generator", "grid", bus="bus", p_nom=200.0, marginal_cost=50.0)
-    network.save(title="v1")
-    return NetworkRef(project=RUN_PROJECT, name=_NETWORK)
-
-
 def main(state_dir: Path, seconds: float) -> None:
     solvers = build_year_noting_solvers(state_dir, "child", BLOCKED_YEAR)
     with patch.object(dependencies, "build_solvers", solvers):
+        Project.create(RUN_PROJECT)
         base = save_ten_year_network()
         earlier = build_ten_years_workflow().run(project=RUN_PROJECT, base=base)
         get_finished_run(earlier, seconds=seconds)

@@ -58,6 +58,32 @@ RUN_VALUES_KEY = "run_values"
 
 AUTHORING_STEP_KEY = "authoring_step"
 
+QUERY_ANSWERS_KEY = "query_answers"
+"""The record key holding ``{"version_id": id, "answers": {digest: text}}``, the answers of
+the one version that id names."""
+
+
+def build_query_answers_entry(version: VersionId, answers: Mapping[str, str]) -> dict[str, Any]:
+    return {"version_id": str(version), "answers": dict(answers)}
+
+
+def read_query_answers(
+    payload: Mapping[str, Any], version: VersionId, path: Path
+) -> dict[str, str]:
+    entry = payload.get(QUERY_ANSWERS_KEY)
+    if entry is None:
+        return {}
+    if not isinstance(entry, Mapping):
+        raise CorruptRecordError(path)
+    if entry.get("version_id") != str(version):
+        return {}
+    answers = entry.get("answers")
+    if not isinstance(answers, Mapping) or not all(
+        isinstance(text, str) for text in answers.values()
+    ):
+        raise CorruptRecordError(path)
+    return dict(answers)
+
 
 def parse_authoring_step(payload: Mapping[str, Any], path: Path) -> AuthoringStep | None:
     held = payload.get(AUTHORING_STEP_KEY)

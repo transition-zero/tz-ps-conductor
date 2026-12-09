@@ -52,7 +52,7 @@ const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 
 export function RecentRuns() {
 	const { t } = useLingui();
-	const { data, error } = useQuery(recentRunsQueryOptions());
+	const { data, error, refetch } = useQuery(recentRunsQueryOptions());
 	if (data?.items.length === 0) return null;
 	return (
 		<HomeSection>
@@ -60,7 +60,7 @@ export function RecentRuns() {
 				<HomeSectionTitle>{t`Recent runs`}</HomeSectionTitle>
 			</HomeSectionHeader>
 			{error && !data ? (
-				<HomeSectionError error={error} />
+				<HomeSectionError error={error} onRetry={() => void refetch()} />
 			) : (
 				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
 					{data
