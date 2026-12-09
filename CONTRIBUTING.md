@@ -516,12 +516,17 @@ read one.
 [PyPI](https://pypi.org/project/tz-ps-conductor/), as the distribution `tz-ps-conductor` of
 the `transitionzero` organisation; a nightly never is, because PyPI keeps every file. The
 `pypi` job of `release.yml` uploads the wheel and the sdist the smoke test proved, once the
-GitHub release exists, and nothing waits on it. It names the `pypi` environment, which
-admits only `main` and has required reviewers, so the upload waits until one of them
-approves it. The repository holds no PyPI token: PyPI trusts `release.yml` in that
-environment as a
+GitHub release exists, and no job of the run waits on it. It names the `pypi` environment,
+which admits only `main` and has required reviewers, so the upload waits until one of them
+approves it. The run holds the `release` concurrency group until then, so the next
+`release.yml` run, a dry run included, waits until the upload is approved or rejected. The
+repository holds no PyPI token: PyPI trusts `release.yml` in that environment as a
 [trusted publisher](https://docs.pypi.org/trusted-publishers/), and the job mints a
 short-lived credential from its OIDC token.
+
+**Create the `pypi` environment, with its reviewers and its `main` rule, before adding the
+trusted publisher on PyPI.** GitHub creates an environment a job names but the repository
+lacks, with no reviewers and no branch rule, so an upload would then run unguarded.
 
 PyPI never takes a version twice. When the upload fails, the GitHub release stands; run the
 `pypi` job again, and it passes over a file PyPI already holds. When PyPI refuses the files

@@ -244,13 +244,10 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* $PRERELEASE --target "$GITHUB_SHA" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md"
 
-  # PyPI never takes a version twice, so the upload follows the GitHub release: a failed
-  # upload leaves the release standing, and this job is run again alone. skip-existing
-  # lets that second run pass a file the first one uploaded. The artifact is the one the
-  # smoke test proved, so a skipped name is the tested file. PyPI trusts release.yml in
-  # the pypi environment and nothing else, and the action mints its credential from this
-  # job's OIDC token, so the repository holds no PyPI secret. A nightly is never uploaded:
-  # PyPI keeps every file, and a nightly is deleted after seven days.
+  # PyPI never takes a version twice, so a failed upload leaves the GitHub release
+  # standing and this job is run again alone; skip-existing lets that run pass a file the
+  # first one uploaded. PyPI's trusted publisher names this file and the pypi environment,
+  # so renaming either stops the upload.
   pypi:
     needs: [plan, release]
     if: ${{ !inputs.dry_run }}

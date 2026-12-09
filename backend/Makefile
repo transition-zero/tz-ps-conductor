@@ -134,8 +134,8 @@ release:
 	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version '$(VERSION)'
 	uv build build/release
 
-# Asks twine whether PyPI would take the wheel and sdist `make release` built: their
-# metadata, and a README that renders.
+# Checks that the metadata of the wheel and sdist `make release` built parses, and that
+# their README renders on PyPI.
 release-metadata-check:
 	uv run twine check --strict build/release/dist/*
 

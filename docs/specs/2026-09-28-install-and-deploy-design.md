@@ -232,13 +232,18 @@ default. A run that is not a dry run refuses to start from any other branch.
       `/api/projects` lists the reserved project. This is the only test that the wheel
       is complete: a missing entry point, a lost static file or a dependency the
       manifest dropped are invisible to the workspace tests.
-   4. The wheel and sdist are uploaded as the workflow artifact
+   4. `make -C backend release-metadata-check` runs `twine check --strict` on both
+      files, so a README or metadata PyPI would refuse fails the build.
+   5. The wheel and sdist are uploaded as the workflow artifact
       `tz-ps-composer-X.Y.Z`.
 3. **Tag and release.** `gh release create vX.Y.Z` with the wheel and sdist, at the
    commit the workflow ran on, with GitHub's generated notes. The release is created as
    a draft and published once every asset is attached, and a draft makes no tag. A
    failed build, smoke test or upload therefore leaves no tag, and the next attempt
    computes the same number.
+4. **Upload to PyPI.** The `pypi` job downloads the same artifact and uploads it with
+   `pypa/gh-action-pypi-publish` as a trusted publisher, once a reviewer of the `pypi`
+   environment approves. No job needs it, and a nightly never runs it.
 
 With `dry_run`, the workflow stops after step 2, and the artifact is the result. That
 is how the workflow itself, and any packaging change, is exercised from a branch without

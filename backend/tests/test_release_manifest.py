@@ -330,10 +330,13 @@ def test_every_link_and_image_of_the_readme_is_a_whole_url() -> None:
     readme = gen.README.read_text(encoding="utf-8")
 
     # Act
-    targets = re.findall(r"\]\(([^)\s]+)", readme)
+    inline = re.findall(r"\]\(([^)\s]+)", readme)
+    references = re.findall(r"^\s*\[[^\]]+\]:\s*(\S+)", readme, re.MULTILINE)
+    html = re.findall(r"(?:href|src)=[\"']([^\"']+)", readme)
 
     # Assert
-    assert targets
+    assert inline
+    targets = [*inline, *references, *html]
     assert [target for target in targets if not target.startswith("https://")] == []
     assert "<img" not in readme
 

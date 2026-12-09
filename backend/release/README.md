@@ -11,7 +11,7 @@ this. Its installers are on the
 ## Run the app
 
 Install it with [uv](https://docs.astral.sh/uv/getting-started/installation/), which
-fetches a supported Python (3.13 or 3.14) when the machine has none, then serve it:
+fetches a supported Python when the machine has none, then serve it:
 
 ```bash
 uv tool install tz-ps-conductor
@@ -34,7 +34,8 @@ has the flags, the storage layout and the configuration.
 ## Use the Python library
 
 Add it to a project with `uv add tz-ps-conductor` or `pip install tz-ps-conductor`. The
-library reads and writes the same storage as the app:
+library reads and writes the same storage as the app. The app writes the `Demo` project
+the first time it starts; without the app, `tz-ps-conductor seed` writes it:
 
 ```python
 from tz_ps_conductor import Project

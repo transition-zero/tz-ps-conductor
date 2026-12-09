@@ -438,10 +438,10 @@ _DOWNLOAD_ARTIFACT = "actions/download-artifact"
 
 
 def _jobs_of_every_workflow() -> dict[tuple[str, str], dict[str, Any]]:
+    # GitHub runs a workflow ending in .yaml as well as one ending in .yml.
+    paths = sorted([*_WORKFLOWS.glob("*.yml"), *_WORKFLOWS.glob("*.yaml")])
     return {
-        (path.name, name): job
-        for path in sorted(_WORKFLOWS.glob("*.yml"))
-        for name, job in _load(path.name)["jobs"].items()
+        (path.name, name): job for path in paths for name, job in _load(path.name)["jobs"].items()
     }
 
 
@@ -510,7 +510,10 @@ def test_every_build_asks_whether_pypi_would_take_its_files() -> None:
     makefile = (REPOSITORY / "backend" / "Makefile").read_text(encoding="utf-8")
 
     release = next(i for i, run in enumerate(order) if "make -C backend release " in run)
-    assert any("make -C backend release-metadata-check" in run for run in order[release + 1 :])
+    [check] = [i for i, run in enumerate(order) if "make -C backend release-metadata-check" in run]
+    assert check > release
+    assert "if" not in build[check]
+    assert not build[check].get("continue-on-error", False)
     assert (
         "release-metadata-check:\n\tuv run twine check --strict build/release/dist/*\n" in makefile
     )
