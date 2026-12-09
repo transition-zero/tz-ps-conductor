@@ -478,7 +478,7 @@ test("a method the server says cannot run shows its reason and cannot be solved"
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
 
-test("a network refetched while the dialog is open still solves the version it named", async () => {
+test("a network refetched while the dialog is open still solves the version it opened on", async () => {
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
@@ -978,6 +978,7 @@ test("the ⓘ in the Method box describes the method chosen", async () => {
 		await screen.findByRole("dialog", { name: "Power flow" }),
 	);
 	expect(help.getByText("Power flow the network.")).toBeVisible();
+	expect(help.getByText("pf")).toBeVisible();
 });
 
 test.each([
@@ -1354,7 +1355,7 @@ test("a run that solved it since the dialog opened stops the solve on submit", a
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
 
-test("a network solved elsewhere since the dialog opened leaves the version it named unsolved", async () => {
+test("a network solved elsewhere since the dialog opened leaves the version it opened on unsolved", async () => {
 	// Arrange
 	const dialog = await openSolve();
 
@@ -1868,6 +1869,8 @@ test("the options After the solve are tick boxes above Advanced, and a tick is s
 	expect(
 		within(after).getByRole("checkbox", { name: "Fix optimal dispatch" }),
 	).not.toBeChecked();
+	expect(within(after).queryByText("fix_optimal_capacities")).toBeNull();
+	expect(dialog.queryByText("solver")).toBeNull();
 	expect(
 		after.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();

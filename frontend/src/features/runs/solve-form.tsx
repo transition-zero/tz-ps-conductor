@@ -151,7 +151,7 @@ export interface SaveFirst {
 }
 
 // The page's form solves the network's current version, whichever it is, where a
-// dialog's solves the version it named when it opened.
+// dialog's solves the version it opened on.
 export interface OnPage {
 	// The open draft, which Save and solve saves before it solves with the page's options;
 	// without them, as when the page could not read the methods, it asks for them.
@@ -1136,6 +1136,7 @@ function OptionsForm({
 								id={`${uid}-method`}
 								label={t`Method`}
 								error={unavailable}
+								disabled={locked}
 							>
 								<div className="relative">
 									<ItemsSelect
@@ -1143,6 +1144,7 @@ function OptionsForm({
 										className={cn(
 											BOXED,
 											"w-full px-3 data-[size=default]:h-11.5",
+											method?.description && "*:data-[slot=select-value]:pe-7",
 										)}
 										value={values.method}
 										disabled={locked}
@@ -1177,10 +1179,8 @@ function OptionsForm({
 									{method !== undefined && (
 										// Beside the trigger, not in it: a button cannot hold another. The
 										// hidden copy of the name puts the ⓘ just after it.
-										<span className="pointer-events-none absolute inset-y-0 start-0 end-8 flex items-center gap-1 ps-3 text-md">
-											<span aria-hidden className="invisible truncate">
-												{method.label}
-											</span>
+										<span className="pointer-events-none absolute inset-y-0 start-0 end-8 flex items-center gap-1 border border-transparent ps-3 text-md">
+											<span className="invisible truncate">{method.label}</span>
 											<span className="pointer-events-auto flex">
 												<FieldHelp
 													label={method.label}

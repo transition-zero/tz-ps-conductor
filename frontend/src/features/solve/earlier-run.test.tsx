@@ -256,12 +256,14 @@ test("an earlier run's card offers View results on the version it wrote, and the
 	await openRun("earlier-run");
 
 	// Assert
-	expect(
-		await within(runCard()).findByRole("link", { name: "View results" }),
-	).toHaveAttribute(
+	const results = await within(runCard()).findByRole("link", {
+		name: "View results",
+	});
+	expect(results).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/id5/components",
 	);
+	expect(results).toHaveClass("border-border-strong");
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
 	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
 		"bg-primary",

@@ -97,7 +97,7 @@ export function SolveOptionField({
 			</div>
 		);
 	}
-	const control = (
+	const control = (className: string, described = describedBy) => (
 		<OptionControl
 			id={id}
 			option={option}
@@ -106,11 +106,16 @@ export function SolveOptionField({
 			onBlur={onBlur}
 			disabled={disabled}
 			aria-invalid={isInvalid}
-			aria-describedby={describedBy}
-			className="w-30"
+			aria-describedby={described}
+			className={className}
 		/>
 	);
 	if (top) {
+		const messages = [
+			...new Set(
+				errors.flatMap((each) => (each?.message ? [each.message] : [])),
+			),
+		];
 		return (
 			<PanelRow
 				id={id}
@@ -119,30 +124,17 @@ export function SolveOptionField({
 				labelled
 				description={option.description}
 				disabled={disabled}
-				error={
-					isInvalid
-						? errors.map((each) => each?.message ?? "").join("\n")
-						: undefined
-				}
+				error={isInvalid ? messages.join("\n") : undefined}
 				hint={blocked}
 			>
-				<OptionControl
-					id={id}
-					option={option}
-					value={value}
-					onValueChange={onValueChange}
-					onBlur={onBlur}
-					disabled={disabled}
-					aria-invalid={isInvalid}
-					aria-describedby={
-						isInvalid
-							? `${id}-error`
-							: blocked === undefined
-								? undefined
-								: `${id}-hint`
-					}
-					className={cn(BOXED, "w-full px-3 data-[size=default]:h-11.5")}
-				/>
+				{control(
+					cn(BOXED, "w-full px-3 data-[size=default]:h-11.5"),
+					isInvalid
+						? errorId
+						: blocked === undefined
+							? undefined
+							: `${id}-hint`,
+				)}
 			</PanelRow>
 		);
 	}
@@ -162,7 +154,7 @@ export function SolveOptionField({
 						</div>
 						{error}
 					</FieldContent>
-					{control}
+					{control("w-30")}
 				</Field>
 				{note}
 			</div>

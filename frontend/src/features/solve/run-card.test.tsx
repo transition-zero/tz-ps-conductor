@@ -1232,8 +1232,8 @@ test("the page's Solve stays primary while the card offers Open vN, which is not
 	const card = await openCard();
 
 	// Assert
-	expect(await card.findByRole("link", { name: /^Open v/ })).not.toHaveClass(
-		"bg-primary",
+	expect(await card.findByRole("link", { name: /^Open v/ })).toHaveClass(
+		"border-border-strong",
 	);
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
 	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
