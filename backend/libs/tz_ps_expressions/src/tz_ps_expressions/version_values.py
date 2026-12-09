@@ -183,8 +183,7 @@ class VersionValues:
 
     @property
     def objective(self) -> float | None:
-        """An objective no number can hold stays that number, so a cell holds it rather
-        than a gap."""
+        """A non-finite total reaches the cell as infinity or NaN, never as a gap."""
         total = find_total_objective(self._metadata)
         return None if total is None else float(total)
 

@@ -148,8 +148,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``objective_constant`` is the part the solve held apart, the capital cost of the
         capacity an extendable component already holds. A solve that kept that capital cost
         inside its objective reports an ``objective_constant`` of 0. PyPSA's own
-        ``n.objective`` leaves the capital cost out, so PyPSA's number plus
-        ``objective_constant`` is this ``objective``.
+        ``n.objective`` plus its ``n.objective_constant`` is this ``objective``.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)

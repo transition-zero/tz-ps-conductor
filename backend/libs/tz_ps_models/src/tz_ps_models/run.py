@@ -111,7 +111,6 @@ class RunMeasurements(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     objective: ExtendedFloat | None = None
-
     solve_seconds: float | None = None
 
     @classmethod

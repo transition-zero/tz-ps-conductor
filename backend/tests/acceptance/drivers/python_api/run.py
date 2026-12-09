@@ -65,9 +65,8 @@ class PythonRunDriver:
             )
 
     def confirm_objective_matches_reference(self, objective: float) -> None:
-        # The network's own reader, because the stored attribute leaves out the fixed part.
-        found = self._get_solved().objective
-        if not math.isclose(found, objective, rel_tol=TOLERANCE):
+        found = self._get_run().get_result().find_total_objective()
+        if not isinstance(found, float) or not math.isclose(found, objective, rel_tol=TOLERANCE):
             raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
 
     def confirm_constraint_binding(self, name: str) -> None:
