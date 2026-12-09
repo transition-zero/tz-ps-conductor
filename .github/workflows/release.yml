@@ -149,6 +149,7 @@ jobs:
           python3 backend/ci_scripts/fixed_name_installers.py --version "$APP_VERSION" --out "$RUNNER_TEMP/fixed" \
             "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/fixed.txt"
           mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"
+          if ((${#fixed[@]})); then python3 backend/ci_scripts/sbom.py check "${fixed[@]}"; fi
           gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* "${fixed[@]}" $PRERELEASE \
             --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
