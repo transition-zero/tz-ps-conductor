@@ -15,7 +15,6 @@ from typing import Any, Final
 
 from tz_ps_datawarehouse import MAX_STORED_ANSWERS_FOR_A_VERSION, SeriesAggregatesWriter
 from tz_ps_models import (
-    GroupedValues,
     NetworkKey,
     NetworkRecord,
     Panel,
@@ -38,7 +37,12 @@ from tz_ps_ports import (
     set_log_context,
 )
 
-from tz_ps_conductor.errors import InvalidFormulaError, QueryTooLargeError, ReadBudgetFullError
+from tz_ps_conductor.errors import (
+    InvalidFormulaError,
+    InvalidValueQueryError,
+    QueryTooLargeError,
+    ReadBudgetFullError,
+)
 from tz_ps_conductor.network_walk import iterate_current_network_records
 from tz_ps_conductor.project import Project, ProjectFactory
 from tz_ps_conductor.read_limits import ReadBudget
@@ -68,7 +72,7 @@ _AGGREGATES_HELD_NUMBERS: Final = 0
 statement groups the version's values inside DuckDB and writes the answer to a file, so
 only DuckDB's own cap is reserved."""
 
-_PERMANENT_FAILURES: Final = (InvalidFormulaError, QueryTooLargeError)
+_PERMANENT_FAILURES: Final = (InvalidFormulaError, InvalidValueQueryError, QueryTooLargeError)
 """The failures of a panel that a later firing cannot do better on, so the panel is filed
 as tried. Every other failure leaves the panel for a later firing."""
 
@@ -217,10 +221,21 @@ class TidyUpJobs:
     def _write_the_aggregates_of_the_next_version(self) -> bool:
         records = self._aggregates_firing.iterate_members(self._iterate_network_records)
         try:
-            return any(self._write_the_aggregates_of(record) for record in records)
+            return any(
+                self._write_the_aggregates_of(record)
+                for record in self._iterate_until_spent(self._aggregates_firing, records)
+            )
         except ReadBudgetFullError:
             logger.info("the read budget is full, so the firing stops")
             return False
+
+    def _iterate_until_spent[T](self, firing: _Firing[Any], members: Iterator[T]) -> Iterator[T]:
+        """A part that reads a long run of networks with nothing to do would hold the queue
+        slot past the window. The walk keeps its place, so no member is passed over."""
+        for member in members:
+            yield member
+            if firing.is_spent():
+                return
 
     def _iterate_network_records(self) -> Iterator[NetworkRecord]:
         return iterate_current_network_records(self._warehouse.projects)
@@ -281,19 +296,23 @@ class TidyUpJobs:
     def _write_stored_answer(self, found: MissingAnswer) -> None:
         project = self._projects.build_known_project(found.key.project)
         planned = project.read_value_plan(found.key.name, found.query, version_id=found.version_id)
-        grouped = self._read_within_the_budget(project, planned)
-        # Asked here as well as inside the write, because only the job files a tried panel.
-        if is_storable_answer(grouped):
-            project.write_stored_values(planned, grouped)
-            return
-        self._record_a_tried_panel(found)
+        if not self._read_and_store_within_the_budget(project, planned):
+            self._record_a_tried_panel(found)
 
-    def _read_within_the_budget(self, project: Project, planned: PlannedValues) -> GroupedValues:
-        """Under the bytes a request reserves for the same read, so the job cannot take the
-        process past the budget."""
+    def _read_and_store_within_the_budget(self, project: Project, planned: PlannedValues) -> bool:
+        """The read, the check and the write under one reservation, because the answer stays
+        in memory until the write ends, so the job cannot take the process past the budget."""
         return self._read_budget.run_read_in_this_thread(
-            planned.reservation_bytes, lambda: project.read_planned_values(planned)
+            planned.reservation_bytes, lambda: self._read_and_store(project, planned)
         )
+
+    def _read_and_store(self, project: Project, planned: PlannedValues) -> bool:
+        grouped = project.read_planned_values(planned)
+        # Asked here as well as inside the write, because only the job files a tried panel.
+        if not is_storable_answer(grouped):
+            return False
+        project.write_stored_values(planned, grouped)
+        return True
 
     def _record_a_tried_panel(self, found: MissingAnswer) -> None:
         try:
@@ -320,7 +339,8 @@ class TidyUpJobs:
         self._answers_firing.clear_the_walk()
 
     def _iterate_missing_answers(self) -> Iterator[MissingAnswer]:
-        for record in iterate_current_network_records(self._warehouse.projects):
+        records = iterate_current_network_records(self._warehouse.projects)
+        for record in self._iterate_until_spent(self._answers_firing, records):
             yield from self._iterate_missing_in(record)
 
     def _iterate_missing_in(self, record: NetworkRecord) -> Iterator[MissingAnswer]:
@@ -418,9 +438,9 @@ class _PartOnItsOwnThread:
     def _run_the_work(self) -> None:
         # Set here, because the caller's log context does not reach a thread it starts.
         with set_log_context(job=self._job_name):
-            _set_the_lowest_priority()
-            self._pace.record_thread(threading.get_ident())
             try:
+                _set_the_lowest_priority()
+                self._pace.record_thread(threading.get_ident())
                 self._is_answered = self._write_answer()
             except BaseException as failure:  # noqa: BLE001
                 self._failure = failure

@@ -15,6 +15,7 @@ from tz_ps_datawarehouse import MAX_STORED_ANSWERS_FOR_A_VERSION
 from tz_ps_models import (
     MAXIMUM_PANELS,
     TIME_KEY,
+    GroupedValues,
     NetworkKey,
     Panel,
     PanelQuery,
@@ -43,6 +44,7 @@ from tz_ps_conductor.tidy_up_jobs import (
     TidyUpJobs,
     TidyUpPace,
 )
+from tz_ps_conductor.value_queries import PlannedValues
 from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
@@ -100,6 +102,22 @@ class _ReadingBudget(ReadBudget):
         return super().run_read_in_this_thread(size_bytes, read)
 
 
+class _OrderedBudget(ReadBudget):
+    """Records when a reservation starts and ends, so a test can place the write between
+    them."""
+
+    def __init__(self, events: list[str]) -> None:
+        super().__init__(ReadLimits().budget_bytes)
+        self._events = events
+
+    def run_read_in_this_thread[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        self._events.append("reserved")
+        try:
+            return super().run_read_in_this_thread(size_bytes, read)
+        finally:
+            self._events.append("freed")
+
+
 class _FullBudget(ReadBudget):
     def __init__(self) -> None:
         super().__init__(ReadLimits().budget_bytes)
@@ -141,6 +159,15 @@ def _panel(panel_id: str, expression: str) -> Panel:
 def _metric_panel(panel_id: str, expression: str) -> Panel:
     """A metric card over no time axis: it saves no window, no group and no limit."""
     return Panel(id=panel_id, query=PanelQuery(expression=expression), display={})
+
+
+def _panel_grouped_by_one_key_twice(panel_id: str) -> Panel:
+    """A shape the panel schema admits and ``validate_value_query`` refuses."""
+    return Panel(
+        id=panel_id,
+        query=PanelQuery(expression=DEMAND, group_by=[TIME_KEY, TIME_KEY]),
+        display={},
+    )
 
 
 def _markdown_panel(panel_id: str) -> Panel:
@@ -481,6 +508,7 @@ def test_a_part_runs_on_a_thread_of_its_own_and_not_the_caller_s(
     assert threads[0] != threading.get_ident()
 
 
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="this platform has no setpriority")
 def test_the_part_s_thread_asks_for_the_lowest_priority_on_linux(
     projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -500,6 +528,7 @@ def test_the_part_s_thread_asks_for_the_lowest_priority_on_linux(
     assert asked == [(os.PRIO_PROCESS, 0, _LOWEST_PRIORITY)]
 
 
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="this platform has no setpriority")
 def test_the_part_asks_for_no_priority_change_on_a_mac(
     projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -670,6 +699,65 @@ def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
 
     # Act, Assert
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+
+def test_a_panel_whose_query_shape_the_version_refuses_is_not_tried_by_a_later_firing(
+    projects: ProjectFactory,
+) -> None:
+    """A later firing can do no better on a shape the check refuses, and a run of such
+    panels left missing would spend every part of every firing on them."""
+    # Arrange
+    _save_a_view("Overview", [_panel_grouped_by_one_key_twice("p1")])
+    job = _build_job(projects)
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+    job.clear_the_walk()
+
+    # Act, Assert
+    assert job.find_next_missing_answer() is None
+
+
+def test_a_part_holds_its_reservation_until_the_answer_is_written(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer stays in memory until the write ends, and the write serializes it again,
+    so a request must not be given those bytes while the write runs."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    events: list[str] = []
+    write_stored_values = Project.write_stored_values
+
+    def record_the_write(self: Project, planned: PlannedValues, grouped: GroupedValues) -> None:
+        events.append("wrote")
+        write_stored_values(self, planned, grouped)
+
+    monkeypatch.setattr(Project, "write_stored_values", record_the_write)
+
+    # Act
+    _build_job(projects, budget=_OrderedBudget(events)).run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert events[-3:] == ["reserved", "wrote", "freed"]
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="this platform has no setpriority")
+def test_a_part_whose_priority_call_is_refused_raises_rather_than_reporting_no_work(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sandbox can refuse the call. Reported as no work left, the firing would close and
+    every later firing would close as well, with no line in the log to say why."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(os, "setpriority", _refuse_the_priority_change)
+    job = _build_job(projects)
+
+    # Act, Assert
+    with pytest.raises(PermissionError):
+        job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+
+def _refuse_the_priority_change(*given: object) -> None:
+    raise PermissionError("the sandbox refuses a priority change")
 
 
 @pytest.fixture
