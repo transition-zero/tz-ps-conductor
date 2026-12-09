@@ -444,19 +444,19 @@ function ChartFiltersRow({
 				</InputGroup>
 			)}
 			{shown.kind === "text" && condition.values.length === 0 && (
-				<p className="text-warning-text text-xs">
+				<p className="text-muted-foreground text-xs">
 					{t`Not applied until you choose at least one ${noun}`}
 				</p>
 			)}
 			{shown.kind === "bool" && condition.values.length === 0 && (
-				<p className="text-warning-text text-xs">
+				<p className="text-muted-foreground text-xs">
 					{t`Not applied until you choose Yes or No`}
 				</p>
 			)}
 			{shown.kind === "number" && !applied && (
 				<p
 					id={`${condition.id}-unapplied`}
-					className="text-warning-text text-xs"
+					className="text-muted-foreground text-xs"
 				>
 					{t`Not applied until you enter a number`}
 				</p>

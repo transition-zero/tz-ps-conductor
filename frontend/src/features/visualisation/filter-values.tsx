@@ -76,7 +76,7 @@ export function FilterValues({
 			: value === ""
 				? t`Empty text`
 				: (carrierOf(value)?.label ?? value);
-	const plural = nounFor(i18n, field.noun, 2);
+	const plural = field.plural ?? nounFor(i18n, field.noun, 2);
 	const every = {
 		component_type: settings.componentType,
 		match: "all" as const,
@@ -175,7 +175,7 @@ export function FilterValues({
 				}
 			>
 				{empty ? (
-					<span id={`${id}-held`} className="px-1 text-warning-text">
+					<span id={`${id}-held`} className="px-1 text-muted-foreground">
 						{t`Choose ${plural}…`}
 					</span>
 				) : (

@@ -16,6 +16,7 @@ import type {
 	FilterConditionOperator,
 	ValueFilter,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { typeNoun } from "@/features/networks/utils";
 import type { ChartPreset } from "@/features/visualisation/cards";
 import { type ChartSettings, typesRead } from "@/features/visualisation/utils";
 
@@ -213,6 +214,8 @@ export interface FilterField {
 	key: string;
 	label: string;
 	noun: string;
+	/** The plural of the type a reference names, as "buses" for "From bus". */
+	plural?: string;
 	unit: string | null;
 	kind: "text" | "bool" | "number";
 }
@@ -230,10 +233,12 @@ const filterField = (
 	field: FieldDescription,
 	key: string,
 	label: string,
+	descriptions: readonly ComponentTypeDescription[],
 ): FilterField => ({
 	key,
 	label,
 	noun: field.display_name.toLocaleLowerCase(),
+	plural: pluralOf(field, descriptions),
 	unit: field.unit,
 	kind:
 		field.value_type === "bool"
@@ -242,6 +247,21 @@ const filterField = (
 				? "text"
 				: "number",
 });
+
+function pluralOf(
+	field: FieldDescription,
+	descriptions: readonly ComponentTypeDescription[],
+) {
+	const reference = field.references;
+	const token =
+		reference?.kind === "component" && reference.component_types.length === 1
+			? descriptions.find(
+					({ component_type }) =>
+						component_type === reference.component_types[0],
+				)?.url_token
+			: undefined;
+	return token === undefined ? undefined : typeNoun(token);
+}
 
 /** The one type a reference names, which a filter can follow; undefined for any other field. */
 export function followedType(field: FieldDescription): string | undefined {
@@ -272,7 +292,7 @@ export function filterFields(
 		{
 			through: null,
 			fields: own.map((field) =>
-				filterField(field, field.name, field.display_name),
+				filterField(field, field.name, field.display_name, descriptions),
 			),
 		},
 		...own.flatMap((field) => {
@@ -284,6 +304,7 @@ export function filterFields(
 					target,
 					`${field.name}.${target.name}`,
 					`${field.display_name} ${target.display_name.toLocaleLowerCase()}`,
+					descriptions,
 				),
 			);
 			return fields.length > 0 ? [{ through, fields }] : [];
