@@ -52,16 +52,20 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { WorkflowForEachNodeKind } from './workflowForEachNodeKind.ts';
+import type { WorkflowNode } from './workflowNode.ts';
+import type { WorkflowValue } from './workflowValue.ts';
 
 /**
- * What wrote the line. `conductor` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped.
+ * A loop over a list, which runs its body once for each item of `items`, in order. Its first pass reads `start`, and each later pass reads the output of the pass before it. The loop gives the output of its last pass.
  */
-export type RunLogLineSource = typeof RunLogLineSource[keyof typeof RunLogLineSource];
-
-
-export const RunLogLineSource = {
-  solver: 'solver',
-  pypsa: 'pypsa',
-  linopy: 'linopy',
-  conductor: 'conductor',
-} as const;
+export interface WorkflowForEachNode {
+  kind: WorkflowForEachNodeKind;
+  id: string;
+  /** A reference to what the first pass reads. Absent when the first pass reads what it reads by default: the output of the node before the loop, the input of the pass for a loop first in a loop body, or the input of the condition for a loop first in a branch. */
+  start?: WorkflowValue | null;
+  /** A reference to the list of items, such as the `$output` of a step that gives a list. Its count of items is known only when the loop starts. */
+  items: WorkflowValue | null;
+  /** The nodes of one pass. A `$loop_item` in it reads the item of the pass. */
+  body: WorkflowNode[];
+}

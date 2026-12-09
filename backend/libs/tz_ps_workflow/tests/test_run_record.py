@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_models import RecordResult, StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 
@@ -225,10 +225,13 @@ def test_the_statuses_show_the_solve_of_pass_3_as_running_while_it_runs(
     assert statuses == [
         ("add", StepStatus.SUCCEEDED),
         ("raise-loop", StepStatus.RUNNING),
+        ("raise-loop/1", StepStatus.SUCCEEDED),
         ("raise-loop/1/solve", StepStatus.SUCCEEDED),
         ("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/2", StepStatus.SUCCEEDED),
         ("raise-loop/2/solve", StepStatus.SUCCEEDED),
         ("raise-loop/2/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/3", StepStatus.RUNNING),
         ("raise-loop/3/solve", StepStatus.RUNNING),
     ]
 
@@ -257,9 +260,9 @@ def test_the_store_gets_the_message_of_a_failed_step_with_each_nul_character_rep
     record_steps = store.record_steps
     written: list[StepRecord] = []
 
-    def capture_steps(run_id: str, steps: list[StepRecord]) -> None:
+    def capture_steps(run_id: str, steps: list[StepRecord]) -> RecordResult:
         written.extend(steps)
-        record_steps(run_id, steps)
+        return record_steps(run_id, steps)
 
     monkeypatch.setattr(store, "record_steps", capture_steps)
     workflow = Workflow("followed").add_variable("start", float)

@@ -122,6 +122,26 @@ Feature: Reading the workflow runs of a project, and one run with its steps
       | raise-loop/2/solve | running    |                             |
     And each listed step reads the times that it was recorded with
 
+  Scenario: The steps of a run from a step read the item of each pass and the run that recorded it
+    Given workflow run "earlier" of "ten-years" in project "Demo" is queued
+    And workflow run "again" of "ten-years" in project "Demo" is queued
+    And workflow run "again" records these steps
+      | step_key      | status    | error_type | error_message | detail | item | reused_from_run_id |
+      | load          | reused    |            |               |        |      | earlier            |
+      | years         | running   |            |               |        |      |                    |
+      | years/1       | reused    |            |               |        | 2025 | earlier            |
+      | years/2       | succeeded |            |               |        | 2026 |                    |
+      | years/2/solve | succeeded |            |               |        |      |                    |
+    When the steps of workflow run "again" are listed
+    Then the API answers 200
+    And the step listing reads the item and the earlier run of each step
+      | step_key      | item | reused from |
+      | load          |      | earlier     |
+      | years         |      |             |
+      | years/1       | 2025 | earlier     |
+      | years/2       | 2026 |             |
+      | years/2/solve |      |             |
+
   Scenario: The reason of a failed step is its error message
     Given workflow run "broken" of "raise-gas" in project "Demo" is queued
     And workflow run "broken" records these steps

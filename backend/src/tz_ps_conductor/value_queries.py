@@ -1,20 +1,24 @@
-"""What ``Project.read_grouped_values`` reads of one version for a formula: its cells, the
-key values of their rows, and the plain-measure path that leaves the grouping to storage."""
+"""What ``Project.read_grouped_values`` reads of one version for a formula: the plan that
+answers it in storage, and the key values of the rows that plan answers."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import NamedTuple
 
 import numpy as np
-from tz_ps_datawarehouse import ExpressionAggregate
+import numpy.typing as npt
+from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, ExpressionAggregate
 from tz_ps_expression_sql import (
+    AggregateGrouping,
     AggregatePlan,
+    StoredLeaf,
     UnsupportedPart,
     build_aggregate_plan,
+    build_grouped_plan,
 )
 from tz_ps_expressions import (
     COMPONENTS,
@@ -28,14 +32,15 @@ from tz_ps_expressions import (
     Shape,
     VersionValues,
     build_derived_shape,
-    calculate_cell_count,
-    calculate_derived_value,
     find_declared,
     find_derived_hours,
+    is_measure,
     is_one_name,
     iterate_calls,
     iterate_references,
+    list_built_in_expansions,
     list_derived_form_problems,
+    list_measure_reads,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -59,7 +64,6 @@ from tz_ps_models import (
     OverTime,
     ParameterType,
     ReducedTime,
-    RunValuesQuery,
     TimeWindow,
     ValueFilter,
     ValueQuery,
@@ -70,6 +74,8 @@ from tz_ps_models.expressions import (
     Cells,
     Filter,
     FilterOperator,
+    FloatGrid,
+    HeldGrid,
     ProblemSeverity,
     Quantity,
     Selection,
@@ -77,13 +83,13 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
-from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
     InvalidValueQueryError,
     NetworkNotSolvedError,
+    QueryTooLargeError,
 )
 from tz_ps_conductor.expression_checks import (
     has_result_reference,
@@ -92,14 +98,18 @@ from tz_ps_conductor.expression_checks import (
 )
 from tz_ps_conductor.grouped_values import (
     Groups,
+    PreCombined,
     build_grouped_values,
     build_shared_groups,
-    build_window,
-    validate_cell_count,
+    build_time_window,
+    calculate_rank_weights,
+    validate_answer_size,
     validate_value_query,
 )
+from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadLimits, calculate_read_numbers
 
-_BUS_KEY = "bus"
+_COUNT = "count"
 
 _NAME_KEY = "name"
 
@@ -118,12 +128,6 @@ _COMPARISONS = frozenset(
     }
 )
 
-_IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
-
-_INHERITING_FRAMEWORKS = frozenset({"calliope"})
-"""Where a component's attribute can come from another component, as a Calliope TechNode
-reads its Tech's, which storage does not."""
-
 _UNIT_KEEPING = frozenset({"sum", "mean", "min", "max", "abs"})
 _UNIT_CHANGING_HOURS = {"sum": 0, "mean": 1}
 """What each reduction over time must not be given, as ``find_derived_hours`` counts it: a
@@ -132,22 +136,42 @@ a power."""
 
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
+type KeyValues = Mapping[str, tuple[str | None, ...]]
 
 
-def read_grouped_values(
+def read_value_plan(
     stored: NetworkDocument,
     values: VersionValues,
     query: ValueQuery,
-    evaluation_lock: AbstractContextManager[object],
-    read_aggregate: ReadAggregate,
-) -> GroupedValues:
+    plans: PlannedReads[PlannedRead],
+    limits: ReadLimits,
+) -> PlannedValues:
+    """Plans every formula of ``query`` against ``stored``, before storage reads anything,
+    and refuses a read or an answer too large to make."""
     validate_value_query(query)
-    if not query.expressions:
-        return _read_one_formula(stored, values, query, evaluation_lock, read_aggregate)
-    answers = [
-        _read_one_of_several(stored, values, query, position, evaluation_lock, read_aggregate)
-        for position in range(len(query.expressions))
-    ]
+    source = _Source(stored, values, plans)
+    formulas = tuple(
+        _build_planned_formula(source, alone, position)
+        for position, alone in _list_formula_queries(query)
+    )
+    shared = _find_shared_shape(formulas, query)
+    if shared is not None:
+        validate_answer_size(*shared)
+    numbers = sum(_calculate_formula_numbers(formula) for formula in formulas)
+    numbers += 0 if shared is None else math.prod(shared)
+    limits.validate_read_size(numbers)
+    shares = _calculate_count_grid_shares(formulas, limits.largest_read_numbers - numbers)
+    formulas = tuple(map(_set_count_grid_share, formulas, shares))
+    numbers += sum(shares)
+    return PlannedValues(
+        stored.record, query, formulas, limits.calculate_reservation_bytes(numbers)
+    )
+
+
+def read_grouped_values(planned: PlannedValues, read_aggregate: ReadAggregate) -> GroupedValues:
+    answers = [_read_formula(planned, formula, read_aggregate) for formula in planned.formulas]
+    if not planned.query.expressions:
+        return answers[0]
     keys, laid_out = build_shared_groups(
         [Groups(answer.time, answer.keys, answer.series) for answer in answers]
     )
@@ -173,48 +197,272 @@ def read_grouped_values(
     )
 
 
-def _read_one_of_several(
-    stored: NetworkDocument,
-    values: VersionValues,
-    query: ValueQuery,
-    position: int,
-    evaluation_lock: AbstractContextManager[object],
-    read_aggregate: ReadAggregate,
-) -> GroupedValues:
-    """One after another, so the evaluation lock holds one formula's grid at a time."""
-    alone = replace(query, expression=query.expressions[position], expressions=())
+class _Source(NamedTuple):
+    """The version a request reads, and the plans already made of it."""
+
+    stored: NetworkDocument
+    values: VersionValues
+    plans: PlannedReads[PlannedRead]
+
+
+class PlannedRead(NamedTuple):
+    """A formula planned against one version, before storage reads anything. ``query`` is
+    the request with a window over an answer with no time axis already applied to the
+    plan."""
+
+    query: ValueQuery
+    compiled: AggregatePlan | None
+    grouped: _GroupedRead | None
+    unit: str | None
+    has_result_reference: bool
+    ignored_page_keys: tuple[str, ...]
+    has_measure_read: bool
+
+    def can_be_kept(self) -> bool:
+        """A measure backfill adds rows to a version's run values under the same id, and
+        the plan lists the components those rows name or holds their numbers."""
+        return self._find_plan() is not None and not self.has_measure_read
+
+    def calculate_component_entries(self) -> int:
+        plan = self._find_plan()
+        return 0 if plan is None else plan.calculate_component_entries()
+
+    def _find_plan(self) -> AggregatePlan | None:
+        return self.compiled if self.grouped is None else self.grouped.plan
+
+
+class _CountedFilter(NamedTuple):
+    """A count of a filter, which reads no formula: the components it counts, in order,
+    and the value of each key for each."""
+
+    component_type: str
+    names: tuple[str, ...]
+    key_values: KeyValues
+    ignored_page_keys: tuple[str, ...]
+
+
+class _PlannedFormula(NamedTuple):
+    """One formula of a query. ``position`` is its place in ``expressions``, None for a
+    query of one formula."""
+
+    position: int | None
+    query: ValueQuery
+    planned: PlannedRead | _CountedFilter
+
+
+class PlannedValues(NamedTuple):
+    """A value query planned against one version, and the bytes its read holds while it
+    runs. It holds no stored document, because a query waits for its bytes holding it."""
+
+    record: NetworkRecord
+    query: ValueQuery
+    formulas: tuple[_PlannedFormula, ...]
+    reservation_bytes: int
+
+
+def _list_formula_queries(query: ValueQuery) -> list[tuple[int | None, ValueQuery]]:
+    if not query.expressions:
+        return [(None, query)]
+    return [
+        (position, replace(query, expression=expression, expressions=()))
+        for position, expression in enumerate(query.expressions)
+    ]
+
+
+def _build_planned_formula(
+    source: _Source, query: ValueQuery, position: int | None
+) -> _PlannedFormula:
+    with _locate_formula(position):
+        stored, values, plans = source
+        if not query.expression and query.filter is not None:
+            counted = _read_counted_filter(stored.record, values, query)
+            _validate_count_answer_size(counted, query)
+            return _PlannedFormula(position, query, counted)
+        planned = plans.read_plan(stored, query, lambda: _build_formula_plan(stored, values, query))
+        if planned.grouped is not None:
+            _validate_grouped_answer_size(planned.grouped, planned.query)
+        return _PlannedFormula(position, query, planned)
+
+
+@contextmanager
+def _locate_formula(position: int | None) -> Iterator[None]:
     try:
-        return _read_one_formula(stored, values, alone, evaluation_lock, read_aggregate)
+        yield
     except InvalidFormulaError as refusal:
+        if position is None:
+            raise
         raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
 
 
-def _read_one_formula(
-    stored: NetworkDocument,
-    values: VersionValues,
-    query: ValueQuery,
-    evaluation_lock: AbstractContextManager[object],
-    read_aggregate: ReadAggregate,
+def _validate_count_answer_size(counted: _CountedFilter, query: ValueQuery) -> None:
+    grid = _find_grid_shape(counted.key_values, query)
+    if grid is not None:
+        _validate_grid_size(grid, query)
+        return
+    groups = _calculate_answer_groups(counted.key_values, len(counted.names), query)
+    validate_answer_size(groups, _calculate_sign_factor(query))
+
+
+def _validate_grouped_answer_size(found: _GroupedRead, query: ValueQuery) -> None:
+    assert found.plan.grouping is not None, "a grouped read carries its grouping"
+    grid = _find_read_grid_shape(found, query)
+    if grid is not None:
+        _validate_grid_size(grid, query)
+        return
+    groups = _calculate_answer_groups(found.key_values, found.plan.grouping.count, query)
+    validate_answer_size(groups, _calculate_answer_columns(found.plan, query))
+
+
+def _validate_grid_size(grid: tuple[int, int], query: ValueQuery) -> None:
+    rows, width = grid
+    validate_answer_size(rows, width * _calculate_sign_factor(query))
+
+
+def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
+    """The numbers this process holds for the formula's rows: a count of a filter holds one
+    for each component it counts, a single aggregate one number, and a grouped read its
+    arrays."""
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter):
+        grid = _find_grid_shape(planned.key_values, formula.query)
+        return len(planned.names) + _calculate_grid_numbers(grid, formula.query)
+    if planned.grouped is None:
+        return 1
+    grouping = planned.grouped.plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    read = calculate_read_numbers(
+        grouping.answered_count, _build_read_axis(planned.grouped.plan, grouping).width
+    )
+    grid = _find_read_grid_shape(planned.grouped, formula.query)
+    return read + _calculate_grid_numbers(grid, formula.query)
+
+
+def _calculate_count_grid_shares(
+    formulas: Sequence[_PlannedFormula], spare_numbers: int
+) -> list[int]:
+    """What each formula reserves for the grid a count lays out once it answers: the most
+    its grid may hold, cut to what the budget has left after the reads."""
+    shares = []
+    for formula in formulas:
+        shares.append(min(_calculate_count_grid_numbers(formula), spare_numbers))
+        spare_numbers -= shares[-1]
+    return shares
+
+
+def _set_count_grid_share(formula: _PlannedFormula, share: int) -> _PlannedFormula:
+    """A copy, because the plan itself is kept for the next request."""
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter) or planned.grouped is None:
+        return formula
+    grouped = planned.grouped._replace(count_grid_numbers=share)
+    return formula._replace(planned=planned._replace(grouped=grouped))
+
+
+def _calculate_count_grid_numbers(formula: _PlannedFormula) -> int:
+    """The most a count of a formula may lay out once it answers. A count answers only the
+    groups that hold a value, so this bounds the grid without refusing for it: a count
+    whose grid may outgrow the budget reserves all of it, runs alone, and is refused once
+    it answers a grid larger than that."""
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter) or planned.grouped is None:
+        return 0
+    if formula.query.aggregate is not Aggregate.COUNT:
+        return 0
+    grid = _find_grid_shape(planned.grouped.key_values, formula.query)
+    return _calculate_grid_numbers(grid, formula.query)
+
+
+def _calculate_grid_numbers(grid: tuple[int, int] | None, query: ValueQuery) -> int:
+    if grid is None:
+        return 0
+    rows, width = grid
+    return rows * width * _calculate_sign_factor(query)
+
+
+def _find_read_grid_shape(found: _GroupedRead, query: ValueQuery) -> tuple[int, int] | None:
+    """A count answers only the groups that hold a value, which the plan cannot know, so
+    its grid is checked once the read answers."""
+    if query.aggregate is Aggregate.COUNT:
+        return None
+    return _find_grid_shape(found.key_values, query)
+
+
+def _find_grid_shape(key_values: KeyValues, query: ValueQuery) -> tuple[int, int] | None:
+    """The most rows and columns of the grid an answer of two or more keys and no time key
+    is laid out as: each combination of the later keys across every value of the first."""
+    keys = _list_keys(query)
+    if TIME_KEY in query.group_by or len(keys) < 2:
+        return None
+    first, *later = keys
+    combinations = len(set(zip(*(key_values[key] for key in later), strict=True)))
+    bound = math.prod(_calculate_key_width(key_values, query, key) for key in later)
+    return min(combinations, bound), _calculate_key_width(key_values, query, first)
+
+
+def _find_shared_shape(
+    formulas: Sequence[_PlannedFormula], query: ValueQuery
+) -> tuple[int, int] | None:
+    """The rows and columns of the grid a query of several formulas lays every formula out
+    on: each value of the second key, if any, once for each formula, across each value of
+    the first key that any formula holds."""
+    if not query.expressions:
+        return None
+    held = [_list_formula_key_values(formula) for formula in formulas]
+    first, *later = _list_keys(query)
+    rows = len(formulas) * math.prod(_calculate_label_count(held, key) for key in later)
+    return rows, _calculate_label_count(held, first)
+
+
+def _list_formula_key_values(formula: _PlannedFormula) -> KeyValues:
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter):
+        return planned.key_values
+    return {} if planned.grouped is None else planned.grouped.key_values
+
+
+def _calculate_label_count(held: Sequence[KeyValues], key: str) -> int:
+    return len({label for key_values in held for label in key_values.get(key, ())})
+
+
+def _read_formula(
+    planned: PlannedValues, formula: _PlannedFormula, read_aggregate: ReadAggregate
 ) -> GroupedValues:
+    with _locate_formula(formula.position):
+        if isinstance(formula.planned, _CountedFilter):
+            return _build_filter_count(planned.record, formula.planned, formula.query)
+        return _read_planned(planned.record, formula.planned, read_aggregate)
+
+
+def _read_counted_filter(
+    record: NetworkRecord, values: VersionValues, query: ValueQuery
+) -> _CountedFilter:
+    assert query.filter is not None, "a count of a filter reads the filter's keys"
+    framework = record.framework_name
+    kept = _read_kept_names(query.filter, values, framework)
+    component_type = query.filter.component_type
+    paged, ignored = _read_names_the_page_keeps(
+        component_type, query.page_conditions, values, framework
+    )
+    for key in _list_keys(query):
+        _validate_key(key, (component_type,), values, framework)
+    names = tuple(sorted(kept if paged is None else kept & paged))
+    ones = _build_count_cells(names, component_type)
+    key_values = {key: _build_key_values(key, ones, values, framework) for key in _list_keys(query)}
+    return _CountedFilter(component_type, names, key_values, tuple(sorted(ignored)))
+
+
+def _build_formula_plan(
+    stored: NetworkDocument, values: VersionValues, query: ValueQuery
+) -> PlannedRead:
     record = stored.record
     framework = record.framework_name
-    if not query.expression and query.filter is not None:
-        kept = _read_kept_names(query.filter, values, framework)
-        component_type = query.filter.component_type
-        paged, ignored = _read_names_the_page_keeps(
-            component_type, query.page_conditions, values, framework
-        )
-        counted = _build_filter_count(
-            component_type, kept if paged is None else kept & paged, values, query, record
-        )
-        return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
     # A filter, a page or a window narrows what is read, never the unit.
     unit = _find_query_unit(expression, query, values, framework)
     # A window over an answer with no time axis narrows the snapshots the formula reads.
     is_windowed = not shape.has_time and query.time != TimeWindow()
     if is_windowed:
-        start, stop, _ = build_window(query.time, values.timestep_count, by_time=False)
+        start, stop, _ = build_time_window(query.time, values.timestep_count, by_time=False)
         values = values.build_windowed(start, stop)
         query = replace(query, time=TimeWindow())
     if query.filter is not None:
@@ -234,78 +482,250 @@ def _read_one_formula(
         values = values.build_without_results()
     if query.page_conditions:
         values = values.build_narrowed(page.read_kept_names)
-    # The stored aggregate and a plain measure read the whole period from storage.
-    compiled = None if is_windowed else _find_aggregate_plan(expression, values, query)
-    selection = _find_selection(expression)
-    measure = (
-        None
-        if compiled is not None or is_windowed
-        else _find_plain_measure(expression, query, selection, record, shape, values.framework)
+    # A plain measure reads the whole period from storage.
+    compiled = _find_aggregate_plan(expression, values, query)
+    grouped = (
+        None if compiled is not None else _find_grouped_plan(expression, values, query, framework)
     )
-    if measure is None and compiled is None:
-        validate_cell_count(_calculate_cell_count(expression, values, record))
-    # A read by time step builds a component × time grid wherever it is grouped.
-    is_gridded = compiled is None and (measure is None or _is_read_by_step(measure, query))
-    with evaluation_lock if is_gridded else nullcontext():
-        try:
-            if compiled is not None:
-                groups, component_types, varies_over_time = _read_aggregate_groups(
-                    compiled, query, read_aggregate
-                )
-            elif measure is not None:
-                groups, component_types = _read_measure_groups(
-                    measure, selection, values, query, record
-                )
-                varies_over_time = measure.is_over_time
-            else:
-                groups, component_types, varies_over_time = _calculate_groups(
-                    expression, values, query, framework
-                )
-        except ConductorError as refusal:
-            # Its traceback's frames hold the grid, which must go before the lock does.
-            raise refusal.with_traceback(None)  # noqa: B904
+    if compiled is None and grouped is None:
+        raise _build_unanswerable(expression, values, query)
+    return PlannedRead(
+        query,
+        compiled,
+        grouped,
+        unit,
+        is_solved and has_result_reference(expression, values, values.framework),
+        page.list_ignored_keys(),
+        bool(list_measure_reads(expression, values.framework)),
+    )
+
+
+def _read_planned(
+    record: NetworkRecord, planned: PlannedRead, read_aggregate: ReadAggregate
+) -> GroupedValues:
+    query = planned.query
+    try:
+        if planned.compiled is not None:
+            groups, component_types, varies_over_time = _read_aggregate_groups(
+                planned.compiled, query, read_aggregate
+            )
+        else:
+            assert planned.grouped is not None, "one of the two reads answers the request"
+            groups, component_types, varies_over_time = _read_grouped_plan(
+                planned.grouped, query, read_aggregate
+            )
+    except AggregateOutOfMemoryError as refusal:
+        raise _build_out_of_memory(refusal) from refusal
     run_id = record.metadata.get(RESULTS_RUN_ID)
     return GroupedValues(
         version_id=record.version.version_id,
-        results_run_id=run_id
-        if isinstance(run_id, str)
-        and is_solved
-        and has_result_reference(expression, values, values.framework)
-        else None,
+        results_run_id=run_id if isinstance(run_id, str) and planned.has_result_reference else None,
         expression=query.expression,
-        unit=unit,
+        unit=planned.unit,
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
         time=groups.time,
         keys=groups.keys,
         series=groups.series,
-        ignored_page_keys=page.list_ignored_keys(),
+        ignored_page_keys=planned.ignored_page_keys,
+    )
+
+
+def _build_unanswerable(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> ConductorError:
+    """Storage is the one way a value query is answered, so a formula no plan compiles and
+    a request no plan carries both fail here."""
+    plan = _build_plan(expression, values, query)
+    if isinstance(plan, UnsupportedPart):
+        return InvalidFormulaError(
+            (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
+        )
+    if query.aggregate is Aggregate.COUNT:
+        return InvalidValueQueryError("aggregate", "the formula has no components to count")
+    return InvalidValueQueryError("group_by", "the formula has no components to group")
+
+
+def _build_out_of_memory(refusal: AggregateOutOfMemoryError) -> QueryTooLargeError:
+    """One compiled formula asked DuckDB for more memory than this warehouse's cap allows.
+    Storage is the one way a value query is answered, so the request fails here."""
+    return QueryTooLargeError(
+        "the formula needs more memory than one query may take. Narrow the time window, "
+        f"which the read follows, or narrow the components with a selection or a filter "
+        f"({refusal})"
+    )
+
+
+_TIMESTEP_COUNTING_REDUCTIONS = frozenset({"sum", "count"})
+"""The reductions over time whose answer counts the timesteps, so neither may read an input
+the version holds no series for as one static number.
+
+A sum over time of one number repeated is that number times the horizon's weighting, and a
+count over time counts one cell for each timestep. A mean, a maximum and a minimum of one
+number repeated are that number, so those three read the version's own series."""
+
+
+class _PlanChoice(NamedTuple):
+    plan: AggregatePlan | UnsupportedPart
+    declared: AggregatePlan | UnsupportedPart
+
+
+def _build_plan(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> AggregatePlan | UnsupportedPart:
+    return _build_plan_choice(expression, values, query).plan
+
+
+def _build_plan_choice(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> _PlanChoice:
+    """The plan this request compiles to, and the plan of what each attribute may hold.
+
+    A plan may read what the version holds rather than what each attribute may hold, so a
+    leaf the version stores no series for is one number for each component. That short read
+    is what makes a chart of such a value draw, because the long read crosses the one number
+    with every timestep. It is safe where the formula still varies over time after it and
+    weighs each timestep alike, or where no answered number counts or names the timesteps,
+    so the formula is planned against the declared capability first: that plan says which
+    reduction over time the request takes, which the value's own unit can decide.
+    """
+    declared = build_aggregate_plan(expression, values)
+    unchanged = _PlanChoice(declared, declared)
+    if isinstance(declared, UnsupportedPart) or not declared.has_time:
+        return unchanged
+    read = values.build_as_read()
+    if not _can_read_shorter(declared, read):
+        return unchanged
+    if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
+        return unchanged
+    if not _can_keep_time(declared, read) and not _is_answered_without_timesteps(query, declared):
+        return unchanged
+    short = build_aggregate_plan(expression, read)
+    if isinstance(short, UnsupportedPart) or not _can_take_short_plan(query, declared, short):
+        return unchanged
+    return _PlanChoice(short, declared)
+
+
+def _can_read_shorter(plan: AggregatePlan, read: VersionValues) -> bool:
+    """Whether the short read turns any stored leaf of ``plan`` into one number for each
+    component. Where it turns none, both plans are the same and the second is not built."""
+    return any(_is_read_as_one_number(leaf, read) for leaf in plan.stored)
+
+
+def _can_keep_time(plan: AggregatePlan, read: VersionValues) -> bool:
+    """Whether the short plan may still vary over time, so that it is worth building for a
+    request that names or counts the timesteps."""
+    return bool(plan.by_timestep) or any(
+        leaf.is_over_time and not _is_read_as_one_number(leaf, read) for leaf in plan.stored
+    )
+
+
+def _is_read_as_one_number(leaf: StoredLeaf, read: VersionValues) -> bool:
+    if leaf.is_measure or leaf.component_type is None or not leaf.is_over_time:
+        return False
+    facts = read.find_attribute(leaf.component_type, leaf.name)
+    return facts is not None and not facts.is_over_time
+
+
+def _can_take_short_plan(query: ValueQuery, declared: AggregatePlan, short: AggregatePlan) -> bool:
+    """A short plan with no time axis left answers one repeated number, which only a request
+    that counts and names no timestep reads the same, where every snapshot weighs
+    something."""
+    if short.has_time:
+        return _is_alike_over_time(declared, short)
+    return _has_weight_at_every_snapshot(declared) and _is_answered_without_timesteps(
+        query, declared
+    )
+
+
+def _has_weight_at_every_snapshot(plan: AggregatePlan) -> bool:
+    """For the plan and for each reduction inside it. A snapshot of weight zero turns an
+    infinity into a NaN, and where every snapshot weighs nothing a mean holds no value, but
+    one number read with no snapshot under it holds the number."""
+    weightings = (plan.weighting, *(leaf.weighting for leaf in plan.reduced))
+    return all(weight > 0 for weighting in weightings for weight in weighting)
+
+
+def _is_alike_over_time(declared: AggregatePlan, short: AggregatePlan) -> bool:
+    """Whether a short plan that still varies over time answers each timestep as the
+    declared plan does. Its cells are the same, but a static value no longer carries its
+    weighting or its hours, so the plan may take another leaf's. A reduction written inside
+    the formula then reduces one number rather than a series, and reads no weight."""
+    is_weighed_alike = short.weighting == declared.weighting and short.hours == declared.hours
+    return is_weighed_alike and not declared.reduced
+
+
+def _is_answered_without_timesteps(query: ValueQuery, plan: AggregatePlan) -> bool:
+    """Whether this request answers no number that counts or names the timesteps. A time key
+    answers one number for each timestep and a window names the ones it keeps, so each needs
+    the axis a short read removes. A sum over time counts the timesteps, where a mean, a
+    maximum and a minimum of one repeated number answer that number."""
+    if TIME_KEY in query.group_by or query.time != TimeWindow():
+        return False
+    return _build_reduction_over_time(query, plan) is not OverTime.SUM
+
+
+def _build_reduction_over_time(query: ValueQuery, plan: AggregatePlan) -> OverTime:
+    """How the answer reduces over time: what the query names, or what the value's unit
+    decides, which is a sum for a value already in energy and a mean for anything else.
+    ``build_grouped_values`` reads the same rule from the cells it is given."""
+    return query.over_time or (OverTime.SUM if plan.hours == 1 else OverTime.MEAN)
+
+
+def _holds_a_reduction_that_counts_the_timesteps(
+    expression: Expression, framework: Framework
+) -> bool:
+    """Whether any part of ``expression`` reduces a value over time in a way that counts the
+    timesteps. A built-in is read through its own formula, because that is what the plan
+    compiles."""
+    return any(
+        call.function in _TIMESTEP_COUNTING_REDUCTIONS and call.over != COMPONENTS
+        for call in iterate_calls(expression)
+    ) or any(
+        _holds_a_reduction_that_counts_the_timesteps(expansion, framework)
+        for call in iterate_calls(expression)
+        if _holds_a_formula(framework, call)
+        for expansion in list_built_in_expansions(framework, call)
+    )
+
+
+def _holds_a_formula(framework: Framework, call: Call) -> bool:
+    """Whether the plan expands this call into a formula of its own, which a measure and
+    every other function do not."""
+    return find_declared(framework, call.function) is not None and not is_measure(
+        framework, call.function
     )
 
 
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
-    """The plan that answers this request in storage, or None where the engine answers it.
+    """The plan that answers this request in storage, or None where no plan answers it
+    this way.
 
-    Only a request for one number takes the compiled path: the formula states its own
-    reduction, nothing is grouped, no window narrows the time axis and the query counts
-    nothing. Anything else needs the grid, so it keeps the cell limit and the one-at-a-time
-    lock. A count reads the components the grid holds, which one number does not carry.
+    Only a request for one number takes this path: the formula states its own reduction,
+    nothing is grouped and the query counts nothing. A formula that states no reduction
+    takes ``_find_grouped_plan`` instead, which lets the query reduce it. A count reads
+    the components the formula answers over, which one number does not carry.
+
+    A time window reaches here already applied to ``values``, so the formula reduces the
+    snapshots the window names.
     """
-    if query.group_by or query.time != TimeWindow() or query.aggregate is Aggregate.COUNT:
+    if query.group_by or query.aggregate is Aggregate.COUNT:
         return None
-    plan = build_aggregate_plan(expression, values)
-    return None if isinstance(plan, UnsupportedPart) else plan
+    plan = _build_plan(expression, values, query)
+    if isinstance(plan, UnsupportedPart) or plan.reduction is None:
+        return None
+    return plan
 
 
 def _read_aggregate_groups(
     plan: AggregatePlan, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> tuple[Groups, tuple[str, ...], bool]:
-    """The one number storage worked out, grouped by the same code the engine's cells go
-    through."""
-    answer = _read_aggregate(plan, read_aggregate)
+    """The one number storage worked out, grouped by the same code every other value
+    query's cells go through."""
+    answer = _read_aggregate(plan, read_aggregate).cells.read_one()
     cells = Cells(
         np.full((1, 1), 0.0 if answer.value is None else answer.value),
         np.full((1, 1), answer.is_held),
@@ -315,39 +735,582 @@ def _read_aggregate_groups(
 
 
 def _read_aggregate(plan: AggregatePlan, read_aggregate: ReadAggregate) -> ExpressionAggregate:
-    """Storage raises a zero divisor as the engine does, so the refusal reaches the caller
-    in the one form a transport maps."""
+    """A zero divisor that storage raises reaches the caller in the one form a transport
+    maps."""
     try:
         return read_aggregate(plan)
     except DivisionByZeroError as refusal:
         raise _build_refusal(refusal) from refusal
 
 
-def _calculate_groups(
+class _GroupedRead(NamedTuple):
+    """One plan storage answers a figure for each group with, the value of each key for
+    each group, and the component types the answer covers."""
+
+    plan: AggregatePlan
+    key_values: dict[str, tuple[str | None, ...]]
+    component_types: tuple[str, ...]
+    group_types: tuple[str, ...] = ()
+    """For a count, the component type of each group: a count groups each type apart, so
+    it names only the types it counted."""
+    keyless_types: tuple[tuple[str, str], ...] = ()
+    """For a count, each type that holds no key of the query, with its refusal, which
+    stands only once a component of that type is counted."""
+    declared_time: ReducedTime | None = None
+    """The time the declared plan answers, where the plan read its time axis away. The short
+    read changes what is read, never what the answer says about time."""
+    count_grid_numbers: int = 0
+    """For a count, the numbers this request reserved for the grid it lays out."""
+
+
+def _find_grouped_plan(
     expression: Expression, values: VersionValues, query: ValueQuery, framework: str
-) -> tuple[Groups, tuple[str, ...], bool]:
-    """The groups, the types and whether the formula varies over time. The grid goes when
-    this returns, so a caller holding the evaluation lock holds one grid at most."""
-    is_narrowed = query.filter is not None or bool(query.page_conditions)
-    cells = _calculate_cells(expression, values, is_narrowed)
-    types = tuple(sorted(set(cells.component_types)))
-    if query.aggregate is Aggregate.COUNT:
-        if cells.components is None:
-            raise InvalidValueQueryError("aggregate", "the formula has no components to count")
-        held = cells.is_held.any(axis=1).tolist()
-        names = tuple(name for name, is_held in zip(cells.components, held, strict=True) if is_held)
-        if not names:
-            _validate_keys_of_references(expression, values, query, framework)
-        kinds = tuple(
-            kind for kind, is_held in zip(cells.component_types, held, strict=True) if is_held
-        )
-        counted = _build_count_groups(names, kinds, values, query, framework)
-        return counted, tuple(sorted(set(kinds))), False
-    if cells.components == ():
+) -> _GroupedRead | None:
+    """The plan that answers this request in storage as one figure for each group, or None
+    where no plan answers the formula.
+
+    The formula states no reduction of its own here: the query reduces it, over the
+    components of each group and then over time. Storage combines the components of a group
+    and answers one row for each group and timestep, so the rows grow with the groups and
+    with the horizon, and ``ReadLimits.validate_read_size`` bounds them. Where the query
+    needs no row for each timestep, ``_find_statement_reduction`` has storage reduce over
+    time as well, and the rows then grow with the groups alone.
+
+    Each row also carries how many cells it counts and the part of it below zero, so a
+    caller that folds several rows into one group still answers the mean of their cells
+    and the sign split of their values.
+    """
+    choice = _build_plan_choice(expression, values, query)
+    plan = choice.plan
+    if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
+        return None
+    keys = _list_keys(query)
+    if not plan.has_components:
+        return _build_shared_read(plan, query, keys)
+    names = tuple(key.name for key in plan.components)
+    component_types = tuple(key.component_type for key in plan.components)
+    if not names:
         _validate_keys_of_references(expression, values, query, framework)
-    keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
-    groups = build_grouped_values(cells, keys, query)
-    return groups, types, cells.has_time
+    is_count = query.aggregate is Aggregate.COUNT
+    keyless = _build_keyless_refusals(keys, component_types, values, framework) if is_count else {}
+    rows = _build_key_rows_less_keyless(keys, names, component_types, values, framework, keyless)
+    if is_count:
+        rows = [(*row, kind) for row, kind in zip(rows, component_types, strict=True)]
+    combinations = list(dict.fromkeys(rows))
+    index = {combination: position for position, combination in enumerate(combinations)}
+    reduced = _find_statement_reduction(plan, query)
+    return _GroupedRead(
+        build_grouped_plan(
+            plan,
+            _build_grouped_aggregate(query, reduced),
+            [index[row] for row in rows],
+            len(combinations),
+            window=_find_read_window(plan, query),
+            over_time=reduced,
+            is_split_by_sign=query.split_by_sign,
+            bucket_starts=None if reduced is None else _find_bucket_starts(plan, query),
+            key_groups=_build_key_groups(combinations, query, reduced),
+        ),
+        {
+            key: tuple(combination[position] for combination in combinations)
+            for position, key in enumerate(keys)
+        },
+        tuple(sorted(set(component_types))),
+        tuple(str(combination[-1]) for combination in combinations) if is_count else (),
+        tuple(keyless.items()),
+        _find_declared_time(choice, query),
+    )
+
+
+def _find_declared_time(choice: _PlanChoice, query: ValueQuery) -> ReducedTime | None:
+    plan, declared = choice
+    if isinstance(plan, UnsupportedPart) or isinstance(declared, UnsupportedPart):
+        return None
+    if plan.has_time or not declared.has_time or query.aggregate is Aggregate.COUNT:
+        return None
+    over_time = _build_reduction_over_time(query, declared)
+    return ReducedTime(0, declared.timestep_count, over_time, None)
+
+
+def _find_statement_reduction(plan: AggregatePlan, query: ValueQuery) -> str | None:
+    """The reduction the statement takes over time, where nothing the caller does afterwards
+    needs a row for each timestep. None leaves the time axis to the caller.
+
+    A time key keeps the axis in the answer, and a window narrows the rows before anything
+    reduces them. A count answers one row for each group already, and counts each component
+    once however many of its timesteps hold a cell, so there is nothing to reduce.
+
+    Buckets of a time key are reduced here too, one row for each group and bucket, because
+    the caller then holds a column for each bucket and not for each timestep."""
+    if not plan.has_time or query.aggregate is Aggregate.COUNT:
+        return None
+    if TIME_KEY in query.group_by:
+        if query.time.bucket_starts is None:
+            return None
+    elif query.time != TimeWindow():
+        return None
+    reduced = _build_reduction_over_time(query, plan)
+    if reduced is OverTime.SUM and plan.hours not in (0, 1, None):
+        # The caller refuses a sum of a value that is neither a power nor an energy.
+        return None
+    if not _can_fold_reduced_rows(query, reduced):
+        return None
+    return reduced.value
+
+
+def _can_fold_reduced_rows(query: ValueQuery, over_time: OverTime) -> bool:
+    """Whether what the caller does with the answered rows still holds once each row is one
+    number rather than one number for each timestep.
+
+    The caller folds rows in two places: the rank of a key's values reads the rows of every
+    other key, and a limit that keeps ``other`` adds the rest of the rows together. Both
+    folds add rows up, so a row that is a sum over the components and a sum over time folds
+    the same either way: adding two such rows adds every cell behind them once.
+
+    No other pair of reductions folds. Two groups summed over the components and averaged
+    over time hold their cells at different timesteps, so each row divides by a weighting of
+    its own: three carriers at unit weight holding ``[100, 100]``, ``[10, gap]`` and
+    ``[gap, 20]`` answer 15 as one group, where adding the two reduced rows answers 30. The
+    statement answers each value of a key as a group of its own for the rank instead, which
+    ``_build_key_groups`` asks for, so only ``other`` still needs the rows.
+    """
+    if _can_add_reduced_rows(query, over_time):
+        return True
+    return not any(limit.other for limit in query.limits.values())
+
+
+def _can_add_reduced_rows(query: ValueQuery, over_time: OverTime) -> bool:
+    return query.aggregate is Aggregate.SUM and over_time is OverTime.SUM
+
+
+def _build_key_groups(
+    combinations: Sequence[tuple[str | None, ...]], query: ValueQuery, reduced: str | None
+) -> list[list[int]]:
+    """For each key, the key group of each group, where the statement reduces over time and
+    the rank of a key cannot add the groups' rows up. Each key's values are numbered in the
+    order the groups first hold them, which is the order ``build_grouped_values`` ranks."""
+    keys = _list_keys(query)
+    if reduced is None or len(keys) < 2 or _can_add_reduced_rows(query, OverTime(reduced)):
+        return []
+    key_groups: list[list[int]] = []
+    first = len(combinations)
+    for position in range(len(keys)):
+        labels = [combination[position] for combination in combinations]
+        index = {label: first + order for order, label in enumerate(dict.fromkeys(labels))}
+        key_groups.append([index[label] for label in labels])
+        first += len(index)
+    return key_groups
+
+
+def _find_bucket_starts(plan: AggregatePlan, query: ValueQuery) -> tuple[int, ...] | None:
+    if TIME_KEY not in query.group_by:
+        return None
+    return build_time_window(query.time, plan.timestep_count, True)[2]
+
+
+def _find_read_window(plan: AggregatePlan, query: ValueQuery) -> tuple[int, int] | None:
+    """The timesteps the statement reads, where the query asks for fewer than the horizon.
+    None where the formula varies over no time, because then there is nothing to narrow."""
+    if not plan.has_time or query.time == TimeWindow():
+        return None
+    start, stop, _ = build_time_window(query.time, plan.timestep_count, TIME_KEY in query.group_by)
+    return (start, stop)
+
+
+def _build_grouped_aggregate(query: ValueQuery, over_time: str | None) -> str:
+    """What storage combines the components of one group with. A mean takes the sum and the
+    cells it counted, because a caller that folds several groups into one divides by the
+    cells and not by the groups. Where the statement reduces over time, nothing folds and
+    the mean is taken there, because the mean over time of the sums is not the mean over
+    time of the means."""
+    if query.aggregate is Aggregate.MEAN and over_time is None:
+        return Aggregate.SUM.value
+    return query.aggregate.value
+
+
+def _build_shared_read(plan: AggregatePlan, query: ValueQuery, keys: Sequence[str]) -> _GroupedRead:
+    """A formula whose every reference names one component answers one value the whole
+    network shares, so it is one group with no component axis. There is nothing to group
+    by and nothing to count."""
+    if query.aggregate is Aggregate.COUNT:
+        raise InvalidValueQueryError("aggregate", "the formula has no components to count")
+    if keys:
+        raise InvalidValueQueryError("group_by", "the formula has no components to group")
+    return _GroupedRead(
+        build_grouped_plan(
+            plan,
+            _build_grouped_aggregate(query, None),
+            (),
+            1,
+            window=_find_read_window(plan, query),
+            is_split_by_sign=query.split_by_sign,
+        ),
+        {},
+        (),
+    )
+
+
+def _build_keyless_refusals(
+    keys: Sequence[str], component_types: Sequence[str], values: VersionValues, framework: str
+) -> dict[str, str]:
+    refusals: dict[str, str] = {}
+    for component_type in dict.fromkeys(component_types):
+        try:
+            for key in keys:
+                _validate_key(key, (component_type,), values, framework)
+        except InvalidValueQueryError as refusal:
+            refusals[component_type] = str(refusal)
+    return refusals
+
+
+def _build_key_rows_less_keyless(
+    keys: Sequence[str],
+    names: Sequence[str],
+    component_types: Sequence[str],
+    values: VersionValues,
+    framework: str,
+    keyless: Mapping[str, str],
+) -> list[tuple[str | None, ...]]:
+    """A component of a type in ``keyless`` holds no key, so it reads none."""
+    keyed = [row for row, kind in enumerate(component_types) if kind not in keyless]
+    found = iter(
+        _build_key_rows(
+            keys,
+            [names[row] for row in keyed],
+            [component_types[row] for row in keyed],
+            values,
+            framework,
+        )
+    )
+    unkeyed = (None,) * len(keys)
+    return [unkeyed if kind in keyless else next(found) for kind in component_types]
+
+
+def _build_key_rows(
+    keys: Sequence[str],
+    names: Sequence[str],
+    component_types: Sequence[str],
+    values: VersionValues,
+    framework: str,
+) -> list[tuple[str | None, ...]]:
+    """Each component's value for every key, as one tuple, in the plan's own order. With no
+    key every component is in one group, and with no component there is no group at all."""
+    if not keys:
+        return [()] * len(names)
+    stand_in = Cells(
+        np.zeros((len(names), 1)),
+        np.zeros((len(names), 1), dtype=np.bool_),
+        tuple(names),
+        tuple(component_types),
+    )
+    columns = [_build_key_values(key, stand_in, values, framework) for key in keys]
+    return list(zip(*columns, strict=True))
+
+
+def _read_grouped_plan(
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """The figures storage worked out for each group, reduced over time and narrowed by the
+    query's limits here."""
+    plan = found.plan
+    grouping = plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    if grouping.aggregate == _COUNT:
+        return _read_counted_plan(found, query, read_aggregate)
+    if grouping.bucket_starts is not None:
+        return _read_bucketed_plan(found, query, read_aggregate)
+    has_time = _holds_a_time_axis(plan, grouping)
+    read = _build_read_axis(plan, grouping)
+    answered = _read_answered(found, query, read_aggregate)
+    key_weights = _build_key_weights(answered, found)
+    answered = answered.build_rows(grouping.count)
+    cells = Cells(
+        answered.numbers,
+        answered.is_held,
+        None,
+        (),
+        has_time,
+        plan.hours if has_time else None,
+        Weighting(plan.weighting_name, read.weighting) if has_time else None,
+    )
+    pre = answered.build_pre_combined(read)._replace(key_weights=key_weights)
+    groups = build_grouped_values(cells, found.key_values, query, pre)
+    if found.declared_time is not None:
+        return groups._replace(time=found.declared_time), found.component_types, True
+    if grouping.over_time is not None:
+        groups = groups._replace(time=_build_reduced_time(plan, grouping.over_time))
+    return groups, found.component_types, plan.has_time
+
+
+def _read_bucketed_plan(
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """The figures storage reduced over each bucket. The caller reads each bucket as one
+    timestep of an energy, so its own reduction keeps each figure as it stands."""
+    plan, grouping = found.plan, found.plan.grouping
+    assert grouping is not None and grouping.bucket_starts is not None, "a bucketed read"
+    assert grouping.over_time is not None, "only a reduction over time has buckets"
+    starts = grouping.bucket_starts
+    answered = _read_answered(found, query, read_aggregate)
+    key_weights = _build_key_weights(answered, found)
+    answered = answered.build_rows(grouping.count)
+    cells = Cells(answered.numbers, answered.is_held, None, (), True, 1, None)
+    each_bucket = replace(
+        query,
+        over_time=OverTime.SUM,
+        time=TimeWindow(0, len(starts), tuple(range(len(starts)))),
+    )
+    read = _build_read_axis(plan, grouping)
+    pre = answered.build_pre_combined(read)._replace(key_weights=key_weights)
+    groups = build_grouped_values(cells, found.key_values, each_bucket, pre)
+    start, stop = grouping.window or (0, plan.timestep_count)
+    time = ReducedTime(start, stop - start, OverTime(grouping.over_time), starts)
+    return groups._replace(time=time), found.component_types, True
+
+
+def _build_reduced_time(plan: AggregatePlan, over_time: str) -> ReducedTime:
+    """What the statement reduced over time, in the words the caller would have used had it
+    reduced the rows itself. The statement only reduces where the query asks for no window
+    and no time key, so the window is the whole horizon and it holds one bucket."""
+    return ReducedTime(0, plan.timestep_count, OverTime(over_time), None)
+
+
+class _ReadAxis(NamedTuple):
+    """The timesteps the answered arrays hold, and the horizon's weighting over those same
+    timesteps. A statement that reads a time window answers that window alone, so the arrays
+    hold no column for a timestep nothing read, and the request allocates what
+    ``ReadLimits.validate_read_size`` counts.
+
+    ``offset`` is where the arrays start in the horizon, because the statement names each
+    answered timestep by its place there. ``timestep_count`` is the horizon itself, which
+    the caller needs to read the query's window against the version rather than against
+    these arrays; None where they hold every timestep or no time axis at all.
+    """
+
+    offset: int
+    width: int
+    timestep_count: int | None
+    weighting: FloatGrid
+    bucket_starts: tuple[int, ...] | None = None
+    """Where each column is a bucket the statement reduced, named by its first timestep."""
+
+
+def _build_read_axis(plan: AggregatePlan, grouping: AggregateGrouping) -> _ReadAxis:
+    weighting = np.asarray(plan.weighting, dtype=np.float64)
+    if grouping.bucket_starts is not None:
+        count = len(grouping.bucket_starts)
+        return _ReadAxis(0, count, count, np.ones(count), grouping.bucket_starts)
+    if not _holds_a_time_axis(plan, grouping):
+        return _ReadAxis(0, 1, None, weighting)
+    if grouping.window is None:
+        return _ReadAxis(0, plan.timestep_count, None, weighting)
+    start, stop = grouping.window
+    return _ReadAxis(start, stop - start, plan.timestep_count, weighting[start:stop])
+
+
+def _holds_a_time_axis(plan: AggregatePlan, grouping: AggregateGrouping) -> bool:
+    """Whether the answered arrays hold a column for each timestep. A count answers one row
+    for each group however many of its timesteps hold a cell, and a statement that reduced
+    the time axis away answers one number for each group, which the caller must not reduce a
+    second time."""
+    if grouping.aggregate == _COUNT or grouping.over_time is not None:
+        return False
+    return plan.has_time
+
+
+class _Answered(NamedTuple):
+    """The grid of one number for each group and timestep that storage answered, with the
+    cells behind each number where a mean divides by them, and the part of it below zero
+    where the query splits by sign. None where the query reads neither."""
+
+    numbers: FloatGrid
+    is_held: HeldGrid
+    counts: FloatGrid | None
+    negative: FloatGrid | None
+
+    def build_pre_combined(self, read: _ReadAxis) -> PreCombined:
+        return PreCombined(self.counts, self.negative, read.timestep_count)
+
+    def build_rows(self, stop: int) -> _Answered:
+        return _Answered(
+            self.numbers[:stop],
+            self.is_held[:stop],
+            None if self.counts is None else self.counts[:stop],
+            None if self.negative is None else self.negative[:stop],
+        )
+
+
+def _build_key_weights(answered: _Answered, found: _GroupedRead) -> dict[str, FloatGrid] | None:
+    """What each value of each key ranks by, from the key groups the statement answered
+    after the groups. None where it answered none, and the caller ranks from the groups."""
+    grouping = found.plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    if not grouping.key_groups:
+        return None
+    weights = calculate_rank_weights(answered.numbers, answered.is_held, answered.negative)
+    key_weights, first = {}, grouping.count
+    for key, groups in zip(found.key_values, grouping.key_groups, strict=True):
+        width = len(set(groups))
+        key_weights[key] = weights[first : first + width]
+        first += width
+    return key_weights
+
+
+def _read_answered(
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
+) -> _Answered:
+    grouping = found.plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    read = _build_read_axis(found.plan, grouping)
+    answered = _build_empty_answer(query, grouping.answered_count, read.width)
+    for plan in _build_bucket_slices(found.plan):
+        _set_cells(answered, _read_aggregate(plan, read_aggregate).cells, read)
+    return answered
+
+
+_SLICE_ROWS = 5_000_000
+"""The group and timestep rows one bucketed statement groups before it folds the buckets.
+DuckDB holds each of them in its hash table under the warehouse's memory cap, so a whole
+year of a large network is read in slices of whole buckets."""
+
+
+def _build_bucket_slices(plan: AggregatePlan) -> list[AggregatePlan]:
+    grouping = plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    if grouping.bucket_starts is None:
+        return [plan]
+    starts = grouping.bucket_starts
+    stop = plan.timestep_count if grouping.window is None else grouping.window[1]
+    bounds = (*starts, stop)
+    widest = max(1, _SLICE_ROWS // max(grouping.answered_count, 1))
+    slices, first = [], 0
+    while first < len(starts):
+        last = first + 1
+        while last < len(starts) and bounds[last + 1] - bounds[first] <= widest:
+            last += 1
+        window = (bounds[first], bounds[last])
+        sliced = replace(grouping, window=window, bucket_starts=starts[first:last])
+        slices.append(replace(plan, grouping=sliced))
+        first = last
+    return slices
+
+
+def _calculate_answer_groups(key_values: KeyValues, group_count: int, query: ValueQuery) -> int:
+    """The most groups the answer can hold: each key's values, cut to its limit and its
+    ``other``, crossed, and never more than the groups the read answers."""
+    bound = math.prod(_calculate_key_width(key_values, query, key) for key in key_values)
+    return min(group_count, bound)
+
+
+def _calculate_key_width(key_values: KeyValues, query: ValueQuery, key: str) -> int:
+    """The key's distinct values, cut to its limit and its ``other``."""
+    distinct = len(set(key_values[key]))
+    limit = query.limits.get(key)
+    if limit is not None and distinct > limit.count:
+        return limit.count + int(limit.other)
+    return distinct
+
+
+def _calculate_answer_columns(plan: AggregatePlan, query: ValueQuery) -> int:
+    """One for each bucket of a time key, or one where the answer holds no time axis, and
+    each counted twice where the query splits by sign."""
+    columns = 1
+    if plan.has_time and TIME_KEY in query.group_by:
+        columns = len(build_time_window(query.time, plan.timestep_count, True)[2])
+    return columns * _calculate_sign_factor(query)
+
+
+def _calculate_sign_factor(query: ValueQuery) -> int:
+    return 2 if query.split_by_sign else 1
+
+
+def _build_empty_answer(query: ValueQuery, group_count: int, width: int) -> _Answered:
+    """A mean reaches storage as a sum, so the query and not the plan says it divides."""
+    shape = (group_count, width)
+    counts = np.zeros(shape) if query.aggregate is Aggregate.MEAN else None
+    negative = np.zeros(shape) if query.split_by_sign else None
+    return _Answered(np.zeros(shape), np.zeros(shape, dtype=np.bool_), counts, negative)
+
+
+def _set_cells(answered: _Answered, cells: AggregateCells, read: _ReadAxis) -> None:
+    """Each answered number into its own place, by index rather than one row at a time: the
+    columns arrive packed, so nothing here makes a Python object of a number. The read's
+    offset takes each timestep back to its column, because the statement names a timestep by its
+    place in the horizon while the arrays hold the window alone."""
+    if not len(cells):
+        # A formula that keeps no component answers no row, so every cell stays a gap.
+        return
+    assert cells.group is not None, "a grouped plan names the group of each number"
+    rows = cells.group
+    if cells.timestep is None:
+        columns = np.zeros_like(rows)
+    elif read.bucket_starts is not None:
+        columns = np.searchsorted(np.asarray(read.bucket_starts), cells.timestep)
+    else:
+        columns = cells.timestep - read.offset
+    answered.numbers[rows, columns] = cells.values
+    answered.is_held[rows, columns] = cells.is_held
+    if answered.counts is not None:
+        answered.counts[rows, columns] = cells.counts
+    # A split read whose every row is unheld answers no part below zero.
+    if answered.negative is not None and cells.negative is not None:
+        answered.negative[rows, columns] = cells.negative
+
+
+def _read_counted_plan(
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """How many components each group holds. Storage counts the components of each group
+    that hold a cell, and the groups fold into the query's own by adding those counts up:
+    a component holds one combination of the keys, so no component is counted twice.
+    """
+    answered = _read_answered(found, query, read_aggregate)
+    counted = answered.is_held.any(axis=1)
+    types = tuple(sorted({found.group_types[row] for row in np.flatnonzero(counted)}))
+    _validate_counted_types_hold_keys(found, types)
+    summed = replace(query, aggregate=Aggregate.SUM)
+    if not found.key_values:
+        return _build_unkeyed_count(answered, summed), types, False
+    cells = Cells(answered.numbers[counted], answered.is_held[counted], None, ())
+    key_values = _build_counted_key_values(found.key_values, counted)
+    _validate_count_grid_size(found, key_values, query)
+    return build_grouped_values(cells, key_values, summed), types, False
+
+
+def _validate_count_grid_size(
+    found: _GroupedRead, key_values: KeyValues, query: ValueQuery
+) -> None:
+    numbers = _calculate_grid_numbers(_find_grid_shape(key_values, query), query)
+    if numbers > found.count_grid_numbers:
+        raise QueryTooLargeError(
+            f"the answer lays out {numbers:,} numbers, more than the "
+            f"{found.count_grid_numbers:,} the read budget has room for; group by a key of "
+            "fewer values, or filter the components the formula reads"
+        )
+
+
+def _validate_counted_types_hold_keys(found: _GroupedRead, types: Sequence[str]) -> None:
+    for component_type, refusal in found.keyless_types:
+        if component_type in types:
+            raise InvalidValueQueryError("group_by", refusal)
+
+
+def _build_unkeyed_count(answered: _Answered, summed: ValueQuery) -> Groups:
+    """A count of no component answers 0, not a gap."""
+    groups = build_grouped_values(Cells(answered.numbers, answered.is_held, None, ()), {}, summed)
+    if answered.is_held.any():
+        return groups
+    return groups._replace(series=(GroupedSeries((), (0.0,)),))
+
+
+def _build_counted_key_values(
+    key_values: Mapping[str, tuple[str | None, ...]], counted: npt.NDArray[np.bool_]
+) -> dict[str, tuple[str | None, ...]]:
+    """A group no component adds to holds no key, as a count of components gives none."""
+    return {
+        key: tuple(label for label, is_counted in zip(labels, counted, strict=True) if is_counted)
+        for key, labels in key_values.items()
+    }
 
 
 def _validate_keys_of_references(
@@ -366,19 +1329,10 @@ def _validate_keys_of_references(
 
 
 def _build_filter_count(
-    component_type: str,
-    names: frozenset[str],
-    values: VersionValues,
-    query: ValueQuery,
-    record: NetworkRecord,
+    record: NetworkRecord, counted: _CountedFilter, query: ValueQuery
 ) -> GroupedValues:
-    """Reads only the keys and builds no grid."""
-    for key in _list_keys(query):
-        _validate_key(key, (component_type,), values, record.framework_name)
-    matched = tuple(sorted(names))
-    groups = _build_count_groups(
-        matched, (component_type,) * len(matched), values, query, record.framework_name
-    )
+    component_type, matched, key_values, ignored = counted
+    groups = _build_count_groups(_build_count_cells(matched, component_type), key_values, query)
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=None,
@@ -390,21 +1344,20 @@ def _build_filter_count(
         time=None,
         keys=groups.keys,
         series=groups.series,
+        ignored_page_keys=ignored,
     )
 
 
-def _build_count_groups(
-    names: tuple[str, ...],
-    component_types: tuple[str, ...],
-    values: VersionValues,
-    query: ValueQuery,
-    framework: str,
-) -> Groups:
+def _build_count_cells(names: tuple[str, ...], component_type: str) -> Cells:
     rows = len(names)
-    ones = Cells(np.ones((rows, 1)), np.ones((rows, 1), dtype=np.bool_), names, component_types)
-    keys = {key: _build_key_values(key, ones, values, framework) for key in _list_keys(query)}
-    groups = build_grouped_values(ones, keys, replace(query, aggregate=Aggregate.SUM))
-    if rows or keys:
+    return Cells(
+        np.ones((rows, 1)), np.ones((rows, 1), dtype=np.bool_), names, (component_type,) * rows
+    )
+
+
+def _build_count_groups(ones: Cells, key_values: KeyValues, query: ValueQuery) -> Groups:
+    groups = build_grouped_values(ones, key_values, replace(query, aggregate=Aggregate.SUM))
+    if len(ones.values) or key_values:
         return groups
     return groups._replace(series=(GroupedSeries((), (0.0,)),))
 
@@ -663,17 +1616,6 @@ def _find_parameter(component_type: str, attribute: str, framework: str) -> Para
     return None if declared is None else declared.find_parameter_type(attribute)
 
 
-def _calculate_cells(expression: Expression, values: VersionValues, is_filtered: bool) -> Cells:
-    """A filter can leave two sides of the formula no component in common, which answers
-    no row rather than refusing the formula the check already passed."""
-    try:
-        return calculate_derived_value(
-            expression, values, values.framework, allows_empty_alignment=is_filtered
-        )
-    except DivisionByZeroError as refusal:
-        raise _build_refusal(refusal) from refusal
-
-
 def _build_refusal(
     refusal: ConstraintSyntaxError | ConstraintCheckError | DivisionByZeroError,
 ) -> InvalidFormulaError:
@@ -686,210 +1628,18 @@ def _list_keys(query: ValueQuery) -> list[str]:
     return [key for key in query.group_by if key != TIME_KEY]
 
 
-def _find_plain_measure(
-    expression: Expression,
-    query: ValueQuery,
-    selection: Selection | None,
-    record: NetworkRecord,
-    shape: Shape,
-    framework: Framework,
-) -> Measure | None:
-    """The measure a formula of one measure call reads, which storage groups, unless storage
-    would answer otherwise than the engine, or would make a Python float of every value.
-    Storage sums a group's rows before a sign split, reads a branch's ``bus`` at each port,
-    reads a yes/no attribute as null, and keeps a component one name selects."""
-    if (
-        query.aggregate is not Aggregate.SUM
-        or query.split_by_sign
-        or _BUS_KEY in query.group_by
-        or any("." in key for key in query.group_by)
-    ):
-        return None
-    measure = _find_measure_call(expression, framework)
-    if measure is None or not measure.is_per_component or not shape.has_components:
-        return None
-    if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
-        return None
-    attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
-    if attribute_keys and record.framework_name.strip().lower() in _INHERITING_FRAMEWORKS:
-        return None
-    types = (
-        _list_component_types(measure, record) if selection is None else (selection.component_type,)
-    )
-    if any(_is_yes_no(key, types, record.framework_name) for key in _list_keys(query)):
-        return None
-    return measure
-
-
-def _is_read_by_step(measure: Measure, query: ValueQuery) -> bool:
-    return measure.is_over_time and (
-        TIME_KEY in query.group_by or query.time != TimeWindow() or query.over_time is OverTime.MEAN
-    )
-
-
-def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool:
-    return any(
-        (parameter := _find_parameter(component_type, key, framework)) is not None
-        and parameter.value_type is ValueType.BOOL
-        for component_type in component_types
-    )
-
-
-def _list_component_types(measure: Measure, record: NetworkRecord) -> list[str]:
-    """The types the network holds that a measure covers, as the record spells them."""
-    covered = (
-        None
-        if measure.component_types is None
-        else {component_type.lower() for component_type in measure.component_types}
-    )
-    return [
-        component_type
-        for component_type in record.component_counts
-        if covered is None or component_type.lower() in covered
-    ]
-
-
-def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
-    return sum(
-        record.component_counts[component_type]
-        for component_type in _list_component_types(measure, record)
-    )
-
-
-def _find_measure_call(
-    expression: Expression, framework: Framework, *, with_built_ins: bool = False
-) -> Measure | None:
+def _find_measure_call(expression: Expression, framework: Framework) -> Measure | None:
+    """A built-in the framework declares over other values answers here too, because a
+    caller reads its unit as it reads a measure's own."""
     if not isinstance(expression, Call) or expression.over is not None:
         return None
-    declared = find_declared(framework, expression.function)
-    if declared is None:
-        return None
-    measure = declared if with_built_ins else framework.find_measure(expression.function)
+    measure = find_declared(framework, expression.function)
     if measure is None:
         return None
     arguments = expression.arguments
     if arguments and (len(arguments) > 1 or not isinstance(arguments[0], Selection)):
         return None
     return measure
-
-
-def _find_selection(expression: Expression) -> Selection | None:
-    if not isinstance(expression, Call):
-        return None
-    argument = next(iter(expression.arguments), None)
-    return argument if isinstance(argument, Selection) else None
-
-
-def _read_measure_groups(
-    measure: Measure,
-    selection: Selection | None,
-    values: VersionValues,
-    query: ValueQuery,
-    record: NetworkRecord,
-) -> tuple[Groups, tuple[str, ...]]:
-    keys = _list_keys(query)
-    timestep_count = len(record.timesteps)
-    filters: dict[str, frozenset[str]] = {}
-    if selection is None:
-        matched = _calculate_component_count(measure, record)
-    else:
-        names = values.list_matches(selection)
-        matched = len(names)
-        filters = {
-            COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
-            COMPONENT_KEY: frozenset(names),
-        }
-    by_step = _is_read_by_step(measure, query)
-    if by_step:
-        validate_cell_count(matched * timestep_count)
-    # By type first, so the keys can be checked against the types that hold the measure.
-    table = values.read_run_values(
-        RunValuesQuery(
-            names=frozenset({measure.name}),
-            filters=filters,
-            group_by=(COMPONENT_TYPE_KEY, *keys),
-            is_over_time=by_step,
-        )
-    )
-    rows = table.groups
-    if selection is None:
-        types = tuple(sorted({str(row.group[0]) for row in rows}))
-    else:
-        types = (selection.component_type,) if names else ()
-    for key in keys:
-        _validate_key(key, types, values, record.framework_name)
-    if by_step:
-        grid = np.asarray(
-            [[np.nan if value is None else value for value in row.values or ()] for row in rows],
-            dtype=np.float64,
-        ).reshape(len(rows), timestep_count)
-    else:
-        grid = np.asarray([[row.total] for row in rows], dtype=np.float64).reshape(len(rows), 1)
-    key_values = {
-        key: [
-            _read_key_or_default(row.group[column], str(row.group[0]), key, record.framework_name)
-            for row in rows
-        ]
-        for column, key in enumerate(keys, start=1)
-    }
-    if selection is not None:
-        # The engine answers a selected component that holds no row, as a group with no value.
-        held = _list_selected_key_values(keys, selection, names, values)
-        grid = np.vstack([grid, np.full((len(held), grid.shape[1]), np.nan)])
-        for column, key in enumerate(keys):
-            key_values[key].extend(combination[column] for combination in held)
-    weighting = OBJECTIVE_WEIGHTING if measure.is_money else values.energy_weighting_name
-    cells = Cells(
-        grid,
-        ~np.isnan(grid),
-        None,
-        has_time=by_step,
-        hours=1 if by_step else None,
-        weighting=Weighting(weighting, values.build_snapshot_weighting(weighting))
-        if by_step
-        else None,
-    )
-    groups = build_grouped_values(cells, key_values, query)
-    if measure.is_over_time and not by_step:
-        groups = groups._replace(time=ReducedTime(0, timestep_count, OverTime.SUM, None))
-    return groups, types
-
-
-def _list_selected_key_values(
-    keys: Sequence[str], selection: Selection, names: Sequence[str], values: VersionValues
-) -> list[tuple[str | None, ...]]:
-    """Each distinct combination of key values the selected components hold."""
-    columns = [
-        names
-        if key == COMPONENT_KEY
-        else [selection.component_type] * len(names)
-        if key == COMPONENT_TYPE_KEY
-        else values.read_references(selection.component_type, key, names)
-        for key in keys
-    ]
-    return list(dict.fromkeys(zip(*columns, strict=True))) if keys else [()]
-
-
-def _read_key_or_default(
-    held: str | None, component_type: str, key: str, framework: str
-) -> str | None:
-    """Storage reads a key a component leaves unset as null; the engine reads its default."""
-    if held is not None or key in (COMPONENT_KEY, COMPONENT_TYPE_KEY):
-        return held
-    parameter = _find_parameter(component_type, key, framework)
-    return None if parameter is None or parameter.default is None else str(parameter.default)
-
-
-def _calculate_cell_count(
-    expression: Expression, values: VersionValues, record: NetworkRecord, is_in_mean: bool = False
-) -> int:
-    return calculate_cell_count(
-        expression,
-        values,
-        timestep_count=len(record.timesteps),
-        component_counts=record.component_counts,
-        is_in_mean=is_in_mean,
-    )
 
 
 def _build_key_values(
@@ -969,7 +1719,7 @@ def _is_unit_changed(reduction: str, reduced: Expression, values: VersionValues)
 
 
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
-    measure = _find_measure_call(expression, values.framework, with_built_ins=True)
+    measure = _find_measure_call(expression, values.framework)
     if measure is not None:
         return measure.unit
     if isinstance(expression, Negation):

@@ -1,5 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListFrameworkSolveOptionsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
@@ -9,7 +11,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { capabilities, server } from "@/test/server";
+import { capabilities, server, solverOption } from "@/test/server";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
 	DesktopWelcome,
@@ -84,9 +86,12 @@ function inDesktopApp(
 			progress = listener;
 			return () => {};
 		},
-		set: vi.fn(async ({ aiClients }) => {
+		set: vi.fn(async ({ aiClients, usageData }) => {
 			if (aiClients !== undefined) {
-				change({ aiClients }, `AI clients: ${aiClients ? "on" : "off"}`);
+				change({ aiClients }, `AI agents: ${aiClients ? "on" : "off"}`);
+			}
+			if (usageData !== undefined) {
+				view = { ...view, usageData };
 			}
 		}),
 		apply: vi.fn(() => Promise.resolve(apply)),
@@ -174,17 +179,17 @@ test("holds Continue until a choice has been staged, so the summary is never sta
 			}),
 	);
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 
 	// Act
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	const held = screen.getByRole("button", { name: "Continue" });
 	const heldWhileStaging =
 		held.hasAttribute("disabled") &&
 		screen
-			.getByRole("switch", { name: /Let AI clients connect/ })
+			.getByRole("switch", { name: /Let AI agents connect/ })
 			.hasAttribute("data-disabled");
 	await act(async () => release());
 
@@ -220,6 +225,32 @@ test("Skip setup closes the desktop dialog and marks it seen in the app", async 
 	expect(welcome.apply).not.toHaveBeenCalled();
 });
 
+test("stages usage data, on until turned off, and its summary row goes back to the Data step", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp({ usageData: true });
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	const usage = screen.getByRole("switch", {
+		name: "Share usage data with TransitionZero",
+	});
+	expect(usage).toBeChecked();
+	expect(screen.getByText("Settings › Storage and Diagnostics")).toBeVisible();
+
+	// Act
+	await user.click(usage);
+	await goToStep("You're set up", user);
+	const row = screen.getByRole("row", { name: "Usage data" });
+	const value = row.textContent;
+	await user.click(within(row).getByRole("button", { name: "Change" }));
+
+	// Assert
+	expect(welcome.set).toHaveBeenCalledWith({ usageData: false });
+	expect(value).toBe("Usage dataOffChange");
+	await screen.findByRole("heading", {
+		name: "Where Conductor keeps your work",
+	});
+});
+
 test("once closed, remembers it was shown, so a remounted shell does not open it again", async () => {
 	// Arrange
 	inDesktopApp();
@@ -241,11 +272,11 @@ test("stages choices while the computer is offline", async () => {
 	await openWelcome();
 	onlineManager.setOnline(false);
 	onTestFinished(() => onlineManager.setOnline(true));
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 
 	// Act
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 
 	// Assert
@@ -255,7 +286,7 @@ test("stages choices while the computer is offline", async () => {
 	expect(screen.getByText("Address")).toBeVisible();
 });
 
-test("walks the five steps, back and forward, and with nothing changed Go to Home closes without a restart", async () => {
+test("walks the five steps, back and forward, and with nothing to restart for Go to Home applies and closes", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
 	await openWelcome();
@@ -269,41 +300,104 @@ test("walks the five steps, back and forward, and with nothing changed Go to Hom
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(welcome.dismiss).toHaveBeenCalled();
-	expect(welcome.apply).not.toHaveBeenCalled();
+	expect(welcome.apply).toHaveBeenCalled();
+	expect(welcome.dismiss).not.toHaveBeenCalled();
 });
 
 test("the summary shows each choice, and Change goes back to its step", async () => {
 	// Arrange
 	inDesktopApp({ gurobi: "ready" });
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
 	await openWelcome();
 	const user = await goToStep("You're set up");
 
 	// Act
 	const rows = screen.getAllByRole("row").map((row) => row.textContent);
 	await user.click(
-		within(screen.getByRole("row", { name: /AI clients/ })).getByRole(
-			"button",
-			{ name: "Change" },
-		),
+		within(screen.getByRole("row", { name: /AI agents/ })).getByRole("button", {
+			name: "Change",
+		}),
 	);
 
 	// Assert
 	expect(rows).toEqual([
 		"SolversTZ-HiGHS, GurobiChange",
 		"Data folder~/tz-ps-conductorChange",
-		"AI clientsOffChange",
+		"AI agentsOffChange",
 	]);
-	await screen.findByRole("heading", { name: "Connect an AI client" });
+	await screen.findByRole("heading", { name: "Work with an AI agent" });
+});
+
+test("in the browser, names the solver as the server names its HiGHS build", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
+
+	// Act
+	const { dialog } = await openWelcome();
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Solve with TZ-HiGHS or Gurobi"),
+	).toBeVisible();
+});
+
+test("names the solver as the server names its HiGHS build", async () => {
+	// Arrange
+	inDesktopApp();
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
+
+	// Act
+	await openWelcome();
+	await goToStep("Solvers");
+
+	// Assert
+	expect(screen.getByText("TZ-HiGHS")).toBeVisible();
+	expect(screen.queryByText("HiGHS")).toBeNull();
+});
+
+test("names the solver HiGHS where the server offers no PyPSA options", async () => {
+	// Arrange
+	inDesktopApp();
+	let refused = 0;
+	server.use(
+		http.get("*/frameworks/pypsa/solve-options", () => {
+			refused += 1;
+			return HttpResponse.json(
+				{ title: "Not Found", status: 404 },
+				{ status: 404 },
+			);
+		}),
+	);
+
+	// Act
+	await openWelcome();
+	await goToStep("Solvers");
+
+	// Assert
+	await waitFor(() => expect(refused).toBeGreaterThan(0));
+	expect(screen.getByText("HiGHS")).toBeVisible();
+	expect(screen.queryByText("TZ-HiGHS")).toBeNull();
 });
 
 test("with a change, asks the app to restart, and stays on the summary when the restart is cancelled", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp({}, { apply: { outcome: "cancelled" } });
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	await goToStep("You're set up", user);
 
@@ -322,9 +416,9 @@ test("closes once the restart is applied", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	await goToStep("You're set up", user);
 
@@ -346,9 +440,9 @@ test("cannot be closed while the restart is being applied", async () => {
 		() => new Promise<WelcomeApply>((resolve) => (settle = resolve)),
 	);
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	await goToStep("You're set up", user);
 	await user.click(
@@ -423,68 +517,44 @@ test("shows the message of a save that did not restart, such as one the config f
 	).toBeVisible();
 });
 
-test("turning AI clients on shows the address and the Settings window's snippet for each client", async () => {
+test("turning AI agents on shows the address and one setup prompt, and copies it", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
+	const writeText = vi.spyOn(navigator.clipboard, "writeText");
+	const prompt =
+		"Add an MCP server named `conductor` that uses the Streamable HTTP transport at http://127.0.0.1:8080/api/mcp, then list my Conductor projects.";
 
 	// Act
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
-	const claudeCode = (
-		await screen.findByRole("tabpanel", { name: "Claude Code" })
-	).querySelector("pre")?.textContent;
-	await user.click(screen.getByRole("tab", { name: "Claude Desktop" }));
-	const claudeDesktop = (
-		await screen.findByRole("tabpanel", { name: "Claude Desktop" })
-	).querySelector("pre")?.textContent;
-	await user.click(screen.getByRole("tab", { name: "Codex" }));
-	const codex = (
-		await screen.findByRole("tabpanel", { name: "Codex" })
-	).querySelector("pre")?.textContent;
+	await user.click(await screen.findByRole("button", { name: "Copy prompt" }));
 
 	// Assert
 	expect(welcome.set).toHaveBeenCalledWith({ aiClients: true });
-	expect(claudeCode).toBe(
-		"claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp",
-	);
-	expect(codex).toBe(
-		"codex mcp add conductor --url http://127.0.0.1:8080/api/mcp",
-	);
+	expect(screen.getByText(prompt)).toBeVisible();
+	expect(writeText).toHaveBeenCalledWith(prompt);
+	expect(screen.queryByText(/Claude|Cursor|Codex/)).toBeNull();
 	expect(
 		screen.getByText(
-			"Clients can connect once Conductor restarts its server, when you finish setup.",
+			"Agents can connect once Conductor restarts its server, when you finish setup.",
 		),
 	).toBeVisible();
-	expect(claudeDesktop).toBe(
-		JSON.stringify(
-			{
-				mcpServers: {
-					conductor: {
-						command: "npx",
-						args: ["-y", "mcp-remote", "http://127.0.0.1:8080/api/mcp"],
-					},
-				},
-			},
-			null,
-			2,
-		),
-	);
 });
 
-test("has no restart note for AI clients that were already on", async () => {
+test("has no restart note for AI agents that were already on", async () => {
 	// Arrange
 	inDesktopApp({ aiClients: true, aiClientsSaved: true });
 	await openWelcome();
 
 	// Act
-	await goToStep("Connect an AI client");
+	await goToStep("Work with an AI agent");
 
 	// Assert
 	expect(screen.getByText("http://127.0.0.1:8080/api/mcp")).toBeVisible();
-	expect(screen.queryByText(/Clients can connect once/)).toBeNull();
+	expect(screen.queryByText(/Agents can connect once/)).toBeNull();
 });
 
 test("a changed folder offers the default back and says the server restarts at the end", async () => {

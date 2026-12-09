@@ -199,6 +199,11 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 
+#. placeholder {0}: matching.length
+#: src/components/chart/legend.tsx
+msgid "{0, plural, one {# of {count} matches} other {# of {count} match}}"
+msgstr "{0, plural, one {# of {count} matches} other {# of {count} match}}"
+
 #. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# row} other {# rows}}"
@@ -271,6 +276,11 @@ msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
 #: src/features/components/components-page.tsx
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
+#. placeholder {0}: sorted.length
+#: src/components/chart/legend.tsx
+msgid "{0, plural, one {Filter # entry} other {Filter # entries}}"
+msgstr "{0, plural, one {Filter # entry} other {Filter # entries}}"
 
 #. placeholder {0}: rows.length
 #: src/features/networks/import-queue.tsx
@@ -1262,6 +1272,10 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "{highs} comes with Conductor. Use Gurobi if you have a licence."
+msgstr "{highs} comes with Conductor. Use Gurobi if you have a licence."
+
 #: src/features/series/fit.ts
 msgid "{hours}-hourly"
 msgstr "{hours}-hourly"
@@ -1449,7 +1463,7 @@ msgstr "{listed} matches no field and is ignored."
 msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 msgid "{low} – {high}"
 msgstr "{low} – {high}"
 
@@ -2103,8 +2117,10 @@ msgstr "{written} is not an attribute."
 msgid "+ {0} more"
 msgstr "+ {0} more"
 
+#. placeholder {0}: i18n.number(matching.length - listed.length)
 #. placeholder {0}: i18n.number(more)
 #. placeholder {0}: i18n.number(values.length - CHIPS)
+#: src/components/chart/legend.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "+{0} more"
@@ -2377,6 +2393,10 @@ msgstr "Add a filter"
 msgid "Add a row"
 msgstr "Add a row"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Add an MCP server named `conductor` that uses the Streamable HTTP transport at {url}, then list my Conductor projects."
+msgstr "Add an MCP server named `conductor` that uses the Streamable HTTP transport at {url}, then list my Conductor projects."
+
 #: src/features/component-panel/names-field.tsx
 msgid "Add another name"
 msgstr "Add another name"
@@ -2446,14 +2466,6 @@ msgstr "Add series for {0} of {1}"
 msgid "Add to {dashboardName}"
 msgstr "Add to {dashboardName}"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Add to ~/.cursor/mcp.json:"
-msgstr "Add to ~/.cursor/mcp.json:"
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Add to claude_desktop_config.json (Settings → Developer → Edit Config). It needs Node.js for npx:"
-msgstr "Add to claude_desktop_config.json (Settings → Developer → Edit Config). It needs Node.js for npx:"
-
 #: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"
 msgstr "Add to draft"
@@ -2505,21 +2517,27 @@ msgstr "Advanced"
 msgid "After"
 msgstr "After"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Agents can connect once Conductor restarts its server, when you finish setup."
+msgstr "Agents can connect once Conductor restarts its server, when you finish setup."
+
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
 msgid "Aggregation"
 msgstr "Aggregation"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "AI clients"
-msgstr "AI clients"
+msgid "AI agents"
+msgstr "AI agents"
 
 #: src/features/solve/solver-log.tsx
 msgid "All"
 msgstr "All"
 
+#. placeholder {0}: i18n.number(offered.length)
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 msgid "All {0}"
 msgstr "All {0}"
 
@@ -2556,8 +2574,8 @@ msgid "already so in {on}"
 msgstr "already so in {on}"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "An AI client on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
-msgstr "An AI client on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
+msgid "An AI agent on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
+msgstr "An AI agent on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
 
 #. placeholder {0}: i18n.number(shown)
 #. placeholder {1}: i18n.number(newest)
@@ -2846,10 +2864,6 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
-#: src/features/home/new-network-button.tsx
-msgid "Blank tab"
-msgstr "Blank tab"
-
 #: src/features/visualisation/markdown-card.tsx
 msgid "Bold"
 msgstr "Bold"
@@ -2886,12 +2900,18 @@ msgstr "Build PyPSA networks and edit them where it suits you."
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/statistics/built-in-totals.tsx
+#: src/features/statistics/statistics-card.tsx
+msgctxt "statistics"
+msgid "Built-in"
+msgstr "Built-in"
+
 #: src/features/statistics/built-in-table.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Built-in statistics"
 msgstr "Built-in statistics"
 
-#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 msgid "Built-in statistics need run values, which this server does not keep."
 msgstr "Built-in statistics need run values, which this server does not keep."
 
@@ -3238,6 +3258,10 @@ msgstr "Clear search"
 msgid "Clear selection"
 msgstr "Clear selection"
 
+#: src/components/chart/legend.tsx
+msgid "Clear the filter"
+msgstr "Clear the filter"
+
 #: src/features/series/series-page-values.tsx
 #: src/features/series/series-panel.tsx
 msgid "Clear to the static value"
@@ -3246,10 +3270,6 @@ msgstr "Clear to the static value"
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Clients can connect once Conductor restarts its server, when you finish setup."
-msgstr "Clients can connect once Conductor restarts its server, when you finish setup."
 
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
@@ -3367,14 +3387,16 @@ msgstr "Command palette"
 msgid "Compare"
 msgstr "Compare"
 
+#. placeholder {0}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · Draft"
-msgstr "Compare · Draft"
+msgid "Compare Draft with v{0}"
+msgstr "Compare Draft with v{0}"
 
 #. placeholder {0}: i18n.number(compared.version_number)
+#. placeholder {1}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · v{0}"
-msgstr "Compare · v{0}"
+msgid "Compare v{0} with v{1}"
+msgstr "Compare v{0} with v{1}"
 
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/network-menu.tsx
@@ -3498,10 +3520,6 @@ msgstr "Configure the solver and press Solve."
 msgid "Congestion rent"
 msgstr "Congestion rent"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Connect an AI client"
-msgstr "Connect an AI client"
-
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Constraint"
@@ -3609,14 +3627,14 @@ msgstr "Copy network"
 msgid "Copy of {0}"
 msgstr "Copy of {0}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Copy prompt"
+msgstr "Copy prompt"
+
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copy saved"
 msgstr "Copy saved"
-
-#: src/features/home/new-network-button.tsx
-msgid "Copy tab"
-msgstr "Copy tab"
 
 #: src/features/networks/import-failure-notice.tsx
 #: src/features/solve/failure-card.tsx
@@ -3804,9 +3822,8 @@ msgid "Could not read the series to save."
 msgstr "Could not read the series to save."
 
 #: src/features/series/copy-series-dialog.tsx
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 #: src/features/series/series-panel.tsx
-#: src/features/statistics/measure-series-card.tsx
 msgid "Could not read the series."
 msgstr "Could not read the series."
 
@@ -3847,6 +3864,7 @@ msgstr "Could not refresh the solver's output."
 msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
+#: src/features/projects/project-details.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/projects/project-page.tsx
 msgid "Could not rename the project. Try again."
@@ -3957,7 +3975,11 @@ msgstr "Couldn't read the file. Choose it again."
 msgid "Couldn't read the network."
 msgstr "Couldn't read the network."
 
-#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/built-in-totals.tsx
+msgid "Couldn't read the objective."
+msgstr "Couldn't read the objective."
+
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/statistics/use-built-in-statistics.ts
 msgid "Couldn't read the statistics."
@@ -4062,6 +4084,12 @@ msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
+#: src/features/statistics/custom-statistics-summary.tsx
+#: src/features/statistics/statistics-card.tsx
+msgctxt "statistics"
+msgid "Custom"
+msgstr "Custom"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "custom constraint"
@@ -4090,7 +4118,6 @@ msgid "Custom statistic saved"
 msgstr "Custom statistic saved"
 
 #: src/features/history/compare-table.tsx
-#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 #: src/features/visualisation/utils.ts
 msgid "Custom statistics"
@@ -4965,7 +4992,6 @@ msgid "Export cells"
 msgstr "Export cells"
 
 #: src/features/statistics/custom-statistic.tsx
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Export CSV"
 msgstr "Export CSV"
@@ -5085,6 +5111,10 @@ msgstr "Filter input"
 msgid "Filter rows"
 msgstr "Filter rows"
 
+#: src/components/chart/legend.tsx
+msgid "Filter the legend"
+msgstr "Filter the legend"
+
 #: src/features/statistics/statistics-tab.tsx
 msgid "Filter the statistics"
 msgstr "Filter the statistics"
@@ -5142,10 +5172,6 @@ msgstr "First dashboard"
 #: src/features/networks/network-facts.tsx
 msgid "First snapshot"
 msgstr "First snapshot"
-
-#: src/features/runs/use-option-value-label.ts
-msgid "First-order PDLP (pdlp)"
-msgstr "First-order PDLP (pdlp)"
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Fit height"
@@ -5372,7 +5398,6 @@ msgstr "Greater than"
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Group by"
 msgstr "Group by"
@@ -5418,6 +5443,10 @@ msgstr "Heading 3"
 msgid "Headings, lists, tables and links"
 msgstr "Headings, lists, tables and links"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Help us improve Conductor, and see the occasional tip or survey."
+msgstr "Help us improve Conductor, and see the occasional tip or survey."
+
 #: src/features/components/type-list.tsx
 #: src/features/components/type-switcher.tsx
 msgid "Hide advanced types"
@@ -5435,9 +5464,9 @@ msgstr "Hide settings"
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "HiPO interior point (hipo)"
-msgstr "HiPO interior point (hipo)"
+#: src/components/chart/legend.tsx
+msgid "Hide these"
+msgstr "Hide these"
 
 #: src/features/shell/network-tabs.tsx
 msgid "History"
@@ -5486,13 +5515,13 @@ msgstr "Import {attribute}"
 msgid "Import {other}"
 msgstr "Import {other}"
 
-#: src/features/home/new-network-button.tsx
-msgid "Import a file…"
-msgstr "Import a file…"
-
 #: src/features/home/start-cards.tsx
 msgid "Import a network"
 msgstr "Import a network"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import a network…"
+msgstr "Import a network…"
 
 #: src/features/series/series-page.tsx
 msgid "Import a sheet"
@@ -5517,10 +5546,6 @@ msgstr "Import file"
 #: src/features/networks/import-network-panel.tsx
 msgid "Import network"
 msgstr "Import network"
-
-#: src/features/home/new-network-button.tsx
-msgid "Import tab"
-msgstr "Import tab"
 
 #: src/features/series/import-sheet.ts
 msgid "Imported {attribute}: {list}."
@@ -5643,10 +5668,6 @@ msgstr "Installed capacity is not worked out yet. A background job is filling it
 #: src/features/statistics/utils.ts
 msgid "Installed energy capacity"
 msgstr "Installed energy capacity"
-
-#: src/features/runs/use-option-value-label.ts
-msgid "Interior point (ipm)"
-msgstr "Interior point (ipm)"
 
 #: src/features/networks/import-tray-row.tsx
 msgid "into {project}"
@@ -5853,6 +5874,7 @@ msgstr "Leave {other} already in the table as they are"
 msgid "Left out"
 msgstr "Left out"
 
+#: src/components/chart/legend.tsx
 #: src/features/map/map-legend.tsx
 msgid "Legend"
 msgstr "Legend"
@@ -5884,12 +5906,12 @@ msgid "Less than or equal to"
 msgstr "Less than or equal to"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Let AI clients connect"
-msgstr "Let AI clients connect"
+msgid "Let AI agents connect"
+msgstr "Let AI agents connect"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP."
-msgstr "Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP."
+msgid "Let an AI agent read networks, solve them and read results over MCP."
+msgstr "Let an AI agent read networks, solve them and read results over MCP."
 
 #: src/features/solve/solver-log.tsx
 msgid "Level"
@@ -6065,7 +6087,7 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
-#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Loading statistics"
 msgstr "Loading statistics"
@@ -6073,6 +6095,10 @@ msgstr "Loading statistics"
 #: src/features/networks/network-card.tsx
 msgid "Loading the map"
 msgstr "Loading the map"
+
+#: src/features/statistics/built-in-totals.tsx
+msgid "Loading the objective"
+msgstr "Loading the objective"
 
 #: src/components/set-cells-dialog.tsx
 #: src/features/components/reference-editor.tsx
@@ -6178,7 +6204,7 @@ msgstr "Maximum"
 msgid "may have changed in {on}"
 msgstr "may have changed in {on}"
 
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 #: src/features/series/series-panel-statistics.tsx
 msgid "Mean"
 msgstr "Mean"
@@ -6632,10 +6658,6 @@ msgstr "No component matched"
 msgid "No constraints."
 msgstr "No constraints."
 
-#: src/features/networks/constraints-card.tsx
-msgid "No custom constraints."
-msgstr "No custom constraints."
-
 #: src/features/statistics/custom-statistics.tsx
 msgid "No custom statistics"
 msgstr "No custom statistics"
@@ -6652,9 +6674,9 @@ msgstr "No differences"
 msgid "No differences to show"
 msgstr "No differences to show"
 
-#: src/features/networks/constraints-card.tsx
-msgid "No global constraints."
-msgstr "No global constraints."
+#: src/components/chart/legend.tsx
+msgid "No entry matches “{query}”"
+msgstr "No entry matches “{query}”"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
@@ -6763,6 +6785,10 @@ msgstr "No snapshot matches."
 #: src/features/statistics/statistics-tab.tsx
 msgid "No solve wrote this version's results."
 msgstr "No solve wrote this version's results."
+
+#: src/features/statistics/statistics-card.tsx
+msgid "No solve yet."
+msgstr "No solve yet."
 
 #: src/features/runs/use-failure-words.ts
 msgid "no solver found"
@@ -7029,6 +7055,7 @@ msgid "Numbered"
 msgstr "Numbered"
 
 #: src/features/solve/run-outcome.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/visualisation/cards.ts
 msgid "Objective"
 msgstr "Objective"
@@ -7105,8 +7132,8 @@ msgid "Only a formula that varies over time has a trend."
 msgstr "Only a formula that varies over time has a trend."
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Only apps on this computer can connect. Install your AI client before you turn this on."
-msgstr "Only apps on this computer can connect. Install your AI client before you turn this on."
+msgid "Only apps on this computer can connect. Install your AI agent before you turn this on."
+msgstr "Only apps on this computer can connect. Install your AI agent before you turn this on."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -7464,6 +7491,7 @@ msgid "Project details"
 msgstr "Project details"
 
 #: src/features/networks/network-destination-fields.tsx
+#: src/features/projects/project-details.tsx
 #: src/features/projects/project-page.tsx
 msgid "Project name"
 msgstr "Project name"
@@ -7476,6 +7504,10 @@ msgstr "Project name"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Prompt your agent:"
+msgstr "Prompt your agent:"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "PyPSA netCDF (.nc)"
@@ -7515,7 +7547,7 @@ msgstr "Quick look at {0}"
 msgid "Quote"
 msgstr "Quote"
 
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 #: src/features/series/series-panel-statistics.tsx
 msgid "Range"
 msgstr "Range"
@@ -7545,6 +7577,10 @@ msgstr "Reading the file"
 #: src/features/networks/time-axis/utils.ts
 msgid "Reading the file."
 msgstr "Reading the file."
+
+#: src/features/statistics/built-in-totals.tsx
+msgid "Reading the objective again…"
+msgstr "Reading the objective again…"
 
 #: src/features/series/series-panel.tsx
 #: src/features/statistics/measure-series-panel.tsx
@@ -7576,6 +7612,10 @@ msgstr "Ready"
 #: src/features/networks/export-tray-row.tsx
 msgid "Ready · finished while this tab was closed"
 msgstr "Ready · finished while this tab was closed"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Ready now, and fast enough for most models."
+msgstr "Ready now, and fast enough for most models."
 
 #: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
@@ -7971,10 +8011,6 @@ msgstr "Run {0} already solved v{1} with these options."
 msgid "Run fact"
 msgstr "Run fact"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Run in a terminal:"
-msgstr "Run in a terminal:"
-
 #. placeholder {0}: i18n.number(restartedAs)
 #: src/features/solve/solver-log.tsx
 msgid "Run restarted on a new worker (attempt {0})"
@@ -8345,8 +8381,8 @@ msgid "Set weightings"
 msgstr "Set weightings"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Settings › AI clients"
-msgstr "Settings › AI clients"
+msgid "Settings › AI Agents"
+msgstr "Settings › AI Agents"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Settings › Solving"
@@ -8355,6 +8391,10 @@ msgstr "Settings › Solving"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Settings › Storage"
 msgstr "Settings › Storage"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Settings › Storage and Diagnostics"
+msgstr "Settings › Storage and Diagnostics"
 
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Several formulas side by side"
@@ -8381,6 +8421,10 @@ msgstr "shapes"
 #: src/features/networks/utils.ts
 msgid "Shapes"
 msgstr "Shapes"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Share usage data with TransitionZero"
+msgstr "Share usage data with TransitionZero"
 
 #: src/components/chart/share-y-axis.tsx
 msgid "Share y-axis"
@@ -8452,6 +8496,7 @@ msgstr "Show components list"
 msgid "Show every row"
 msgstr "Show every row"
 
+#: src/components/chart/legend.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/installed-capacity.tsx
 #: src/features/networks/network-facts.tsx
@@ -8473,6 +8518,10 @@ msgstr "Show on map"
 #: src/features/map/show-on-map.tsx
 msgid "Show on the map"
 msgstr "Show on the map"
+
+#: src/components/chart/legend.tsx
+msgid "Show only these"
+msgstr "Show only these"
 
 #: src/ui/combobox.tsx
 msgid "Show options"
@@ -8551,10 +8600,6 @@ msgstr "Shunt impedances"
 #: src/features/statistics/utils.ts
 msgid "Shut-down opex"
 msgstr "Shut-down opex"
-
-#: src/features/runs/use-option-value-label.ts
-msgid "Simplex"
-msgstr "Simplex"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Single value"
@@ -8692,8 +8737,8 @@ msgid "Solve time {0}"
 msgstr "Solve time {0}"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Solve with HiGHS or Gurobi"
-msgstr "Solve with HiGHS or Gurobi"
+msgid "Solve with {highs} or Gurobi"
+msgstr "Solve with {highs} or Gurobi"
 
 #: src/features/solve/run-outcome.tsx
 msgid "Solved"
@@ -8856,6 +8901,7 @@ msgstr "Status"
 msgid "Step"
 msgstr "Step"
 
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistics-summary.tsx
 msgid "Still being worked out"
@@ -9031,7 +9077,6 @@ msgstr "System"
 msgid "Table"
 msgstr "Table"
 
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Table status"
 msgstr "Table status"
@@ -9726,10 +9771,6 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 msgid "Theme"
 msgstr "Theme"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Then ask Claude Code to list your Conductor networks."
-msgstr "Then ask Claude Code to list your Conductor networks."
-
 #: src/features/expressions/names-check.ts
 msgid "There is no component type {name}."
 msgstr "There is no component type {name}."
@@ -9923,10 +9964,6 @@ msgstr "This table lists {many}, and {other} is another component. Use an attrib
 #: src/features/components/use-column-views.ts
 msgid "This type no longer has any of its columns."
 msgstr "This type no longer has any of its columns."
-
-#: src/features/statistics/statistics-card.tsx
-msgid "This version has no solve yet. Its statistics show once it is solved."
-msgstr "This version has no solve yet. Its statistics show once it is solved."
 
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
@@ -10126,10 +10163,6 @@ msgstr "Transformers"
 msgid "Transformers between voltage levels"
 msgstr "Transformers between voltage levels"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
-msgstr "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
-
 #: src/features/runs/use-failure-words.ts
 msgid "transport not configured"
 msgstr "transport not configured"
@@ -10137,6 +10170,10 @@ msgstr "transport not configured"
 #: src/features/runs/use-failure-words.ts
 msgid "Transport not configured"
 msgstr "Transport not configured"
+
+#: src/features/visualisation/customise.tsx
+msgid "Treemap"
+msgstr "Treemap"
 
 #: src/features/visualisation/metric-card.tsx
 msgid "Trend over time"
@@ -10170,11 +10207,15 @@ msgstr "Try a different name."
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
 #: src/features/solve/solver-log.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Try again"
 msgstr "Try again"
+
+#: src/features/statistics/built-in-totals.tsx
+msgid "Try again to read the objective"
+msgstr "Try again to read the objective"
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
@@ -10186,8 +10227,8 @@ msgid "Try another file"
 msgstr "Try another file"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex."
-msgstr "Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex."
+msgid "Turn it on to see the address and a prompt that sets up your agent."
+msgstr "Turn it on to see the address and a prompt that sets up your agent."
 
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -10212,10 +10253,6 @@ msgstr "Type or paste to give {name} a series."
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
-msgstr "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
 
 #: src/features/networks/export-menu-items.tsx
 msgid "Unavailable"
@@ -10309,10 +10346,6 @@ msgstr "Updated {updated}"
 msgid "Updates as you type"
 msgstr "Updates as you type"
 
-#: src/features/statistics/use-built-in-statistics.ts
-msgid "Updating the table…"
-msgstr "Updating the table…"
-
 #: src/features/components/components-page.tsx
 msgid "Updating…"
 msgstr "Updating…"
@@ -10332,6 +10365,10 @@ msgstr "Uploading {at} of {total}"
 #: src/features/visualisation/markdown-card.tsx
 msgid "URL"
 msgstr "URL"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Usage data"
+msgstr "Usage data"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"
@@ -10422,7 +10459,6 @@ msgstr "V{staleOn} · Draft behind"
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/visualisation/customise.tsx
-#: src/features/visualisation/metric-settings.tsx
 msgid "Value"
 msgstr "Value"
 
@@ -10718,8 +10754,8 @@ msgid "Without a series"
 msgstr "Without a series"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Work with an AI client"
-msgstr "Work with an AI client"
+msgid "Work with an AI agent"
+msgstr "Work with an AI agent"
 
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx
@@ -10729,10 +10765,6 @@ msgstr "Workflow run"
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Working out…"
 msgstr "Working out…"
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks."
-msgstr "Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks."
 
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"

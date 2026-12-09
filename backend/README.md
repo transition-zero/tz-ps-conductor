@@ -325,15 +325,19 @@ message:
 2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
 ```
 
-The ids are `request=` for a line made while the service answers a request, and `run=`
-and `job=` for a line made for a run. Only the ids that apply are shown, so
-`grep run=<id>` over the file follows one run from its submission to its outcome.
+The ids are `request=` for a line made while the service answers a request, `workflow_run=`
+and `step=` for a line made in a workflow run, and `run=` and `job=` for a line made for a
+run. `step=` is the step key of the step or the pass that runs, such as `years/2/solve`.
+Only the ids that apply are shown, so `grep run=<id>` over the file follows one run from its
+submission to its outcome, and `grep workflow_run=<id>` follows one workflow run. A solve
+that a workflow step starts logs under its own `run=` and `job=`. The line that submits it
+holds the ids of the workflow run, the step, the run and the job.
 
 | Level | What you see | Examples |
 | --- | --- | --- |
 | `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
-| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
-| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status; the start and the end of each pass of a workflow run, with its item and seconds, and the end of each recorded step |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure; a failed workflow run, with the step key and the item that failed |
 | `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
 | `CRITICAL` | Not used. A failure at start-up stops the process. | |
 
@@ -367,8 +371,8 @@ fragment, or a user name or password. Collector credentials go in
 
 The logs are the service's own log records: each one the log file gets, at the file's
 level (the console's when `logging.file` is `null`), including those a solve process
-sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
-`job.id`, and one logged with an exception carries `exception.type`,
+sends. A record carries each id of its line in the file as an attribute, such as `run.id`
+for `run=`, and one logged with an exception carries `exception.type`,
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
@@ -528,6 +532,21 @@ change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
+
+**An image with another step package:** a workflow run uses only the steps the image
+installs. The image installs the release wheel alone, so it carries the built-in steps. To
+add a package of your own, build an image from this one:
+
+```dockerfile
+FROM tz-ps-conductor:<version>
+USER root
+RUN pip install --no-cache-dir my-cost-steps==1.2.0
+USER 10001:10001
+```
+
+A workflow whose code calls a step the server does not install is refused when a run
+starts, with 422 `step-not-available`, before anything runs. Such a workflow can only come
+from a save in Python, or from an image that lost a package.
 
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
 with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
@@ -848,12 +867,26 @@ reason `retries_exhausted`.
   happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
   paused process reports. That process logs the run as failed with
   `DBOSWorkflowConflictIDError`.
-- **Run a single process.** A SQLite system database is a file on one machine, so
-  the process that owns it must be the only one launching DBOS — `--workers 1`.
-  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
-  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
-  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
-  future webhook or queue consumer reporting outcomes need not share that database.
+- **Run a single process.** Four things stop a second process from serving the same
+  storage root, with a `POSTGRESQL` warehouse too:
+  - **The root lock.** `start_root_lock()` takes an exclusive lock on
+    `<root_path>/state/conductor.lock` for every warehouse kind. A second process raises
+    `StorageRootInUseError`, and `serve` exits with code 4.
+  - **The DBOS system database.** With a warehouse other than `POSTGRESQL`, it is a SQLite
+    file on one machine. Only the process that owns it can launch DBOS, so use
+    `--workers 1`.
+  - **The object store.** It is a local folder under `root_path`.
+  - **An uploaded import file.** `ImportStagingSpace` keeps it under `root_path`, and the
+    reader opens it by its path. Only the process that received the upload can finish that
+    import.
+
+  DBOS itself does not stop a second process. Each launch makes a new random executor id,
+  and each process beats in the jobs database. A live process takes over the work of an
+  executor whose beat lapsed. It recovers the solves and imports through DBOS, and it takes
+  each workflow run with `record_takeover` onto its own run queue. Decision 29 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records the plan for more than one
+  process. Completion travels the runner's inbound seam, not `DBOS.recv`, so a future
+  webhook or queue consumer that reports outcomes need not share the DBOS database.
 - **Results are the network version the run wrote**, so a run that finished before a
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has

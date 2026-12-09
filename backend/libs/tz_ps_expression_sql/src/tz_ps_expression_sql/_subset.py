@@ -16,7 +16,7 @@ from tz_ps_expressions import (
     Operation,
     find_declared,
     is_measure,
-    is_one_name,
+    list_built_in_expansions,
 )
 from tz_ps_models import Framework
 from tz_ps_models.expressions import Quantity, Selection
@@ -27,18 +27,21 @@ REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
 _NESTED_FUNCTIONS = frozenset({"where", "abs"})
 """A function whose own arithmetic one aggregate emits, so only its arguments decide."""
 
-_INNER_REDUCTIONS = REDUCTIONS | frozenset({"count"})
+INNER_REDUCTIONS = REDUCTIONS | frozenset({"count"})
+"""A reduction written inside the formula, which answers after its own cells are
+reduced over the axis it names."""
 
 _WHERE = "where"
 
-_WHERE_ARGUMENTS = 2
+_RUN_LEVEL = frozenset({"objective", "total_timestep_weight"})
+"""A function that answers one number of the whole version, which a plan reads before the
+statement runs."""
 
 _MEAN = "mean"
 
-_OPEX = "opex"
-"""A mean of opex charges each start-up and shut-down once, however many hours its
-snapshot stands for, so the engine divides that part of the value by the number of
-snapshots instead of by the weighting. One aggregate does not carry that part."""
+_COUNTING = frozenset({_MEAN, "count"})
+"""A reduction that reads a condition as 1 where it holds and 0 where it does not, which
+is how a share of hours is written."""
 
 _NOT_YET = "which one aggregate does not do yet"
 
@@ -77,50 +80,28 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
         return _build_part(
             f"a {expression.function} with no argument has no value to answer", expression
         )
-    refusal = _find_once_charged_measure(expression)
-    if refusal is not None:
-        return refusal
     held = expression.arguments[0]
-    if expression.function == _MEAN and isinstance(
+    if expression.function in _COUNTING and isinstance(
         held, Comparison | LogicalOperation | LogicalNot
     ):
         return _find_unsupported_condition(held, framework)
     return _find_unsupported_operand(held, framework)
 
 
-def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
-    """A mean of ``opex`` divides the start-up and shut-down part by the snapshot count and
-    the rest by the weighting, which one aggregate does not carry.
+def find_unsupported_value_part(
+    expression: Expression, framework: Framework
+) -> UnsupportedPart | None:
+    """The first part of ``expression`` that one aggregate cannot answer as a value for
+    each component and each timestep, or None where it answers the whole of it.
 
-    Only the value a mean reads carries that part. A condition answers 1 or 0, and a
-    ``where`` reads its condition for which cells to keep and nothing else, so ``opex``
-    inside either one reaches the mean as neither a cost nor a count.
+    This is the shape a query reduces itself, by grouping the components and reducing over
+    time. ``find_unsupported_part`` answers the other shape, where the formula states its
+    own reduction. A condition stands as a value here, counting 1 where it holds and 0
+    where it does not.
     """
-    if root.function != _MEAN:
-        return None
-    return _find_once_charged_value(root.arguments[0])
-
-
-def _find_once_charged_value(node: Expression) -> UnsupportedPart | None:
-    """The walk follows the value a mean reads and stops at a condition, which answers 1
-    or 0 and carries no cost. A scan of every call under the node would read a condition
-    too, and refuse a formula whose mean the aggregate answers."""
-    match node:
-        case Negation(operand=operand):
-            return _find_once_charged_value(operand)
-        case Operation():
-            return _find_once_charged_value(node.left) or _find_once_charged_value(node.right)
-        case Call():
-            return _find_once_charged_call(node)
-        case _:
-            return None
-
-
-def _find_once_charged_call(node: Call) -> UnsupportedPart | None:
-    if node.function == _OPEX:
-        return _build_part(f"a mean of {_OPEX}, which charges a start-up once, {_NOT_YET}", node)
-    read = node.arguments[1:_WHERE_ARGUMENTS] if node.function == _WHERE else node.arguments
-    return next((found for found in map(_find_once_charged_value, read) if found is not None), None)
+    if isinstance(expression, Comparison | LogicalOperation | LogicalNot):
+        return _find_unsupported_condition(expression, framework)
+    return _find_unsupported_operand(expression, framework)
 
 
 def _find_unsupported_operand(node: Expression, framework: Framework) -> UnsupportedPart | None:
@@ -144,10 +125,8 @@ def _find_unsupported_operand(node: Expression, framework: Framework) -> Unsuppo
 
 
 def _find_unsupported_reference(node: Quantity | Selection) -> UnsupportedPart | None:
-    if is_one_name(node.filters):
-        return _build_part(
-            f"a reference naming one component answers without that component, {_NOT_YET}", node
-        )
+    """A reference naming one component is compiled: the plan reads its value and every
+    component of the answer shares that one value."""
     if isinstance(node, Selection):
         return _build_part("a selection answers a value only inside a measure", node)
     return None
@@ -155,41 +134,71 @@ def _find_unsupported_reference(node: Quantity | Selection) -> UnsupportedPart |
 
 def _find_unsupported_selection(node: Call) -> UnsupportedPart | None:
     """A measure's one argument is a selection, which answers a value there and nowhere
-    else."""
+    else. A measure with no selection reads every component that holds it, which the plan
+    asks the version for."""
     selection = next(iter(node.arguments), None)
     if selection is None:
-        return _build_part(
-            f"a measure with no selection reads every component that holds it, {_NOT_YET}",
-            node,
-        )
+        return None
     if not isinstance(selection, Selection):
         return _build_part("a measure reads a selection of components", selection)
-    if is_one_name(selection.filters):
-        return _build_part(
-            f"a measure naming one component answers without that component, {_NOT_YET}", selection
-        )
     return None
 
 
 def _find_unsupported_call(node: Call, framework: Framework) -> UnsupportedPart | None:
+    if node.function in _RUN_LEVEL:
+        return None
     if is_measure(framework, node.function):
         return _find_unsupported_selection(node)
     if node.function == _WHERE:
         return _find_unsupported_where(node, framework)
+    if node.function in INNER_REDUCTIONS:
+        return _find_unsupported_inner_reduction(node, framework)
     if node.function in _NESTED_FUNCTIONS:
         return _find_unsupported_argument(node, framework)
-    return _build_part(_build_reason(node.function, framework), node)
+    if _is_built_in(framework, node.function):
+        return _find_unsupported_built_in(node, framework)
+    return _build_part(f"{node.function} is not compiled yet", node)
+
+
+def _find_unsupported_inner_reduction(node: Call, framework: Framework) -> UnsupportedPart | None:
+    """A reduction written inside the formula reads cells of its own, so what stops it is
+    what stops the value it reduces. A mean counts a condition as 1 where it holds, as the
+    outermost reduction does."""
+    if not node.arguments:
+        return _build_part(f"a {node.function} with no argument has no value to answer", node)
+    held = node.arguments[0]
+    if node.function in _COUNTING and isinstance(held, Comparison | LogicalOperation | LogicalNot):
+        return _find_unsupported_condition(held, framework)
+    return _find_unsupported_operand(held, framework)
+
+
+def _find_unsupported_built_in(node: Call, framework: Framework) -> UnsupportedPart | None:
+    """A built-in is worked out from other values, so what stops it is what stops its own
+    formula. The refusal is marked on the call, because the text the user wrote holds no
+    formula.
+
+    A generic built-in is worked out by the core rather than from its formula, but the
+    formula still gives the shape and the measures it reads, which is what stops it.
+    """
+    found = next(
+        (
+            refused
+            for expansion in list_built_in_expansions(framework, node)
+            if (refused := _find_unsupported_operand(expansion, framework)) is not None
+        ),
+        None,
+    )
+    return None if found is None else _build_part(found.reason, node)
 
 
 def _find_unsupported_where(node: Call, framework: Framework) -> UnsupportedPart | None:
-    if len(node.arguments) > _WHERE_ARGUMENTS:
-        return _build_part(f"a where with its own otherwise value, {_NOT_YET}", node)
     condition = node.arguments[0]
     if not isinstance(condition, Comparison | LogicalOperation | LogicalNot):
         return _build_part("the first value of a where must be a condition", condition)
-    return _find_unsupported_condition(condition, framework) or _find_unsupported_operand(
-        node.arguments[1], framework
-    )
+    refusal = _find_unsupported_condition(condition, framework)
+    for value in node.arguments[1:]:
+        refusal = refusal or _find_unsupported_operand(value, framework)
+    return refusal
 
 
 def _find_unsupported_condition(node: Condition, framework: Framework) -> UnsupportedPart | None:
@@ -210,14 +219,6 @@ def _find_unsupported_joined(node: Expression, framework: Framework) -> Unsuppor
     if not isinstance(node, Comparison | LogicalOperation | LogicalNot):
         return _build_part(f"and, or and not join conditions alone, {_NOT_YET}", node)
     return _find_unsupported_condition(node, framework)
-
-
-def _build_reason(function: str, framework: Framework) -> str:
-    if _is_built_in(framework, function):
-        return f"{function} is worked out from other values, {_NOT_YET}"
-    if function in _INNER_REDUCTIONS:
-        return f"a {function} inside a formula answers after its own reduction, {_NOT_YET}"
-    return f"{function} is not compiled yet"
 
 
 def _is_built_in(framework: Framework, function: str) -> bool:

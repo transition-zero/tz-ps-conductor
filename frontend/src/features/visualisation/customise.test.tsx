@@ -524,6 +524,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 		"Capital cost (capital_cost)",
 		"Availability (p_max_pu)· pu",
 		"Efficiency (efficiency)",
+		"Planned investment cost· currency",
 	]);
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Carrier",
@@ -713,7 +714,7 @@ test("Show all N changes the request and is saved with the card", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
 	await within(chart).findByText(
-		new RegExp(` · largest ${GROUPS_KEPT[6]} of 852$`),
+		new RegExp(` · largest ${GROUPS_KEPT[12]} of 852$`),
 	);
 
 	// Act
@@ -819,10 +820,11 @@ test("a project and network named like an object's own properties start from the
 
 test("a zoom is not carried to the card on an earlier version", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	const { router } = await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByRole("img", {
-		name: "Availability over time by carrier",
+		name: "p_max_pu over time, coloured by carrier",
 	});
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
@@ -913,23 +915,26 @@ test("a change of options shows loading, not the last answer, until its own arri
 	await act(async () => release());
 });
 
-test("a pie offers and sends its X axis alone", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Capacity by bus, coloured by carrier");
+test.each(["Pie", "Treemap"])(
+	"a %s offers and sends its X axis alone",
+	async (type) => {
+		// Arrange
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Capacity by bus, coloured by carrier");
 
-	// Act
-	await choose(popover, "Chart type", "Pie");
+		// Act
+		await choose(popover, "Chart type", type);
 
-	// Assert
-	expect(within(popover).queryByLabelText("Colour by")).toBeNull();
-	expect(within(popover).queryByLabelText("Facet by")).toBeNull();
-	await waitFor(() =>
-		expect(sent("Generator.p_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["bus"] }),
-		),
-	);
-});
+		// Assert
+		expect(within(popover).queryByLabelText("Colour by")).toBeNull();
+		expect(within(popover).queryByLabelText("Facet by")).toBeNull();
+		await waitFor(() =>
+			expect(sent("Generator.p_nom")).toContainEqual(
+				expect.objectContaining({ group_by: ["bus"] }),
+			),
+		);
+	},
+);
 
 test("an X axis of None sends the colour alone, for one stacked column", async () => {
 	// Arrange
@@ -1007,6 +1012,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -1142,7 +1148,7 @@ test("a failed Show all keeps the way back to the largest groups", async () => {
 	// Act
 	await userEvent.click(
 		within(chart).getByRole("button", {
-			name: `Show the top ${GROUPS_KEPT[6]}`,
+			name: `Show the top ${GROUPS_KEPT[12]}`,
 		}),
 	);
 
@@ -1163,16 +1169,17 @@ async function zoomIn(chart: HTMLElement) {
 
 test("a Customise change on a zoomed card starts it over the whole period", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByRole("img", {
-		name: "Availability over time by carrier",
+		name: "p_max_pu over time, coloured by carrier",
 	});
 	await zoomIn(chart);
 
 	// Act
 	await choose(
-		await customise("Availability over time by carrier"),
+		await customise("p_max_pu over time, coloured by carrier"),
 		"Aggregation",
 		"Sum",
 	);
@@ -1192,6 +1199,7 @@ test("a Customise change on a zoomed card starts it over the whole period", asyn
 
 test("a change of time resolution shows loading, not the answer at the old one", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	const { held, release } = gate();
 	respond = async (body) => {
 		if (body.expression === "Generator.p_max_pu" && !body.time?.bucket_starts)
@@ -1199,20 +1207,21 @@ test("a change of time resolution shows loading, not the answer at the old one",
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByRole("img", {
-		name: "Availability over time by carrier",
+		name: "p_max_pu over time, coloured by carrier",
 	});
 
 	// Act
 	await choose(
-		await customise("Availability over time by carrier"),
+		await customise("p_max_pu over time, coloured by carrier"),
 		"Time resolution",
 		"As modelled",
 	);
 
 	// Assert
-	const changed = await card("p_max_pu over time, coloured by carrier");
+	// As modelled is the preset's own resolution, so the card takes its title back.
+	const changed = await card("Availability over time by carrier");
 	expect(
 		await within(changed).findByRole("status", { name: /^Loading/ }),
 	).toBeTruthy();
@@ -1220,22 +1229,25 @@ test("a change of time resolution shows loading, not the answer at the old one",
 	await act(async () => release());
 });
 
-test("a pie over time moves to Each component and offers no Time", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Availability over time by carrier");
+test.each(["Pie", "Treemap"])(
+	"a %s over time moves to Each component and offers no Time",
+	async (type) => {
+		// Arrange
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Availability over time by carrier");
 
-	// Act
-	await choose(popover, "Chart type", "Pie");
+		// Act
+		await choose(popover, "Chart type", type);
 
-	// Assert
-	await waitFor(() =>
-		expect(sent("Generator.p_max_pu")).toContainEqual(
-			expect.objectContaining({ group_by: ["component"] }),
-		),
-	);
-	expect(await selectOptions(popover, "X axis")).not.toContain("Time");
-});
+		// Assert
+		await waitFor(() =>
+			expect(sent("Generator.p_max_pu")).toContainEqual(
+				expect.objectContaining({ group_by: ["component"] }),
+			),
+		);
+		expect(await selectOptions(popover, "X axis")).not.toContain("Time");
+	},
+);
 
 test("a statistic of measures alone groups by its type's groupings", async () => {
 	// Arrange
@@ -1318,38 +1330,41 @@ test("a reference with a selection is not taken for a plain one", async () => {
 	);
 });
 
-test("a value with no component axis turns a pie into the chart its shape takes, and offers no pie", async () => {
-	// Arrange
-	current = {
-		...current,
-		derived_values: [
-			{
-				name: "Total availability",
-				expression: "sum(Generator.p_max_pu, over=components)",
-			},
-		],
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Installed capacity by carrier");
-	await choose(popover, "Chart type", "Pie");
+test.each(["Pie", "Treemap"])(
+	"a value with no component axis turns a %s into the chart its shape takes, and offers none",
+	async (type) => {
+		// Arrange
+		current = {
+			...current,
+			derived_values: [
+				{
+					name: "Total availability",
+					expression: "sum(Generator.p_max_pu, over=components)",
+				},
+			],
+		};
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Installed capacity by carrier");
+		await choose(popover, "Chart type", type);
 
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Value"));
-	await pick(/Total availability/);
+		// Act
+		await userEvent.click(within(popover).getByLabelText("Value"));
+		await pick(/Total availability/);
 
-	// Assert
-	await waitFor(() =>
-		expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
-			expect.objectContaining({ group_by: ["time"] }),
-		),
-	);
-	await expectSaved({ id: "installed-capacity", type: "line" });
-	await userEvent.click(within(popover).getByLabelText("Chart type"));
-	expect(await screen.findByRole("option", { name: "Pie" })).toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
-});
+		// Assert
+		await waitFor(() =>
+			expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
+				expect.objectContaining({ group_by: ["time"] }),
+			),
+		);
+		await expectSaved({ id: "installed-capacity", type: "line" });
+		await userEvent.click(within(popover).getByLabelText("Chart type"));
+		expect(await screen.findByRole("option", { name: type })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
+	},
+);
 
 test("a statistic with a list value's formula is its own choice", async () => {
 	// Arrange
@@ -1452,9 +1467,10 @@ test("a saved card whose statistic was edited takes its axes from the formula it
 
 test("a time resolution the window rules out stays shown, disabled", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	current = { ...current, timesteps: LABELS.slice(0, 24) };
 	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Availability over time by carrier");
+	const popover = await customise("p_max_pu over time, coloured by carrier");
 
 	// Act
 	await userEvent.click(within(popover).getByLabelText("Time resolution"));
@@ -1485,7 +1501,7 @@ test("a chart opened on its first week still offers every time resolution", asyn
 	);
 
 	// Act
-	const popover = await customise("p_max_pu over time, coloured by carrier");
+	const popover = await customise("Availability over time by carrier");
 
 	// Assert
 	expect(await selectOptions(popover, "Time resolution")).toEqual([
@@ -1656,6 +1672,7 @@ test("a built-in worked out from stored measures is not offered where the server
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -1720,7 +1737,7 @@ test("a chart saved with the retired Others as one bar asks for its largest grou
 	await within(chart).findByRole("img", { name: "Line capacity" });
 	expect(sent("Line.s_nom")).toContainEqual(
 		expect.objectContaining({
-			limits: { component: { count: GROUPS_KEPT[6] } },
+			limits: { component: { count: GROUPS_KEPT[12] } },
 		}),
 	);
 });
@@ -4816,11 +4833,12 @@ test("a zoom on a filtered chart whose window holds no rows keeps the chart and 
 			: chart(body);
 	withCards([
 		changedPreset("availability", {
+			resolution: "daily",
 			filter: { match: "all", conditions: [row("carrier", ["coal"])] },
 		}),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const title = "Availability over time by carrier for coal";
+	const title = "p_max_pu over time, coloured by carrier for coal";
 	const filtered = await card(title);
 	await within(filtered).findByRole("img", { name: title });
 

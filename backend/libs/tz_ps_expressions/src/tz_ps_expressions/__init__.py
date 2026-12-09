@@ -2,6 +2,15 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_expressions._built_ins import (
+    CAPACITY_FACTOR,
+    MARKET_VALUE,
+    OPTIMAL_CAPACITY,
+    REVENUE,
+    SUPPLY,
+    Formula,
+    find_formula,
+)
 from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
@@ -38,16 +47,11 @@ from tz_ps_expressions._tree import (
     iterate_references,
 )
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
-from tz_ps_expressions.evaluation import (
-    OBJECTIVE_WEIGHTING,
-    PRICE,
-    SOLVED_SUFFIX,
-    FigureAnswer,
-    ValueSource,
-    calculate_derived_value,
-    calculate_figure,
-    find_attribute_facts,
-    find_solved_attribute,
+from tz_ps_expressions.figure_inputs import (
+    REFUSALS,
+    ChangedInputs,
+    FigureInputs,
+    find_figure_inputs,
 )
 from tz_ps_expressions.figures import (
     list_figure_component_types,
@@ -72,25 +76,36 @@ from tz_ps_expressions.stored_figures import (
     FigureRow,
     OtherRows,
     StoredFigure,
-    build_document_with_figures,
+    build_carried_figures,
     build_figure_key,
-    build_figure_metadata,
     find_stored_figure,
     is_a_figure_key,
+    list_outstanding_figures,
+)
+from tz_ps_expressions.value_source import (
+    ValueSource,
+    find_attribute_facts,
+    find_solved_attribute,
 )
 from tz_ps_expressions.version_values import (
     RunValuesReader,
     SeriesValuesReader,
     VersionValues,
+    build_parsed_version_values,
+    build_stepped_inputs,
     build_version_values,
 )
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "OBJECTIVE_WEIGHTING",
-    "PRICE",
-    "SOLVED_SUFFIX",
+    "CAPACITY_FACTOR",
+    "MARKET_VALUE",
+    "OPTIMAL_CAPACITY",
+    "REVENUE",
+    "SUPPLY",
+    "Formula",
+    "find_formula",
     "list_run_level_built_ins",
     "is_measure",
     "iterate_built_in_expansions",
@@ -101,9 +116,11 @@ __all__ = [
     "Call",
     "Comparator",
     "Comparison",
+    "ChangedInputs",
+    "REFUSALS",
     "Condition",
     "Expression",
-    "FigureAnswer",
+    "FigureInputs",
     "FigureRow",
     "LogicalNot",
     "LogicalOperation",
@@ -125,21 +142,22 @@ __all__ = [
     "VersionValues",
     "build_constraint_shape",
     "build_derived_shape",
-    "build_document_with_figures",
+    "build_carried_figures",
     "build_figure_key",
-    "is_a_figure_key",
-    "build_figure_metadata",
+    "build_parsed_version_values",
+    "build_stepped_inputs",
+    "list_outstanding_figures",
     "build_version_values",
     "calculate_cell_count",
-    "calculate_derived_value",
-    "calculate_figure",
     "calculate_hours",
     "find_attribute_facts",
     "find_derived_hours",
+    "find_figure_inputs",
     "find_solved_attribute",
     "find_stored_figure",
     "has_a_measure_read",
     "has_a_series_read",
+    "is_a_figure_key",
     "is_one_name",
     "is_over_time",
     "iterate_calls",

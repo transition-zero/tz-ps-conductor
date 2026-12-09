@@ -9,7 +9,7 @@ import {
 	Map as MapLibre,
 	type MapRef,
 } from "@vis.gl/react-maplibre";
-import type { FitBoundsOptions } from "maplibre-gl";
+import type { FitBoundsOptions, Map as MapLibreMap } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo } from "react";
 import { drawGlyph, quietBasemap } from "@/features/map/basemap";
@@ -24,6 +24,7 @@ import type { drawZoom } from "@/features/map/draw-zoom";
 import { INTERACTIVE } from "@/features/map/map-hits";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import type { MapHover } from "@/features/map/map-tooltip";
+import { minZoomForPaneWidth } from "@/features/map/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 
 const mapLib = import("maplibre-gl").then((lib) => {
@@ -67,6 +68,12 @@ function readInk(): MapInk {
 		selected: value("ring"),
 		draft: plainColour("draft-mark"),
 	};
+}
+
+// Only an interactive map takes this floor: a pane the user cannot pan would crop the
+// part of the network the floor stops the fit from showing.
+function capZoomOutToPane(instance: MapLibreMap) {
+	instance.setMinZoom(minZoomForPaneWidth(instance.getContainer().clientWidth));
 }
 
 export function MapCanvas({
@@ -118,6 +125,7 @@ export function MapCanvas({
 			map.current = ref;
 			if (ref === null) return;
 			const instance = ref.getMap();
+			if (interactive) capZoomOutToPane(instance);
 			onZoom(Math.round(instance.getZoom()));
 			instance.keyboard.disableRotation();
 			instance.touchZoomRotate.disableRotation();
@@ -138,7 +146,7 @@ export function MapCanvas({
 				controls?.removeEventListener("contextmenu", keepBrowserMenu);
 			};
 		},
-		[map, onZoom],
+		[interactive, map, onZoom],
 	);
 	return (
 		<MapLibre
@@ -192,7 +200,11 @@ export function MapCanvas({
 			onZoom={(event) => onZoom(Math.round(event.viewState.zoom))}
 			onLoad={onLoad}
 			onError={onError}
-			onResize={onResize}
+			onResize={() => {
+				const instance = map.current?.getMap();
+				if (interactive && instance !== undefined) capZoomOutToPane(instance);
+				onResize?.();
+			}}
 		>
 			<AttributionControl position={attribution} compact />
 			<MapLayers drawn={drawn} ink={ink} hovered={live} />

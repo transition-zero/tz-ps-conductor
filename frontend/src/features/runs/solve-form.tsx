@@ -45,7 +45,6 @@ import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
 import { SolveOptionsSummary } from "@/features/runs/solve-options-summary";
-import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	blockingCondition,
 	choiceFor,
@@ -63,6 +62,7 @@ import {
 	shortId,
 	solveParams,
 	solveRefusal,
+	valueLabelOf,
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -319,7 +319,6 @@ function OptionsForm({
 	versionNumber: number | undefined;
 }) {
 	const { t, i18n } = useLingui();
-	const valueLabel = useOptionValueLabel();
 	const queryClient = useQueryClient();
 	const availability = useQuery({
 		...getListNetworkMethodsQueryOptions(project, name),
@@ -925,15 +924,14 @@ function OptionsForm({
 	const blockedReason = (option: SolveOption) => {
 		const blocked = blockingCondition(option, options, values.params);
 		if (blocked === undefined) return undefined;
-		const name =
-			options.find((each) => each.name === blocked.option)?.label ??
-			blocked.option;
+		const blocking = options.find((each) => each.name === blocked.option);
+		const name = blocking?.label ?? blocked.option;
 		const [first, second, ...others] = blocked.values.map((each) =>
 			typeof each === "boolean"
 				? each
 					? t`on`
 					: t`off`
-				: valueLabel(String(each)),
+				: valueLabelOf(blocking, String(each)),
 		);
 		if (second === undefined) return t`Applies only when ${name} is ${first}.`;
 		if (others.length === 0)

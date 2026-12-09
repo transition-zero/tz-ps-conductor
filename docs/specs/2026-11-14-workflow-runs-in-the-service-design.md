@@ -74,9 +74,10 @@ Out of scope, and the milestone that adds it:
   holds, which over HTTP is the current version; a modeller restores an earlier version
   first (milestone 4);
 - the body fields `up_to`, `from_run_id` and `from_step_key`, and the problem types 422
-  `step-key-not-found`, 422 `earlier-run-of-another-workflow`, 409 `earlier-run-not-ended`
-  and 422 `earlier-output-not-found`: milestone 2 (#1847), which owns the Python API behind
-  them. Decision 11 settles their names and their place now;
+  `step-key-not-found`, 422 `earlier-run-of-another-workflow`, 409 `earlier-run-not-ended`,
+  422 `earlier-output-not-found` and 422 `earlier-run-not-stored`: milestone 2 (#1847),
+  which owns the Python API behind them. Decision 11 settles their names and their place
+  now;
 - a restart in year 5 of the ten-year workflow, and the results of the ten-year workflow in
   the service: milestone 2. Its epic proves them through this milestone's route;
 - the results of the grid price sweep in the service: milestone 3;
@@ -89,7 +90,15 @@ Out of scope, and the milestone that adds it:
 - two servers on one PostgreSQL database and one object store, and the object store adapter
   that needs: decision 9 defers it to an issue of its own;
 - the log of a run's progress through the HTTP API: no milestone yet;
-- WebSockets: not planned. The meeting of 2026-10-14 chose polling.
+- WebSockets: not planned. The meeting of 2026-10-14 chose polling;
+- a read that fails after `Runner.cancel` recorded its cancel: no milestone yet.
+  `Runner.cancel` reads the job to free the waiter before it stops the work
+  (`backend/libs/tz_ps_runner/src/tz_ps_runner/runner.py:286`), so a failure of that read
+  leaves the executor's cancel and the handover discard undone. The solve step logs the
+  failure and keeps the solve, and its next poll asks for the cancel again, which
+  completes both. The solve keeps running until one of those asks succeeds. The fix that
+  makes the runner's own call whole belongs to `tz_ps_runner`, which no part of this
+  milestone changes.
 
 ### What this epic takes from other milestones
 
@@ -490,21 +499,49 @@ This refines decision 29 of #956.
 
 - **Option A: as decided.** After any restart, a run waits until the old beat is older than
   `takeover_seconds`, 300 seconds by default. A test sets a short time.
-- **Option B: a clean stop removes its beat.** `stop_durable_runtime` removes the beat of its
-  executor after DBOS stops, through a new `ExecutorHeartbeatStore.discard_beat`. The next
-  process takes the runs in its first cycle, which runs at once
+- **Option B: a clean stop stops its runs, then removes its beat.** `stop_durable_runtime`
+  asks the engine to stop each run of this process (`WorkflowRuns.stop_runs`). The engine
+  cancels the wait of each step that runs on its loop, such as a solve, and records no end and
+  no step outcome, so another process continues the run from the records it has. The stop then
+  removes the beat of its executor, through a new `ExecutorHeartbeatStore.discard_beat`, and
+  the next process takes the runs in its first cycle, which runs at once
   (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/takeover.py:157-163`). A
   container stop sends SIGTERM to the server (`deploy/entrypoint.sh:23-27`), and the lifespan
   stops the runner. A crash still waits `takeover_seconds`.
+
+  Nothing can end work that runs in a thread: `DBOS.destroy()` leaves it, and a cancel of the
+  wait on it would leave it running. So the engine counts the threads of each run, a step and
+  the write of its output included, and cancels no run that holds one. The stop waits a short
+  time for such a run, and keeps its beat when the run outlives that wait, so the next process
+  waits `takeover_seconds` for it, as it does after a crash.
+
+  The count covers every thread the engine starts, and the `@step` contract makes a step's own
+  thread work go through the public `run_in_a_thread`, which counts it too. A thread a step
+  starts by any other means is not counted, so the stop reports that run as stopped and the
+  next process replays its step while that thread still runs here. A step of this repository
+  starts no such thread, and a counting executor on the engine's loop would not catch one
+  either, because a step may start a thread without the loop.
+
+  The beat answers for every workflow of the executor, not for its runs alone: the take-over
+  recovers each PENDING workflow of an executor whose beat has gone. A solve, an import, an
+  export and a figures backfill all outlive `DBOS.destroy()`, and this part stops none of them,
+  so the stop keeps the beat while this process still runs one of them. A later part can stop
+  them as this part stops a run; until then, a stop during a solve costs each run of that
+  process the take-over limit.
 - **Option C: the holder of the root lock takes every run at start.** A notebook on the same
   root takes no root lock, so the server would take a run that a live notebook runs, and two
   processes would run its steps.
 - **Option D: a fixed executor id for each server, from the config.** Two processes with one
   id, by mistake, run one run two times.
 
-**Decided:** B, by Claude. A deploy continues each run at once, and the rule stays safe for
-two servers. `discard_beat` is named by the verb table's `discard_` row: absence is not a
-fault, so a second stop is not an error.
+**Decided:** B, by Claude, and the stop of each run by the owner (2026-12-04). The beat alone
+was not safe: the step of a run went on here while the next process replayed it. A deploy
+continues each run at once, and the beat stays while work that this part cannot stop still runs
+here, so no workflow has two processes for `takeover_seconds` after the last beat. Nothing writes
+the beat after the stop, and another process deletes a beat older than that limit. A solve that
+outlives the limit loses the guarantee: the next process replays the step while the solve still
+runs here. `discard_beat` is named by the verb table's `discard_`
+row: absence is not a fault, so a second stop is not an error.
 
 ### 6. What a cancel stops — **Decided**
 
@@ -526,6 +563,15 @@ workflow for good.
 **Decided:** B, by Claude. A modeller in the service expects a cancel to stop the work, and
 the runner already does it for a network run. `backend/CLAUDE.md` records the old rule under
 **Workflow runs**, and this milestone rewrites that sentence.
+
+A cancel can also land after the engine read the mark, and it then ends a run that this
+process still runs. So `record_steps` answers `CONFLICT` for a run that ended, and the
+engine runs no step whose write gets that answer. Without the answer, a process that
+stalled past its beat would run its next step beside the process that holds the run now,
+and a `workflow.save` step would write a version of a network minutes after the modeller
+read the run as `cancelled`. A run that another process took over but did not end is live,
+so the answer is `APPLIED` and this guard does not reach it; the guard for that is the
+executor's own id on each step write, which no part of this milestone builds.
 
 ### 7. How the service gets a step package — **Decided**
 
@@ -630,6 +676,7 @@ is renamed:
 | 422 `earlier-run-of-another-workflow` | a problem type |
 | 409 `earlier-run-not-ended` | a problem type, from `EarlierRunNotEndedError` |
 | 422 `earlier-output-not-found` | a problem type, from `EarlierOutputNotFoundError` |
+| 422 `earlier-run-not-stored` | a problem type, from `EarlierRunNotStoredError` |
 
 The stored record takes its own three names, and `up_to` is the one that differs from the
 wire. A field named `up_to` on the record would read as a step key on a model whose other
@@ -723,7 +770,8 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 - `backend/CLAUDE.md`: the sentence under **Workflow runs** that says a solve in progress runs
   to its end is rewritten for decision 6; the guard, the version id and the clean stop are
   added.
-- `deploy/`: a note on an image with a step package (decision 7).
+- `backend/README.md`: a note on an image with a step package (decision 7), beside the image's
+  other build notes.
 - `docs/examples/workflow`: the notebook that runs the workflow of milestone 1 in the service.
 - `backend/tests/features`: the workflow run start and cancel scenarios over HTTP.
 - `docs/specs/2026-11-14-workflow-runs-in-the-service-design.md`: this design, committed by
@@ -735,7 +783,7 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 | --- | --- |
 | Each run gives the same results as the run from the notebook (the workflow of milestone 1) | BDD HTTP scenario: the run through HTTP and the run through `Workflow.run` on one storage give an equal saved version and an equal objective |
 | The service stops during the solve of pass 3; after the restart, the run continues at pass 3, and does not solve passes 1 and 2 again | child-process test: `serve` is stopped while `raise-loop/3/solve` runs, and started again; passes 1 and 2 keep their first `started_at`, and each of their network runs holds one job |
-| A restart does not repeat a save; the run of milestone 1 makes exactly one new version | child-process test: `serve` is stopped after the save step ends and before the run ends; after the restart, the network's version list holds one new version |
+| A restart does not repeat a save; the run of milestone 1 makes exactly one new version | network warehouse contract test `test_a_replayed_save_answers_the_version_the_first_call_wrote`: a replayed step save answers the version the first call wrote and adds no version. No child-process test: the save is the last step, so the window between its end and the run's end is a few milliseconds wide, and the HTTP API offers no hold on it |
 | An edit during a run makes a new version, and the run finishes on the old version | BDD HTTP scenario: a save of the workflow during the run makes a new current version; the run's `workflow_version_id` is the first one, and its steps are those of the old code |
 | A second start of a live workflow answers 409 `workflow-run-in-progress` with the live run's id | BDD HTTP scenario |
 | Two starts at the same time make one run | workflow run store contract test, on SQLite and PostgreSQL, with two threads |

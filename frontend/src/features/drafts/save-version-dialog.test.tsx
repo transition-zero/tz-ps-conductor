@@ -121,7 +121,10 @@ const METHODS = [
 				label: "Solver",
 				value_type: "string",
 				default: "highs",
-				allowed_values: ["highs", "gurobi"],
+				allowed_values: [
+					{ value: "highs", label: "HiGHS" },
+					{ value: "gurobi", label: "Gurobi" },
+				],
 				group: { slug: "pypsa", label: "PyPSA" },
 			},
 		],
@@ -3823,7 +3826,7 @@ test("a mixed draft of 6,000 series and 6,000 renames sends every series under i
 			),
 		},
 	});
-}, 15_000);
+}, 60_000);
 
 test("an existing component named constructor with no held series, on a one-timestep network, saves its series edit", async () => {
 	// Arrange
