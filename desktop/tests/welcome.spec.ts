@@ -363,6 +363,7 @@ test("keeps the welcome open with its usage data choice when preferences cannot 
 
 	// Assert
 	expect(failed).toBe(true);
+	expect(preferences.productTips).toBe(true);
 	expect(await call("view")).toMatchObject({ usageData: false });
 });
 

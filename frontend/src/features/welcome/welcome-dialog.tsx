@@ -209,7 +209,9 @@ function DesktopSteps({
 					[
 						"",
 						t`Settings › Solving`,
-						t`Settings › Storage`,
+						view.usageData === undefined
+							? t`Settings › Storage`
+							: t`Settings › Storage and Diagnostics`,
 						t`Settings › AI Agents`,
 						t`Change any of these later in Settings.`,
 					][step]

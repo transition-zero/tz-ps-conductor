@@ -244,8 +244,8 @@ export class Welcome {
 		const { settings, labels } = this.#changes(await controller.view());
 		if (labels.length === 0) {
 			try {
-				this.#chooseUsageData();
 				preferences.welcomeShown = true;
+				this.#chooseUsageData();
 			} catch (error) {
 				try {
 					preferences.welcomeShown = false;

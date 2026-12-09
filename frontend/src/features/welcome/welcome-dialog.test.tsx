@@ -234,6 +234,7 @@ test("stages usage data, on until turned off, and its summary row goes back to t
 		name: "Share usage data with TransitionZero",
 	});
 	expect(usage).toBeChecked();
+	expect(screen.getByText("Settings › Storage and Diagnostics")).toBeVisible();
 
 	// Act
 	await user.click(usage);

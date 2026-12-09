@@ -8353,6 +8353,10 @@ msgstr "Settings › Solving"
 msgid "Settings › Storage"
 msgstr "Settings › Storage"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Settings › Storage and Diagnostics"
+msgstr "Settings › Storage and Diagnostics"
+
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Several formulas side by side"
 msgstr "Several formulas side by side"

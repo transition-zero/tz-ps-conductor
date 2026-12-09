@@ -6,7 +6,7 @@ Paths are on `main` unless marked **[tag]**, which means `v0.0.1-nightly.2026112
 
 ## Goal and scope
 
-The desktop app shows Userpilot tips, checklists and surveys, and it sends usage events. #2684 removed the old frontend, and the web side of the integration went with it. The desktop side is still there: the token stamped into release builds, the first-run notice, the Settings switch, the host block and `window.desktop.productTips` (`desktop/src/product-tips.ts`, `desktop/src/main.ts:205-215`, `desktop/src/preload.cts:26-39`). But nothing in `frontend/` reads the token. Today a release build shows the notice, then never loads Userpilot.
+The desktop app shows Userpilot tips, checklists and surveys, and it sends anonymous usage events. #2684 removed the old frontend, and the web side of the integration went with it. The desktop side is still there: the token stamped into release builds, the first-run notice, the Settings switch, the host block and `window.desktop.productTips` (`desktop/src/product-tips.ts`, `desktop/src/main.ts:205-215`, `desktop/src/preload.cts:26-39`). But nothing in `frontend/` reads the token. Today a release build shows the notice, then never loads Userpilot.
 
 This epic brings the web side into the new frontend, with a **redesigned event list**: one event per user action in the new model, not a port of the old 26.
 
