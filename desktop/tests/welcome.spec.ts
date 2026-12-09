@@ -13,6 +13,7 @@ import { expect, test } from "@playwright/test";
 import type { MessageBoxOptions } from "electron";
 import type { InstallProgress, WheelPin } from "../src/gurobi.ts";
 import { Preferences } from "../src/preferences.ts";
+import { ProductTips } from "../src/product-tips.ts";
 import type { GurobiOptions } from "../src/settings-window/controller.ts";
 import { SettingsController } from "../src/settings-window/controller.ts";
 import type { TrialStart } from "../src/supervisor.ts";
@@ -68,6 +69,7 @@ function setUp({
 	stop,
 	chooseFolder,
 	answer,
+	token,
 	config = {},
 	env = {},
 	offered = false,
@@ -93,6 +95,7 @@ function setUp({
 	stop?: () => Promise<void>;
 	chooseFolder?: () => Promise<string | undefined>;
 	answer?: () => Promise<number>;
+	token?: string;
 } = {}) {
 	writeFileSync(path.join(home, ".keep"), "");
 	mkdirSync(path.dirname(configFile()), { recursive: true });
@@ -151,6 +154,7 @@ function setUp({
 		isMainWindow: (event) => (event as unknown as { main: boolean }).main,
 		controller,
 		preferences,
+		productTips: new ProductTips(token, preferences, () => {}),
 		home,
 		ask: async (options) => {
 			asked.push(options);
@@ -321,6 +325,46 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 	});
 	expect(restarts).toContain("start trial");
 	expect(await call("view")).toEqual({ shown: true });
+});
+
+test("offers usage data on with a token, and turns it off without a restart only when setup finishes", async () => {
+	// Arrange
+	const { call, asked, restarts, preferences } = setUp({ token: "NX-test" });
+	const before = await call("view");
+	await call("set", { usageData: false });
+
+	// Act
+	const staged = await call("view");
+	const result = await call("apply");
+
+	// Assert
+	expect(before).toMatchObject({ usageData: true });
+	expect(staged).toMatchObject({ usageData: false, changes: [] });
+	expect(result).toEqual({ outcome: "applied" });
+	expect([asked, restarts]).toEqual([[], []]);
+	expect([preferences.productTips, preferences.welcomeShown]).toEqual([
+		false,
+		true,
+	]);
+});
+
+test("keeps the welcome open with its usage data choice when preferences cannot be written", async () => {
+	// Arrange
+	const { call, preferences } = setUp({ token: "NX-test" });
+	preferences.productTips = true;
+	chmodSync(path.join(scratch, "preferences.json"), 0o444);
+	await call("set", { usageData: false });
+
+	// Act
+	const failed = await call("apply").then(
+		() => false,
+		() => true,
+	);
+
+	// Assert
+	expect(failed).toBe(true);
+	expect(preferences.productTips).toBe(true);
+	expect(await call("view")).toMatchObject({ usageData: false });
 });
 
 test("asks again while solves run, and with Apply when they finish writes the file without restarting", async () => {
@@ -752,17 +796,18 @@ test("keeps the welcome usable when its preference cannot be written at apply", 
 
 test("dismissing marks the welcome shown and drops what was staged", async () => {
 	// Arrange
-	const { call, preferences } = setUp();
-	await call("set", { aiClients: true });
+	const { call, preferences } = setUp({ token: "NX-test" });
+	await call("set", { aiClients: true, usageData: false });
 
 	// Act
 	await call("dismiss");
 
 	// Assert
 	expect(preferences.welcomeShown).toBe(true);
+	expect(preferences.productTips).toBe(true);
 	expect(await call("view")).toEqual({ shown: true });
 	preferences.welcomeShown = false;
-	expect(await call("view")).toMatchObject({ changes: [] });
+	expect(await call("view")).toMatchObject({ usageData: true, changes: [] });
 	expect(existsSync(configFile())).toBe(true);
 	expect(readConfig()).toEqual({});
 });

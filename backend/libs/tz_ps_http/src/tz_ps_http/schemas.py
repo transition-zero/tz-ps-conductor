@@ -391,8 +391,8 @@ class ConstraintCheckProblem(BaseModel):
 
 
 class QuantityMatchCount(BaseModel):
-    """For a PyPSA capacity, a variable is an extendable component and a constant a fixed
-    one."""
+    """A capacity is a variable where the solve decides it, even between equal bounds, and a
+    constant where the framework holds it as a number."""
 
     quantity: str
     position: int
@@ -1177,9 +1177,10 @@ class WorkflowRun(BaseModel):
     finished_at: datetime | None
 
 
-# The route expands `values` as keywords beside these two, so a value of either name would
-# collide and raise TypeError before any validation could answer for it.
-_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key"})
+# The route expands `values` as keywords beside these three, so a value of any of these
+# names would collide and raise TypeError before any validation could answer for it. The
+# call takes the workflow positionally, so a value named `self` collides with nothing.
+_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key", "up_to"})
 
 
 def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -1191,12 +1192,29 @@ def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, 
 
 class WorkflowRunCreate(BaseModel):
     """``values`` holds the value of each variable of the workflow, as JSON. A variable the
-    body leaves out takes the workflow's own default."""
+    body leaves out takes the workflow's own default, or, where the body names an earlier run,
+    the value that run gave it. ``up_to`` names the step, the pass or the loop the run stops
+    after. ``from_run_id`` with ``from_step_key`` start the run from a step of an earlier run,
+    reusing what that run recorded before it.
+
+    A body that leaves ``solve_params`` out reuses the earlier run's, and one that gives an
+    empty object clears them, so the two cannot share a default."""
 
     model_config = ConfigDict(extra="forbid")
 
     values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
-    solve_params: dict[str, dict[str, JsonValue]] = {}
+    solve_params: dict[str, dict[str, JsonValue]] | None = None
+    up_to: str | None = None
+    # The lookup takes this id as the body gives it, where a step key meets the graph first,
+    # so a text column of PostgreSQL would be the first to refuse a NUL in it.
+    from_run_id: StorableText | None = None
+    from_step_key: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_the_start_is_whole(self) -> WorkflowRunCreate:
+        if (self.from_run_id is None) != (self.from_step_key is None):
+            raise ValueError("from_run_id and from_step_key are given together or not at all")
+        return self
 
 
 class WorkflowRunPage(BaseModel):

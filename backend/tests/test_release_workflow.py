@@ -140,6 +140,22 @@ def test_only_a_pre_release_is_published_as_one() -> None:
     assert " $PRERELEASE " in _run_line(jobs[publish], "gh release create")
 
 
+def test_a_release_uploads_its_installers_under_fixed_names_too() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+    step = next(
+        step for step in jobs[publish]["steps"] if "gh release create" in str(step.get("run", ""))
+    )
+    copy = _run_line(jobs[publish], "fixed_name_installers.py")
+
+    assert _compact(step["env"]["APP_VERSION"]) == "${{needs.plan.outputs.app_version}}"
+    assert '--version "$APP_VERSION"' in copy
+    assert '"$RUNNER_TEMP/release"/desktop/*' in copy
+    assert '> "$RUNNER_TEMP/fixed.txt"' in copy
+    assert 'mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"' in _runs(jobs[publish])
+    assert ' "${fixed[@]}" ' in _run_line(jobs[publish], "gh release create")
+
+
 def test_a_releases_notes_start_at_the_planned_previous_tag() -> None:
     jobs = _load("release.yml")["jobs"]
     plan = _job_running(jobs, "ci_scripts/release_plan.py")

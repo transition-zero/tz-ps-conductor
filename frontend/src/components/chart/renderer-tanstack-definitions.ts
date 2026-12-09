@@ -49,6 +49,7 @@ export interface PanelInput {
 	columns: number;
 	/** The whole chart's width in pixels; 0 before it is measured. */
 	width: number;
+	height: number;
 }
 
 interface Row {
@@ -279,6 +280,9 @@ function valueAxis(
 	} as const;
 }
 
+// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
+const tickFontSize = (width: number) => (width < 360 ? 10 : 11);
+
 function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 	const last = input.labels.length - 1;
 	return {
@@ -298,10 +302,10 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 					return value === 0 ? ("start" as const) : ("end" as const);
 				// The value axis leaves a band scale's first label room.
 				if (value === 0) return undefined;
-				// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
-				const fontSize = input.width < 360 ? 10 : 11;
 				const half =
-					(labelEms(shortLabel(input.labels[value] ?? "")) * fontSize) / 2;
+					(labelEms(shortLabel(input.labels[value] ?? "")) *
+						tickFontSize(input.width)) /
+					2;
 				const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);
 				return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM
 					? ("end" as const)
@@ -324,19 +328,37 @@ function emWidth(character: string): number {
 	return 0.54;
 }
 
-const labelEms = (label: string) =>
-	[...label].reduce((sum, character) => sum + emWidth(character), 0);
+// Figtree, the app's font, at weight 400: the advance of each character from " " to "~"
+// in hundredths of an em, rounded up, read from @fontsource-variable/figtree 5.3.0. The
+// library measures drawn labels in it, so turned labels are fitted by it.
+const FIGTREE = [
+	25, 30, 32, 63, 57, 79, 65, 20, 36, 36, 49, 63, 23, 42, 21, 39, 65, 42, 56,
+	55, 63, 58, 57, 54, 62, 57, 26, 26, 63, 63, 63, 51, 99, 68, 62, 73, 69, 60,
+	55, 76, 76, 28, 52, 61, 52, 85, 78, 78, 58, 78, 63, 62, 56, 71, 70, 96, 62,
+	61, 65, 33, 39, 33, 56, 44, 23, 51, 59, 55, 59, 55, 37, 59, 56, 24, 27, 49,
+	22, 86, 56, 58, 60, 58, 34, 47, 38, 56, 52, 79, 48, 53, 50, 39, 26, 39, 57,
+];
 
-function shortLabel(label: string) {
+function figtreeWidth(character: string) {
+	// By its base letter, so "é" measures as "e".
+	const base = character.normalize("NFD");
+	const width = FIGTREE[(base.codePointAt(0) ?? 0) - 32];
+	return width === undefined ? emWidth(character) : width / 100;
+}
+
+const labelEms = (label: string, width = emWidth) =>
+	[...label].reduce((sum, character) => sum + width(character), 0);
+
+function shortLabel(label: string, maxEms = MAX_LABEL_EMS, width = emWidth) {
 	const characters = [...label];
-	if (labelEms(label) <= MAX_LABEL_EMS) return label;
-	const half = (MAX_LABEL_EMS - emWidth("…")) / 2;
+	if (labelEms(label, width) <= maxEms) return label;
+	const half = (maxEms - width("…")) / 2;
 	const fits = (from: string[]) => {
 		let used = 0;
 		let count = 0;
 		for (const character of from) {
-			if (used + emWidth(character) > half) break;
-			used += emWidth(character);
+			if (used + width(character) > half) break;
+			used += width(character);
 			count += 1;
 		}
 		return count;
@@ -348,7 +370,100 @@ function shortLabel(label: string) {
 	return `${head}…${tail}`;
 }
 
-export function columnDefinition(input: PanelInput) {
+// The gap between the plot and its turned labels, in pixels.
+const STRIP_GAP = 10;
+
+// 1.25 is a label's line height, 4 the gap between turned lines.
+function slantedLabels(
+	labels: readonly string[],
+	width: number,
+	height: number,
+) {
+	const count = labels.length;
+	const fontSize = tickFontSize(width);
+	const step = (width - MARGIN.left - MARGIN.right) / (count + BAND_PADDING);
+	const ems = labels.map((label) => labelEms(shortLabel(label), figtreeWidth));
+	// positionAxis ends a long last label under its bar, so it reaches twice as far back.
+	if (
+		(labelEms(shortLabel(labels[count - 1] ?? "")) * fontSize) / 2 >
+		(step * (1 + BAND_PADDING)) / 2 + POSITION_LABEL_ROOM
+	)
+		ems[count - 1] = 2 * (ems[count - 1] ?? 0);
+	const overlaps = ems.some(
+		(width, index) =>
+			index > 0 &&
+			(((ems[index - 1] ?? 0) + width) * fontSize) / 2 + LABEL_GAP > step,
+	);
+	if (step <= 0 || !overlaps) return undefined;
+	const line = fontSize * 1.25;
+	const cap = Math.min(110, (0.4 * height - STRIP_GAP) / Math.SQRT1_2 - line);
+	const every = Math.ceil((fontSize + 4) / Math.SQRT1_2 / step);
+	const gaps = Math.max(1, Math.floor((count - 1) / every));
+	const cut = (position: number) => {
+		const centre = MARGIN.left + step * (position + (1 + BAND_PADDING) / 2);
+		const room = Math.min(cap, centre / Math.SQRT1_2 - line);
+		return shortLabel(labels[position] ?? "", room / fontSize, figtreeWidth);
+	};
+	const shown = new Set(
+		Array.from({ length: gaps + 1 }, (_, gap) =>
+			Math.round((gap * (count - 1)) / gaps),
+		),
+	);
+	return { fontSize, line, cut, shown };
+}
+
+function slantedAxis(input: PanelInput) {
+	const slanted = slantedLabels(input.labels, input.width, input.height);
+	if (!slanted) return undefined;
+	return {
+		line: false,
+		ticks: {
+			size: 0,
+			padding: TICK_PADDING,
+			format: slanted.cut,
+		},
+		tickLabels: {
+			// Every label is drawn, the thinned ones unseen, so the strip fits the widest.
+			opacity: ({ value }: { value: number }) =>
+				slanted.shown.has(value) ? 1 : 0,
+			rotate: -45,
+			// TanStack's thinning tests a turned label by its upright bounds, far wider than the text.
+			thin: false,
+		},
+	} as const;
+}
+
+/**
+ * The room turned labels add under a column chart's plot over `labels`, `width` wide
+ * and tall enough that their 40% cap does not bind.
+ */
+export function slantedLabelRoom(labels: readonly string[], width: number) {
+	const slanted = slantedLabels(labels, width, Number.POSITIVE_INFINITY);
+	if (!slanted) return 0;
+	const widest = labels.reduce(
+		(most, _, position) =>
+			Math.max(most, labelEms(slanted.cut(position), figtreeWidth)),
+		0,
+	);
+	return (
+		(widest * slanted.fontSize + slanted.line) * Math.SQRT1_2 +
+		STRIP_GAP -
+		MARGIN.bottom
+	);
+}
+
+// Unset, the bottom margin is sized by the library to the labels it draws.
+const { bottom: _, ...SLANTED_MARGIN } = MARGIN;
+
+function categoryAxis(input: PanelInput, categories: boolean) {
+	const slanted = categories ? slantedAxis(input) : undefined;
+	return slanted
+		? { axis: slanted, margin: SLANTED_MARGIN }
+		: { axis: positionAxis(input), margin: MARGIN };
+}
+
+export function columnDefinition(input: PanelInput, categories = false) {
+	const { axis, margin } = categoryAxis(input, categories);
 	const rows = netRows(input);
 	return defineChart({
 		marks: [
@@ -367,16 +482,17 @@ export function columnDefinition(input: PanelInput) {
 				scale: scaleBand<number>()
 					.domain(positionsOf(input))
 					.padding(BAND_PADDING),
-				axis: positionAxis(input),
+				axis,
 			},
 			y: valueAxis(input),
 		},
-		margin: MARGIN,
+		margin,
 		...interaction(input),
 	});
 }
 
-export function stackedColumnDefinition(input: PanelInput) {
+export function stackedColumnDefinition(input: PanelInput, categories = false) {
+	const { axis, margin } = categoryAxis(input, categories);
 	const rows = signedRows(input);
 	return defineChart({
 		marks: [
@@ -395,11 +511,11 @@ export function stackedColumnDefinition(input: PanelInput) {
 				scale: scaleBand<number>()
 					.domain(positionsOf(input))
 					.padding(BAND_PADDING),
-				axis: positionAxis(input),
+				axis,
 			},
 			y: valueAxis(input),
 		},
-		margin: MARGIN,
+		margin,
 		...interaction(input),
 	});
 }
