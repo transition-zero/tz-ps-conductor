@@ -242,6 +242,11 @@ msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgid "{0, plural, one {# value hidden} other {# values hidden}}"
 msgstr "{0, plural, one {# value hidden} other {# values hidden}}"
 
+#. placeholder {0}: kept.length
+#: src/features/components/column-filters.ts
+msgid "{0, plural, one {# value kept} other {# values kept}}"
+msgstr "{0, plural, one {# value kept} other {# values kept}}"
+
 #. placeholder {0}: warnings.length
 #: src/features/networks/import-failure-notice.tsx
 msgid "{0, plural, one {# warning} other {# warnings}}"
@@ -1415,6 +1420,10 @@ msgstr "{label} of {name}"
 #: src/features/visualisation/chart-filters.tsx
 msgid "{label} operator"
 msgstr "{label} operator"
+
+#: src/features/components/type-switcher.tsx
+msgid "{label}, {rows} of {total} shown"
+msgstr "{label}, {rows} of {total} shown"
 
 #: src/features/components/use-full-view.ts
 msgid "{label}, full view"
@@ -4934,6 +4943,10 @@ msgstr "every save you make"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every unit"
 msgstr "Every unit"
+
+#: src/features/components/column-filters.ts
+msgid "every value hidden"
+msgstr "every value hidden"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Every version kept"
