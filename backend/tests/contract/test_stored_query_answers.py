@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from typing import Any
 
@@ -33,6 +33,7 @@ from tests.steps.api_client import (
 )
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.project import Project
+from tz_ps_conductor.read_limits import ReadBudget
 from tz_ps_conductor.value_queries import PlannedValues
 
 _TIMESTEPS = ("s0", "s1", "s2")
@@ -100,6 +101,56 @@ def formula_reads(monkeypatch: pytest.MonkeyPatch) -> list[PlannedValues]:
 
     monkeypatch.setattr(Project, "read_planned_values", record)
     return answered
+
+
+@pytest.fixture
+def planned_reads(monkeypatch: pytest.MonkeyPatch) -> list[PlannedValues]:
+    """Every plan the route made, answered from the store or worked out."""
+    read_plan = Project.read_value_plan
+    planned: list[PlannedValues] = []
+
+    def record(self: Project, *arguments: Any, **named: Any) -> PlannedValues:
+        made = read_plan(self, *arguments, **named)
+        planned.append(made)
+        return made
+
+    monkeypatch.setattr(Project, "read_value_plan", record)
+    return planned
+
+
+@pytest.fixture
+def reserved_bytes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The bytes of each read the route ran under the budget."""
+    run_read = ReadBudget.run_read
+    reserved: list[int] = []
+
+    async def record(self: ReadBudget, size_bytes: int, read: Callable[[], Any]) -> Any:
+        reserved.append(size_bytes)
+        return await run_read(self, size_bytes, read)
+
+    monkeypatch.setattr(ReadBudget, "run_read", record)
+    return reserved
+
+
+def test_an_answer_read_from_the_store_reserves_the_bytes_the_plan_asks_for(
+    api_client: TestClient,
+    formula_reads: list[PlannedValues],
+    planned_reads: list[PlannedValues],
+    reserved_bytes: list[int],
+) -> None:
+    """A stored answer holds as many numbers as a worked out one, and this process parses
+    and serialises every one of them."""
+    _create_a_network_with_series(api_client)
+    assert api_client.post(_QUERY_PATH, json=_BARE_BODY).status_code == 200
+    formula_reads.clear()
+    planned_reads.clear()
+    reserved_bytes.clear()
+
+    second = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    assert second.status_code == 200, second.text
+    assert not formula_reads, "the second request worked the formula out again"
+    assert reserved_bytes == [planned_reads[0].reservation_bytes]
 
 
 def test_the_route_stores_its_answer_under_the_digest_of_the_query_it_was_sent(

@@ -1155,19 +1155,24 @@ async def query_network_values(
         return owner, owner.read_value_plan(name, query, version_id=version)
 
     owner, planned = await anyio.to_thread.run_sync(read_plan)
-    stored = await anyio.to_thread.run_sync(_find_stored_values_json, owner, planned)
-    if stored is not None:
-        return _build_values_response(*stored)
     # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
     answered = await run_until_disconnected(
         request,
         lambda: read_budget.run_read(
-            planned.reservation_bytes, lambda: _read_values_json(owner, planned)
+            planned.reservation_bytes, lambda: _answer_values_json(owner, planned)
         ),
     )
     if answered is None:
         return Response(status_code=CLIENT_CLOSED_REQUEST)
     return _build_values_response(*answered)
+
+
+def _answer_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+    """Under the bytes the read reserves, the stored answer as well as the worked out one:
+    a stored answer holds up to ``MAX_STORED_ANSWER_NUMBERS`` numbers, and is parsed and
+    serialised in this process."""
+    stored = _find_stored_values_json(owner, planned)
+    return _read_values_json(owner, planned) if stored is None else stored
 
 
 def _find_stored_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str] | None:
