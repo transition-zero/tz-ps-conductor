@@ -86,7 +86,7 @@ function Checklist({
 	const held = new Map(source.entriesOf(colId).map((each) => [each.id, each]));
 	// Every entry since the checklist opened, as ticking a value no row holds would otherwise
 	// remove its own box. Sorted again only for a new entry: a column of 20,000 values takes
-	// most of a second.
+	// about 50 ms.
 	const listed = useRef<ReadonlyMap<string, FilterEntry>>(new Map());
 	if ([...held.keys()].some((id) => !listed.current.has(id)))
 		listed.current = new Map(

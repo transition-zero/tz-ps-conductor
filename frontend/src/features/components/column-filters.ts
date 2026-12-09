@@ -208,34 +208,32 @@ export function filterOf(
 	};
 }
 
-const hiddenIds = ({ not = [], notKind = [] }: ColumnFilter) => [
-	...not.map((value) => entryId({ kind: "value", value })),
-	...notKind.map((kind) => entryId({ kind })),
-];
-
-/** The filter once the entries `ids` are ticked or unticked; undefined hides nothing. */
+/**
+ * The filter once the entries `ids` are ticked or unticked, written by `filterOf` over
+ * `cells`, those of every row of the column; undefined hides nothing.
+ */
 export function withTicks(
 	filter: ColumnFilter | undefined,
+	cells: readonly FilterCell[],
 	ids: readonly string[],
 	on: boolean,
 ): ColumnFilter | undefined {
-	const hidden = new Set(hiddenIds(filter ?? {}));
+	const all = [
+		...cells,
+		...listedIds(filter ?? {}).map(cellOf),
+		...ids.map(cellOf),
+	];
+	const keeps = filter === undefined ? () => true : filterKeeps(filter);
+	const hidden = new Map(
+		all.flatMap((cell) =>
+			keeps(cell) ? [] : ([[entryId(cell), cell]] as const),
+		),
+	);
 	for (const id of ids) {
 		if (on) hidden.delete(id);
-		else hidden.add(id);
+		else hidden.set(id, cellOf(id));
 	}
-	if (hidden.size === 0) return undefined;
-	const cells = [...hidden].map(cellOf);
-	const not = cells.flatMap((each) =>
-		each.kind === "value" ? [each.value] : [],
-	);
-	const notKind = cells.flatMap((each) =>
-		each.kind === "value" ? [] : [each.kind],
-	);
-	return {
-		...(not.length > 0 && { not }),
-		...(notKind.length > 0 && { notKind }),
-	};
+	return hidden.size === 0 ? undefined : filterOf(all, [...hidden.values()]);
 }
 
 export interface FilterEntry {
@@ -276,6 +274,8 @@ export function filterEntries(
 	});
 }
 
+const byLabel = new Intl.Collator(undefined, { numeric: true });
+
 /** Sorts in the order a person reads them: True, the other values, then the kinds. */
 export function inReadingOrder(
 	{ field }: FilterColumn,
@@ -289,9 +289,7 @@ export function inReadingOrder(
 				? 0
 				: 1;
 	return [...entries].sort(
-		(a, b) =>
-			rank(a) - rank(b) ||
-			a.label.localeCompare(b.label, undefined, { numeric: true }),
+		(a, b) => rank(a) - rank(b) || byLabel.compare(a.label, b.label),
 	);
 }
 

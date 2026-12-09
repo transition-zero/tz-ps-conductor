@@ -762,6 +762,146 @@ describe("the rows", () => {
 });
 
 describe("the URL", () => {
+	test("holds the ticked values instead, when they are fewer", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^coal/);
+		await toggle(popover, /^solar/);
+		await toggle(popover, /^Empty/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: ["wind"] } }),
+		);
+		await shows("Z1 wind", "Z2 wind");
+	});
+
+	test("a tick on a list of what is kept writes what is hidden once that is no longer", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { keep: ["wind"] } }));
+		const popover = await openFilter("carrier");
+		expect(
+			popover
+				.getAllByRole("checkbox")
+				.map((box) => [box.closest("label")?.textContent, box.ariaChecked]),
+		).toEqual([
+			["Select all5", "mixed"],
+			["coal1", "false"],
+			["solar1", "false"],
+			["wind2", "true"],
+			["Empty1", "false"],
+		]);
+
+		// Act
+		await toggle(popover, /^coal/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				carrier: { not: ["solar"], notKind: ["empty"] },
+			}),
+		);
+		await shows("Z1 coal", "Z1 wind", "Z2 wind");
+	});
+
+	test("weighs every row of the column, also those another column's filter hides", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ bus: { not: ["Z1", "Z2"] } }));
+		await shows("Z3 none");
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^Empty/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				bus: { not: ["Z1", "Z2"] },
+				carrier: { notKind: ["empty"] },
+			}),
+		);
+	});
+
+	test("unticking every value holds an empty list of what is kept, which hides every row", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^Select all/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: [] } }),
+		);
+		await shows();
+		for (const box of popover.getAllByRole("checkbox"))
+			expect(box).not.toBeChecked();
+		await userEvent.keyboard("{Escape}");
+		const icon = await screen.findByRole("button", {
+			name: "Filter carrier, filtered",
+		});
+		expect(icon.querySelector("[data-slot=dot]")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Remove the carrier filter" })
+				.parentElement,
+		).toHaveTextContent("carrier4 values hidden");
+
+		// Act
+		await toggle(await openFilter("carrier"), /^Select all/);
+
+		// Assert
+		await waitFor(() => expect(filterIn(router)).toBeNull());
+		await shows(...ALL);
+	});
+
+	test("a value no row holds stays ticked when the list of what is kept empties and fills again", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { keep: ["gone"] } }));
+		await shows();
+		const popover = await openFilter("carrier");
+		await toggle(popover, /^gone/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: [] } }),
+		);
+
+		// Act
+		await toggle(popover, /^gone/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: ["gone"] } }),
+		);
+		expect(popover.getByRole("checkbox", { name: /^gone/ })).toBeChecked();
+	});
+
+	test("a value an edit adds after the checklist wrote what is kept starts hidden", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("bus");
+		await toggle(popover, /^Z1/);
+		await toggle(popover, /^Z2/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { keep: ["Z3"] } }),
+		);
+		await userEvent.keyboard("{Escape}");
+		await shows("Z3 none");
+		const user = userEvent.setup();
+		await user.click(screen.getByTestId(gridTestId.cell("Z3 none", "bus")));
+
+		// Act
+		await user.paste("Z9");
+
+		// Assert
+		await shows();
+		expect(
+			(await openFilter("bus")).getByRole("checkbox", { name: /^Z9/ }),
+		).not.toBeChecked();
+	});
+
 	test("holds the unticked values and kinds, keeping the other parameters, and Back undoes a tick", async () => {
 		// Arrange
 		const { router } = await open(`${PAGE}?x=1`);

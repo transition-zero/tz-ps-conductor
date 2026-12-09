@@ -178,7 +178,13 @@ export function useColumnFilters({
 		tick: (colId: string, ids: readonly string[], on: boolean) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
-				const filter = withTicks(columnFilterOf(all, colId), ids, on);
+				const column = columns.get(colId);
+				const filter = withTicks(
+					columnFilterOf(all, colId),
+					column === undefined ? [] : rows.map(column.cell),
+					ids,
+					on,
+				);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
 		remove: without,
