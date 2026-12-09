@@ -147,7 +147,9 @@ from tz_ps_workflow import (
 from tz_ps_workflow.graph import (
     NodeState,
     PassState,
+    RecordingRowFinder,
     WorkflowGraph,
+    build_recording_row_finder,
     list_node_statuses,
     list_pass_statuses,
     read_run_code,
@@ -413,6 +415,7 @@ def build_network_exports_dependency(executor: ExportExecutorDep) -> NetworkExpo
 
 NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+TakeoverSeconds = Annotated[float, Depends(read_takeover_seconds)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
@@ -4448,7 +4451,6 @@ def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> sch
 # -- exports -----------------------------------------------------------------
 
 OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
-NETCDF_MEDIA_TYPE = "application/x-netcdf"
 _EXPORT_CHUNK_BYTES = 1024 * 1024
 
 
@@ -4513,12 +4515,8 @@ def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> sch
     "/exports/{id}/file",
     operation_id="get_export_file",
     responses={
-        200: {
-            "content": {
-                NETCDF_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-                OCTET_STREAM_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-            }
-        },
+        # The file format names the extension, and so the type.
+        200: {"content": {"*/*": {"schema": {"type": "string", "format": "binary"}}}},
         **schemas.build_problem_responses(404, 409, 410),
     },
     response_class=StreamingResponse,
@@ -5220,9 +5218,9 @@ def cancel_workflow_run(
     responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
     tags=["workflow-runs"],
     description=(
-        "One page of the steps and the loops that the run started, in the order that the run "
-        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
-        "answers 304 while nothing on the page changed."
+        "One page of the steps, the loops and the passes that the run started, in the order "
+        "that the run first recorded each. The ETag is a digest of the page, so a poll with "
+        "`If-None-Match` answers 304 while nothing on the page changed."
     ),
 )
 def list_workflow_run_steps(
@@ -5290,7 +5288,9 @@ def list_workflow_run_nodes(
     record = store.get(run_id)
     with _validate_readable_run():
         graph = read_run_graph(record, object_store)
-    body = _build_workflow_run_nodes(record, graph, store.list_steps(run_id))
+    steps = store.list_steps(run_id)
+    find_recording_row = build_recording_row_finder(record, lambda: steps, store)
+    body = _build_workflow_run_nodes(record, graph, steps, find_recording_row)
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -5336,8 +5336,9 @@ def get_workflow_run_step_preview(
         "`as_new_version_of` with no `version_id` takes the version that is current when the "
         "save starts. A second save of one output to one name answers the first version. An "
         "output that holds no network, or more than one, answers 422 "
-        "(`network-not-in-output`); an output that the run did not keep answers 409 "
-        "(`step-output-not-kept`); a run whose outputs the cache has deleted answers 410 "
+        "(`network-not-in-output`); a step of an older run, which kept the network of a "
+        "solve alone, answers 409 (`step-output-not-kept`); a run whose outputs the cache "
+        "has deleted answers 410 "
         "(`step-output-expired`). The Location header points at the network it saved."
     ),
 )
@@ -5470,17 +5471,20 @@ def _build_workflow_run_graph(
 
 
 def _build_workflow_run_nodes(
-    record: WorkflowRunRecord, graph: WorkflowGraph, steps: list[StepRecord]
+    record: WorkflowRunRecord,
+    graph: WorkflowGraph,
+    steps: list[StepRecord],
+    find_recording_row: RecordingRowFinder | None,
 ) -> schemas.WorkflowRunNodes:
     return schemas.WorkflowRunNodes(
         status=record.status,
         nodes=[
             _build_workflow_run_node(node)
-            for node in list_node_statuses(graph, steps, record.status)
+            for node in list_node_statuses(graph, steps, record.status, find_recording_row)
         ],
         passes=[
             _build_workflow_run_pass(loop_pass)
-            for loop_pass in list_pass_statuses(graph, steps, record.status)
+            for loop_pass in list_pass_statuses(graph, steps, record.status, find_recording_row)
         ],
     )
 
@@ -5501,6 +5505,7 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         passes=list(loop_pass.passes),
         status=loop_pass.status,
         detail=loop_pass.detail,
+        item=loop_pass.item,
     )
 
 
@@ -5551,6 +5556,8 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
         started_at=step.started_at,
         finished_at=step.finished_at,
         detail=step.reason,
+        item=step.item,
+        reused_from_run_id=step.reused_from_run_id,
     )
 
 

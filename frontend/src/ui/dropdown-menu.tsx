@@ -290,7 +290,7 @@ function DropdownMenuShortcut({
 			data-slot="dropdown-menu-shortcut"
 			data-tone={tone}
 			className={cn(
-				"ms-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground data-[tone=warning]:text-warning-text group-focus/dropdown-menu-item:data-[tone=warning]:text-warning-text group-data-highlighted/dropdown-menu-item:data-[tone=warning]:text-warning-text",
+				"ms-auto text-2xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground data-[tone=warning]:text-warning-text group-focus/dropdown-menu-item:data-[tone=warning]:text-warning-text group-data-highlighted/dropdown-menu-item:data-[tone=warning]:text-warning-text",
 				className,
 			)}
 			{...props}

@@ -73,7 +73,7 @@ export interface NetworkImport {
   name: string;
   /** The framework of the file format. */
   framework: string;
-  /** The file format the import reads, such as `pypsa-netcdf`. */
+  /** The slug of the file format the import reads. */
   format: string;
   /** The name the file was uploaded under, without any directory. */
   file_name: string;
