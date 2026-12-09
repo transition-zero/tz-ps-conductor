@@ -61,6 +61,7 @@ from tz_ps_models import (
     WorkflowVersionInfo,
 )
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.export_store import ExportStore
@@ -320,6 +321,11 @@ class ThreadedNetworkWarehouse:
         return await to_thread(
             self._networks.list_held_component_keys, key, keys, version_id=version_id
         )
+
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        return await to_thread(self._networks.read_snapshot_weightings, key, version_id=version_id)
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

@@ -73,6 +73,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import UnresolvedReference
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -1101,6 +1102,22 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        """The snapshot weightings one stored version holds, as ``normalise_snapshot_weightings``
+        wrote them: a weighting that is 1 at every snapshot is not in the answer.
+
+        An implementer must build no ``NetworkModel`` and read no component: a backend that
+        stores a document reads one key of it, and a backend that stores the weightings in a
+        column reads that column. A caller that wants every name the framework declares
+        fills the rest in itself, as ``build_full_snapshot_weightings`` does.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1142,8 +1159,10 @@ class NetworkWarehouse(Protocol):
 
         Every answer ``write_query_answers`` stored on the version goes, because a formula
         that reads a measure answers one thing before the measure is there and another
-        after. An implementer drops the answers before it writes the values, so a stop
-        between the two leaves no answer of the values as they were.
+        after. An implementer writes the values before it drops the answers, so a read that
+        overlaps this call stores nothing: ``read_run_values_revision`` has already moved
+        when the drop runs. A stop between the two leaves answers of the values as they
+        were, and nothing drops those.
 
         Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
         NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
@@ -1513,6 +1532,10 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
     ) -> list[ComponentKey]: ...
+
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

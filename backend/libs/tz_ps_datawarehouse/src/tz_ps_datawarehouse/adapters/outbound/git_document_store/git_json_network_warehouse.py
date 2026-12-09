@@ -79,7 +79,11 @@ from tz_ps_models import (
     list_parameters_without_results,
 )
 from tz_ps_models.parameter import ReferenceStrength
-from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    build_document_with_snapshot_weightings,
+    normalise_snapshot_weightings,
+)
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -2397,6 +2401,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             self._records.discard_record(commit_sha)
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
+
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        commit_sha = self._get_commit_sha(key, version_id)
+        _, name = _build_segments(key)
+        document = self._read_document_at_commit(name, commit_sha)
+        return normalise_snapshot_weightings(document.get("snapshot_weightings"))
 
     def read_run_values_revision(
         self, key: NetworkKey, *, version_id: VersionId | None = None

@@ -66,6 +66,10 @@ from tz_ps_models.references import (
     build_component_reference_rules,
     normalise_type_name,
 )
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    normalise_snapshot_weightings,
+)
 from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -1050,6 +1054,14 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.name,
             key.project,
         )
+
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+        return normalise_snapshot_weightings(found.row.snapshot_weightings)
 
     async def read_run_values_revision(
         self, key: NetworkKey, *, version_id: VersionId | None = None

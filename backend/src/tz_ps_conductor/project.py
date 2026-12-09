@@ -93,7 +93,10 @@ from tz_ps_models.query_answers import (
     serialize_grouped_values_for_storage,
 )
 from tz_ps_models.snapshot_weightings import (
+    VersionSnapshotWeightings,
+    build_full_snapshot_weightings,
     build_kept_snapshot_weightings,
+    list_declared_weighting_names,
 )
 from tz_ps_models.values import find_unmatched_timestep
 
@@ -322,6 +325,20 @@ class Project:
         return self._warehouse.networks.get_record(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
+
+    def read_snapshot_weightings(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> VersionSnapshotWeightings:
+        """Every weighting the network's framework declares, each with one value for each
+        snapshot, read without building a component of the version. Raises what
+        ``get_network_record`` raises."""
+        record = self.get_network_record(name, version_id=version_id)
+        held = self._warehouse.networks.read_snapshot_weightings(
+            record.key, version_id=record.version.version_id
+        )
+        declared = list_declared_weighting_names(record.framework_name, held)
+        full = build_full_snapshot_weightings(held, declared, len(record.timesteps))
+        return VersionSnapshotWeightings(record.version.version_id, full)
 
     def get_views(self, name: str) -> NetworkViews:
         """The views of one of this project's networks, which belong to the network

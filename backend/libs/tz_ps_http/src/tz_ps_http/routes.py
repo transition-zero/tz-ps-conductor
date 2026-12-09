@@ -887,14 +887,11 @@ def get_network_snapshot_weightings(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects, version)
-    version_id = _get_version_id(network)
-    _set_etag(response, version_id)
+    found = projects.get(project).read_snapshot_weightings(name, version_id=version)
+    _set_etag(response, found.version_id)
     return schemas.NetworkSnapshotWeightings(
-        version_id=version_id,
-        weightings={
-            weighting: list(values) for weighting, values in network.snapshot_weightings.items()
-        },
+        version_id=found.version_id,
+        weightings={weighting: list(values) for weighting, values in found.weightings.items()},
     )
 
 

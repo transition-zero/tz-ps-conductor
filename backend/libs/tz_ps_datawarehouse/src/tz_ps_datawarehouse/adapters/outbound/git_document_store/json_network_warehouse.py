@@ -77,7 +77,11 @@ from tz_ps_models import (
     list_parameters_without_results,
 )
 from tz_ps_models.parameter import ReferenceStrength
-from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    build_document_with_snapshot_weightings,
+    normalise_snapshot_weightings,
+)
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -1431,6 +1435,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if version_id is not None:
                 self._validate_version(path, key, version_id)
             return self._build_document(StoredNetwork.payload_in(path), path)
+
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            document = self._build_document(payload, path)
+        return normalise_snapshot_weightings(document.get("snapshot_weightings"))
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
