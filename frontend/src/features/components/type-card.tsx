@@ -172,7 +172,7 @@ export function TypeCardHeader({
 			<div className="group/filters -ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1 has-data-[slot=column-filters]:basis-auto">
 				<div
 					className={cn(
-						"flex items-center gap-3 self-stretch max-lg:hidden",
+						"-my-2 flex items-center gap-3 self-stretch max-lg:hidden",
 						listCovered && "hidden",
 					)}
 				>
@@ -204,7 +204,6 @@ export function TypeCardHeader({
 						declared={declared}
 						counts={counts}
 						{...(shown !== undefined && { shown })}
-						listCovered={listCovered}
 					/>
 				</h1>
 				{filter(
