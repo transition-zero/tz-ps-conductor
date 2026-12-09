@@ -201,8 +201,8 @@ msgstr "{0, plural, one {# new component is left out: it is deleted with what it
 
 #. placeholder {0}: matching.length
 #: src/components/chart/legend.tsx
-msgid "{0, plural, one {# of {total} matches} other {# of {total} match}}"
-msgstr "{0, plural, one {# of {total} matches} other {# of {total} match}}"
+msgid "{0, plural, one {# of {count} matches} other {# of {count} match}}"
+msgstr "{0, plural, one {# of {count} matches} other {# of {count} match}}"
 
 #. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx

@@ -116,9 +116,21 @@ export const ChartLegend = memo(function ChartLegend({
 		? sorted.filter(({ entry }) => matchesFilter(entry.label, query))
 		: sorted;
 	const overflows = !whole && matching.length > slots;
+	// A legend widened until every entry fits comes back cut when narrowed again.
+	if (opened && !overflows) setOpened(false);
 	const expanded = opened && overflows;
 	const cut = overflows && !opened;
 	const listed = cut ? matching.slice(0, slots - 1) : matching;
+	// An entry cut from the list while it holds the focus fires no blur.
+	useEffect(() => {
+		if (
+			focused.current === null ||
+			listed.some(({ entry }) => entryId(entry) === focused.current)
+		)
+			return;
+		focused.current = null;
+		highlight(pointed.current);
+	});
 
 	const changeFilter = (text: string) => {
 		setFilter(text);
@@ -133,7 +145,7 @@ export const ChartLegend = memo(function ChartLegend({
 		else more.current?.focus();
 		pressing.current = false;
 	};
-	const total = i18n.number(sorted.length);
+	const count = i18n.number(sorted.length);
 	const matchIds = new Set(matching.map(({ entry }) => entryId(entry)));
 
 	const button = (entry: ChartEntry, total: number, index: number) => {
@@ -206,11 +218,11 @@ export const ChartLegend = memo(function ChartLegend({
 						}}
 					/>
 				)}
-				{whole ? (
+				{whole || pie ? (
 					<span
 						data-export-text
 						className={cn(
-							"min-w-0 break-words",
+							whole ? "min-w-0 break-words" : "truncate",
 							!shown && "text-muted-foreground line-through",
 						)}
 					>
@@ -247,11 +259,22 @@ export const ChartLegend = memo(function ChartLegend({
 		);
 	};
 
+	// Always drawn, so the legend keeps its height when it shows: a double click's
+	// second click would otherwise land on whatever moved under it.
 	const showAllButton = (
-		<Button variant="ghost" size="xs" onClick={showAll}>
+		<Button
+			variant="ghost"
+			size="xs"
+			inert={!anyHidden}
+			aria-hidden={!anyHidden}
+			className={cn("justify-self-start", !anyHidden && "invisible")}
+			onClick={showAll}
+		>
 			{t`Show all`}
 		</Button>
 	);
+	// A cell is free after the entries, except when they fill all three rows.
+	const inGrid = !cut && !expanded && listed.length < slots;
 
 	if (pie)
 		return (
@@ -271,17 +294,7 @@ export const ChartLegend = memo(function ChartLegend({
 						{sorted.map(({ entry, total }, index) =>
 							button(entry, total, index),
 						)}
-						{/* Always drawn, so the legend keeps its height when it shows. */}
-						<Button
-							variant="ghost"
-							size="xs"
-							inert={!anyHidden}
-							aria-hidden={!anyHidden}
-							className={cn("justify-self-start", !anyHidden && "invisible")}
-							onClick={showAll}
-						>
-							{t`Show all`}
-						</Button>
+						{showAllButton}
 					</div>
 				</ScrollArea>
 			</div>
@@ -290,7 +303,17 @@ export const ChartLegend = memo(function ChartLegend({
 	return (
 		<div className="flex min-h-0 flex-col gap-2">
 			{filterable && (
-				<div className="flex flex-wrap items-center gap-2">
+				<search
+					className="flex flex-wrap items-center gap-2"
+					onKeyDown={(event) => {
+						if (event.key !== "Escape" || !filter) return;
+						// Clears the text, not the dialog the chart may sit in.
+						event.preventDefault();
+						event.stopPropagation();
+						changeFilter("");
+						box.current?.focus();
+					}}
+				>
 					<InputGroup className="h-7 w-70 max-w-full">
 						<InputGroupAddon>
 							<SearchIcon />
@@ -300,13 +323,6 @@ export const ChartLegend = memo(function ChartLegend({
 							type="search"
 							value={filter}
 							onChange={(event) => changeFilter(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key !== "Escape" || !filter) return;
-								// Clears the text, not the dialog the chart may sit in.
-								event.preventDefault();
-								event.stopPropagation();
-								changeFilter("");
-							}}
 							placeholder={t`${plural(sorted.length, {
 								one: "Filter # entry",
 								other: "Filter # entries",
@@ -333,8 +349,8 @@ export const ChartLegend = memo(function ChartLegend({
 						<>
 							<span className="text-muted-foreground text-xs">
 								{t`${plural(matching.length, {
-									one: `# of ${total} matches`,
-									other: `# of ${total} match`,
+									one: `# of ${count} matches`,
+									other: `# of ${count} match`,
 								})}`}
 							</span>
 							<Button
@@ -353,7 +369,7 @@ export const ChartLegend = memo(function ChartLegend({
 							</Button>
 						</>
 					)}
-				</div>
+				</search>
 			)}
 			<ScrollArea
 				className={cn("flex min-h-0 flex-col", expanded && "max-h-39")}
@@ -372,18 +388,21 @@ export const ChartLegend = memo(function ChartLegend({
 				>
 					{listed.map(({ entry, total }, index) => button(entry, total, index))}
 					{cut && (
-						<Button
-							ref={more}
-							variant="link"
-							size="xs"
-							aria-expanded={false}
-							className="justify-self-start font-medium text-brand"
-							onClick={(event) => open(true, event.detail > 0)}
-						>
-							{t`+${i18n.number(matching.length - listed.length)} more`}
-						</Button>
+						<div className="flex min-w-0 items-center">
+							<Button
+								ref={more}
+								variant="link"
+								size="xs"
+								aria-expanded={false}
+								className="font-medium text-brand"
+								onClick={(event) => open(true, event.detail > 0)}
+							>
+								{t`+${i18n.number(matching.length - listed.length)} more`}
+							</Button>
+							{showAllButton}
+						</div>
 					)}
-					{columns === undefined && anyHidden && showAllButton}
+					{inGrid && showAllButton}
 				</div>
 				{matching.length === 0 && (
 					<p className="px-2 text-muted-foreground text-xs/6">
@@ -391,7 +410,7 @@ export const ChartLegend = memo(function ChartLegend({
 					</p>
 				)}
 			</ScrollArea>
-			{columns !== undefined && (expanded || anyHidden) && (
+			{(expanded || (!cut && !inGrid && anyHidden)) && (
 				<div className="flex items-center gap-2">
 					{expanded && (
 						<Button
@@ -404,7 +423,7 @@ export const ChartLegend = memo(function ChartLegend({
 							{t`Show fewer`}
 						</Button>
 					)}
-					{anyHidden && showAllButton}
+					{showAllButton}
 				</div>
 			)}
 		</div>

@@ -167,27 +167,30 @@ test("a click hides an entry's marks and Show all brings them back", async () =>
 	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 });
 
-test("a pie's Show all keeps its place at the end of the legend while nothing is hidden, so hiding an entry moves nothing", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	renderChart({ type: "pie" });
-	const row = legendEntry("Gas").parentElement as HTMLElement;
-	const reserved = within(row).getByText("Show all").closest("button");
+test.each(["pie", "column"] as const)(
+	"a %s chart's Show all keeps its place at the end of the legend while nothing is hidden, so hiding an entry moves nothing",
+	async (type) => {
+		// Arrange
+		const user = userEvent.setup();
+		renderChart({ type });
+		const row = legendEntry("Gas").parentElement as HTMLElement;
+		const reserved = within(row).getByText("Show all").closest("button");
 
-	// Assert
-	expect(row.lastElementChild).toBe(reserved);
-	expect(reserved).toHaveClass("invisible");
-	expect(reserved).toHaveAttribute("inert");
-	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+		// Assert
+		expect(row.lastElementChild).toBe(reserved);
+		expect(reserved).toHaveClass("invisible");
+		expect(reserved).toHaveAttribute("inert");
+		expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 
-	// Act
-	await user.click(legendEntry("Gas"));
+		// Act
+		await user.click(legendEntry("Gas"));
 
-	// Assert
-	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
-	expect(reserved).not.toHaveClass("invisible");
-	expect(row.lastElementChild).toBe(reserved);
-});
+		// Assert
+		expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+		expect(reserved).not.toHaveClass("invisible");
+		expect(row.lastElementChild).toBe(reserved);
+	},
+);
 
 test("a second click shows a hidden entry again", async () => {
 	// Arrange
@@ -1216,7 +1219,6 @@ test("the filter lists the matching entries, counts them, and fades every other 
 	await user.type(filterBox() as HTMLElement, "UNIT 1");
 
 	// Assert
-	// Unit 1 and Unit 10 to Unit 19.
 	expect(legendNames()).toEqual([
 		...Array.from({ length: 10 }, (_, index) => `Unit ${19 - index}`),
 		"Unit 1",
@@ -1291,6 +1293,66 @@ test("Show only these hides every entry the filter does not match, and Hide thes
 	expect(legendEntry("Unit 39")).toHaveAttribute("aria-pressed", "false");
 });
 
+test("a cut legend keeps Show all's place beside +N more", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	const cell = screen.getByRole("button", { name: "+20 more" })
+		.parentElement as HTMLElement;
+	const reserved = within(cell).getByText("Show all").closest("button");
+	expect(reserved).toHaveClass("invisible");
+
+	// Act
+	await user.click(legendEntry("Unit 40"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+});
+
+test("an entry cut from the legend while it holds the keyboard's focus stops dimming the others", async () => {
+	// Arrange
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(7),
+		width: FULL_WIDTH,
+	});
+	await userEvent.tab();
+	while (document.activeElement !== legendEntry("Unit 1"))
+		await userEvent.tab();
+	expect(rectsOf(colourOf(2))).toHaveLength(0);
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(7)}
+			positions={HOURS}
+			unit="MW"
+			width={324}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(rectsOf(colourOf(2))).toHaveLength(3);
+});
+
+test("Escape on Hide these clears the filter too, and gives the focus back to the box", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.type(filterBox() as HTMLElement, "1");
+	await user.click(screen.getByRole("button", { name: "Hide these" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(filterBox()).toHaveFocus();
+});
+
 test("Escape clears the filter and the legend returns to three rows", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1353,7 +1415,7 @@ test("the clear button empties the filter and gives the focus back to the box", 
 	expect(filterBox()).toHaveFocus();
 });
 
-test("an opened legend widened until every entry fits drops Show fewer", async () => {
+test("an opened legend widened until every entry fits drops Show fewer, and comes back cut", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { rerender } = renderChart({
@@ -1379,6 +1441,22 @@ test("an opened legend widened until every entry fits drops Show fewer", async (
 	// Assert
 	expect(legendNames()).toHaveLength(7);
 	expect(screen.queryByRole("button", { name: "Show fewer" })).toBeNull();
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(7)}
+			positions={HOURS}
+			unit="MW"
+			width={324}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "+2 more" })).toBeInTheDocument();
 });
 
 test("a chart left with one entry, and so no legend, fades nothing the filter left", async () => {
