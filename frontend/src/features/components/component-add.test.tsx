@@ -942,7 +942,7 @@ describe("an added row's colour", () => {
 			await screen.findByRole("menuitem", { name: "Edit…" }),
 		);
 		const panel = within(
-			await screen.findByRole("form", { name: "Edit New generator 2" }),
+			await screen.findByRole("form", { name: "New generator 2" }),
 		);
 		const input = panel.getByRole("textbox", { name: "Name" });
 		await userEvent.clear(input);
