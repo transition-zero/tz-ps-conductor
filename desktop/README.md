@@ -71,14 +71,13 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
 
 ### Product tips and surveys
 
-A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to
-show tips, checklists and short surveys. Userpilot receives an anonymous id for the
-install, which kind of page you are on, which actions you take, such as saving a version
+A release build can load [Userpilot](https://userpilot.com) to show tips, checklists and
+short surveys. It is off until you turn on **Share usage data with TransitionZero**, on
+the welcome dialog's Data step or in **Settings → Diagnostics**. Userpilot then receives
+an id for the install, which kind of page you are on, which actions you take, such as saving a version
 or starting a run, with counts, the framework and the kind of component, and what you do
-in its tips and surveys; never a project, network or file name, nor any model data. On
-first launch a notice says what is sent, and Userpilot loads only once it is dismissed.
-**Settings → Diagnostics → Product tips and surveys** turns it off, and the app then
-blocks every request to a Userpilot host. A local or pull request build carries no
+in its tips and surveys; never a project, network or file name, nor any model data. While
+it is off, the app blocks every request to a Userpilot host. A local or pull request build carries no
 Userpilot token, so it never loads Userpilot.
 
 Userpilot is told each page's route pattern, such as `/projects/$project`, never its

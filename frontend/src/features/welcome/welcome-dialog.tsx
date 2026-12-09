@@ -114,7 +114,6 @@ export function WelcomeDialog() {
 						welcome={bridge}
 						view={view}
 						onSkip={close}
-						onHome={goHome}
 						onApplied={() => {
 							hide();
 							void navigate({ to: "/" });
@@ -130,13 +129,11 @@ function DesktopSteps({
 	welcome,
 	view,
 	onSkip,
-	onHome,
 	onApplied,
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeChoices;
 	onSkip: () => void;
-	onHome: () => void;
 	onApplied: () => void;
 }) {
 	const { t } = useLingui();
@@ -230,13 +227,11 @@ function DesktopSteps({
 					<Button size="lg" disabled={busy} onClick={() => setStep(step + 1)}>
 						{t`Continue`}
 					</Button>
-				) : view.changes.length === 0 ? (
-					<Button size="lg" disabled={busy} onClick={onHome}>
-						{t`Go to Home`}
-					</Button>
 				) : (
 					<Button size="lg" disabled={busy} onClick={() => apply.mutate()}>
-						{t`Restart and go to Home`}
+						{view.changes.length === 0
+							? t`Go to Home`
+							: t`Restart and go to Home`}
 					</Button>
 				)}
 			</StepFooter>
@@ -649,6 +644,27 @@ function DataStep({
 					{t`Git is not installed, so Conductor can't keep version history.`}
 				</p>
 			)}
+			{view.usageData !== undefined && (
+				<div className="flex gap-4">
+					<Switch
+						id="welcome-usage-data"
+						checked={view.usageData}
+						disabled={busy}
+						onCheckedChange={(on) =>
+							onChange(() => welcome.set({ usageData: on }))
+						}
+						className="mt-1"
+					/>
+					<div className="flex flex-col gap-0.5">
+						<label htmlFor="welcome-usage-data" className="font-medium">
+							{t`Share usage data with TransitionZero`}
+						</label>
+						<p className="text-muted-foreground">
+							{t`Help us improve Conductor, and see the occasional tip or survey.`}
+						</p>
+					</div>
+				</div>
+			)}
 		</>
 	);
 }
@@ -771,6 +787,15 @@ function StartStep({
 			value: view.aiClients ? t`On` : t`Off`,
 			step: AI_CLIENTS,
 		},
+		...(view.usageData === undefined
+			? []
+			: [
+					{
+						name: t`Usage data`,
+						value: view.usageData ? t`On` : t`Off`,
+						step: DATA,
+					},
+				]),
 	];
 	return (
 		<>

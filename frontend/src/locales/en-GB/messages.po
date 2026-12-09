@@ -5415,6 +5415,10 @@ msgstr "Heading 3"
 msgid "Headings, lists, tables and links"
 msgstr "Headings, lists, tables and links"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Help us improve Conductor, and see the occasional tip or survey."
+msgstr "Help us improve Conductor, and see the occasional tip or survey."
+
 #: src/features/components/type-list.tsx
 #: src/features/components/type-switcher.tsx
 msgid "Hide advanced types"
@@ -8375,6 +8379,10 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Share usage data with TransitionZero"
+msgstr "Share usage data with TransitionZero"
+
 #: src/components/chart/share-y-axis.tsx
 msgid "Share y-axis"
 msgstr "Share y-axis"
@@ -10309,6 +10317,10 @@ msgstr "Uploading {at} of {total}"
 #: src/features/visualisation/markdown-card.tsx
 msgid "URL"
 msgstr "URL"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Usage data"
+msgstr "Usage data"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"
