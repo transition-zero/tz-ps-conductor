@@ -5,6 +5,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
+import { colourFor } from "@/features/components/colour-sequence";
 import type {
 	EditScope,
 	ImportLeft,
@@ -220,6 +221,32 @@ export function useTypeEditScope({
 			)
 				lastTaken = { draft, key, names: taken(draft, key) };
 			return lastTaken.names;
+		};
+		const coloursOf = (draft: Draft | undefined, except?: string) =>
+			new Set(
+				overlayRows(draft, type, componentType, items)
+					.filter((each) => each.status !== "deleted" && each.key !== except)
+					.flatMap((each) =>
+						typeof each.body.color === "string"
+							? [each.body.color.trim().toLowerCase()]
+							: [],
+					),
+			);
+		// An added component's colour follows its name while it is still the one picked
+		// for the name it had.
+		const followColour = (draft: Draft, from: string, to: string) => {
+			const created = findCreate(draft, { type, name: to }, undefined);
+			const colour = created?.body.color;
+			if (typeof colour !== "string") return draft;
+			const others = coloursOf(draft, to);
+			if (colour.trim().toLowerCase() !== colourFor(from, others)) return draft;
+			return editField(
+				draft,
+				{ type, name: to },
+				"color",
+				colourFor(to, others),
+				undefined,
+			);
 		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
@@ -598,12 +625,16 @@ export function useTypeEditScope({
 								? refuse(
 										t`${to} is already in use, so the rename of ${from} was not kept.`,
 									)
-								: renameComponent(
-										current,
-										{ type, name: row.key },
+								: followColour(
+										renameComponent(
+											current,
+											{ type, name: row.key },
+											to,
+											row.saved,
+											scope,
+										),
+										from,
 										to,
-										row.saved,
-										scope,
 									),
 					);
 				},
@@ -628,16 +659,7 @@ export function useTypeEditScope({
 			},
 			nameKey: (text) => text.trim(),
 			editable: () => true,
-			coloursInUse: (draft = readDraft(project, name)) =>
-				new Set(
-					overlayRows(draft, type, componentType, items)
-						.filter((each) => each.status !== "deleted")
-						.flatMap((each) =>
-							typeof each.body.color === "string"
-								? [each.body.color.trim().toLowerCase()]
-								: [],
-						),
-				),
+			coloursInUse: (draft = readDraft(project, name)) => coloursOf(draft),
 			// The store applies an edit to the draft it shows before writing it, so the
 			// name is known, and the row drawn, at once.
 			addRow: (base, start) => {

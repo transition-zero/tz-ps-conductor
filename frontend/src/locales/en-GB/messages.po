@@ -512,11 +512,13 @@ msgstr "{0} new"
 msgid "{0} no longer exists."
 msgstr "{0} no longer exists."
 
+#. placeholder {0}: field.display_name
 #. placeholder {0}: field.name
 #. placeholder {0}: i18n.number(card.columns.length)
+#. placeholder {1}: data.body.name
 #. placeholder {1}: i18n.number(MOST_COLUMNS)
 #. placeholder {1}: one.body.name
-#. placeholder {1}: row.body.name
+#: src/features/components/component-grid.tsx
 #: src/features/series/series-page.tsx
 #: src/features/series/series-panel.tsx
 #: src/features/visualisation/table-settings.tsx
@@ -3557,6 +3559,7 @@ msgctxt "components of an unknown type, inside a sentence"
 msgid "components"
 msgstr "components"
 
+#: src/features/components/components-page.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
@@ -3572,7 +3575,7 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
-#: src/features/map/map-pane.tsx
+#: src/features/shell/full-view-bar.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
@@ -5069,14 +5072,12 @@ msgstr "excluding {named}"
 msgid "Existing"
 msgstr "Existing"
 
-#: src/features/components/full-view-button.tsx
 #: src/features/map/map-controls.tsx
-#: src/features/map/map-pane.tsx
+#: src/features/shell/full-view-bar.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
-#: src/features/components/full-view-button.tsx
-#: src/features/map/map-pane.tsx
+#: src/features/shell/full-view-bar.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 

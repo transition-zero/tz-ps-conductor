@@ -6,7 +6,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
@@ -816,4 +816,67 @@ test("a failed read of the network blocks Save with the error and Try again", as
 	await waitFor(() =>
 		expect(dialog.getByRole("button", { name: /^Save/ })).toBeEnabled(),
 	);
+});
+
+describe("an added row's colour", () => {
+	const COLOURED = [
+		...FIELDS,
+		field("color", { value_type: "string", rank: 4 }),
+	];
+
+	beforeEach(() => {
+		arrange({
+			fields: { generators: COLOURED },
+			rows: { generators: GENERATORS },
+			versionRows: { generators: GENERATORS },
+		});
+	});
+
+	async function rename(row: string, to: string) {
+		await userEvent.dblClick(cell(row, "name"));
+		const input = await screen.findByRole("textbox", { name: "Name" });
+		await userEvent.clear(input);
+		await userEvent.type(input, `${to}{Enter}`);
+	}
+
+	test("follows its name while it is the one picked for it", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await waitFor(() =>
+			expect(cell("New generator 2", "color")).toHaveTextContent("#ea6c5a"),
+		);
+
+		// Act
+		await rename("New generator 2", "Solar");
+
+		// Assert
+		await waitFor(async () =>
+			expect(await stored()).toMatchObject({
+				entries: [{ op: "create", name: "Solar", body: { color: "#f5c518" } }],
+			}),
+		);
+		await waitFor(() =>
+			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+		);
+	});
+
+	test("keeps a colour the user set when renamed", async () => {
+		// Arrange
+		storeCreate({ bus: "Z1", color: "#123456" });
+		await open();
+		await waitFor(() => cell("G9", "name"));
+
+		// Act
+		await rename("G9", "Solar");
+
+		// Assert
+		await waitFor(async () =>
+			expect(await stored()).toMatchObject({
+				entries: [{ op: "create", name: "Solar", body: { color: "#123456" } }],
+			}),
+		);
+	});
 });

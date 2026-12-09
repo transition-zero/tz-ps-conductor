@@ -94,6 +94,7 @@ import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
+import { Checkbox } from "@/ui/checkbox";
 import {
 	ChartLineIcon,
 	CircleAlertIcon,
@@ -975,6 +976,22 @@ export function ComponentGrid({
 			const expression = isExpressionField(type, field.name);
 			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
+			const flip = (row: DraftRow) => {
+				const edit = scope.current?.edit;
+				if (
+					edit === undefined ||
+					!canEdit(row) ||
+					scope.current?.editable(row) === false
+				)
+					return false;
+				const value = missing(field, row)
+					? undefined
+					: isSet(row.body, field.name)
+						? row.body[field.name]
+						: field.default;
+				edit(row, field.name, value !== true);
+				return true;
+			};
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -1054,7 +1071,15 @@ export function ComponentGrid({
 						held ||
 						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
-						cell.kind === "none" ? (
+						isBool && cell.kind !== "series" ? (
+							<BoolCell
+								label={t`${field.display_name} of ${data.body.name}`}
+								checked={cell.kind !== "none" && cell.value === true}
+								fallback={cell.kind !== "value"}
+								readOnly={!editable || !editsInCell(data)}
+								onFlip={() => flip(data)}
+							/>
+						) : cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : expression ? (
 							<ExpressionCell row={data} text={cell.text} />
@@ -1174,25 +1199,7 @@ export function ComponentGrid({
 					editable: editsInCell,
 					editor: isBool ? BoolEditor : FieldEditor,
 				}),
-				...(editable &&
-					isBool && {
-						onSpace: (row: DraftRow) => {
-							const edit = scope.current?.edit;
-							if (
-								edit === undefined ||
-								!canEdit(row) ||
-								scope.current?.editable(row) === false
-							)
-								return false;
-							const value = missing(field, row)
-								? undefined
-								: isSet(row.body, field.name)
-									? row.body[field.name]
-									: field.default;
-							edit(row, field.name, value !== true);
-							return true;
-						},
-					}),
+				...(editable && isBool && { onSpace: flip }),
 			};
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
@@ -1342,6 +1349,33 @@ export function ComponentGrid({
 				</SeriesCardSource>
 			</ExpressionMarksContext>
 		</DeletedReferenceContext>
+	);
+}
+
+// Out of the tab order, so Enter on the cell opens its editor rather than pressing the
+// box.
+function BoolCell({
+	label,
+	checked,
+	fallback,
+	readOnly,
+	onFlip,
+}: {
+	label: string;
+	checked: boolean;
+	fallback: boolean;
+	readOnly: boolean;
+	onFlip: () => void;
+}) {
+	return (
+		<Checkbox
+			aria-label={label}
+			tabIndex={-1}
+			checked={checked}
+			readOnly={readOnly}
+			onCheckedChange={onFlip}
+			className={cn(fallback && "opacity-60", readOnly && "cursor-default")}
+		/>
 	);
 }
 
