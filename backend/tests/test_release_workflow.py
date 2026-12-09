@@ -1202,11 +1202,10 @@ def _get_builder(jobs: dict[str, Any]) -> str:
     return builder
 
 
-def _build_leg_without_the_nightly_only_parts(name: str, job: dict[str, Any]) -> dict[str, Any]:
-    allowed = _NIGHTLY_ONLY.get(name, {})
+def _build_comparable_leg(job: dict[str, Any], left_out: dict[str, Any]) -> dict[str, Any]:
     leg = {key: value for key, value in job.items() if key not in {"needs", "if"}}
-    leg["needs"] = sorted(set(_needs(job)) - set(allowed.get("needs", set())))
-    if "if" in job and job["if"] != allowed.get("if"):
+    leg["needs"] = sorted(set(_needs(job)) - set(left_out.get("needs", set())))
+    if "if" in job and job["if"] != left_out.get("if"):
         leg["if"] = job["if"]
     return leg
 
@@ -1220,9 +1219,9 @@ def test_a_release_and_a_nightly_build_only_after_the_same_legs() -> None:
     assert release_needs - nightly_needs == _RELEASE_ONLY_NEEDS
     assert nightly_needs <= release_needs
     for name in release_needs - {"plan"}:
-        assert _build_leg_without_the_nightly_only_parts(
-            name, release[name]
-        ) == _build_leg_without_the_nightly_only_parts(name, nightly[name]), name
+        assert _build_comparable_leg(release[name], {}) == _build_comparable_leg(
+            nightly[name], _NIGHTLY_ONLY.get(name, {})
+        ), name
 
 
 def test_a_release_calls_the_backend_tests_with_the_nightlys_inputs() -> None:
