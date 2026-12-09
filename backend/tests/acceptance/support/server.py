@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,15 +81,17 @@ def start_server(
     storage: Mapping[str, object],
     config: Mapping[str, object] | None = None,
     *,
+    command: Sequence[str] | None = None,
     ending_signal: int | None = None,
 ) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it.
-    `config` adds sections to the server's config file. `ending_signal` is the signal the
-    test ends the server with itself: the server may then end by that signal, but never
-    with an error code, such as the code of a stop that overran its deadline."""
+    `config` adds sections to the server's config file, and `command` runs another program in
+    its place, which must serve the same way. `ending_signal` is the signal the test ends the
+    server with itself: the server may then end by that signal, but never with an error code,
+    such as the code of a stop that overran its deadline."""
     process = subprocess.Popen(
-        [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
+        _build_command(command),
         cwd=BACKEND,
         env=_build_environment(storage, config or {}),
         stdin=subprocess.PIPE,
@@ -164,6 +166,12 @@ def _find_output(url: httpx2.URL) -> _Output | None:
 
 def _build_output_note(output: _Output) -> str:
     return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
+
+
+def _build_command(command: Sequence[str] | None) -> list[str]:
+    if command is not None:
+        return list(command)
+    return [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"]
 
 
 def _find_executable() -> str:
