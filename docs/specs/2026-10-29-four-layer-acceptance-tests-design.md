@@ -306,7 +306,7 @@ Every conversion sub-issue (6 to 23) has these acceptance criteria:
 
 ### 2. Pilot: convert `component_renames` to the four layers
 
-- **Goal:** Convert the 11 scenarios in `component_renames.feature` under both drivers, and report the four numbers Decision 8 needs.
+- **Goal:** Convert the 8 scenarios in `component_renames.feature` under both drivers, and report the four numbers Decision 8 needs.
 - **Scope:** Rewrite the feature with the modeller as actor; `dsl/project.py` and `dsl/network.py` grow, and `dsl/component.py` is new, with `has_network`, `rename`, `confirm_connected`, `confirm_absent` and a refusal check; `ComponentDriver` in `drivers/interfaces.py` with its first methods; the `http` and `python_api` driver methods they need; the status-code and slug checks for the touched routes in `tests/contract/components.py`. Follow the skill's three stages and stop for the owner's review after each. Then measure: per-scenario and total time under both drivers on Linux and on a Windows runner, a parallel run, a repeat run, and the file count for the sample field rename in both suites. Post the numbers as a comment on this epic. The old feature file and its bindings stay until sub-issue 4.
 - **Acceptance criteria:**
   - Given the converted feature, when it runs under `http` and under `python` with `-n logical` and then with `make test-bdd-repeat`, then every scenario passes every time.
