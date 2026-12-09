@@ -4515,9 +4515,8 @@ msgstr "Discard your input?"
 msgid "Dislike"
 msgstr "Dislike"
 
-#: src/features/networks/import-tray-row.tsx
+#: src/components/tray-row.tsx
 #: src/features/networks/imported-tile.tsx
-#: src/features/runs/run-tray-row.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
 
