@@ -280,7 +280,7 @@ export function MapView({
 						fallback={(error, reset) => (
 							<ErrorBoundaryFallback
 								title={t`The map could not be drawn`}
-								hint={t`The table below still works. Try again, or switch to another tab.`}
+								hint={t`Try again, or switch to another tab.`}
 								error={error}
 								onRetry={reset}
 								className="bg-background"

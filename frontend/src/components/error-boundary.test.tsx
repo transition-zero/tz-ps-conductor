@@ -20,7 +20,7 @@ function Panel({ children }: { children: ReactNode }) {
 			fallback={(error, reset) => (
 				<ErrorBoundaryFallback
 					title="The map could not be drawn"
-					hint="The table below still works."
+					hint="Try again, or switch to another tab."
 					error={error}
 					onRetry={reset}
 				/>
@@ -46,7 +46,7 @@ test("a throw is drawn as an alert in its panel, and Try again draws it again", 
 
 	// Assert
 	expect(alert).toHaveTextContent("The map could not be drawn");
-	expect(alert).toHaveTextContent("The table below still works.");
+	expect(alert).toHaveTextContent("Try again, or switch to another tab.");
 	expect(alert).toHaveTextContent("Cannot read properties of undefined");
 	expect(screen.getByText("Beside")).toBeVisible();
 

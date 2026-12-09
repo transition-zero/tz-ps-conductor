@@ -9937,10 +9937,6 @@ msgstr "The status could not be refreshed. It shows the last answer."
 msgid "The table behind it still works."
 msgstr "The table behind it still works."
 
-#: src/features/map/map-view.tsx
-msgid "The table below still works. Try again, or switch to another tab."
-msgstr "The table below still works. Try again, or switch to another tab."
-
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "The tool answered no chart data."
 msgstr "The tool answered no chart data."
@@ -10461,6 +10457,10 @@ msgstr "Try again to refresh the map"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Try again, or close the editor."
 msgstr "Try again, or close the editor."
+
+#: src/features/map/map-view.tsx
+msgid "Try again, or switch to another tab."
+msgstr "Try again, or switch to another tab."
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
