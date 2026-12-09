@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 import { formatValue } from "@/components/chart/format";
-import { ChartLegend } from "@/components/chart/legend";
+import { ChartLegend, matchesFilter } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import {
 	PART_OF_WHOLE,
@@ -117,6 +117,7 @@ function ChartLayout({
 	zeroRows = false,
 	caption,
 	whole = false,
+	exported = false,
 	scrolls = true,
 	...panel
 }: ChartProps) {
@@ -125,6 +126,7 @@ function ChartLayout({
 	const hidden = useChartStore((state) => state.hidden);
 	const hovered = useChartStore((state) => state.hovered);
 	const highlighted = useChartStore((state) => state.highlighted);
+	const filter = useChartStore((state) => state.filter);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
 	const home = useChartStore((state) => state.home);
@@ -165,8 +167,8 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
-	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not; dim on
-	// the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
+	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not dim on
+	// hover; dim on the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
 	// only when its shown values hold both signs.
 	const signs = (values: readonly number[]) =>
 		values.slice(start, end).some((value) => value !== 0);
@@ -195,6 +197,16 @@ function ChartLayout({
 		entries.some((entry) => entryId(entry) === highlighted)
 			? highlighted
 			: null;
+	// By the legend's labels, which a facet's own may not match.
+	const faded = useMemo(
+		() =>
+			new Set(
+				entries
+					.filter((entry) => !matchesFilter(entry.label, filter))
+					.map(entryId),
+			),
+		[entries, filter],
+	);
 	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
@@ -202,8 +214,12 @@ function ChartLayout({
 				entries: facet.entries
 					.filter((entry) => !hidden.has(entryId(entry)))
 					.map((entry) => {
+						const bright =
+							lit === null
+								? !faded.has(entryId(entry))
+								: lit === entryId(entry);
 						const dim = (colour: string) =>
-							lit === null || lit === entryId(entry)
+							bright
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
 						const sliced = snapshots ? sliceEntry(entry, start, end) : entry;
@@ -214,7 +230,7 @@ function ChartLayout({
 						};
 					}),
 			})),
-		[panels, hidden, lit, snapshots, start, end],
+		[panels, hidden, lit, faded, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(
@@ -494,7 +510,8 @@ function ChartLayout({
 				entries={entries}
 				pie={false}
 				dashes={type === "line"}
-				whole={whole}
+				width={room}
+				whole={exported}
 			/>
 		));
 
