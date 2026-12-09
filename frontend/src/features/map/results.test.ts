@@ -225,6 +225,27 @@ test("a multi-port link takes results on its bus0–bus1 leg alone, keeping its 
 	expect(shown.arrows.features).toHaveLength(1);
 });
 
+test("a multi-port link with no value still marks its other legs as secondary", () => {
+	// Arrange
+	const map = networkMap({
+		buses: [
+			{ name: "a", x: 1, y: 50 },
+			{ name: "b", x: 3, y: 50 },
+			{ name: "c", x: 5, y: 52 },
+		],
+		links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c", p_nom: 50 }],
+	});
+	const drawn = drawZoom(drawNetwork(map, FORMAT), MAX_ZOOM, null);
+
+	// Act
+	const shown = withResults(drawn, results());
+
+	// Assert
+	expect(
+		shown.links.features.map(({ properties }) => "secondary" in properties),
+	).toEqual([true, false]);
+});
+
 test("a multi-port link whose bus1 and bus2 share a place takes results on its bus1 leg", () => {
 	// Arrange
 	const map = networkMap({

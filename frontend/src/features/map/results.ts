@@ -228,11 +228,15 @@ export function withResults(
 		links: collection(
 			drawn.links.features.flatMap((link) => {
 				const at = drawn.primaryLegs.get(link.properties.name);
-				if (at === undefined) return [link];
+				if (at === undefined)
+					return [
+						{ ...link, properties: { ...link.properties, secondary: true } },
+					];
 				const key = `link ${link.properties.name}`;
-				if (branches?.values.get(key) === undefined) return [link];
-				if (link.geometry.type === "LineString")
-					return [styled(link, key, false)];
+				const valued = branches?.values.get(key) !== undefined;
+				const result = (leg: typeof link) =>
+					valued ? styled(leg, key, false) : leg;
+				if (link.geometry.type === "LineString") return [result(link)];
 				const leg = link.geometry.coordinates[at];
 				if (leg === undefined) return [link];
 				const only = feature(
@@ -248,7 +252,7 @@ export function withResults(
 					},
 					{ ...link.properties, secondary: true },
 				);
-				return [rest, styled(only, key, false)];
+				return [rest, result(only)];
 			}),
 		),
 		// A flow arrow replaces the static arrow on the leg it marks.

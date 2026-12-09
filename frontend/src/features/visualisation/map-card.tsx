@@ -288,7 +288,7 @@ export function MapCard({
 	} = useMapPlayback({
 		steps: stepCount,
 		window: [pageKey, asked],
-		frame: loaded.window,
+		frame: [pageKey, loaded.window],
 		seen,
 	});
 
@@ -984,7 +984,7 @@ function MapCardTimeline({
 					</>
 				)}
 			</div>
-			<div className="relative h-8 min-w-0 flex-1 rounded-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+			<div className="relative h-8 min-w-0 flex-1 rounded-md has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
 				<svg
 					aria-hidden
 					viewBox={`0 0 ${Math.max(1, trace.length - 1)} 30`}
