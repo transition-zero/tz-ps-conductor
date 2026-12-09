@@ -15,6 +15,9 @@ export const CHANGES_REVEAL =
 
 export const CHANGES_SLOT = "w-18 shrink-0";
 
+// Restore alone, which is wider than Changes.
+export const RESTORE_SLOT = "w-21 shrink-0";
+
 // Restore and Changes side by side.
 export const ROW_ACTIONS_SLOT = "w-39 shrink-0";
 

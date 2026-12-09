@@ -61,7 +61,13 @@ export function RestoreVersionDialog() {
 						key={`${target.project}/${target.name}/${target.version}`}
 						target={target}
 						isBusy={isBusy}
-						onBusyChange={(busy) => setBusyTarget(busy ? target : null)}
+						// Clears only its own target, so a restore that settles after a later
+						// confirmation opens does not unlock that confirmation.
+						onBusyChange={(busy) =>
+							setBusyTarget((held) =>
+								busy ? target : held === target ? null : held,
+							)
+						}
 					/>
 				)}
 			</DialogContent>

@@ -4,7 +4,7 @@ import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { useId } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
-import { DRAFT_PICK } from "@/features/history/constants";
+import { DRAFT_PICK, RESTORE_SLOT } from "@/features/history/constants";
 import { type DraftRests, DraftRow } from "@/features/history/draft-row";
 import {
 	accentSpan,
@@ -199,6 +199,7 @@ export function VersionPanel({
 									<VersionHistoryRow
 										key={version.version_id}
 										{...shared}
+										actionSlot={RESTORE_SLOT}
 										action={
 											canRestore ? (
 												<RestoreRowButton

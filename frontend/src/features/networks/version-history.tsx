@@ -23,6 +23,7 @@ import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import {
 	CHANGES_REVEAL,
 	CHANGES_SLOT,
+	RESTORE_SLOT,
 	ROW_ACTIONS_SLOT,
 } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
@@ -539,7 +540,13 @@ export function VersionHistory({
 										index > 0 || newerHidden,
 										index < rows.length - 1 || olderHidden,
 									)}
-									actionSlot={canRestore ? ROW_ACTIONS_SLOT : CHANGES_SLOT}
+									actionSlot={
+										!canRestore
+											? CHANGES_SLOT
+											: changes === null
+												? RESTORE_SLOT
+												: ROW_ACTIONS_SLOT
+									}
 									action={
 										changes === null && !canRestore ? undefined : (
 											<>
