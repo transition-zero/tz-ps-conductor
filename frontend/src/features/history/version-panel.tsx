@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { DRAFT_PICK } from "@/features/history/constants";
@@ -13,7 +13,7 @@ import {
 	railToDraft,
 } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { RestoreVersionDialog } from "@/features/networks/restore-version-dialog";
+import { useRestoreVersion } from "@/features/networks/use-restore-version";
 import { VersionHistoryRow } from "@/features/networks/version-history";
 import { shortId } from "@/features/runs/utils";
 import { Button } from "@/ui/button";
@@ -54,7 +54,6 @@ export function VersionPanel({
 	pair,
 	onPick,
 	draft,
-	onRestored,
 }: {
 	project: string;
 	name: string;
@@ -65,12 +64,10 @@ export function VersionPanel({
 	pair: Pair;
 	onPick: (id: string) => void;
 	draft?: PanelDraft;
-	onRestored?: (restored: Pair) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
-	const [restoring, setRestoring] = useState<string | null>(null);
-	const writes = useDraftAccess() === "writer";
+	const canWrite = useDraftAccess() === "writer";
 	const history = buildHistory(items ?? [], current);
 	const joined = railToDraft(
 		history,
@@ -199,22 +196,18 @@ export function VersionPanel({
 										/>
 									);
 								}
-								const restorable = writes && version.version_id !== current;
+								const canRestore = canWrite && version.version_id !== current;
 								return (
 									<VersionHistoryRow
 										key={version.version_id}
 										{...shared}
 										action={
-											restorable ? (
-												<Button
-													variant="outline"
-													size="xs"
-													aria-label={t`Restore v${i18n.number(version.version_number)}, ${version.title}`}
-													onClick={() => setRestoring(version.version_id)}
-												>
-													<RotateCcwIcon />
-													{t`Restore`}
-												</Button>
+											canRestore ? (
+												<RestoreRowButton
+													project={project}
+													name={name}
+													version={version}
+												/>
 											) : undefined
 										}
 										pick={
@@ -238,15 +231,33 @@ export function VersionPanel({
 					</ScrollArea>
 				</ScrollArea>
 			)}
-			<RestoreVersionDialog
-				target={
-					restoring === null ? null : { project, name, version: restoring }
-				}
-				onClose={() => setRestoring(null)}
-				onRestored={(written) =>
-					onRestored?.({ from: restoring, to: written.version_id })
-				}
-			/>
 		</Card>
+	);
+}
+
+function RestoreRowButton({
+	project,
+	name,
+	version,
+}: {
+	project: string;
+	name: string;
+	version: NetworkVersion;
+}) {
+	const { t, i18n } = useLingui();
+	return (
+		<Button
+			variant="outline"
+			size="xs"
+			aria-label={t`Restore v${i18n.number(version.version_number)}, ${version.title}`}
+			onClick={() =>
+				useRestoreVersion
+					.getState()
+					.open({ project, name, version: version.version_id })
+			}
+		>
+			<RotateCcwIcon />
+			{t`Restore`}
+		</Button>
 	);
 }

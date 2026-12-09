@@ -57,10 +57,13 @@ function upTo(count: number) {
 
 // Each restore writes the next version on top, as the server does.
 function restoreSucceeds() {
-	const sent: { ifMatch: string | null }[] = [];
+	const sent: { ifMatch: string | null; versionId: string }[] = [];
 	server.use(
 		getRestoreNetworkVersionMockHandler(({ request, params }) => {
-			sent.push({ ifMatch: request.headers.get("If-Match") });
+			sent.push({
+				ifMatch: request.headers.get("If-Match"),
+				versionId: String(params.versionId),
+			});
 			const restored = versions.find(
 				(each) => each.version_id === String(params.versionId),
 			);
@@ -86,6 +89,35 @@ async function restoreButton(number: number) {
 
 function searchOf(router: { state: { location: { search: unknown } } }) {
 	return router.state.location.search;
+}
+
+function readout(side: "Base" | "Compare") {
+	const term = screen
+		.getAllByRole("term")
+		.find((each) => each.textContent === side);
+	return within(term?.parentElement as HTMLElement);
+}
+
+async function expectPair(base: string, compare: string) {
+	for (const [side, shown] of [
+		["Base", base],
+		["Compare", compare],
+	] as const) {
+		await waitFor(() =>
+			expect(
+				readout(side).getByRole("link", { name: `Open zonal ${shown}` }),
+			).toBeVisible(),
+		);
+	}
+}
+
+async function confirmRestore(number: number) {
+	await userEvent.click(await restoreButton(number));
+	const dialog = within(await screen.findByRole("dialog"));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
 }
 
 beforeEach(() => {
@@ -177,16 +209,14 @@ test("Restore on v4 writes a new version on top of the current one and keeps the
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
 	// Act
-	await userEvent.click(await restoreButton(4));
-	const dialog = within(await screen.findByRole("dialog"));
-	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
-	);
-	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+	await confirmRestore(4);
 
 	// Assert
 	expect(await screen.findByText("Saved v8")).toBeVisible();
-	expect(sent).toEqual([{ ifMatch: '"v7"' }]);
+	expect(sent).toEqual([{ ifMatch: '"v7"', versionId: "v4" }]);
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v4", to: "v8" }),
+	);
 	expect(router.state.location.pathname).toBe(HISTORY);
 });
 
@@ -196,17 +226,12 @@ test("after a restore the page compares v4 with the version written from it", as
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
 	// Act
-	await userEvent.click(await restoreButton(4));
-	const dialog = within(await screen.findByRole("dialog"));
-	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
-	);
-	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+	await confirmRestore(4);
 
 	// Assert
-	await waitFor(() =>
-		expect(searchOf(router)).toEqual({ from: "v4", to: "v8" }),
-	);
+	await expectPair("v4", "v8");
+	expect(searchOf(router)).toEqual({ from: "v4", to: "v8" });
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test("a reader is offered no Restore", async () => {

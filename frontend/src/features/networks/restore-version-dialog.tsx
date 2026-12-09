@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
-import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -13,6 +12,10 @@ import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects
 import { useEffect, useState } from "react";
 import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import {
+	type RestoreTarget,
+	useRestoreVersion,
+} from "@/features/networks/use-restore-version";
 import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -28,42 +31,24 @@ import {
 import { RotateCcwIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
-export interface RestoreTarget {
-	project: string;
-	name: string;
-	version: string;
-}
-
-/**
- * Confirms a restore and writes the version. `target` is null while it is closed, and
- * `onRestored` takes the version the restore wrote.
- */
-export function RestoreVersionDialog({
-	target,
-	onClose,
-	onRestored,
-}: {
-	target: RestoreTarget | null;
-	onClose: () => void;
-	onRestored?: (written: NetworkVersion) => void;
-}) {
-	const [busy, setBusy] = useState(false);
+export function RestoreVersionDialog() {
+	const target = useRestoreVersion((state) => state.target);
+	const close = useRestoreVersion((state) => state.close);
+	const [isBusy, setIsBusy] = useState(false);
 	return (
 		<Dialog
 			open={target !== null}
 			onOpenChange={(next) => {
-				if (!next && !busy) onClose();
+				if (!next && !isBusy) close();
 			}}
 		>
-			<DialogContent showCloseButton={!busy}>
+			<DialogContent showCloseButton={!isBusy}>
 				{target && (
 					<RestoreVersionForm
 						key={`${target.project}/${target.name}/${target.version}`}
 						target={target}
-						busy={busy}
-						onBusyChange={setBusy}
-						onClose={onClose}
-						onRestored={onRestored}
+						isBusy={isBusy}
+						onBusyChange={setIsBusy}
 					/>
 				)}
 			</DialogContent>
@@ -73,16 +58,12 @@ export function RestoreVersionDialog({
 
 function RestoreVersionForm({
 	target: { project, name, version },
-	busy,
+	isBusy,
 	onBusyChange,
-	onClose,
-	onRestored,
 }: {
 	target: RestoreTarget;
-	busy: boolean;
-	onBusyChange: (busy: boolean) => void;
-	onClose: () => void;
-	onRestored?: (written: NetworkVersion) => void;
+	isBusy: boolean;
+	onBusyChange: (isBusy: boolean) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
@@ -90,7 +71,7 @@ function RestoreVersionForm({
 	// Kept from the current version while this tab browses an earlier one; undefined
 	// for a tab opened on this version.
 	const access = useDraftAccessOf({ project, name });
-	const reads = access === "reader";
+	const isReader = access === "reader";
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const restoring = useQuery(
 		getGetNetworkVersionQueryOptions(project, name, version),
@@ -103,8 +84,10 @@ function RestoreVersionForm({
 	const restore = useRestoreNetworkVersion({
 		request: { headers: { "If-Match": `"${ifMatch}"` } },
 	});
+	const close = useRestoreVersion((state) => state.close);
+	const settle = useRestoreVersion((state) => state.settle);
 	useEffect(() => {
-		if (reads && !busy) onClose();
+		if (isReader && !isBusy) close();
 	});
 	const n = restoring.data?.version_number;
 	const from = n === undefined ? "" : i18n.number(n);
@@ -114,10 +97,15 @@ function RestoreVersionForm({
 		try {
 			const held = await holdNetwork(project, name, send);
 			if (!held.ran) setProblem(held.why);
-			// After the hold, so what it opens next does not meet this tab's own lock.
+			// After the hold, so what a watcher opens next does not meet this tab's lock.
 			else if (held.value !== undefined) {
-				onRestored?.(held.value);
-				onClose();
+				settle({
+					project,
+					name,
+					restored: version,
+					written: held.value.version_id,
+				});
+				close();
 			}
 		} finally {
 			onBusyChange(false);
@@ -194,13 +182,13 @@ function RestoreVersionForm({
 				</p>
 			)}
 			<DialogFooter>
-				<Button variant="ghost" size="lg" disabled={busy} onClick={onClose}>
+				<Button variant="ghost" size="lg" disabled={isBusy} onClick={close}>
 					{t`Cancel`}
 				</Button>
 				<Button
 					size="lg"
 					disabled={
-						busy || restoring.data === undefined || current.data === undefined
+						isBusy || restoring.data === undefined || current.data === undefined
 					}
 					onClick={() => void submit()}
 				>

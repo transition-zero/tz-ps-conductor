@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef } from "react";
 import { TakeOverButton } from "@/features/drafts/take-over-button";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
-import { RestoreVersionDialog } from "@/features/networks/restore-version-dialog";
+import { useRestoreVersion } from "@/features/networks/use-restore-version";
 import { Button } from "@/ui/button";
 import { RotateCcwIcon } from "@/ui/icons";
 
@@ -18,31 +18,39 @@ export function RestoreVersion({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	const [open, setOpen] = useState(false);
 	const access = useDraftAccessOf({ project, name });
+	const wrote = useRestoreVersion((state) => state.wrote);
+	const seen = useRef(wrote);
+	useEffect(() => {
+		const settled = wrote !== seen.current;
+		seen.current = wrote;
+		if (settled && wrote?.project === project && wrote.name === name)
+			void navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project, name },
+			});
+	});
+	// The dialog outlives this button, so a move to another version closes it.
+	useEffect(
+		() => () => {
+			const { target, close } = useRestoreVersion.getState();
+			if (target?.version === version) close();
+		},
+		[version],
+	);
 
 	return (
 		<>
 			{access === "reader" && <TakeOverButton project={project} name={name} />}
 			<Button
 				disabled={access === "reader" || access === "pending"}
-				onClick={() => setOpen(true)}
+				onClick={() =>
+					useRestoreVersion.getState().open({ project, name, version })
+				}
 			>
 				<RotateCcwIcon />
 				{t`Restore this version…`}
 			</Button>
-			<RestoreVersionDialog
-				target={open ? { project, name, version } : null}
-				onClose={() => setOpen(false)}
-				// The restored version is the current one, so this tab leaves the earlier
-				// version it was browsing.
-				onRestored={() =>
-					void navigate({
-						to: "/projects/$project/networks/$name",
-						params: { project, name },
-					})
-				}
-			/>
 		</>
 	);
 }

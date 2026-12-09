@@ -174,12 +174,11 @@ async function rows() {
 	return within(list)
 		.getAllByRole("button")
 		.filter((button) => {
-			const label = button.getAttribute("aria-label");
 			// A row's own button, not the Draft row or a row's Restore.
+			const label = button.getAttribute("aria-label");
 			return (
-				label !== null &&
-				!label.startsWith("Draft, ") &&
-				!label.startsWith("Restore v")
+				label?.startsWith("Draft, ") !== true &&
+				label?.startsWith("Restore v") !== true
 			);
 		});
 }

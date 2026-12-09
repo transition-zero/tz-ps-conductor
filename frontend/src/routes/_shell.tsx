@@ -6,6 +6,7 @@ import { ComponentInspector } from "@/features/inspector/component-inspector";
 import { ExportTrackers } from "@/features/networks/export-trackers";
 import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
 import { NewNetworkDialog } from "@/features/networks/new-network-dialog";
+import { RestoreVersionDialog } from "@/features/networks/restore-version-dialog";
 import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { ProjectMenuDialogs } from "@/features/projects/project-menu";
 import { CancelSolve } from "@/features/runs/cancel-solve";
@@ -26,6 +27,7 @@ export const Route = createFileRoute("/_shell")({
 			<SaveVersionDialog />
 			<ReapplyDraftDialog />
 			<NewNetworkDialog />
+			<RestoreVersionDialog />
 			<NewProjectDialog />
 			<ProjectMenuDialogs />
 			<ComponentInspector />
