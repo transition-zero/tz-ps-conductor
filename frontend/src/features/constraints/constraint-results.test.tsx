@@ -1157,6 +1157,34 @@ test.each([
 	},
 );
 
+test("with no solve, Only on No in binding keeps just false, over a filter already there", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { not: ["false"] } }))}`,
+	});
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	await userEvent.click(
+		screen.getByRole("button", { name: /^Filter binding/ }),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter binding" }),
+	);
+
+	// Act
+	await userEvent.click(popover.getByRole("button", { name: "Only No" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(
+				new URLSearchParams(router.history.location.search).get("filter") ??
+					"null",
+			),
+		).toEqual({ "result:binding": { keep: ["false"] } }),
+	);
+});
+
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange
 	const hours = (values: number[]): CellValues => ({

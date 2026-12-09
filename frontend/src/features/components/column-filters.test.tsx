@@ -9,7 +9,7 @@ import { filterOf } from "@/features/components/column-filters";
 import { readOnlyNames } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { arrange, field, NETWORK, rowText } from "@/test/components";
+import { arrange, field, NETWORK } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -121,7 +121,9 @@ async function openFilter(column: string) {
 type Popover = Awaited<ReturnType<typeof openFilter>>;
 
 const entries = (popover: Popover) =>
-	popover.getAllByRole("checkbox").map((box) => rowText(box));
+	popover
+		.getAllByRole("checkbox")
+		.map((box) => box.closest("label")?.textContent);
 
 const toggle = (popover: Popover, name: string | RegExp) =>
 	userEvent.click(popover.getByRole("checkbox", { name }));
@@ -275,7 +277,7 @@ describe("the checklist", () => {
 
 	test("Enter in the search keeps only the values it matches, in one step, and writes the shorter list", async () => {
 		// Arrange
-		const { router } = await open();
+		const { router } = await open(withFilter({ name: { not: ["Z3 none"] } }));
 		const popover = await openFilter("name");
 		const search = popover.getByRole("searchbox", {
 			name: "Search name values",
@@ -291,11 +293,38 @@ describe("the checklist", () => {
 				name: { keep: ["Z1 wind", "Z2 wind"] },
 			}),
 		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+	});
+
+	test.each([
+		["a composition", { isComposing: true, keyCode: 229 }],
+		["a composition Safari reports", { keyCode: 229 }],
+	])("Enter that ends %s changes nothing", async (_, composing) => {
+		// Arrange
+		const { router } = await open(withFilter({ name: { not: ["Z3 none"] } }));
+		const popover = await openFilter("name");
+		const search = popover.getByRole("searchbox", {
+			name: "Search name values",
+		});
+		await userEvent.type(search, "wind");
+
+		// Act
+		fireEvent.keyDown(search, { key: "Enter", ...composing });
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
 	});
 
 	test("Enter in an empty search, or one nothing matches, changes nothing", async () => {
 		// Arrange
-		await open();
+		const { router } = await open(withFilter({ name: { not: ["Z3 none"] } }));
 		const popover = await openFilter("name");
 		const search = popover.getByRole("searchbox", {
 			name: "Search name values",
@@ -303,15 +332,21 @@ describe("the checklist", () => {
 
 		// Act
 		await userEvent.type(search, "{Enter}");
+
+		// Assert
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+
+		// Act
 		await userEvent.type(search, "zzz{Enter}");
 
 		// Assert
-		await shows(...ALL);
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
 	});
 
-	test("Only on a value keeps just that value, and leaves its box ticked", async () => {
+	test("Only on a value keeps just that value, leaves its box ticked, and takes one step of Back", async () => {
 		// Arrange
-		const { router } = await open();
+		const { router } = await open(withFilter({ carrier: { not: ["solar"] } }));
 		const popover = await openFilter("carrier");
 
 		// Act
@@ -323,6 +358,13 @@ describe("the checklist", () => {
 		await waitFor(() =>
 			expect(filterIn(router)).toEqual({ carrier: { keep: ["wind"] } }),
 		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z3 none");
+		expect(filterIn(router)).toEqual({ carrier: { not: ["solar"] } });
 	});
 
 	test("a search puts what its box does in place of Only selected and Clear filter", async () => {
@@ -878,7 +920,7 @@ describe("the URL", () => {
 		expect(
 			popover
 				.getAllByRole("checkbox")
-				.map((box) => [rowText(box), box.ariaChecked]),
+				.map((box) => [box.closest("label")?.textContent, box.ariaChecked]),
 		).toEqual([
 			["Select all5", "mixed"],
 			["coal1", "false"],

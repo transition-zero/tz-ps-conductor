@@ -224,15 +224,17 @@ export function useColumnFilters({
 		(colId: string, ids: readonly string[], listed: readonly string[]) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
-				const filter = withTicks(
-					withTicks(columnFilterOf(all, colId), listed, false, listed),
-					ids,
-					true,
-					listed,
-				);
+				const filter = columns.get(colId)?.unread
+					? withTicks({ keep: [] }, ids, true)
+					: withTicks(
+							withTicks(columnFilterOf(all, colId), listed, false, listed),
+							ids,
+							true,
+							listed,
+						);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
-		[change],
+		[change, columns],
 	);
 
 	return {

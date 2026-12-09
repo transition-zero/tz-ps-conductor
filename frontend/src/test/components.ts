@@ -366,10 +366,3 @@ export function field(
 		paired_input: pairedInput ?? null,
 	};
 }
-
-// A checklist row's text without its Only button, which shows on hover.
-export function rowText(box: HTMLElement) {
-	const row = box.closest("label")?.cloneNode(true) as HTMLElement | undefined;
-	for (const button of row?.querySelectorAll("button") ?? []) button.remove();
-	return row?.textContent;
-}

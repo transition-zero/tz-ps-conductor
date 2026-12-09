@@ -37,8 +37,7 @@ export interface ValueChecklistProps {
 	footer?: ReactNode;
 }
 
-const ROW =
-	"group/option cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
+const ROW = "cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
 const COUNT = "ms-auto text-muted-foreground tabular-nums";
 
 export function ValueOption({
@@ -54,56 +53,47 @@ export function ValueOption({
 }) {
 	const { t, i18n } = useLingui();
 	return (
-		<Label className={ROW}>
-			<Checkbox
-				aria-label={
-					name ??
-					(onOnly === undefined || count === undefined
-						? undefined
-						: t`${label} ${i18n.number(count)}`)
-				}
-				checked={ticked}
-				onCheckedChange={(next) => onTick(next)}
-			/>
-			{swatch !== undefined && (
-				<span
-					aria-hidden
-					data-slot="swatch"
-					className="size-2 shrink-0 rounded-full"
-					style={{ backgroundColor: swatch }}
+		<div className="group/option flex items-center pe-2 hover:bg-accent">
+			<Label className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>
+				<Checkbox
+					aria-label={name}
+					checked={ticked}
+					onCheckedChange={(next) => onTick(next)}
 				/>
-			)}
-			<span
-				className={cn(
-					count !== undefined && "min-w-0 truncate",
-					special && "text-muted-foreground italic",
+				{swatch !== undefined && (
+					<span
+						aria-hidden
+						data-slot="swatch"
+						className="size-2 shrink-0 rounded-full"
+						style={{ backgroundColor: swatch }}
+					/>
 				)}
-				title={count === undefined ? undefined : label}
-			>
-				{label}
-			</span>
+				<span
+					className={cn(
+						count !== undefined && "min-w-0 truncate",
+						special && "text-muted-foreground italic",
+					)}
+					title={count === undefined ? undefined : label}
+				>
+					{label}
+				</span>
+				{count !== undefined && (
+					<span className={COUNT}>{i18n.number(count)}</span>
+				)}
+			</Label>
 			{onOnly !== undefined && (
 				<Button
 					type="button"
 					variant="ghost"
 					size="xs"
 					aria-label={t`Only ${label}`}
-					className="ms-auto font-normal opacity-0 group-focus-within/option:opacity-100 group-hover/option:opacity-100"
-					onClick={(event) => {
-						event.preventDefault();
-						event.stopPropagation();
-						onOnly();
-					}}
+					className="font-normal opacity-0 group-focus-within/option:opacity-100 group-hover/option:opacity-100 pointer-coarse:opacity-100"
+					onClick={onOnly}
 				>
 					{t`Only`}
 				</Button>
 			)}
-			{count !== undefined && (
-				<span className={cn(COUNT, onOnly !== undefined && "ms-0")}>
-					{i18n.number(count)}
-				</span>
-			)}
-		</Label>
+		</div>
 	);
 }
 
@@ -142,6 +132,8 @@ export function ValueChecklist({
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
 						onKeyDown={(event) => {
+							if (event.nativeEvent.isComposing || event.keyCode === 229)
+								return;
 							if (
 								event.key !== "Enter" ||
 								onOnly === undefined ||

@@ -1385,11 +1385,6 @@ msgstr "{label} ({numbered})"
 msgid "{label} ({unit})"
 msgstr "{label} ({unit})"
 
-#. placeholder {0}: i18n.number(count)
-#: src/components/value-checklist.tsx
-msgid "{label} {0}"
-msgstr "{label} {0}"
-
 #: src/features/visualisation/filters.ts
 msgid "{label} {compared}"
 msgstr "{label} {compared}"

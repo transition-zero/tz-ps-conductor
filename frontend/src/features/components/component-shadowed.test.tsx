@@ -23,7 +23,7 @@ import {
 	readDraftRecord,
 	updateDraft,
 } from "@/features/drafts/store";
-import { arrange, field, NETWORK, rowText } from "@/test/components";
+import { arrange, field, NETWORK } from "@/test/components";
 import { cellOf, checkboxOf, findCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -275,11 +275,11 @@ test("a column filter counts and keeps the create alone", async () => {
 	const popover = within(
 		await screen.findByRole("dialog", { name: "Filter carrier" }),
 	);
-	expect(popover.getAllByRole("checkbox").map((box) => rowText(box))).toEqual([
-		"Select all2",
-		"tidal1",
-		"wind1",
-	]);
+	expect(
+		popover
+			.getAllByRole("checkbox")
+			.map((box) => box.closest("label")?.textContent),
+	).toEqual(["Select all2", "tidal1", "wind1"]);
 
 	// Act
 	await userEvent.click(popover.getByRole("checkbox", { name: /^wind/ }));
