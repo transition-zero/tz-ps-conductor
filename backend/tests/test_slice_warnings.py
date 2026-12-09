@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import UnscaledInvestment
+from tz_ps_models import TimestepGaps, TimestepGapsWarning, UnscaledInvestment
 from tz_ps_models.errors import UnscaledInvestmentWarning
 
-from tz_ps_conductor import Network, Project, TimestepGaps, TimestepGapsWarning
+from tz_ps_conductor import Network, Project
 
 _HOURS_IN_A_WEEK = 168
 _YEAR = [(datetime(2030, 1, 1) + timedelta(hours=hour)).isoformat() for hour in range(8760)]

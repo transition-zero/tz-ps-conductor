@@ -83,6 +83,9 @@ class PartYearInvestmentWarning(UserWarning): ...
 class UnscaledInvestmentWarning(UserWarning): ...
 
 
+class TimestepGapsWarning(UserWarning): ...
+
+
 class ValueCountError(ModelsError):
     """A value holds the wrong number of entries.
 
