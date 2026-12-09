@@ -109,12 +109,13 @@ export function McpMapView() {
 		const app = new App({ name: "Conductor map", version: "0.0.0" });
 		app.ontoolresult = (result) => {
 			const columns = result._meta?.[MAP_COLUMNS_META_KEY];
-			if (isMapSummary(result.structuredContent) && isColumns(columns))
+			if (isMapSummary(result.structuredContent) && isColumns(columns)) {
+				setFailure(null);
 				setAnswer({
 					summary: result.structuredContent,
 					data: buildMapData(columns),
 				});
-			else setFailure(NO_DATA);
+			} else setFailure(NO_DATA);
 		};
 		// The callback takes only the fields that changed, so a change of another field
 		// holds no theme. The app merges each change before the callback runs.

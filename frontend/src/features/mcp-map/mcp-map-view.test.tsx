@@ -221,6 +221,18 @@ test("says so when the answer holds no columns", async () => {
 	expect(screen.getByText("The tool answered no map data.")).toBeVisible();
 });
 
+test("draws a later answer that holds columns, after one that held none", async () => {
+	await renderView();
+	act(() => host.answer({ structuredContent: SUMMARY }));
+
+	act(() => host.answer(answerOf(PLACED)));
+
+	expect(
+		screen.queryByText("The tool answered no map data."),
+	).not.toBeInTheDocument();
+	expect(screen.getByTestId("map")).toBeVisible();
+});
+
 test("shows the reason when no host answers", async () => {
 	host.refuses = true;
 

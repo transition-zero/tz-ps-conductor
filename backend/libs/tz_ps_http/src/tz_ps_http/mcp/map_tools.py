@@ -19,7 +19,7 @@ from tz_ps_conductor.component_columns import (
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.column_bodies import build_columns_body
-from tz_ps_http.mcp.errors import McpError
+from tz_ps_http.mcp.errors import McpError, ResponseTooLargeError
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
     ResponseCap,
@@ -132,7 +132,12 @@ def add_map_tools(server: MCPServer, cap: ResponseCap, *, view_uri: str | None) 
             def build_summary(count: int) -> dict[str, Any]:
                 return {**facts, "unplaced": unplaced[:count]}
 
-            result = cap.build_result_within_cap(build_summary, len(unplaced))
+            try:
+                result = cap.build_result_within_cap(build_summary, len(unplaced))
+            except ResponseTooLargeError:
+                # The cap never tries a page of no rows, and a summary that names no
+                # component still counts them.
+                result = cap.build_result_within_cap(build_summary, 0)
         if view_uri is None:
             return result
         body = build_columns_body(columns, request, spellings)

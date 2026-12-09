@@ -90,6 +90,7 @@ A server that holds no view sends no columns.
 
 The text that the model reads stays within `mcp.max_response_bytes`, as every other tool's answer does.
 When the names in `unplaced` do not fit, the answer holds the first of them, and `unplaced_total` still counts them all.
+When the first name alone does not fit, the answer holds none of them.
 
 The columns in `_meta` take no limit.
 They do not reach the model, and the cap exists to protect the model's context.

@@ -227,6 +227,27 @@ def test_an_answer_over_the_response_cap_names_fewer_components_and_still_counts
     assert len(result.meta[MAP_COLUMNS_META_KEY]["types"]["buses"]["name"]) == 200
 
 
+def test_an_answer_whose_first_name_is_over_the_response_cap_names_none_and_still_counts_them(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.add_component("Bus", "b" * 2000)
+    Project.create("gb").save_network(built, title="create network")
+    settings = replace(mcp_settings, map_view=_VIEW, max_response_bytes=1000)
+
+    # Act
+    result = _call(settings, _NETWORK)
+
+    # Assert
+    assert not result.is_error, _text(result)
+    answered = _content(result)
+    assert answered["unplaced"] == []
+    assert answered["unplaced_total"] == 1
+    assert result.meta is not None
+    assert result.meta[MAP_COLUMNS_META_KEY]["types"]["buses"]["name"] == ["b" * 2000]
+
+
 def test_a_network_of_a_framework_that_declares_no_map_is_refused(
     call_tool: CallTool, register_stub_framework: Callable[..., Framework]
 ) -> None:
