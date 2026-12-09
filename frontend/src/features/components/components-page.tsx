@@ -127,6 +127,7 @@ import {
 	readDraft,
 	readDraftRecord,
 } from "@/features/drafts/store";
+import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -322,6 +323,19 @@ export function ComponentsPage({
 }
 
 // Keyed by the type it shows, so its filter, sort and widths start afresh on another.
+// Whether a create now under `name` holds the name of a saved row, or did when last seen
+// under it; a create that did hands nothing on to that row once it goes.
+function shadows(
+	seen: { name: string; shadowed: boolean } | undefined,
+	name: string,
+	items: readonly ComponentBody[],
+) {
+	return (
+		(seen?.name === name && seen.shadowed) ||
+		items.some((each) => each.name === name)
+	);
+}
+
 export function ComponentsPageCard({
 	project,
 	name,
@@ -497,13 +511,21 @@ export function ComponentsPageCard({
 	// is held until it appears or the rows are read at a newer version without it. A create
 	// that shadowed a saved row of its name never hands its tick to that row.
 	const createdKeys = useRef(
-		new Map<string, { name: string; shadowed: boolean }>(),
+		new Map<string, { name: string; shadowed: boolean; discards: number }>(),
 	);
 	const awaited = useRef(
-		new Map<string, { name: string; version: string | undefined }>(),
+		new Map<
+			string,
+			{ name: string; version: string | undefined; discards: number }
+		>(),
 	);
 	const tickedNow = useRef(ticked);
 	tickedNow.current = ticked;
+	// This tab's Discard hands nothing on: a saved row of a discarded create's name is
+	// another component. A wait follows only if no discard was stored since its create.
+	const discards = useDiscardDraft((state) => state.discards[recordKey] ?? 0);
+	const discardsNow = useRef(discards);
+	discardsNow.current = discards;
 	const loadedRows = current === undefined ? undefined : draftRows;
 	const rowsVersion = current?.version;
 	useEffect(() => {
@@ -517,14 +539,15 @@ export function ComponentsPageCard({
 		for (const id of tickedNow.current) {
 			const created = createdKeys.current.get(id);
 			if (ids.has(id) || created === undefined || created.shadowed) continue;
-			const { name } = created;
-			if (ids.has(savedRowId(name))) followed.push(savedRowId(name));
-			else awaited.current.set(id, { name, version: rowsVersion });
+			const { name, discards } = created;
+			awaited.current.set(id, { name, version: rowsVersion, discards });
 		}
-		for (const [id, { name, version }] of awaited.current) {
+		for (const [id, { name, version, discards }] of awaited.current) {
 			const saved = ids.has(savedRowId(name));
-			if (saved) followed.push(savedRowId(name));
-			if (saved || version !== rowsVersion) awaited.current.delete(id);
+			if (saved && discards === discardsNow.current)
+				followed.push(savedRowId(name));
+			if (saved || ids.has(id) || version !== rowsVersion)
+				awaited.current.delete(id);
 		}
 		setTicked((each) => {
 			const kept = prune(each);
@@ -532,7 +555,6 @@ export function ComponentsPageCard({
 			return added.length === 0 ? kept : [...kept, ...added];
 		});
 		setShownTicked(prune);
-		const savedNames = new Set(items.map((each) => each.name));
 		const before = createdKeys.current;
 		createdKeys.current = new Map(
 			loadedRows.flatMap((row) => {
@@ -544,11 +566,11 @@ export function ComponentsPageCard({
 					return [];
 				const id = tickId(row);
 				const name = row.body.name;
-				const seen = before.get(id);
 				const shadowed =
-					row.saved === undefined &&
-					((seen?.name === name && seen.shadowed) || savedNames.has(name));
-				return [[id, { name, shadowed }] as const];
+					row.saved === undefined && shadows(before.get(id), name, items);
+				return [
+					[id, { name, shadowed, discards: discardsNow.current }] as const,
+				];
 			}),
 		);
 	}, [loadedRows, items, rowsVersion]);
@@ -818,6 +840,15 @@ export function ComponentsPageCard({
 		enabled: writes,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
+			awaited.current.clear();
+			const opened = panelNow.current;
+			if (
+				opened?.series?.row.id !== undefined &&
+				deleted.some(
+					(key) => key.type === type && key.name === opened.series?.row.key,
+				)
+			)
+				deletedOpened.current = opened.opened;
 			if (focusMovedOn(deleting.opener())) return;
 			const names = new Set(
 				deleted.filter((key) => key.type === type).map((key) => key.name),
@@ -983,6 +1014,10 @@ export function ComponentsPageCard({
 	// Undefined while closed. `opened` counts each opening, so one reopened over
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
+	const panelNow = useRef(panel);
+	panelNow.current = panel;
+	// The panel whose create this tab deleted, which no saved row of its name takes over.
+	const deletedOpened = useRef<number>(undefined);
 	const panelHeading = useId();
 	// The cells shown close once their row has no cells to show, such as when the draft
 	// changes it.
@@ -1078,6 +1113,7 @@ export function ComponentsPageCard({
 		opened: number;
 		name: string;
 		shadowed: boolean;
+		discards: number;
 	}>(undefined);
 	const heldCreate =
 		openedRow?.id === undefined
@@ -1086,33 +1122,51 @@ export function ComponentsPageCard({
 	if (panel !== undefined && heldCreate !== undefined) {
 		const name = heldCreate.body.name;
 		const seen = createSeen.current;
-		const shadowed =
-			(seen?.opened === panel.opened && seen.name === name && seen.shadowed) ||
-			items.some((each) => each.name === name);
+		const shadowed = shadows(
+			seen?.opened === panel.opened ? seen : undefined,
+			name,
+			items,
+		);
 		if (
 			seen?.opened !== panel.opened ||
 			seen.name !== name ||
-			seen.shadowed !== shadowed
+			seen.shadowed !== shadowed ||
+			seen.discards !== discards
 		)
-			createSeen.current = { opened: panel.opened, name, shadowed };
+			createSeen.current = { opened: panel.opened, name, shadowed, discards };
 	}
 	const createGone =
 		panel?.series !== undefined &&
 		openedRow?.id !== undefined &&
 		heldCreate === undefined;
-	const createShadowedGone =
-		createGone &&
-		createSeen.current?.opened === panel?.opened &&
-		createSeen.current?.shadowed === true;
-	// The version the rows were at when the create went, until a newer read settles it.
-	const goneAt = useRef<{ opened: number; version?: string }>(undefined);
+	// When the create went: the rows' version, which a newer read settles, and whether a
+	// saved row of its name may take the panel over. Not one it shadowed, nor after this
+	// tab's Discard or delete of it.
+	const goneAt = useRef<{ opened: number; version?: string; follows: boolean }>(
+		undefined,
+	);
+	if (heldCreate !== undefined) goneAt.current = undefined;
 	if (
 		panel !== undefined &&
 		createGone &&
-		!createShadowedGone &&
 		goneAt.current?.opened !== panel.opened
 	)
-		goneAt.current = { opened: panel.opened, version: current?.version };
+		goneAt.current = {
+			opened: panel.opened,
+			version: current?.version,
+			follows:
+				!(
+					createSeen.current?.opened === panel.opened &&
+					createSeen.current.shadowed
+				) && deletedOpened.current !== panel.opened,
+		};
+	// A discard this tab stored after the create was last seen settles it too.
+	const createUnfollowed =
+		createGone &&
+		goneAt.current?.opened === panel?.opened &&
+		(!goneAt.current.follows ||
+			createSeen.current?.opened !== panel?.opened ||
+			createSeen.current.discards !== discards);
 	// A saved rename re-keys the row under its new name.
 	const liveSeriesRow =
 		openedRow === undefined
@@ -1128,7 +1182,7 @@ export function ComponentsPageCard({
 				draftRows.find(
 					(each) =>
 						createGone &&
-						!createShadowedGone &&
+						!createUnfollowed &&
 						each.id === undefined &&
 						each.status !== "deleted" &&
 						each.key === openedRow.key,
@@ -1147,7 +1201,7 @@ export function ComponentsPageCard({
 	const seriesRow = liveSeriesRow ?? openedRow;
 	const seriesPending =
 		createGone &&
-		!createShadowedGone &&
+		!createUnfollowed &&
 		liveSeriesRow === undefined &&
 		goneAt.current?.opened === panel?.opened &&
 		goneAt.current?.version === current?.version;
@@ -1595,7 +1649,7 @@ export function ComponentsPageCard({
 		seriesField !== undefined &&
 		seriesRow !== undefined &&
 		current !== undefined &&
-		(createShadowedGone ||
+		(createUnfollowed ||
 			seriesRemoved(seriesRow, seriesField) ||
 			// An input's panel goes with a component the draft deletes.
 			(!seriesField.is_output && seriesRow.status === "deleted") ||
@@ -2244,7 +2298,7 @@ export function ComponentsPageCard({
 												: undefined
 										}
 										onAxisRetry={() => void atRows.refetch()}
-										landing={landing !== undefined}
+										landing={landing !== undefined || seriesPending}
 										pageError={error ?? undefined}
 										onPageRetry={retryRead}
 										runId={outputRun}

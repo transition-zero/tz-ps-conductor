@@ -99,16 +99,17 @@ async function rightClick(row: string, column: string) {
 async function refreshTo(
 	queryClient: Awaited<ReturnType<typeof open>>["queryClient"],
 	items: ComponentBody[],
+	version = "v7",
 ) {
 	server.use(
 		getListComponentsMockHandler({
-			version_id: "v7",
+			version_id: version,
 			items,
 			total: items.length,
 			limit: null,
 			offset: 0,
 		}),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v7", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({ version_id: version, series: {} }),
 	);
 	await act(async () => {
 		void queryClient.invalidateQueries();
@@ -1168,7 +1169,7 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 
 	// Act
 	await draftClears();
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
 	await act(async () => delay(300));
 
@@ -1200,7 +1201,7 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 	// Act
 	await draftClears();
 	await act(async () => delay(300));
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
 	await act(async () => delay(300));
 
@@ -1209,7 +1210,7 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 	expect(checkboxOf("Z4 hydro")).toBeChecked();
 });
 
-test("a tick on a saved row stays on it once the save of its rename lands", async () => {
+test("a tick on a saved row stays on it when another tab's save of its rename is read before the draft clears", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -1229,10 +1230,11 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
-	await refreshTo(queryClient, [
-		generator("Z1 hydro", 1600),
-		...GENERATORS.slice(1),
-	]);
+	await refreshTo(
+		queryClient,
+		[generator("Z1 hydro", 1600), ...GENERATORS.slice(1)],
+		"v8",
+	);
 	await act(async () => delay(300));
 	await draftClears();
 	await waitFor(() =>
@@ -1270,7 +1272,7 @@ test("Clear selection during the refetch gap leaves the created row unticked whe
 
 	// Act
 	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 	await act(async () => delay(1000));
 
@@ -1301,7 +1303,7 @@ test("a tick on a created row with no id waits for the refetch when the draft cl
 	// Act
 	await draftClears();
 	await act(async () => delay(300));
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 
 	// Assert
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());

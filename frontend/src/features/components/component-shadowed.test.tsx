@@ -2,12 +2,17 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
 	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
+	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
+	NetworkSeriesIndexSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
@@ -23,6 +28,8 @@ import { cellOf, checkboxOf, findCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	createEvent,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -66,13 +73,29 @@ const Z2 = generator("Z2 wind", { bus: "Z2", carrier: "wind", p_nom: 900 });
 
 const TIMESTEPS = ["2019-01-07 00:00", "2019-01-07 01:00"];
 
-const serve = (generators: ComponentBody[], series = {}) =>
+function serve(
+	generators: ComponentBody[],
+	series: NetworkSeriesIndexSeries = {},
+	version = "v7",
+) {
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators },
 		series,
 		timesteps: TIMESTEPS,
+		currentVersion: version,
 	});
+	server.use(
+		getListComponentsMockHandler({
+			version_id: version,
+			items: generators,
+			total: generators.length,
+			limit: null,
+			offset: 0,
+		}),
+		getGetNetworkSeriesIndexMockHandler({ version_id: version, series }),
+	);
+}
 
 beforeEach(() => {
 	localStorage.clear();
@@ -93,11 +116,11 @@ async function open() {
 }
 
 // The saved Z1 gas holds a series, so a Series panel that took it up would stay open.
-function serveSavedZ1() {
-	serve([SAVED_Z1, Z2], { generators: { p_max_pu: { "Z1 gas": 2 } } });
+function serveSavedZ1(version = "v7") {
+	serve([SAVED_Z1, Z2], { generators: { p_max_pu: { "Z1 gas": 2 } } }, version);
 	server.use(
 		getGetNetworkSeriesMockHandler(() => ({
-			version_id: "v7",
+			version_id: version,
 			timesteps: TIMESTEPS,
 			series: { generators: { p_max_pu: { "Z1 gas": [0.5, 0.5] } } },
 		})),
@@ -105,10 +128,37 @@ function serveSavedZ1() {
 }
 
 // A save elsewhere brings a Z1 gas after the page has read the rows without one.
-async function savedArrives(queryClient: QueryClient, expected = SHADOWED) {
-	serveSavedZ1();
-	await act(async () => queryClient.invalidateQueries());
+async function savedArrives(
+	queryClient: QueryClient,
+	expected = SHADOWED,
+	version = "v7",
+) {
+	serveSavedZ1(version);
+	await reread(queryClient);
 	await shows(...expected);
+}
+
+const reread = (queryClient: QueryClient) =>
+	act(async () => queryClient.invalidateQueries());
+
+// Another tab's save or discard clears the shared draft.
+const draftClearsElsewhere = () =>
+	act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+
+async function openOnCreate() {
+	serve([Z2]);
+	const rendered = await open();
+	await shows(...SHADOWED);
+	await userEvent.click(checkboxOf("Z1 gas"));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	const panel = await screen.findByRole("region", { name: "Z1 gas" });
+	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
+	return rendered;
 }
 
 const rowIdOf = (name: string) =>
@@ -393,28 +443,22 @@ test("a Series panel open on the create closes when another write takes the crea
 
 test("a tick and a Series panel on a create go over to its saved row when a save in another tab clears the draft before the rows land", async () => {
 	// Arrange
-	serve([Z2]);
-	const { queryClient } = await open();
-	await shows(...SHADOWED);
-	await userEvent.click(checkboxOf("Z1 gas"));
-	await userEvent.click(
-		screen.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
-	);
-	await screen.findByRole("region", { name: "Z1 gas" });
+	const { queryClient } = await openOnCreate();
 
 	// Act
-	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
-	});
+	await draftClearsElsewhere();
 	await shows("Z2 wind");
 	await settles();
-	await savedArrives(queryClient, ["Z1 gas", "Z2 wind"]);
+	await savedArrives(queryClient, ["Z1 gas", "Z2 wind"], "v8");
 
 	// Assert
 	await waitFor(() => expect(checkboxOf("Z1 gas")).toBeChecked());
 	expect(rowIdOf("Z1 gas")).toBe("Z1 gas");
-	expect(screen.getByRole("region", { name: "Z1 gas" })).toBeVisible();
+	const panel = within(screen.getByRole("region", { name: "Z1 gas" }));
+	await panel.findByRole("grid", { name: "Values of p_max_pu" });
+	await waitFor(() =>
+		expect(panel.getByText("Max").nextElementSibling).toHaveTextContent("0.5"),
+	);
 });
 
 test("a tick and a Series panel on a create that shadows a saved row stay off it when a failed save is followed by a discard", async () => {
@@ -465,4 +509,86 @@ test("a tick and a Series panel on a create that shadows a saved row stay off it
 	);
 	await settles();
 	expect(checkboxOf("Z1 gas")).not.toBeChecked();
+});
+
+test("a Series panel waiting for a saved row of its create's name takes no typing, Load CSV or drop", async () => {
+	// Arrange
+	await openOnCreate();
+
+	// Act
+	await draftClearsElsewhere();
+	await shows("Z2 wind");
+
+	// Assert
+	const panel = within(screen.getByRole("region", { name: "Z1 gas" }));
+	await waitFor(() => expect(panel.queryByRole("grid")).toBeNull());
+	expect(panel.queryByRole("button", { name: "Load CSV" })).toBeNull();
+
+	// Act
+	const dataTransfer = {
+		files: [new File(["time,value"], "z1.csv", { type: "text/csv" })],
+		types: ["Files"],
+		dropEffect: "none",
+	};
+	fireEvent(
+		document.body,
+		createEvent.dragEnter(document.body, { dataTransfer }),
+	);
+	fireEvent(
+		document.body,
+		createEvent.dragOver(document.body, { dataTransfer }),
+	);
+	fireEvent(document.body, createEvent.drop(document.body, { dataTransfer }));
+
+	// Assert
+	expect(screen.queryByText("Drop to load into Z1 gas · p_max_pu")).toBeNull();
+	await settles();
+	expect(
+		screen.queryByRole("dialog", { name: "Load p_max_pu for Z1 gas" }),
+	).toBeNull();
+	expect(await stored()).toBeUndefined();
+});
+
+test("this tab's Discard hands neither the tick nor the Series panel to an unrelated row of the name a newer version brings", async () => {
+	// Arrange
+	const { queryClient } = await openOnCreate();
+
+	// Act
+	await discard();
+	await shows("Z2 wind");
+	await savedArrives(queryClient, ["Z1 gas", "Z2 wind"], "v8");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
+	);
+	await settles();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
+});
+
+test("a wait the rows read at a newer version without the name settles: the panel closes, and a later version with the name takes no tick", async () => {
+	// Arrange
+	const { queryClient } = await openOnCreate();
+	await draftClearsElsewhere();
+	await shows("Z2 wind");
+	expect(screen.getByRole("region", { name: "Z1 gas" })).toBeVisible();
+
+	// Act
+	serve([Z2], {}, "v8");
+	await reread(queryClient);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
+	);
+	await settles();
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+
+	// Act
+	await savedArrives(queryClient, ["Z1 gas", "Z2 wind"], "v9");
+
+	// Assert
+	await settles();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 });
