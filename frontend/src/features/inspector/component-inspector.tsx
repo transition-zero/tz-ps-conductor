@@ -65,6 +65,7 @@ import {
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
+import { Button } from "@/ui/button";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { Skeleton } from "@/ui/skeleton";
@@ -117,7 +118,11 @@ export function ComponentInspector() {
 							hint={t`The table behind it still works.`}
 							error={error}
 							onRetry={reset}
-						/>
+						>
+							<Button variant="outline" size="sm" onClick={shown.onClose}>
+								{t`Close`}
+							</Button>
+						</ErrorBoundaryFallback>
 					)}
 				>
 					<ComponentInspectorPanel target={shown} />

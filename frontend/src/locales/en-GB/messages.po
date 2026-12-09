@@ -3358,6 +3358,7 @@ msgstr "Click two versions in Version history on the left."
 
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
+#: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/quick-look.tsx
