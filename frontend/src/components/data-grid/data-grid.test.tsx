@@ -1462,6 +1462,36 @@ test.each([
 	},
 );
 
+test("closing the editor of a row the filter keeps does not filter the rows again", async () => {
+	// Arrange
+	const rowFilter = vi.fn((plant: Plant) => plant.capacity > 50);
+	const grid = sortedByCapacity([], rowFilter);
+	const { rerender } = render(grid(PLANTS));
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+	);
+	await screen.findByRole("textbox", { name: "Capacity of Tarifa" });
+	rerender(
+		grid(
+			PLANTS.map((plant) =>
+				plant.id === "p1" ? { ...plant, name: "Alqueva II" } : plant,
+			),
+		),
+	);
+	await screen.findByText("Alqueva II");
+	rowFilter.mockClear();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+
+	// Assert
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(rowFilter).not.toHaveBeenCalled();
+});
+
 test.each([
 	["Enter that changed nothing", "{Enter}", []],
 	["Enter whose edit never lands", "{Backspace}{Backspace}400{Enter}", [400]],

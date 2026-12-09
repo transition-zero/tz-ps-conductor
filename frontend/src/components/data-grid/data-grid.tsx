@@ -648,7 +648,12 @@ export function DataGrid<TRow>({
 		alwaysPassFilter: (node: IRowNode<TRow>) => {
 			const api = grid.current?.api;
 			if (api === undefined || !isEditing(api, node)) return false;
-			filteredInEdit.current = true;
+			// Only `rowFilter` can be asked here whether it keeps the row.
+			filteredInEdit.current =
+				(node.data !== undefined &&
+					latestFilter.current?.(node.data) === false) ||
+				api.isQuickFilterPresent() ||
+				api.isColumnFilterPresent();
 			return true;
 		},
 	}));

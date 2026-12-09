@@ -1109,7 +1109,9 @@ describe("?only=", () => {
 
 		// Assert
 		expect(
-			await screen.findByText("No generators match these filters"),
+			await screen.findByText("No generators match these filters", {
+				ignore: "[role=status]",
+			}),
 		).toBeVisible();
 		expect(screen.queryByText("No generators in this network")).toBeNull();
 	});
@@ -1179,7 +1181,9 @@ describe("under a base path", () => {
 
 		// Assert
 		expect(
-			await screen.findByText("No generators match these filters"),
+			await screen.findByText("No generators match these filters", {
+				ignore: "[role=status]",
+			}),
 		).toBeVisible();
 		expect(router.history.location.search).toBe("?only=1000");
 	});

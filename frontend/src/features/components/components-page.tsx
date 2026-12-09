@@ -336,16 +336,20 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
-	const [view, setView] = useState<{ count: number; filtered: boolean }>();
-	const onShownChange = useCallback(
-		(count: number, filtered: boolean) =>
-			setView((was) =>
-				was?.count === count && was.filtered === filtered
-					? was
-					: { count, filtered },
-			),
-		[],
-	);
+	const [view, setView] = useState<{
+		count: number;
+		filtered: boolean;
+		// No row shows, not even a struck one, which the count leaves out.
+		none: boolean;
+	}>();
+	const onShownChange = useCallback((count: number, filtered: boolean) => {
+		const none = grid.current?.hasShownRows() === false;
+		setView((was) =>
+			was?.count === count && was.filtered === filtered && was.none === none
+				? was
+				: { count, filtered, none },
+		);
+	}, []);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const access = useDraftAccess();
 	const writes = access !== "earlier" && access !== "reader";
@@ -1677,6 +1681,8 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
+	const noneMatch =
+		showsGrid && draftRows.length > 0 && narrowed && view?.none === true;
 	const shownColumnCount = countShown(visible);
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
@@ -1715,6 +1721,10 @@ export function ComponentsPageCard({
 
 	return (
 		<div {...region}>
+			{/* Always drawn, as a status that arrives with its text may go unread. */}
+			<span role="status" className="sr-only">
+				{noneMatch && t`No ${lower} match these filters`}
+			</span>
 			<PopupContainer value={full ? fullView : undefined}>
 				<GridBesidePanel
 					panelKey={

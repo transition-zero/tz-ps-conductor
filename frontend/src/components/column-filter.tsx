@@ -284,14 +284,24 @@ export function ColumnFilterChips({
 		focused.current = false;
 	});
 	const any = chips.length > 0;
+	// The list goes with the chips, without closing, and would be open on the next one.
+	if (!any && open) setOpen(false);
 	useEffect(() => {
-		if (!any || open || !room.current || !content.current) return;
+		const box = room.current;
+		const held = content.current;
+		if (!any || box === null || held === null) return;
 		// The content's own size changes when its font loads.
-		const watch = new ResizeObserver(() =>
-			setFold((was) => ({ ...was, level: 0 })),
-		);
-		watch.observe(room.current);
-		watch.observe(content.current);
+		const watch = new ResizeObserver(() => {
+			if (!open) setFold((was) => ({ ...was, level: 0 }));
+			// With no chip beside it, "+N" has nothing left to fold.
+			else if (held.querySelector("li") && box.scrollWidth > box.clientWidth) {
+				// The fold redraws "+N" before the closing list would focus it.
+				more.current?.focus();
+				setOpen(false);
+			}
+		});
+		watch.observe(box);
+		watch.observe(held);
 		return () => watch.disconnect();
 	}, [any, open]);
 	if (!any) return null;
@@ -378,7 +388,8 @@ export function ColumnFilterChips({
 							container={container}
 							align="start"
 							aria-label={t`All column filters`}
-							finalFocus={lastControl}
+							// The layout effect is already bringing focus back as the chips fold.
+							finalFocus={() => !focused.current && lastControl()}
 							className="gap-0 p-0"
 						>
 							<ScrollArea className="flex max-h-72 min-h-0 flex-col">

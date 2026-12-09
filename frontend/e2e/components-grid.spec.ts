@@ -577,6 +577,101 @@ test("as the toolbar narrows, the chips shrink to their column names, then fold 
 	await expect(last).toBeFocused();
 });
 
+const filterNameBy = async (page: Page, unticked: RegExp) => {
+	await page
+		.getByRole("button", { name: "Filter name", exact: true })
+		.press("Enter");
+	const popover = page.getByRole("dialog", { name: "Filter name" });
+	await popover.getByRole("checkbox", { name: unticked }).click();
+	return popover;
+};
+
+for (const way of ["Clear all in it", "Back"] as const) {
+	test(`after ${way} takes the filters off with the +N list open, a new filter leaves the list closed`, async ({
+		page,
+		request,
+	}) => {
+		// Arrange
+		const base = await networkWith(request, 0, 4);
+		await page.setViewportSize({ width: 390, height: 900 });
+		await page.goto(`${base}/components/generators`);
+		await expect(
+			page.getByRole("gridcell", { name: "generator 01" }),
+		).toBeVisible();
+		// Every filter in one step, so one Back takes them all off.
+		await page.evaluate(
+			(filter) =>
+				history.pushState(
+					history.state,
+					"",
+					`${location.pathname}?filter=${encodeURIComponent(filter)}`,
+				),
+			JSON.stringify(FIVE_FILTERS),
+		);
+		await moreOf(page).click();
+		const all = page.getByRole("list", { name: "All column filters" });
+		await expect(all).toBeVisible();
+
+		// Act
+		if (way === "Back") await page.goBack();
+		else
+			await page
+				.getByRole("button", { name: "Clear all", exact: true })
+				.click();
+		const chips = page.locator("[data-slot=column-filters]");
+		await expect(chips).toHaveCount(0);
+		const popover = await filterNameBy(page, /^generator 02/);
+
+		// Assert
+		await expect(chips).toBeVisible();
+		await expect(all).toBeHidden();
+		await expect(popover).toBeVisible();
+	});
+}
+
+test("narrowing the toolbar until the chips beside an open +N list no longer fit closes it, with focus on +N", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify(FIVE_FILTERS))}`,
+	);
+	const beside = chipsOf(page).getByRole("listitem");
+	await expect(beside).toHaveCount(2);
+	await moreOf(page).click();
+	const all = page.getByRole("list", { name: "All column filters" });
+	await expect(all).toBeVisible();
+
+	// Act
+	await page.setViewportSize({ width: 1420, height: 900 });
+
+	// Assert
+	await expect(all).toBeVisible();
+
+	// Act
+	await page.setViewportSize({ width: 1290, height: 900 });
+
+	// Assert
+	await expect(all).toBeHidden();
+	await expect(beside).toHaveCount(1);
+	await expect(moreOf(page)).toBeFocused();
+	await expect(moreOf(page)).toBeInViewport({ ratio: 1 });
+	expect(
+		await page
+			.locator("[data-slot=column-filters]")
+			.evaluate((room) => room.scrollWidth <= room.clientWidth),
+	).toBe(true);
+
+	// Act
+	await page.keyboard.press("Enter");
+
+	// Assert
+	await expect(all.getByRole("listitem")).toHaveCount(5);
+});
+
 test("the empty grid's Clear filters is reached with Tab, and Enter on it shows the rows and focuses one", async ({
 	page,
 	request,

@@ -1057,7 +1057,9 @@ describe("when no row matches", () => {
 
 		// Assert
 		expect(
-			await screen.findByText("No generators match these filters"),
+			await screen.findByText("No generators match these filters", {
+				ignore: "[role=status]",
+			}),
 		).toBeVisible();
 		expect(screen.getByText(text)).toBeVisible();
 		expect(screen.queryByText("No matching rows")).toBeNull();
@@ -1137,6 +1139,90 @@ describe("when no row matches", () => {
 				"The filter on carrier leaves none of the 5 rows.",
 			),
 		).toBeVisible();
+	});
+
+	test("a search that matches nothing is announced, with focus still in the search", async () => {
+		// Arrange
+		await open();
+		await shows(...ALL);
+		const status = screen.getByRole("status");
+		expect(status).toBeEmptyDOMElement();
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+
+		// Act
+		await userEvent.type(search, "zzz");
+
+		// Assert
+		await waitFor(() =>
+			expect(status).toHaveTextContent("No generators match these filters"),
+		);
+		expect(status).toBeInTheDocument();
+		expect(search).toHaveFocus();
+
+		// Act
+		await userEvent.clear(search);
+
+		// Assert
+		await shows(...ALL);
+		expect(status).toBeEmptyDOMElement();
+	});
+
+	test("a struck row that still shows is not announced as no match", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, DRAFT, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 wind",
+					cascade: false,
+					referrers: [],
+				},
+			],
+			series: {},
+		});
+
+		// Act
+		await open(`${PAGE}?changed=true`);
+
+		// Assert
+		await shows("Z1 wind");
+		expect(screen.getByRole("status")).toBeEmptyDOMElement();
+	});
+
+	test("clearing the search never shows a sentence that names no filter", async () => {
+		// Arrange
+		await open();
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+		await userEvent.type(search, "zzz");
+		await screen.findByText("None of the 5 rows match the search.");
+		const texts: (string | null)[] = [];
+		const read = (records: MutationRecord[]) => {
+			for (const { oldValue, target, removedNodes } of records)
+				texts.push(
+					oldValue,
+					target.textContent,
+					...[...removedNodes].map((node) => node.textContent),
+				);
+		};
+		const watch = new MutationObserver(read);
+		watch.observe(document.body, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+			characterDataOldValue: true,
+		});
+
+		// Act
+		await userEvent.clear(search);
+		await shows(...ALL);
+
+		// Assert
+		read(watch.takeRecords());
+		watch.disconnect();
+		expect(texts.length).toBeGreaterThan(0);
+		expect(texts.filter((text) => text?.includes("filters on "))).toEqual([]);
 	});
 });
 

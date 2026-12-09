@@ -162,6 +162,11 @@ async function shown(row: string, values: (string | null)[]) {
 	await waitFor(() => expect(figures(row)).toEqual(values));
 }
 
+const findBanner = async () => {
+	const link = await screen.findByRole("link", { name: /^Open v\d+$/ });
+	return link.closest("[role=status]") as HTMLElement;
+};
+
 test("a solved version shows each constraint's value, slack, dual and binding beside its expression", async () => {
 	// Arrange
 	solved([WIND, BATTERY], SINGLE);
@@ -244,7 +249,7 @@ test("a version no solve wrote says which earlier version holds results, and ope
 		versions: [version("v6", 6, "succeeded"), version("v7", 7, "not_run")],
 	});
 	await open();
-	const banner = await screen.findByRole("status");
+	const banner = await findBanner();
 	expect(banner).toHaveTextContent(
 		"Results are for v6, the last version with results. v7 has not been solved.",
 	);
@@ -629,9 +634,7 @@ test("a version that keeps a run's results but reads not solved shows none, as i
 	await open();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
-		"v7 has not been solved.",
-	);
+	expect(await findBanner()).toHaveTextContent("v7 has not been solved.");
 	await waitFor(() => expect(leafColumns()).toContain("result:value"));
 	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 	expect(reads).toEqual([]);
@@ -778,7 +781,7 @@ test("an earlier version no solve wrote says which version before it holds resul
 		],
 	});
 	await open(`${NETWORK}/versions/v8/components/custom_constraints`);
-	const banner = await screen.findByRole("status");
+	const banner = await findBanner();
 	expect(banner).toHaveTextContent(
 		"Results are for v7, the last version with results. v8 has not been solved.",
 	);

@@ -665,11 +665,12 @@ test("an earlier version no solve wrote says which version before it holds resul
 	await screen.findByTestId(gridTestId.cell("co2_limit", "name"));
 
 	// Assert
-	const banner = await screen.findByRole("status");
+	const link = await screen.findByRole("link", { name: "Open v7" });
+	const banner = link.closest<HTMLElement>("[role=status]") as HTMLElement;
 	expect(banner).toHaveTextContent(
 		"Results are for v7, the last version with results. v8 has not been solved.",
 	);
-	expect(within(banner).getByRole("link", { name: "Open v7" })).toHaveAttribute(
+	expect(link).toHaveAttribute(
 		"href",
 		`${NETWORK}/versions/v7/components/global_constraints`,
 	);

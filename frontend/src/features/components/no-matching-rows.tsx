@@ -45,6 +45,8 @@ export function NoMatchingRows({
 		other: `the filters on ${named}`,
 	});
 	const all = list(columns.length === 0 ? others : [...others, filters]);
+	// The grid filters a moment after the search is cleared.
+	if (all === "") return null;
 	return (
 		<Empty className="pointer-events-auto gap-3 p-4 whitespace-normal">
 			<EmptyHeader className="gap-1">
