@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -37,19 +37,27 @@ class SeriesCsv(BaseModel):
 
 
 def read_series_csv(
-    file: Path, labels: Sequence[str], component_names: Sequence[str] | None, unit: str | None
+    file: Path,
+    labels: Sequence[str],
+    component_names: Sequence[str] | None,
+    unit: str | None,
+    *,
+    list_held_names: Callable[[list[str]], Collection[str]],
 ) -> dict[str, list[ExtendedFloat]]:
     """Each component's values, by name. Raises SeriesCsvError unless the first column
     holds ``labels``, so a file made for another time axis writes nothing. A header
     loses a bracketed suffix only when it is ``unit``, because a component's name can
-    end in brackets of its own."""
+    end in brackets of its own. ``list_held_names`` answers which of the names it is
+    given the network holds."""
     rows = read_csv_rows(file)
     if len(rows) < 2:
         raise SeriesCsvError("The file holds no values.")
     (_, header), body = rows[0], rows[1:]
     _validate_labels(body, labels)
     columns = _build_columns_by_name(header, unit)
-    if component_names is not None:
+    if component_names is None:
+        _validate_one_owner_for_each_header(header, columns, unit, list_held_names)
+    else:
         columns = _select_columns(header, columns, component_names)
     series: dict[str, list[ExtendedFloat]] = {}
     for name, index in columns.items():
@@ -90,11 +98,34 @@ def _build_columns_by_name(header: Sequence[str], unit: str | None) -> dict[str,
     return columns
 
 
+def _validate_one_owner_for_each_header(
+    header: Sequence[str],
+    columns: dict[str, int],
+    unit: str | None,
+    list_held_names: Callable[[list[str]], Collection[str]],
+) -> None:
+    """A header that lost the unit, and is as written the name of a held component no
+    other header names, can hold either component's values."""
+    stripped = {
+        written: name
+        for name, index in columns.items()
+        if (written := normalise_cell(header[index].strip())) != name and written not in columns
+    }
+    if not stripped:
+        return
+    held = set(list_held_names([*stripped, *stripped.values()]))
+    for written, name in stripped.items():
+        if written in held and name in held:
+            raise SeriesCsvError(
+                f"The column {written!r} can hold the values of {written!r} or {name!r}. "
+                f"Head it {f'{written} [{unit}]'!r} for {written!r}, or {name!r} for {name!r}."
+            )
+
+
 def _select_columns(
     header: Sequence[str], columns: dict[str, int], component_names: Sequence[str]
 ) -> dict[str, int]:
-    """A header that is a requested name as written is that component's, so a component
-    named ``solar [MW]`` keeps a bare header of its own name."""
+    """Prefer the exported column for each requested name, then try its bare header."""
     written = {normalise_cell(cell.strip()): index for index, cell in enumerate(header[1:], 1)}
     selected: dict[str, int] = {}
     for name in component_names:
