@@ -131,7 +131,7 @@ Feature: Solving a PyPSA network with custom constraints
     And the run is polled until it reaches a terminal state
     Then the run failed as "invalid" naming "demand_floor"
     When the version the run authored of network "baseline" of "acme" is fetched
-    Then the network reports status "invalid" and no metadata
+    Then the network reports status "invalid" and no metadata from a solve
 
   Scenario: A custom constraint reading an input with no value at a timestep fails the run, naming both
     Given a running API against an empty warehouse

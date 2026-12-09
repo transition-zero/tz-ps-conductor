@@ -12,8 +12,8 @@ import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.errors import InvalidComponentAttributesError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.network import Network
 
 _ERRORS: dict[str, type[Exception]] = {
     "ValueCountError": models_errors.ValueCountError,

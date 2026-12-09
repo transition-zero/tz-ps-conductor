@@ -1,6 +1,6 @@
 # Nightly Agent Design
 
-2026-09-27 · James Dunkerley
+2026-09-27 · `@jdunkerley`
 
 A nightly Claude Code routine triages tz-ps-composer's GitHub issues and builds up to two
 small ones as draft PRs, within 10% of the weekly usage limit. Open PRs belong to their

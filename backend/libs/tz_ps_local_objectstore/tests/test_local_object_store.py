@@ -158,6 +158,32 @@ def test_a_discard_removes_the_directories_it_emptied(store: LocalObjectStore, r
     assert root.is_dir()
 
 
+def _leave_a_part_file(directory: Path, name: str) -> Path:
+    """What a killed process leaves: the part file ``open_for_write`` never renamed."""
+    directory.mkdir(parents=True, exist_ok=True)
+    part = directory / f"{name}.{'a' * 32}.part"
+    part.write_bytes(b"half of it")
+    return part
+
+
+def test_a_discard_deletes_the_part_file_a_killed_write_left(
+    store: LocalObjectStore, root: Path
+) -> None:
+    _leave_a_part_file(root / "handover/job-7/1", "topology.json")
+
+    store.discard(DOCUMENT)
+
+    assert not (root / "handover").exists()
+
+
+def test_a_discard_keeps_the_part_file_of_another_key(store: LocalObjectStore, root: Path) -> None:
+    other = _leave_a_part_file(root / "handover/job-7/1", "series.parquet")
+
+    store.discard(DOCUMENT)
+
+    assert other.is_file()
+
+
 class TestAKeyAWriteInFlightWouldHide:
     def test_a_key_shaped_like_a_part_file_is_refused(self, store: LocalObjectStore) -> None:
         # A write in flight is named `<object>.<32 hex>.part`, and the listing skips that
@@ -231,3 +257,23 @@ def test_a_denial_that_is_not_a_directory_is_not_an_absence(
 
     with pytest.raises(PermissionError):
         read_object(store, DOCUMENT)
+
+
+def test_a_key_that_resolves_with_the_windows_extended_prefix_is_discarded(
+    store: LocalObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    write_object(store, DOCUMENT, CONTENT)
+    resolve = Path.resolve
+
+    def resolve_with_prefix(path: Path, strict: bool = False) -> Path:
+        return Path("\\\\?\\" + str(resolve(path, strict)))
+
+    # What Windows answers when another thread deletes the file during the resolve.
+    monkeypatch.setattr(Path, "resolve", resolve_with_prefix)
+
+    # Act
+    store.discard(DOCUMENT)
+
+    # Assert
+    assert not store.exists(DOCUMENT)

@@ -16,6 +16,7 @@
 			<button type="button" role="tab" id="tab-solving" aria-controls="panel-solving" aria-selected="false" tabindex="-1">Solving</button>
 			<button type="button" role="tab" id="tab-diagnostics" aria-controls="panel-diagnostics" aria-selected="false" tabindex="-1">Diagnostics</button>
 			<button type="button" role="tab" id="tab-advanced" aria-controls="panel-advanced" aria-selected="false" tabindex="-1">Advanced</button>
+			<button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" tabindex="-1">AI Agents</button>
 		</div>
 		<main>
 			<div id="read-only" role="note" class="banner" hidden>
@@ -89,6 +90,19 @@
 					<button type="button" id="use-share-not-unlimited">Use a share of memory</button>
 				</div>
 				<p id="each" class="hint" aria-live="polite"></p>
+				<div class="row" id="gurobi-row" hidden>
+					<span class="label">Gurobi</span>
+					<div class="control wide" id="gurobi-control">
+						<span id="gurobi-status" class="fixed"></span>
+					</div>
+					<button type="button" id="add-gurobi">Add Gurobi…</button>
+					<button type="button" id="update-gurobi">Update Gurobi</button>
+					<button type="button" id="change-licence">Change licence…</button>
+					<button type="button" id="remove-gurobi">Remove</button>
+					<button type="button" id="undo-gurobi">Undo</button>
+					<button type="button" id="cancel-gurobi" aria-label="Cancel download">Cancel</button>
+				</div>
+				<p id="gurobi-note" class="hint" role="status" hidden></p>
 			</section>
 			<section role="tabpanel" id="panel-diagnostics" aria-labelledby="tab-diagnostics" hidden>
 				<div class="row">
@@ -151,6 +165,29 @@
 						</div>
 					</div>
 				</fieldset>
+			</section>
+			<section role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden>
+				<div class="row">
+					<label for="ai-clients">Let AI agents connect</label>
+					<div class="control" id="ai-clients-control">
+						<input id="ai-clients" type="checkbox" />
+					</div>
+				</div>
+				<div id="mcp-connect" hidden>
+					<div class="row">
+						<span class="label">Address</span>
+						<code id="mcp-url"></code>
+					</div>
+					<p id="mcp-url-hint" class="hint">Conductor keeps this port from one start to the next, unless another program takes it. If an agent stops connecting, check the address here.</p>
+					<p id="mcp-unsaved" class="hint" hidden>Save and apply to let agents connect.</p>
+					<figure>
+						<figcaption>Prompt your agent:</figcaption>
+						<pre id="mcp-prompt"></pre>
+						<button type="button" id="copy-prompt">Copy</button>
+						<p id="copy-failed" class="hint" role="alert" hidden>The prompt could not be copied. Select it and copy it yourself, or try again.</p>
+					</figure>
+				</div>
+				<p id="mcp-down" class="hint" hidden>The address shows once Conductor's server is running.</p>
 			</section>
 		</main>
 		<div id="warning" role="alertdialog" aria-labelledby="warning-text" class="banner warning" hidden>

@@ -8,11 +8,12 @@
 Feature: Choosing how a run is solved
 
   Scenario: A framework publishes the options its solve takes
-    Given a running API against an empty warehouse
+    Given no Gurobi licence file is named
+    And a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
     Then the API answers 200
-    And option "solver" is a string defaulting to "highs", offering the solvers licensed here
-    And option "method" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, and applies only when "solver" is "highs"
+    And option "solver" is a string defaulting to "highs", offering the solvers licensed here but gurobi
+    And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, declares no default, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |
       | presolve                     |
@@ -25,6 +26,7 @@ Feature: Choosing how a run is solved
       | mip_feasibility_tolerance    |
       | mip_abs_gap                  |
       | random_seed                  |
+      | qp_regularization_value      |
     And option "pass_names_to_solver" is a boolean defaulting to false
     And option "limits_as_bounds" is a boolean defaulting to false
     And option "sparse_kirchhoff" is a boolean defaulting to true
@@ -33,7 +35,7 @@ Feature: Choosing how a run is solved
     And the options are listed in this order
       | name                       |
       | solver                     |
-      | method                     |
+      | algorithm                  |
       | threads                    |
       | crossover                  |
       | time_limit                 |
@@ -47,6 +49,79 @@ Feature: Choosing how a run is solved
       | transmission_losses        |
       | assign_all_duals           |
       | compute_infeasibilities    |
+
+  Scenario: Gurobi is offered only while its licence file exists, with no restart
+    Given the config names a Gurobi package folder and a licence file that exists
+    And a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" offers "gurobi"
+    When the Gurobi licence file is removed
+    And the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" does not offer "gurobi"
+    When the Gurobi licence file is put back
+    And the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" offers "gurobi"
+
+  Scenario: Each option of a framework carries the label a client shows
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And the options carry these labels
+      | name                       | label                      |
+      | solver                     | Solver                     |
+      | algorithm                  | Algorithm                  |
+      | mip_gap                    | MIP gap                    |
+      | linearized_unit_commitment | Linearised unit commitment |
+
+  Scenario: Each value a choice offers carries the name a client shows
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "algorithm" names its values as follows
+      | value   | label                      |
+      | simplex | Simplex                    |
+      | ipm     | Interior point (ipm)       |
+      | ipx     | IPX interior point (ipx)   |
+      | hipo    | HiPO interior point (hipo) |
+      | pdlp    | First-order PDLP (pdlp)    |
+
+  Scenario: The solver is named for the HiGHS build this deployment installs
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" names "highs" for the HiGHS build installed here
+
+  Scenario: Each option of a framework names the group a client lists it under
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And the options are grouped as follows
+      | name                       | slug  | label                       |
+      | solver                     | pypsa | PyPSA                       |
+      | algorithm                  | highs | <the installed HiGHS build> |
+      | threads                    | highs | <the installed HiGHS build> |
+      | crossover                  | highs | <the installed HiGHS build> |
+      | time_limit                 | highs | <the installed HiGHS build> |
+      | mip_gap                    | highs | <the installed HiGHS build> |
+      | solver_options             | highs | <the installed HiGHS build> |
+      | pass_names_to_solver       | highs | <the installed HiGHS build> |
+      | limits_as_bounds           | highs | <the installed HiGHS build> |
+      | sparse_kirchhoff           | highs | <the installed HiGHS build> |
+      | include_objective_constant | pypsa | PyPSA                       |
+      | linearized_unit_commitment | pypsa | PyPSA                       |
+      | transmission_losses        | pypsa | PyPSA                       |
+      | assign_all_duals           | pypsa | PyPSA                       |
+      | compute_infeasibilities    | pypsa | PyPSA                       |
+
+  @calliope
+  Scenario: Each Calliope option is listed under the one Calliope group
+    Given a running API against an empty warehouse
+    When the solve options of framework "calliope" are read
+    Then the API answers 200
+    And every option is grouped under "calliope" labelled "Calliope"
 
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse
@@ -65,12 +140,12 @@ Feature: Choosing how a run is solved
   Scenario: A run keeps the solve params it was submitted with
     Given a running API whose solver reports an objective of "1500.0" in 2.5 seconds
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"algorithm": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
     Then the API answers 202
-    And the run reads solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    And the run reads solve params '{"algorithm": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
     When the run is polled until it reaches a terminal state
     Then the run succeeded
-    And the run reads solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    And the run reads solve params '{"algorithm": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
     And the run is listed with the solve params it reads
 
   Scenario: A run submitted with no choice keeps no solve params
@@ -104,7 +179,7 @@ Feature: Choosing how a run is solved
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     Then the run succeeded
-    When a run is submitted for "acme"/"baseline" with solve params '{"method": "ipm"}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"algorithm": "ipm"}'
     Then the API answers 202
     When the run is polled until it reaches a terminal state
     Then the run succeeded
@@ -123,7 +198,8 @@ Feature: Choosing how a run is solved
     Examples:
       | params                               | location                                  |
       | {"solver": "no-such-solver"}         | body.solve_params.solver                  |
-      | {"method": "barrier"}                | body.solve_params.method                  |
+      | {"algorithm": "barrier"}             | body.solve_params.algorithm               |
+      | {"method": "ipm"}                    | body.solve_params.method                  |
       | {"threads": 0}                       | body.solve_params.threads                 |
       | {"threads": true}                    | body.solve_params.threads                 |
       | {"time_limit": "an hour"}            | body.solve_params.time_limit              |
@@ -135,15 +211,15 @@ Feature: Choosing how a run is solved
   Scenario: Every refused solve param is listed in one answer
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"method": "barrier", "threads": -1, "colour": "blue"}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"algorithm": "barrier", "threads": -1, "colour": "blue"}'
     Then the API answers 422
     And the problem is a "invalid-solve-params"
-    And the refusal locates "body.solve_params.colour", "body.solve_params.method", "body.solve_params.threads" in that order
+    And the refusal locates "body.solve_params.algorithm", "body.solve_params.colour", "body.solve_params.threads" in that order
 
   Scenario: A raw solver option that could write to the server's disk is refused, and no run starts
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-composer-solution.txt"}}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-conductor-solution.txt"}}'
     Then the API answers 422
     And the problem is a "invalid-solve-params"
     And the refusal locates "body.solve_params.solver_options.solution_file", "body.solve_params.solver_options.write_solution_to_file" in that order

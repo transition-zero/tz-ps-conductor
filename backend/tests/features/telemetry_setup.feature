@@ -38,7 +38,7 @@ Feature: OpenTelemetry scaffolding
     And the service has started, which builds the durable runner
     When a span named "telemetry-check" is ended through the OpenTelemetry API
     Then the receiver receives exactly one span named "telemetry-check" once pending telemetry is flushed
-    And that span carries the service.name resource attribute "tz-ps-composer"
+    And that span carries the service.name resource attribute "tz-ps-conductor"
 
   Scenario: A metric reaches the configured endpoint
     Given telemetry is enabled with the endpoint of an OTLP receiver
@@ -56,7 +56,7 @@ Feature: OpenTelemetry scaffolding
     Given telemetry is enabled with the endpoint of an OTLP receiver
     And the service has started, which builds the durable runner
     When a span, a metric data point and a log record are recorded through the OpenTelemetry API
-    Then all three signals the receiver receives once pending telemetry is flushed carry the service.name resource attribute "tz-ps-composer"
+    Then all three signals the receiver receives once pending telemetry is flushed carry the service.name resource attribute "tz-ps-conductor"
     And all three carry a service.version resource attribute equal to the version the app reports
 
   Scenario: Telemetry recorded before the service stops is exported when it stops

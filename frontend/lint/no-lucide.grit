@@ -1,0 +1,19 @@
+// What: lucide-react is imported only by src/ui/icons.tsx.
+// Why: every icon comes from @/ui/icons, so one file decides the set and its sizes.
+// Fails: import { MapIcon } from "lucide-react"; or import("lucide-react"), outside
+//   src/ui/icons.tsx
+// Passes: import { MapIcon } from "@/ui/icons";
+// Scope: every linted file except src/ui/icons.tsx, set in biome.json
+
+language js
+
+or {
+	JsModuleSource() as $source,
+	JsImportCallExpression() as $call where {
+		$call <: `import($source, $...)`,
+		$source <: JsStringLiteralExpression()
+	}
+} where {
+	$source <: r"[\"']lucide-react[\"']",
+	register_diagnostic(span=$source, message="Import icons from @/ui/icons, the one place that imports lucide-react.")
+}

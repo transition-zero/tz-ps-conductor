@@ -15,7 +15,7 @@ from tz_ps_calliope.read_model import ReadModel
 from tz_ps_models import NetworkModel
 
 from tests.support.python_steps import count_python_steps
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 # The file and the model each read every timestep label in Python, so each test
 # compares two networks with the same axis and counts only the steps of the added series.

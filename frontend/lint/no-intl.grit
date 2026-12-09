@@ -1,0 +1,13 @@
+// What: no Intl at runtime; Intl in a type, such as Intl.DateTimeFormatOptions, passes.
+// Why: i18n.number() and i18n.date() from useLingui() format in the active locale.
+//   noRestrictedGlobals would also ban the type the options for i18n.date() need.
+// Fails: new Intl.NumberFormat("en-GB")
+// Passes: (options: Intl.DateTimeFormatOptions) => i18n.date(d, options)
+// Scope: src/, set in biome.json
+
+language js
+
+JsIdentifierExpression() as $intl where {
+	$intl <: r"Intl",
+	register_diagnostic(span=$intl, message="Format through i18n.number() and i18n.date() from useLingui(), which use the active locale.")
+}

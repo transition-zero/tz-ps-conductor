@@ -134,6 +134,11 @@ An adopter copies three things and edits only the settings:
 - `backend/mutation.toml`, the settings.
 - `.github/workflows/mutation-tests.yml`, the workflow.
 
+More than one part needs a `--shard=K/N` option in the adopter's own pytest, which this
+repository registers in `backend/conftest.py`. An adopter that has no such option leaves
+`coverage_shards` at 1, and the workflow then runs the whole suite in one job and passes
+no option. One part is the default, so a copy works before the adopter writes the option.
+
 The kit names nothing in this repository. It runs every Python command through the
 interpreter that `[run] command` answers for `sys.executable`, so it works with uv or
 Poetry.
@@ -148,6 +153,7 @@ the file. The kit refuses an unknown key.
 | `[run]` | `command` | Runs a command in the project's environment |
 | | `install` | The workflow's install command |
 | | `workers` | Parallel mutants, in mutmut and in the matrix |
+| | `coverage_shards` | How many parts the coverage run is split into; 1, the default, runs it whole |
 | | `mutmut_minutes`, `matrix_minutes` | The time limit of each phase |
 | `[tests]` | `root`, `paths` | Where pytest starts, and what the coverage run collects |
 | | `import_paths` | Folders added after the mutated copy, for a project that is not installed |
@@ -162,13 +168,23 @@ the file. The kit refuses an unknown key.
 
 `python -m ci_scripts.mutation_kit --settings mutation.toml <command>`, from `backend/`:
 
-- `plan` writes the package list and the install command for `$GITHUB_OUTPUT`. It imports
-  only the standard library.
-- `check` generates each package's mutants and runs its suite in mutmut's copy with no
-  mutant active. It lists every failing test, grouped by message.
+- `plan` writes the package list, the install command and the parts of the coverage run
+  for `$GITHUB_OUTPUT`. Each part gives the name of its artifact and the pytest option that
+  keeps it, so the workflow's matrix needs no count of its own. It imports only the
+  standard library.
+- `check` generates each package's mutants and runs its suite in mutmut's copy with
+  `MUTANT_UNDER_TEST=stats`, as mutmut's first run does. In that run each trampoline also
+  records the function it wraps, so a test that counts Python steps can fail only there.
+  It lists every failing test, grouped by message.
 - `coverage` runs the suite once with `pytest_args`, `--cov-context=test` and the kit's
   pytest plugin. It writes coverage.py's data file and each test's result and duration. A
-  test that `pytest_args` leaves out is in neither.
+  test that `pytest_args` leaves out is in neither. It gives pytest the arguments after
+  `--`, so the workflow runs one part of the suite in each job with `-- --shard=K/N`.
+- `combine` merges the coverage runs in the folders of `--shards` into one folder, as one
+  run of the whole suite writes it. It refuses a set that is not `--expect` folders, and one
+  whose folder holds no data file or no run records, because coverage.py reads a missing data
+  file as an empty one and the merge would then drop that part's lines without an error.
+  Every check runs before the first write, so a refused set leaves an earlier result whole.
 - `mutate` runs mutmut on one package until `mutmut_minutes`. Then it fills the package's
   kill matrix until `matrix_minutes`, and writes the package's records. It fails when
   mutmut fails before its time limit.
@@ -188,14 +204,23 @@ For each killed or surviving mutant, the kit:
    only that line. A change to a `def` line, such as a default, maps to the body.
 2. Takes every test that ran one of those lines and passed with no mutant.
 3. Runs those tests in one fresh pytest process, without `-x`, with the package's mutated
-   source first on the path and `MUTANT_UNDER_TEST` set to the mutant.
-4. Records one row for each test.
+   source first on the path and `MUTANT_UNDER_TEST` set to the mutant. `--rootdir` and
+   `--confcutdir` name the tests' root, in this run and in the coverage run. Otherwise
+   pytest takes its root from the tests that it is given. A set of one member's tests
+   then takes that member's folder, and the tests get names that the coverage run did
+   not give them.
+4. Records one row for each test. When pytest stops before its tests, each test it did
+   not run gets the row `error`.
 
 The tests run where they are, not in mutmut's copy, so a library's mutant meets the BDD
-scenarios too. Before the first mutant, the kit runs one mutant's tests with
-`MUTANT_UNDER_TEST=fail`. The trampolines raise for that value. If no test fails, something
-earlier on the path hides the mutated copy, such as pytest's `pythonpath` setting, and the
-kit stops.
+scenarios too. Before the first mutant, the kit runs one mutant's tests with no mutant, and
+stops unless each of them passes. A test that fails with no mutant would count as a kill
+of every mutant. A test that pytest cannot find would count as killed when pytest stops
+early. Then the kit runs the same tests with `MUTANT_UNDER_TEST=fail`. The trampolines
+raise for that value. A package that calls its own function on import, such as
+`tz_ps_http` in a route's decorator, then stops pytest in its `conftest.py` before any
+test runs, which counts as a failure. If no test fails, something earlier on the path
+hides the mutated copy, such as pytest's `pythonpath` setting, and the kit stops.
 
 The rows are cached in `mutants/mutation_kit/kill-matrix.jsonl` under a stamp of the
 function's hash, the tests and the content of their files. A changed stamp runs the
@@ -246,11 +271,15 @@ removes a test whose `result_without_mutant` is not `passed`, or a test that is 
 
 ### The workflow
 
-`.github/workflows/mutation-tests.yml` has four jobs:
+`.github/workflows/mutation-tests.yml` has these jobs:
 
 1. `plan` reads the settings.
-2. `coverage` runs the suite once and uploads the result.
-3. `mutate` runs once for each package, in parallel. It restores the package's
+2. `coverage-shard` runs one part of the suite in each job, from the matrix that `plan`
+   gives. On one runner the whole suite takes over three hours.
+3. `coverage` combines the parts and uploads the result. It passes `--expect`, so an
+   artifact that expired or never arrived fails the job instead of publishing incomplete
+   coverage.
+4. `mutate` runs once for each package, in parallel. It restores the package's
    `mutants/` folder from the newest `mutation-mutants-<package>` artifact of this branch,
    else of the default branch. It runs `mutate`, and uploads the folder even after a
    failure. The folder goes in a tar, because mutmut makes a file's mutants again only when
@@ -283,6 +312,9 @@ first weeks can use up to 6,650 runner minutes a week. Later runs test only what
   because mutmut has no command for it. This binds the kit to the version the lock pins.
 - The matrix runs only killed and surviving mutants. A timeout or an invalid mutant gets
   no rows.
+- A mutant that stops pytest before its tests, such as one that breaks an import in a
+  `conftest.py`, gives each of its tests the row `error`. Each such test runs the mutant
+  and does not pass, so it kills it. The other choice was a new result for that case.
 - The two notebook tests are left out of the backend package's mutation run. They run the
   package, but they read the notebooks from the checkout by counting parents.
 

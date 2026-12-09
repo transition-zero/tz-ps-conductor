@@ -11,13 +11,15 @@ from collections.abc import Iterator
 from typing import Any
 
 from pytest_bdd import given, parsers, then, when
+from tz_ps_durable_runner import get_figures_backfill_result, submit_figures_backfill
 from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, ObjectKey, SeriesIdentity
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
 from tests.steps.api_client import (
-    DISPATCH_COMPONENTS,
     JSON_MEDIA_TYPE,
     URL_TOKENS,
     add_components,
+    build_component_bodies,
     create_network,
     create_project,
     get,
@@ -25,8 +27,8 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer.dependencies import get_object_store
-from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
+from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 TWO_TIMESTEPS = ("t0", "t1")
 
@@ -79,7 +81,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str, labels: s
     create_project(client, project)
     create_network(client, project, network, timesteps=json.loads(labels))
     lifecycle_context.component_responses = add_components(
-        client, DISPATCH_COMPONENTS, project, network
+        client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH), project, network
     )
 
 
@@ -91,7 +93,9 @@ def _(lifecycle_context: LifecycleContext, network: str) -> None:
 def _create_dispatch_network(context: LifecycleContext, project: str, network: str) -> None:
     client = _client(context)
     create_network(client, project, network, timesteps=TWO_TIMESTEPS)
-    context.component_responses = add_components(client, DISPATCH_COMPONENTS, project, network)
+    context.component_responses = add_components(
+        client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH), project, network
+    )
 
 
 @given("the network's current version is remembered")
@@ -247,6 +251,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _fetch_network(lifecycle_context)["version_id"] == lifecycle_context.version_id
 
 
+@then("the network is no longer at the version that was remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.version_id, "no version was remembered"
+    assert _fetch_network(lifecycle_context)["version_id"] != lifecycle_context.version_id
+
+
 @then(parsers.parse('the {kind} body for "{name}" carries a {attribute} of {value:g}'))
 def _(
     lifecycle_context: LifecycleContext, kind: str, name: str, attribute: str, value: float
@@ -269,6 +279,10 @@ def _fetch_component_body(context: LifecycleContext, kind: str, name: str) -> di
 
 @then("the object store holds no staged object")
 def _(lifecycle_context: LifecycleContext) -> None:
+    # The figures job the app queues at start-up stages its own reads under the same
+    # prefix while it runs. Its queue runs one job at a time, so once a job submitted now
+    # has ended, every job queued before it has ended too and discarded what it staged.
+    get_figures_backfill_result(submit_figures_backfill())
     held = list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
     assert held == [], held
 

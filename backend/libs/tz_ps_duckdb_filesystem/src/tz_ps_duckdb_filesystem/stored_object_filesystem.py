@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from threading import Lock
 from typing import Any, override
 
 from fsspec import AbstractFileSystem
@@ -75,6 +76,10 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     """A write through this filesystem commits when the stream closes, whether or not the
     caller's work succeeded, because fsspec hands ``close`` no exception state. A caller
     whose write raises must discard the objects itself.
+
+    An instance keeps the size of each object it has measured. It keeps none while a write
+    through it is open, and drops every one it holds when a write opens and again when one
+    closes, so a caller that replaces an object behind its back must build a new instance.
     """
 
     # fsspec ships no py.typed marker, so AbstractFileSystem types as Any here.
@@ -97,6 +102,10 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         self._series = series
         self._optional = {_TOPOLOGY_PATH: topology, _RUN_VALUES_PATH: run_values}
         self._named = dict(named or {})
+        self._size_by_name: dict[str, int] = {}
+        self._writes = 0
+        self._open_writes = 0
+        self._sizes_lock = Lock()
 
     @classmethod
     def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
@@ -107,7 +116,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
         name = self._validate_name(path)
         if mode in _WRITE_MODE:
-            return _WriteThroughStream(self._open_for_write(name))
+            return self._open_for_write(name)
         if mode in _READ_MODE:
             return self._open_for_read(name)
         raise ValueError(
@@ -124,7 +133,51 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
             raise FileNotFoundError(name) from missing
 
     def _open_for_write(self, name: str) -> Any:
-        return self._get_object(name).open_for_write()
+        """The write is counted before the stream opens, because a size measured once the
+        object is open for writing is the size of the object the write replaces."""
+        writing = self._get_object(name).open_for_write()
+        self._add_open_write()
+        try:
+            return _WriteThroughStream(writing, on_close=self._remove_open_write)
+        except BaseException:
+            # A caller that holds the refusal holds the stream whose close would end this
+            # write, so only this releases it.
+            self._remove_open_write()
+            raise
+
+    def _add_open_write(self) -> None:
+        """Every kept size goes, not one name's alone, because two names can serve one
+        object. Nothing is kept again until the write ends, because the object the read
+        measures is the one this write replaces."""
+        with self._sizes_lock:
+            self._open_writes += 1
+            self._writes += 1
+            self._size_by_name.clear()
+
+    def _remove_open_write(self) -> None:
+        """The stream commits before it says it closed, so the sizes go again here."""
+        with self._sizes_lock:
+            self._open_writes -= 1
+            self._writes += 1
+            self._size_by_name.clear()
+
+    def _read_size(self, name: str) -> int:
+        """The object's size, kept until the next write through this filesystem.
+
+        What is kept is decided under the lock, after the measure, so neither a write that
+        ran meanwhile nor one that is still open leaves a size behind it.
+        """
+        with self._sizes_lock:
+            kept = self._size_by_name.get(name)
+            writes = self._writes
+        if kept is not None:
+            return kept
+        with self._open_for_read(name) as stream:
+            size = int(stream.seek(0, _FROM_THE_END))
+        with self._sizes_lock:
+            if self._writes == writes and not self._open_writes:
+                self._size_by_name[name] = size
+        return size
 
     def _get_object(self, name: str) -> StoredObject:
         """Raises FileNotFoundError when the object was not given, because that is the one
@@ -152,10 +205,8 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     @override
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
-        # The port answers no size, so a seek to the end is what measures the object.
         name = self._validate_name(path)
-        with self._open_for_read(name) as stream:
-            return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
+        return {"name": name, "size": self._read_size(name), "type": "file"}
 
     @override
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:

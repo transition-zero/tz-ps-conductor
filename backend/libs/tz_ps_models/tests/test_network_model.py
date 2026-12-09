@@ -10,7 +10,11 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
 from tz_ps_models.component_bodies import serialize_write_bodies
-from tz_ps_models.errors import Inconsistency, MalformedParameterError
+from tz_ps_models.errors import (
+    Inconsistency,
+    MalformedParameterError,
+    StructuredTimestepsError,
+)
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
@@ -20,6 +24,7 @@ from tz_ps_models.network import (
     document_without_results,
     list_input_parameters,
     list_output_parameters,
+    normalise_timesteps,
     parse_network_without_series,
 )
 from tz_ps_models.parameter import (
@@ -817,8 +822,18 @@ class TestTimesteps:
 
     def test_multiindex_timesteps_rejected(self) -> None:
         # tuple (MultiIndex) timesteps are rejected with a clear error.
-        with pytest.raises(ValidationError, match="MultiIndex"):
+        with pytest.raises(ValidationError, match="several labels"):
             _with_timesteps([("2024", "a"), ("2024", "b")])
+
+    def test_a_time_axis_of_pairs_raises_its_own_error(self) -> None:
+        # The import pass sets the timesteps through __setattr__, which hands the raw
+        # value to normalise_timesteps, so the typed error reaches it unwrapped.
+        with pytest.raises(StructuredTimestepsError, match="several labels"):
+            normalise_timesteps([("2030", "a"), ("2030", "b")])
+
+    def test_a_time_axis_of_lists_raises_the_same_error(self) -> None:
+        with pytest.raises(StructuredTimestepsError, match="a label of several parts"):
+            normalise_timesteps([["a"], ["b"]])
 
     def test_mapping_rejected(self) -> None:
         # a mapping would silently reduce to its keys -> reject.
@@ -847,15 +862,15 @@ class TestTimesteps:
 
     def test_nested_list_timestep_rejected(self) -> None:
         # a structured (non-scalar) timestep must not be stringified to its repr.
-        with pytest.raises(ValidationError, match="not a scalar"):
+        with pytest.raises(ValidationError, match="a label of several parts"):
             _with_timesteps([["a"]])
 
     def test_nested_dict_timestep_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="not a scalar"):
+        with pytest.raises(ValidationError, match="a label of several parts"):
             _with_timesteps([{"period": 1}])
 
     def test_nested_set_timestep_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="not a scalar"):
+        with pytest.raises(ValidationError, match="a label of several parts"):
             _with_timesteps([{"a", "b"}])
 
     def test_timesteps_dump_as_list(self) -> None:
@@ -1150,7 +1165,7 @@ class TestDocumentWithoutResults:
     def test_a_parameter_entry_missing_its_identity_is_refused(
         self, missing: str, solving_framework: Framework
     ) -> None:
-        # The two keys NetworkModel._restore_parameters requires, and no more: the
+        # The two keys NetworkModel._add_parameters requires, and no more: the
         # component checks the rest when a model reads the document.
         document = _solved_network().model_dump(mode="json")
         entry = {key: value for key, value in document["parameters"][0].items() if key != missing}
@@ -1446,3 +1461,69 @@ def test_framework_network_problems_join_the_reference_problems_in_one_error() -
         "Generator.a.bus",
         "Generator.a.name",
     ]
+
+
+class TestBuildWithoutSeries:
+    """A save that holds the model takes this in place of parsing the document it writes,
+    so the two must answer the same model."""
+
+    @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
+    def test_a_never_run_network_answers_what_a_parse_of_its_document_answers(
+        self, representation: str, solving_framework: Framework
+    ) -> None:
+        # Arrange
+        network = _network_holding(representation)
+
+        # Act
+        built = network.build_without_series()
+
+        # Assert
+        assert built == parse_network_without_series(network.serialize_with_series_lengths())
+
+    def test_a_solved_network_answers_what_a_parse_of_its_document_answers(
+        self, solving_framework: Framework
+    ) -> None:
+        # Arrange
+        network = _solved_network()
+        generator = network.find_component(_key("gas", "generator"))
+        assert generator is not None
+        generator.set_parameter(
+            Parameter(attribute="p", value_kind=ValueKind.CONSTANT, values=(5.0,)),
+            capable=frozenset({"p", "p_max_pu"}),
+        )
+
+        # Act
+        built = network.build_without_series()
+
+        # Assert
+        assert built == parse_network_without_series(network.serialize_with_series_lengths())
+        assert _attributes_of(built) == {"p"}
+
+    def test_it_drops_the_series_and_keeps_the_constant(self, solving_framework: Framework) -> None:
+        # Arrange
+        network = _solved_network()
+        generator = network.find_component(_key("gas", "generator"))
+        assert generator is not None
+        generator.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(7.0,)),
+            capable=frozenset({"p", "p_max_pu"}),
+        )
+
+        # Act
+        built = network.build_without_series()
+
+        # Assert
+        assert _attributes_of(built) == {"p_nom"}
+
+    def test_it_changes_nothing_in_the_network_it_was_built_from(
+        self, solving_framework: Framework
+    ) -> None:
+        # Arrange
+        network = _solved_network()
+        before = network.model_dump_json(indent=2)
+
+        # Act
+        network.build_without_series()
+
+        # Assert
+        assert network.model_dump_json(indent=2) == before

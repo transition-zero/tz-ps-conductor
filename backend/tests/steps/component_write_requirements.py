@@ -7,8 +7,8 @@ import tz_ps_pypsa
 from pytest_bdd import given, then, when
 from tz_ps_models import ComponentModel
 
-from tz_ps_composer.errors import InvalidComponentAttributesError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.network import Network
 
 
 @dataclass

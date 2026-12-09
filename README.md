@@ -1,191 +1,115 @@
-## Transition Zero Power System Composer
+<img src="frontend/public/favicon.svg" alt="Conductor logo" width="80">
 
-[![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
-[![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
-[![Lint](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml?query=branch%3Amain)
+# Conductor
 
-A data warehouse and orchestration platform for energy-modelling. It allows creating and editing
-networks as well as running the model optimisation and analysing the results. Networks and results
-are persisted in either a database or object/file store.
+[![Backend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend-main.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend-main.yml?query=branch%3Amain)
+[![Frontend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml?query=branch%3Amain)
+[![Lint](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml?query=branch%3Amain)
 
-It is designed with a modular architecture, allowing it to run on a single laptop with no external
-dependencies, through to being configured to use cloud-based databases and object storage with various
-options for executing models.
+**Conductor is a desktop and web app for building models of power systems, solving them
+with [PyPSA](https://pypsa.org), and keeping every version.**
 
-## Goals
+![Opening a network, solving it, and reading the results as charts and on a map](docs/images/demo.gif)
 
-- **Make the modelling workflow standardised and reproducible.** Provide a shared way to organise inputs,
-  define and run scenarios, track assumptions, and produce comparable results, so that a published study
-  can be reproduced or rerun under different assumptions by a third party.
-- **Solve orchestration.** Deliver a workflow and framework agnostic orchestration layer that handles
-  single-run traceability and multi-run feedback loops.
-- **Be PyPSA-native at launch, framework-agnostic by design.** Ship with full PyPSA support. Architect
-  components so OSeMOSYS, Sienna, PLEXOS and others can be added with an interopability layer providing
-  conversion between models.
-- **Run fully locally with no dependency.** A developer can install, run, and complete a full workflow
-  on their own machine without cloud resources or any connecting to any other services. The tool should
-  work on Windows, ARM Mac and Linux easily.
-- **Python native.** All backend code will be developed in Python.
-- Has both a CLI (via Python) and UI (React-based front-end).
+## Download
 
-## Try it
+| Windows | macOS (Apple silicon) | Linux |
+| --- | --- | --- |
+| [Installer (`.exe`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-win-x64.exe) | [Disk image (`.dmg`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-mac-arm64.dmg) | [AppImage](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-linux-x86_64.AppImage) |
 
-Composer installs as one package, `tz-ps-composer`, that serves the app and its API
-from one process. A release is a wheel attached to a GitHub release of this repository.
-The repository is private, so downloading one needs a GitHub account with read access
-and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
-it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+These are version 1.0.0-rc.2. Every version, and the Python wheel, is on the
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
 
-```bash
-gh release list --repo transition-zero/tz-ps-composer          # the versions
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
-tz-ps-composer serve
-```
+Each installer carries its own Python. Install [git](https://git-scm.com) too, or each
+network keeps only its latest version. A release signs the Windows installer, and signs
+and notarizes the macOS app. A build from any other branch is unsigned, and Windows and
+macOS warn on its first open.
+[Installing](desktop/README.md#installing) says how to get past that, and how updates
+work.
 
-`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
-fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
-into a virtualenv works too.
+## Quickstart
 
-The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
-`postgresql` extra, which adds the driver, and follow
-[A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse):
+1. Install and open Conductor. The first start writes a project named `Demo`.
+2. On **Home**, open the **dispatch** network: wind and diesel meeting a day's demand.
+3. Select **Solve**, then **Solve** in the dialog. It takes a few seconds.
+4. Select **View results**, then **Visualisation** for the dispatch and prices as charts.
+
+[The demo project](backend/README.md#the-demo-project) describes both demo networks. To
+bring in a PyPSA network of your own, select **New network**, then **Load a model**, and
+choose its `.nc` file.
+
+Without the desktop app, install the wheel with
+[uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-uv tool install './tz_ps_composer-X.Y.Z-py3-none-any.whl[postgresql]'
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+tz-ps-conductor serve
 ```
 
-`tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
-`--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
-OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
-flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
-instead. Only one Composer can run on a storage root at a time: a second `serve` on the
-same root exits with an error naming it.
-`tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
-leaves an existing one alone.
+`vX.Y.Z` is the release's tag. A pre-release's wheel spells its version as Python does, so
+`v1.0.0-rc.2` ships `tz_ps_conductor-1.0.0rc2-py3-none-any.whl`.
 
-Everything is kept under `~/tz-ps-composer`:
+It opens http://127.0.0.1:8080/ and keeps its data under `~/tz-ps-conductor`.
+[Running a release](backend/README.md#running-a-release) has the flags, the storage
+layout, nightly builds and PostgreSQL; [Run it in Docker](backend/README.md#run-it-in-docker)
+builds and runs the image.
 
-| Path | Holds |
-| --- | --- |
-| `projects/` | The current version of each project and its networks, one directory per record. |
-| `.git/` | Every version of each of them. |
-| `state/` | The run, job and import records, each run's solver log, and the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version. |
-| `objects/` | What a solve reads and writes while it runs. |
-| `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
-| `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
-| `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
+## What it does
 
-Versions are kept in git when `git` is on the path. Without it, and with
-`storage.warehouse_kind` unset, Composer still starts: it keeps one version of each
-network, has no `.git/`, and logs a warning saying so. A config that sets
-`warehouse_kind` to `GIT` needs git, and Composer will not start without it.
-Install git and restart to keep versions from then on; the projects and networks already
-stored are taken into git on that start.
+- **Build a network.** A network describes a power system: its buses, generators, loads,
+  lines, storage and the hours it runs over. Build it in the app, import a PyPSA file, or
+  write it from Python.
+- **Solve it.** Conductor hands the network to [PyPSA](https://pypsa.org), which works out
+  the cheapest way to run the system, or to build and run it. Read the results in tables,
+  charts and on a map.
+- **Keep every version.** Each saved change and each solve is a numbered version, so any
+  earlier state of a network can be opened, copied or solved again.
 
-**Nightly builds.** When `main` has moved, a nightly pre-release is built from it. It
-follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
-`vX.Y.(Z+1)-nightly.YYYYMMDD` and its wheel's version is `X.Y.(Z+1).devYYYYMMDD`. The two
-spell one version, and both sort after `X.Y.Z` and before `X.Y.(Z+1)`. The newest 7 are
-kept. A nightly is never the repository's latest release, and installs from its tag. For
-example, for the nightly of 19 October 2026 after release `v1.2.3`:
+It runs on one laptop with no other service, and the same code runs against a cloud
+database and object store.
 
-```bash
-gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-1.2.4.dev20261019-py3-none-any.whl
-```
+![PyPSA's SciGRID model of the German grid on the map: 585 buses, clustered where they are close](docs/images/map.png)
 
-A running server says which build it is at `GET /api/version`: `{"version", "channel",
-"newer_release"}`, where the channel is `stable` for a release, `nightly` for a nightly
-and `dev` for any other build. A source checkout has no installed `tz-ps-composer`
-distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
+| Results as charts | Components and their time series | Constraints as expressions |
+| --- | --- | --- |
+| ![The results of a solve: the objective, curtailment and dispatch over a year](docs/images/results.png) | ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
 
-`newer_release` is the newest release on that channel when it is newer than the running
-build, otherwise `null`: a stable install is offered releases, a nightly install nightlies
-and releases, and a `dev` build nothing. The web app shows it as a banner with the
-commands above. The server looks it up through `gh api` when the GitHub CLI is installed
-and logged in, otherwise through GitHub's REST API, which finds nothing while the
-repository is private. The lookup runs in the background, so the first answer after a start
-has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
-five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
-failed. To switch the check off, see
-[Checking for a newer release](backend/README.md#checking-for-a-newer-release).
+## Documentation
 
-## Desktop app
+The [wiki](https://github.com/transition-zero/tz-ps-conductor/wiki) holds:
 
-Composer also ships as a desktop app that carries its own Python, so it needs no `uv` or
-Python install. It runs the same backend and shows the same web app in a window, on the same
-data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
-`.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
-Windows and macOS warn on the first open (see below).
+- [Walkthroughs](https://github.com/transition-zero/tz-ps-conductor/wiki/Walkthroughs):
+  PyPSA's examples built and solved step by step in the app, from a two-zone market to
+  capacity expansion and unit commitment.
+- [A glossary](https://github.com/transition-zero/tz-ps-conductor/wiki/Glossary) of the
+  power system and PyPSA terms they use.
+- [The expression language](https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language)
+  for custom constraints and statistics.
+- [How Conductor is built](https://github.com/transition-zero/tz-ps-conductor/wiki/Architecture).
 
-Download one from the [Releases page](https://github.com/transition-zero/tz-ps-composer/releases)
-while signed in to GitHub, or with the GitHub CLI after `gh auth login`:
+Example notebooks for the Python library are in [`docs/examples/`](docs/examples/).
 
-```bash
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.exe'       # Windows
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.dmg'       # macOS
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.AppImage'  # Linux
-```
+## Support
 
-- **Windows.** Run the `.exe`. It installs for your user only, with no administrator
-  prompt. SmartScreen shows "Windows protected your PC": select **More info**, then **Run
-  anyway**.
-- **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
-  Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
-  **System Settings → Privacy & Security**, scroll to the message about "TZ Power System
-  Composer", select **Open Anyway** and confirm. Or clear the quarantine mark from a
-  terminal and open the app as usual:
+Conductor is beta software, maintained by TransitionZero and provided as is under the
+Apache-2.0 licence, with no warranty and no service level. We support the newest release
+and the newest nightly build only: a fix goes to `main` and ships in the next of each, and
+no older release gets one.
 
-  ```bash
-  xattr -dr com.apple.quarantine "/Applications/TZ Power System Composer.app"
-  ```
+- **A bug or a feature request:** open an
+  [issue](https://github.com/transition-zero/tz-ps-conductor/issues), saying which version
+  you run and how to reproduce it.
+- **A question:** start a
+  [discussion](https://github.com/transition-zero/tz-ps-conductor/discussions).
+- **A security problem:** report it privately, as [`SECURITY.md`](SECURITY.md) says, and
+  never in an issue.
 
-- **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
-  then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
-  not start, install your distribution's `libfuse2` package.
+## Develop it
 
-**Git.** Composer keeps every version of a network in git, and the app carries none: it
-uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
-and a Linux machine almost always has git. On macOS, `/usr/bin/git` is only a stub until the
-Command Line Tools are installed (`xcode-select --install`); the app also reads your login
-shell's PATH, so a Homebrew git is found; the first start of a new app version can take a
-few seconds longer while it reads that PATH. Without git the app still starts, but each
-network keeps a single version and the pages that show history say that git is not on the
-path. Install git and restart the app: the app finds it at that start, and the networks
-already stored are taken into git.
-
-**Updating.** The app checks for a new version when it starts and every 4 hours. On Windows
-and in an AppImage it downloads the update in the background and installs it when you next
-quit, unless a run is queued or running; then the download waits for a later quit. macOS
-cannot update an unsigned app in place: the app tells you a newer release exists, and
-opens its page so you can download the new `.dmg` and replace the app. The repository is
-private, so the check uses your own GitHub CLI login (`gh auth login`); the app reads the
-token when it checks and never stores it. Without `gh`, or when logged out, the app does not
-fail: **Help → Releases Page** opens the releases for a manual download.
-
-**Channels.** The app follows stable releases. To follow nightly pre-releases too, choose
-**Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
-newest stable release, even when it is older than the nightly you run. A nightly build
-starts on the Nightly channel. The choice is kept by the app, not in the Composer config.
-A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
-backend's tests pass on all three.
-
-Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
-running on it, the app says so and quits; close the other one and open the app again. Logs
-are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
-it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
-for building the app.
-
-## Local development
-
-This is a monorepo: a Python `backend/`, a React `frontend/` and an Electron `desktop/`. Cross-cutting
-config (CI, pre-commit, this README) lives at the repo root; stack-specific tooling
-lives in each subproject. Two further root directories are shared by both sides:
-`docs/` (committed designs under `specs/`, and example notebooks under `examples/`) and
-`contracts/` (the OpenAPI contract — see [Generated artefacts](#generated-artefacts)).
+This is a monorepo: a Python `backend/`, a React `frontend/`, the API client it uses in
+`frontend-sdk/`, and an Electron `desktop/`. `contracts/` holds the OpenAPI contract both
+sides are built from, and `docs/specs/` the committed designs.
 
 ### Prerequisites
 
@@ -214,265 +138,43 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
 ### Getting started
 
 ```bash
-git clone https://github.com/transition-zero/tz-ps-composer.git
-cd tz-ps-composer
+git clone https://github.com/transition-zero/tz-ps-conductor.git
+cd tz-ps-conductor
 
-make install    # set up both sides
-make dev        # both dev servers; open http://localhost:3000
+make install    # every subproject, and the git hooks
+make dev        # both dev servers; open http://localhost:5173
+make check      # lint, tests, typecheck and build: what every change must pass
 ```
 
-`make install` runs each subproject's install. The backend half runs `uv sync`
-(creating `backend/.venv/` with the backend and its dev tools) and installs the
-repo-wide pre-commit hook — ruff, mypy, biome, secret scanning, and the GitHub Actions
-pin check. The hook then runs on every commit; the first commit also fetches the
-TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
-the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing even if
-you only intend to work on one side — the backend is what wires up the shared git hook.
+Run `make install` at the root even to work on one side: the backend's half installs the
+git hooks, including the one that adds the `Signed-off-by` trailer every commit needs.
 
-`make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
-**Use http://localhost:3000** — the frontend proxies the API's paths through to the
-backend, so the app and its data share an origin. Port 8080 serves the API alone.
-Point the proxy elsewhere with `VITE_API_PROXY_TARGET`.
+### Where to read more
 
-Common tasks are exposed as make targets. The root ones span both sides; the rest run
-from a subproject or with `make -C <subproject> <target>`:
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to set up, what a change needs, every make
+  target, CI, secret scanning and releases.
+- [`backend/README.md`](backend/README.md) — the server: configuration, storage, the HTTP
+  API, Docker and durable jobs.
+- [`desktop/README.md`](desktop/README.md) — the desktop app: installing, updates, and
+  building it.
+- [`GLOSSARY.md`](GLOSSARY.md) — the words the code uses.
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — the Contributor Covenant, and where to
+  report a problem.
+- [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, and what is in scope.
 
-| Command | Description |
-| --- | --- |
-| `make install` | Set up both subprojects, hook included. |
-| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. |
-| `make lint` | Run all pre-commit hooks over the repo. |
-| `make test` | Run both test suites. |
-| `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
-| `make -C backend test` | Run the test suite with pytest. |
-| `make -C backend coverage` | Run the tests with coverage reporting. |
-| `make -C backend maintainability` | Score each source file's maintainability index. |
-| `make -C backend registry` | Regenerate the PyPSA component registry. |
-| `make -C backend serve` | Start the HTTP API alone, outside Docker. |
-| `make -C frontend dev` | Start the frontend dev server alone. |
-| `make -C frontend check` | Lint, typecheck, test and build the frontend. |
-| `make -C frontend lint` | Biome: lint, format and import order (`lint-fix` applies them). |
-| `make -C frontend typecheck` | Typecheck with `tsc`. |
-| `make -C frontend test` | Run the test suite with Vitest (`test-watch`, `coverage`). |
-| `make -C frontend-sdk api` | Regenerate the SDK from `contracts/openapi`; refresh both apps. |
-| `make -C frontend build` | Production build to `frontend/dist/`. |
+## Licence
 
-See [`backend/README.md`](backend/README.md), [`frontend/README.md`](frontend/README.md)
-and [`desktop/README.md`](desktop/README.md) for each side's layout and details.
+Conductor is licensed under Apache-2.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Some examples, test data and generated files are adapted from other projects under their
+own licences:
 
-### Run it in Docker
+- the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
+- some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO
+  and Calliope;
+- the generated PyPSA registry and models in `backend/libs/tz_ps_pypsa/`, from PyPSA
+  under MIT, and the generated Calliope registry in `backend/libs/tz_ps_calliope/`, from
+  Calliope under Apache-2.0. [`NOTICE`](NOTICE) credits both.
 
-The root `Dockerfile` builds the whole app:
-
-```bash
-docker build -t tz-ps-composer .
-docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
-```
-
-**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
-(`-v "$PWD/data:/data"`). By default the server runs as the unprivileged user
-`10001:10001`. A named volume works as it is. A host folder must be writable for UID 10001
-(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
-owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
-otherwise it stops at start with a permission error
-naming the folder. It holds the git-versioned warehouse, the run store, the
-object store, the uploaded files waiting to be imported (`/data/imports`) and the logs
-(`/data/logs`), so a container can be replaced and started
-again on the same storage. Without a mount, Docker makes an anonymous volume, which
-`--rm` deletes with the container.
-
-**Frontend and API, or the API alone:** by default the container serves the frontend
-and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
-the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
-example behind a frontend hosted elsewhere. A frontend on another origin also needs that
-origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
-of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
-
-It builds the frontend, assembles the release wheel as `make -C backend release` does
-(versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
-that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
-anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
-on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
-`/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
-console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
-change the config, for example to the
-non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
-(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
-or pass the JSON itself in that variable.
-
-**A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
-with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
-`deploy/config.postgresql.json`, names no database, so the container stops at start until
-you pass a config that names `storage.warehouse_url`, and the password in `PGPASSWORD`
-(`-e PGPASSWORD=…`). [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse)
-lists what the database needs. Any other value of `DATABASE` stops the build.
-
-To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
-in a container named `composer-db`, builds the image and serves it on
-http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
-(default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
-`composer`). Ctrl-C stops the app; the database keeps running.
-`make docker-postgresql-stop` removes the database container and keeps its folder.
-
-### Import a network file
-
-To load a PyPSA NetCDF (`.nc`) file, open a project, select **New network**, then
-**Load a model**. Choose the file, set the name and the framework, and select **Import
-model**. The network opens with an **Imported** summary: the component counts, the time
-axis, and any warnings from the reader. The file becomes version 1 of a new network.
-
-An import is a job. The API accepts the file, stores it in the `imports/` directory
-under the storage root (`/data/imports/` in Docker), and answers before it reads the
-file. The import then runs in the background. If you close the dialog, the import
-continues, and a message tells you when it ends. If the server stops, the import
-starts again from the stored file when the server starts again, as long as the new
-server runs the same workflow version (`APPLICATION_VERSION`). After an upgrade that
-changes it, the import runs again from the stored file when the server starts. The file is deleted when
-the import ends, whether it succeeded or failed, unless the server stops between
-recording the outcome and deleting the file, which leaves the file in `imports/`.
-
-The server refuses a file larger than `http_server.max_import_bytes`, with 413
-`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
-the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
-not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
-through the API only.
-
-The same import through the API, with the container above and its `sample` project:
-
-```bash
-curl -s -F file=@backend/tests/fixtures/example_3.nc \
-  'localhost:8080/api/projects/sample/networks:import?name=example_3&framework=pypsa'
-curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
-```
-
-The upload answers 202 with the import's `id`, and a `Location` header that points to
-`/api/imports/<id>`. The project, the name and the framework are checked before the file
-is stored: a missing project is 404, a name that is in use is 409, and a framework that
-cannot read files is 422. A file that the framework cannot read does not fail the
-upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
-`network-file-unreadable` with the reader's `error`. When the import succeeds,
-`network` holds the new network and `warnings` holds the reader's warnings.
-
-## Continuous integration
-
-A pull request, and a push to `main`, runs the backend's tests on Linux with the oldest
-Python the backend supports (3.13), only when it touches `backend/` or `contracts/`. The
-Calliope tests run in a shard of their own on that leg alone; every other leg installs no
-Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gate the
-nightly release. A PR from this repository labelled `windows` or `macos` also runs the
-backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Calliope.
-
-## Releases
-
-A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
-hand with the part of the version to bump (the first release is `0.1.0`). It computes the
-next version from the newest `v*` tag, builds the wheel, and calls `desktop.yml` to build
-the desktop app on Windows, Linux and macOS (Apple silicon). Only when every build has
-passed, it creates the release `vX.Y.Z` with all the files at once, so a failed build
-leaves no tag. The release then calls the Pages deploy.
-
-The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
-It plans tonight's version from the newest release and skips when `main` has not moved
-since the last nightly. It then runs the backend's tests on Linux with every Python the
-backend supports (3.13 and 3.14), and on Windows and the self-hosted Mac with 3.13; see
-[Continuous integration](#continuous-integration). Only when every one passes does it build
-the wheel and the desktop app for Windows, Linux and macOS. A failure, or a Mac that is
-offline as the nightly starts, releases nothing that night and opens or updates the issue
-labelled `nightly-tests`, which the next passing night closes. A passing night publishes a
-pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
-`SLACK_NIGHTLY_WEBHOOK_URL` is set, then deletes the nightlies older than the newest 7,
-with their tags.
-
-**What a release carries.** The wheel and the sdist, and for each OS what `desktop.yml`
-keeps as the artifact `desktop-app-<OS>`:
-
-| OS | Installer | Blockmap | Update metadata |
-| --- | --- | --- | --- |
-| Windows | `tz-ps-composer-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
-| Linux | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
-| macOS | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
-
-The updater in the app reads these files, so the release is the update feed. A nightly
-carries `nightly.yml`, `nightly-linux.yml` and `nightly-mac.yml` instead, and also copies
-of them named `latest*.yml`: the updater's private-repository provider reads only those
-names, and a stable user never sees them, since GitHub's "latest release" skips
-pre-releases. `desktop.yml` fails a build whose metadata is missing or names another
-version.
-
-**Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
-builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
-Slack post or prune. A nightly dry run runs the backend's tests first and builds only if
-they pass, as a scheduled night does, and never touches the `nightly-tests` issue. The installers and
-metadata stay as workflow artifacts for 14 days.
-
-```bash
-gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
-gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
-```
-
-**After a release,** check that:
-
-- the release page lists the wheel, the sdist, and the three installers, two blockmaps and
-  three `latest*.yml` files above, and is marked Latest;
-- `latest.yml` names the version just released;
-- an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
-  Mac offers the page of the new `.dmg`.
-
-Every desktop job writes the installer, installed and Python sizes to its job summary.
-While the repository is private every in-place update is a full download. Once it is
-public, a user who installed a nightly that has since been pruned gets one full download
-for their next update, since the updater needs the old release's blockmap for a partial
-one.
-
-## Generated artefacts
-
-These are generated, committed, and never hand-edited:
-
-- **`backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/registry/pypsa.gen.json`** — the component registry:
-  every PyPSA component type with its fields, types, units, defaults, and
-  input/output status. Generated by `make -C backend registry`, which reads the
-  pinned PyPSA version from the `registry` dependency-group in
-  `backend/pyproject.toml` and fetches the component definition CSVs from the
-  PyPSA repository at that tag. PyPSA itself is never installed — the pin exists
-  so Dependabot proposes version bumps. It carries a content hash and its source
-  tag, so a PyPSA version bump becomes a reviewable diff: bump the pin, run
-  `make -C backend registry`, and commit the change. `make -C backend registry-check`
-  regenerates it and fails on any difference, so drift is caught rather than trusted.
-- **`frontend-sdk/src/generated/`** — the typed HTTP client, TanStack Query hooks, MSW
-  handlers and faker factories that Orval projects from `contracts/openapi`, shared by
-  both frontends. Generated by `make -C frontend-sdk api`. The `Frontend SDK` workflow
-  regenerates it and fails on any difference, so it cannot drift from the contract.
-
-Because the contract is the single source for both sides, a backend change that alters
-it flows to the frontend by regenerating rather than by hand-editing a client.
-
-## Secret scanning
-
-Secrets are scanned in two places, both using
-[TruffleHog](https://github.com/trufflesecurity/trufflehog) in strict mode (any
-detected secret-shaped string is flagged, whether or not it can be verified):
-
-- a **local pre-commit hook** that blocks a secret before it is ever committed
-  (installed by `make -C backend install`; the TruffleHog binary is fetched on
-  first use), and
-- a **CI check** on every PR and push to `main`.
-
-If a scan flags something that is genuinely **not** a secret, suppress it in a
-way a reviewer can see:
-
-- **Single line** — add a `trufflehog:ignore` comment on that line:
-
-  ```py
-  EXAMPLE_TOKEN = "AKIA...not-a-real-key..."  # trufflehog:ignore
-  ```
-
-- **A whole file or directory** (test fixtures, sample data) — add a
-  repo-relative regex to [`.trufflehogignore`](.trufflehogignore) at the repo root.
-
-If the flagged value is a **real** credential, do **not** suppress it: rotate or
-revoke it immediately (if pushed, it has already reached GitHub), then remove it
-from the code — deleting the line is not enough once it is in history.
-
-To bypass the local hook for a single commit (use sparingly, e.g. an offline
-commit): `SKIP=trufflehog git commit ...`.
+[`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
+know, and [`LICENSES/`](LICENSES) holds the licence texts. The README in each fixture
+folder names the source of each file and what we changed.

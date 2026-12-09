@@ -20,7 +20,7 @@ _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 def validate_variable_type(name: str, value_type: type) -> None:
     if value_type in _VARIABLE_TYPES or is_step_enum(value_type):
         return
-    if _remove_metadata(value_type) is NetworkRef:
+    if remove_metadata(value_type) is NetworkRef:
         raise UnsupportedVariableTypeError(
             f"the variable {name!r} names a network; add it with add_network_variable"
         )
@@ -34,7 +34,7 @@ def validate_variable_type(name: str, value_type: type) -> None:
 def is_assignable(source: object, target: object) -> bool:
     """Whether a value of the type ``source`` may go where ``target`` is declared, with
     ``int`` accepted for ``float`` as type checkers accept it."""
-    target = _remove_metadata(target)
+    target = remove_metadata(target)
     if Any in (source, target) or target is object or source == target:
         return True
     if get_origin(target) in _UNION_ORIGINS:
@@ -77,7 +77,7 @@ def _get_field_hints(origin: type) -> dict[str, Any]:
 
 
 def get_return_type(function: Callable[..., object]) -> object:
-    return _remove_metadata(get_annotations(function)["return"])
+    return remove_metadata(get_annotations(function)["return"])
 
 
 def get_annotations(function: Callable[..., object]) -> dict[str, Any]:
@@ -91,11 +91,11 @@ def get_annotations(function: Callable[..., object]) -> dict[str, Any]:
         ) from error
 
 
-def _remove_metadata(annotation: object) -> object:
+def remove_metadata(annotation: object) -> object:
     if get_origin(annotation) is Annotated:
-        return _remove_metadata(get_args(annotation)[0])
+        return remove_metadata(get_args(annotation)[0])
     arguments = get_args(annotation)
-    plain_arguments = tuple(_remove_metadata(argument) for argument in arguments)
+    plain_arguments = tuple(remove_metadata(argument) for argument in arguments)
     if plain_arguments == arguments:
         return annotation
     return _build_generic(annotation, plain_arguments)

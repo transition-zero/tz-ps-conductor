@@ -17,30 +17,32 @@ import {
 	expandHome,
 	isMapping,
 	readConfigSource,
+	withAppDefaults,
 } from "./config-document.ts";
+import { desktopLogName } from "./desktop-log.ts";
 import type { PathCache } from "./path-cache.ts";
-import type { BackendLaunch } from "./supervisor.ts";
+import type { BackendCommand, BackendLaunch } from "./supervisor.ts";
 
-export const BACKEND_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_BACKEND";
-export const ROOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_ROOT";
+export const BACKEND_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_BACKEND";
+export const ROOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_ROOT";
 export { CONFIG_VARIABLE };
 
-const DEFAULT_BACKEND = "tz-ps-composer";
+const DEFAULT_BACKEND = "tz-ps-conductor";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
 const LOGIN_SHELL_TIMEOUT_MS = 15_000;
-const PATH_FILE_VARIABLE = "TZ_PS_COMPOSER_PATH_FILE";
+const PATH_FILE_VARIABLE = "TZ_PS_CONDUCTOR_PATH_FILE";
 // Homebrew's prefixes on Apple silicon and on Intel.
 const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface DesktopSettings {
 	readonly backend: BackendLaunch;
-	/** The backend's environment, read without the document or the storage folder. */
-	readonly env: NodeJS.ProcessEnv;
 	/** Whether the backend finds a git on its PATH. */
 	isGitInstalled(): boolean;
 	/** Read from the document as it is now, as each launch is. */
 	readonly logDirectory: string;
+	/** In `logDirectory`. */
+	readonly desktopLog: string;
 }
 
 export interface Installation {
@@ -53,18 +55,14 @@ export interface Installation {
 }
 
 /** The backend reads one config document, and refuses `--root` or `--port` beside one,
- * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_COMPOSER_CONFIG` or else
- * `~/tz-ps-composer/config.json`, read again at each launch, with the app's keys laid
+ * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_CONDUCTOR_CONFIG` or else
+ * `~/tz-ps-conductor/config.json`, read again at each launch, with the app's keys laid
  * over it. One that cannot be read is left for the backend to report. */
 export function readSettings(
 	env: NodeJS.ProcessEnv,
 	installation: Installation,
 ): DesktopSettings {
-	const override = env[BACKEND_VARIABLE] || undefined;
-	const python =
-		override === undefined
-			? findPython(installation.resourcesPath, installation.platform)
-			: undefined;
+	const program = findBackendProgram(env, installation);
 	const root = env[ROOT_VARIABLE] || undefined;
 	const serve = ["serve", "--no-open", "--stop-on-stdin-close"];
 	const backendEnv: NodeJS.ProcessEnv = { ...env };
@@ -84,6 +82,17 @@ export function readSettings(
 	};
 	const rootOf = (document: ConfigDocument | undefined): string =>
 		readStorageRoot(document, env, installation.home);
+	const logFileOf = (
+		document: ConfigDocument | undefined,
+	): { directory: string; file: string | undefined } => {
+		const named = asMapping(asMapping(document?.logging).file).path;
+		const root = rootOf(document);
+		if (typeof named !== "string") {
+			return { directory: path.join(root, LOG_DIRECTORY), file: undefined };
+		}
+		const file = path.resolve(root, expandHome(named, installation.home));
+		return { directory: path.dirname(file), file };
+	};
 	// The backend reads a relative `logging.file.path` against its working folder, so it
 	// starts in the storage root. A root that cannot be made is left for the backend to
 	// report.
@@ -113,7 +122,7 @@ export function readSettings(
 			};
 		}
 		const configured: ConfigDocument = {
-			...document,
+			...withAppDefaults(document),
 			http_server: { ...asMapping(document.http_server), port },
 		};
 		const storage = storageOf(document);
@@ -125,47 +134,58 @@ export function readSettings(
 			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
 		};
 	};
+	// The running backend keeps writing the file it was started with until it restarts.
+	let launchedLogFile: string | undefined;
 	return {
-		env: backendEnv,
 		isGitInstalled: () =>
 			isGitOnPath(backendEnv.PATH ?? "", installation.platform),
 		backend: (port) => {
 			const document = readDocument();
+			launchedLogFile = logFileOf(document).file;
 			const { args, env } = atPort(port, document);
-			const cwd = startingFolder(document);
-			return python === undefined
-				? {
-						command: override ?? DEFAULT_BACKEND,
-						args: [...serve, ...args],
-						env,
-						cwd,
-					}
-				: {
-						command: python,
-						// Isolated, so no PYTHON* variable or user site reaches it; no bytecode
-						// written, so a signed bundle is never modified.
-						args: ["-I", "-B", "-m", "tz_ps_app", ...serve, ...args],
-						env,
-						cwd,
-					};
+			return {
+				command: program.command,
+				args: [...program.args, ...serve, ...args],
+				env,
+				cwd: startingFolder(document),
+			};
 		},
 		get logDirectory() {
-			const document = readDocument();
-			const named = asMapping(asMapping(document?.logging).file).path;
-			const file =
-				typeof named === "string"
-					? expandHome(named, installation.home)
-					: undefined;
-			const root = rootOf(document);
-			if (file !== undefined) {
-				return path.dirname(path.resolve(root, file));
-			}
-			return path.join(root, LOG_DIRECTORY);
+			return logFileOf(readDocument()).directory;
+		},
+		get desktopLog() {
+			const source = readConfigSource(env, installation.home);
+			const { directory, file } = logFileOf(
+				source.kind === "unreadable" ? undefined : source.document,
+			);
+			const config = source.kind === "inline" ? undefined : source.path;
+			return path.join(
+				directory,
+				desktopLogName(directory, file, launchedLogFile, config),
+			);
 		},
 	};
 }
 
-/** The storage root the backend uses, `~` expanded: `TZ_PS_COMPOSER_DESKTOP_ROOT`, else
+/** What runs `tz-ps-conductor`, with the arguments that come before its subcommand:
+ * `TZ_PS_CONDUCTOR_DESKTOP_BACKEND`, else the bundled Python, else the one on the PATH. */
+function findBackendProgram(
+	env: NodeJS.ProcessEnv,
+	installation: Pick<Installation, "resourcesPath" | "platform">,
+): BackendCommand {
+	const override = env[BACKEND_VARIABLE] || undefined;
+	if (override !== undefined) {
+		return { command: override, args: [] };
+	}
+	const python = findPython(installation.resourcesPath, installation.platform);
+	return python === undefined
+		? { command: DEFAULT_BACKEND, args: [] }
+		: // Isolated, so no PYTHON* variable or user site reaches it; no bytecode written, so
+			// a signed bundle is never modified.
+			{ command: python, args: ["-I", "-B", "-m", "tz_ps_app"] };
+}
+
+/** The storage root the backend uses, `~` expanded: `TZ_PS_CONDUCTOR_DESKTOP_ROOT`, else
  * the document's `storage.root_path`, else the default. */
 export function readStorageRoot(
 	document: ConfigDocument | undefined,
@@ -181,7 +201,7 @@ export function readStorageRoot(
 }
 
 /** The layout `scripts/payload.ts` builds. */
-function findPython(
+export function findPython(
 	resourcesPath: string,
 	platform: NodeJS.Platform,
 ): string | undefined {
@@ -223,7 +243,7 @@ function loginShellPath(env: NodeJS.ProcessEnv, cache?: PathCache): string {
 function readLoginShellPath(env: NodeJS.ProcessEnv): string | undefined {
 	let directory: string | undefined;
 	try {
-		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-composer-path-"));
+		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-conductor-path-"));
 		const file = path.join(directory, "path");
 		spawnSync(
 			env.SHELL || "/bin/zsh",

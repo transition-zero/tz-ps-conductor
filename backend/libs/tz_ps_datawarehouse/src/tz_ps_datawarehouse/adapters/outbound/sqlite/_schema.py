@@ -17,6 +17,11 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
+)
+
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
+    LIVE_RUN_OF_A_STORED_WORKFLOW,
 )
 
 METADATA = MetaData()
@@ -48,6 +53,9 @@ RUNS = Table(
     Column("target_series_key", String, nullable=True),
     Column("target_run_values_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0017 says
+    # which.
+    Column("method", String, nullable=False, server_default="optimize"),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run
     # produced results.
@@ -59,6 +67,8 @@ RUNS = Table(
     # and SQLite stores a NaN REAL as NULL.
     Column("objective", String, nullable=True),
     Column("solve_seconds", Float, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
@@ -124,11 +134,14 @@ IMPORTS = Table(
     Column("project", String, nullable=False),
     Column("network_name", String, nullable=False),
     Column("framework", String, nullable=False),
+    Column("format", String, nullable=False),
     Column("file_name", String, nullable=False),
     Column("staged_file", String, nullable=False),
     Column("title", String, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", String, nullable=False),
+    Column("phase", String, nullable=True),
     Column("created_at", String, nullable=False),
     Column("workflow_id", String, nullable=True),
     Column("started_at", String, nullable=True),
@@ -137,7 +150,32 @@ IMPORTS = Table(
     Column("failure_reason", String, nullable=True),
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
+    Column("problems", Text, nullable=True),
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
+    Column("cleaned_up_at", String, nullable=True),
+)
+
+EXPORTS = Table(
+    "exports",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("export_id", String, nullable=False, unique=True),
+    Column("project", String, nullable=False),
+    Column("network_name", String, nullable=False),
+    Column("version_id", String, nullable=False),
+    Column("framework", String, nullable=False),
+    Column("format", String, nullable=False),
+    Column("file_name", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("workflow_id", String, nullable=True),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+    Column("file_key", String, nullable=True),
+    Column("failure_reason", String, nullable=True),
+    Column("failure_detail", Text, nullable=True),
+    Column("problems", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(
@@ -161,6 +199,35 @@ WORKFLOW_RUNS = Table(
     Column("up_to_step_key", String, nullable=True),
     Column("from_run_id", String, nullable=True),
     Column("from_step_key", String, nullable=True),
+    Column("workflow_version_id", String, nullable=True),
+    Column("idempotency_key", String, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", String, nullable=True),
+    Column("outputs_deleted_at", String, nullable=True),
+    Index("ix_workflow_runs_from_run", "from_run_id"),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
+    Index(
+        "ux_workflow_runs_live_workflow",
+        "project",
+        "workflow_name",
+        unique=True,
+        sqlite_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
+    ),
+)
+
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("step_key", String, primary_key=True),
+    Column("network_project", String, primary_key=True),
+    Column("network_name", String, primary_key=True),
+    Column("version_id", String, nullable=False),
+    Column("saved_at", String, nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
+    Column("project", String, nullable=True),
+    Column("workflow_name", String, nullable=True),
 )
 
 EXECUTOR_HEARTBEATS = Table(
@@ -185,4 +252,5 @@ WORKFLOW_STEPS = Table(
     Column("item", Text, nullable=True),
     Column("reused_from_run_id", String, nullable=True),
     UniqueConstraint("run_id", "step_key"),
+    Index("ix_workflow_steps_reused_from", "reused_from_run_id"),
 )

@@ -4,7 +4,9 @@
 [run]
 # Runs a command in the project's environment; the kit asks it for the project's Python.
 command = ["uv", "run", "--no-sync"]
-install = "uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras"
+install = "uv sync --locked --all-packages --all-extras"
+# The coverage run takes over three hours whole, so the workflow runs it in parts.
+coverage_shards = 4
 workers = 2
 # Together under the job's 350 minutes, with room for the install and the artifacts.
 mutmut_minutes = 240
@@ -40,7 +42,7 @@ source = "src/"
 tests = ["tests/"]
 
 [[packages]]
-name = "tz_ps_composer"
+name = "tz_ps_conductor"
 path = "."
 # These test CI scripts and repository files, not src/, and read them from the checkout.
 ignore_tests = [
@@ -48,7 +50,9 @@ ignore_tests = [
     "tests/test_check_registry_narrowing.py",
     "tests/test_container_image.py",
     "tests/test_examples_notebooks.py",
+    "tests/test_framework_leaks.py",
     "tests/test_generate_calliope_registry.py",
+    "tests/test_generate_member_lists.py",
     "tests/test_generate_pydantic_models.py",
     "tests/test_generate_registry.py",
     "tests/test_import_contracts.py",
@@ -78,12 +82,20 @@ name = "tz_ps_datawarehouse"
 path = "libs/tz_ps_datawarehouse"
 
 [[packages]]
+name = "tz_ps_demo_data"
+path = "libs/tz_ps_demo_data"
+
+[[packages]]
 name = "tz_ps_duckdb_filesystem"
 path = "libs/tz_ps_duckdb_filesystem"
 
 [[packages]]
 name = "tz_ps_durable_runner"
 path = "libs/tz_ps_durable_runner"
+
+[[packages]]
+name = "tz_ps_expression_sql"
+path = "libs/tz_ps_expression_sql"
 
 [[packages]]
 name = "tz_ps_expressions"
@@ -112,12 +124,12 @@ path = "libs/tz_ps_pypsa"
 do_not_mutate = ["src/tz_ps_pypsa/models/*"]
 
 [[packages]]
-name = "tz_ps_reader_calliope"
-path = "libs/tz_ps_reader_calliope"
+name = "tz_ps_files_calliope"
+path = "libs/tz_ps_files_calliope"
 
 [[packages]]
-name = "tz_ps_reader_pypsa"
-path = "libs/tz_ps_reader_pypsa"
+name = "tz_ps_files_pypsa"
+path = "libs/tz_ps_files_pypsa"
 
 [[packages]]
 name = "tz_ps_reader_support"

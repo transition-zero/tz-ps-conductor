@@ -1,9 +1,10 @@
 name: Frontend
 
-# `contracts/**` is in the filter because the expression parser is generated from
-# it, and `frontend-sdk/**` because the app compiles the SDK as its own source; the
-# SDK's drift check is in frontend-sdk.yml. Biome, and with it the layer rules, is
-# not here — lint.yml runs the root `make lint`, which covers this side already.
+# `contracts/**` is in the filter because the tests read its fixtures, and
+# `frontend-sdk/**` because the app compiles the SDK as its own source; the SDK's drift
+# checks, for its client and its expression parser, are in frontend-sdk.yml. Biome, and
+# with it the layer rules, is not here — lint.yml runs the root `make lint`, which
+# covers this side already.
 on:
   push:
     branches: [main]
@@ -14,23 +15,15 @@ on:
       - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths:
-      - "frontend/**"
-      - "!frontend/**/*.md"
-      - "frontend-sdk/**"
-      - "!frontend-sdk/**/*.md"
-      - "contracts/**"
-      - ".github/workflows/frontend.yml"
+  workflow_call:
 
 permissions:
   contents: read
 
-# A PR labelled `macos`, from this repository and not a fork, also runs the check on the
-# self-hosted Mac, but only if it touches the paths above: they filter `labeled` too.
-# `labeled` fires for every label, so each other job skips a `labeled` run and only the
-# macOS one acts on it.
+# A PR reaches this through ci.yml, which calls it when the PR touches the paths above.
+# A PR labelled `macos`, from this repository and not a fork, also runs the check on
+# GitHub's macOS runner. Never the self-hosted Mac: its runner group admits only
+# workflows running from main.
 
 # Every `run` step executes inside frontend/. This does NOT apply to `uses:`
 # actions, whose paths stay repo-relative.
@@ -41,17 +34,14 @@ defaults:
 jobs:
   check:
     if: >-
-      (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && (github.event.action != 'labeled'
-      || github.event.label.name == 'macos' && github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # A `labeled` run is the macOS leg alone: the Linux one already ran on the push.
       matrix:
-        os: ${{ fromJSON(github.event.action == 'labeled' && '["macos-self-hosted"]' || contains(github.event.pull_request.labels.*.name, 'macos') && github.event.pull_request.head.repo.full_name == github.repository && '["ubuntu-latest", "macos-self-hosted"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON(contains(github.event.pull_request.labels.*.name, 'macos') && github.event.pull_request.head.repo.full_name == github.repository && '["ubuntu-latest", "macos-15"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +52,7 @@ jobs:
           version: 12
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -71,27 +61,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The expression parser is committed, so this is what stops it drifting from
-      # contracts/grammar. antlr-ng generates it with no Java.
-      - name: Regenerate the expression parser
-        run: make grammar
-
-      - name: Check the committed parser matches the grammar
-        run: |
-          git diff --exit-code -- src/lib/expressions/generated
-          untracked=$(git ls-files --others --exclude-standard -- src/lib/expressions/generated)
-          if [ -n "$untracked" ]; then
-            echo "Generated but not committed:" >&2
-            echo "$untracked" >&2
-            exit 1
-          fi
-
       - name: Typecheck
         run: make typecheck
 
       # Linux runs the tests in the `test` job's shards.
       - name: Test
-        if: matrix.os == 'macos-self-hosted'
+        if: runner.os == 'macOS'
         run: make test
 
       # An import can resolve for tsc and vitest but not for the bundler, so the
@@ -107,19 +82,19 @@ jobs:
       - name: Check the committed route tree matches the routes
         run: git diff --exit-code -- src/routeTree.gen.ts
 
-  # A runner has two cores, so vitest's `maxWorkers: "50%"` gives it one worker; the
-  # files split across runners instead.
+  # A two-core runner takes over 20 minutes for the whole suite and a slow one
+  # passes 30, and one half alone has come within minutes of 30, so the suite runs
+  # in thirds side by side.
   test:
     if: >-
-      (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
+      || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        shard: [1, 2, 3]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,7 +105,7 @@ jobs:
           version: 12
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -140,4 +115,4 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        run: pnpm test --shard=${{ matrix.shard }}
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/3

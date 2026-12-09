@@ -4,7 +4,7 @@ The design was settled on epic #563.
 
 ## Goal and scope
 
-The frontend for editing a network's components (Tom's spec §4.4, "the heart of the app"),
+The frontend for editing a network's components (§4.4 of the product spec of 17 Aug 2026, which is not in this repository: "the heart of the app"),
 over the component API that epic #479 built. A modeller browses each component type in a
 grid that tells set values from defaults, edits cells, adds, renames and deletes
 components, and saves the whole set of edits as **one titled version**.
@@ -15,7 +15,7 @@ and retargets to `main` when #557 lands.
 **In:** component types in the explorer tree with counts; one grid per type, generated
 from the framework's field metadata; a client-side draft kept across reloads; inline
 editing with reference pickers; an Add sheet; rename; delete with a cascade preview; save
-with a suggested title; a refused save mapped back to its cell; a stale draft rebased with
+with a suggested title; a refused save mapped back to its cell; a draft behind the latest version rebased with
 conflict flags. Three small backend rungs that the UI needs.
 
 **Out:** editing series, and charts (a series cell is a read-only chip); read-only views
@@ -32,7 +32,7 @@ Built on layout B (Decision 3), in the app's current look, 1440×860.
 | ![Grid with a draft](2026-10-06-component-editor-mockups/01-grid-with-draft.png) **1. Grid with a draft.** Changed cells amber, new row green, deleted row struck through, a client-check failure on `p_nom`; tree dots mark changed types. | ![Cell edit](2026-10-06-component-editor-mockups/02-cell-edit.png) **2. Cell editing.** A reference opens a picker of the target type's names; a cleared cell offers Reset to default. |
 | ![Add component](2026-10-06-component-editor-mockups/03-add-component.png) **3. Add component.** Required fields, then the grid's default fields, then all; an advisory reference that names nothing warns. | ![Save version](2026-10-06-component-editor-mockups/04-save-version.png) **4. Save.** Suggested title, optional description, every change listed. |
 | ![Save refused](2026-10-06-component-editor-mockups/05-save-refused.png) **5. Save refused.** `operations[n]` mapped back to its change, with Go to cell; the draft is kept. | ![Delete with referrers](2026-10-06-component-editor-mockups/06-delete-with-referrers.png) **6. Delete with referrers.** The cascade closure, before it joins the draft. |
-| ![Stale draft](2026-10-06-component-editor-mockups/07-stale-draft-rebase.png) **7. Stale draft.** Re-apply on the new version: what carries over, what was dropped, what needs you. | |
+| ![Draft behind](2026-10-06-component-editor-mockups/07-stale-draft-rebase.png) **7. Draft behind.** Move changes to the new version: what carries over, what was dropped, what needs you. | |
 
 ## Why this is not trivial
 
@@ -143,13 +143,13 @@ the evidence gathered after the first seven.
 - **Option B: `sessionStorage`,** per tab, with the same guards.
 - **Option C: `localStorage`,** keyed `composer.draft.<project>/<network>`, holding the base
   `version_id`. Survives a reload and a restart; leaving the network keeps it, and the
-  tree's dot shows it waits. A network that moved on shows the stale bar (Decision 6).
+  tree's dot shows it waits. A network that moved on shows the Draft behind bar (Decision 6).
 
 **Recommendation:** C.
 
 **Decided:** C, by @jdunkerley (design session, 2026-10-06).
 
-### 6. A stale draft (the network moved on, or a 412 on save) — **Decided**
+### 6. A draft behind the latest version (the network moved on, or a 412 on save) — **Decided**
 
 - **Option A: rebase with conflict flags.** The draft keeps each edited field's value
   before the edit. Re-read the touched types at the new version: a field whose current
