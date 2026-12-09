@@ -101,7 +101,7 @@ function RunCard({ run }: { run: Run }) {
 
 	if (!run.network)
 		return (
-			<div className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start">
+			<div className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border border-transparent bg-card p-4 text-start">
 				{body}
 			</div>
 		);
@@ -110,7 +110,7 @@ function RunCard({ run }: { run: Run }) {
 			to="/projects/$project/networks/$name/solve"
 			params={{ project: run.network.project, name: run.network.name }}
 			search={{ run: run.id }}
-			className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start transition-colors hover:border-border-strong hover:bg-accent"
+			className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border border-transparent bg-card p-4 text-start transition-colors hover:bg-accent"
 		>
 			{body}
 		</Link>

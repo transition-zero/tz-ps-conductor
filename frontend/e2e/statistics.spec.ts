@@ -10,7 +10,7 @@ const create = (
 const figure = (value: number) =>
 	new RegExp(`(?<![\\d.,-])${value}(?![\\d,]|\\.\\d)`);
 
-test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added on the Statistics tab shows its value there and on the card, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
+test("a solved network's Overview card totals its built-in statistics, a custom statistic added on the Statistics tab shows its value there and on the card, and Open table opens the tab grouped by carrier", async ({
 	page,
 	request,
 }) => {
@@ -61,31 +61,19 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	// Act
 	await page.goto(`/projects/${project}/networks/${network}`);
 	const card = page.getByRole("region", { name: "Statistics" });
-	const groupBy = card.getByRole("group", { name: "Group by" });
-	const built = card.getByRole("grid", { name: "Built-in statistics" });
-	await groupBy.getByRole("button", { name: "Component type" }).click();
+	const built = card.getByRole("list", { name: "Built-in" });
+	const total = (name: string) =>
+		built.getByRole("listitem").filter({ hasText: name });
 
 	// Assert
-	await expect(
-		built.getByRole("gridcell", { name: "Generator", exact: true }),
-	).toBeVisible();
-	await expect(
-		built.getByRole("gridcell", { name: "gas", exact: true }),
-	).toHaveCount(0);
-
-	// Act
-	await groupBy.getByRole("button", { name: "Carrier" }).click();
-
-	// Assert
-	await expect(
-		built.getByRole("gridcell", { name: "gas", exact: true }),
-	).toBeVisible();
-	await expect(
-		built.getByRole("gridcell", { name: "Generator", exact: true }),
-	).toHaveCount(0);
-	await expect(
-		built.getByRole("columnheader", { name: /^optimal_capacity/ }),
-	).toBeVisible();
+	await expect(total("Objective")).toBeVisible();
+	await expect(total("Optimal capacity")).toContainText(figure(300));
+	await expect(total("Supply")).toContainText(figure(200));
+	await expect(built.getByRole("link", { name: /^All \d+/ })).toBeVisible();
+	await expect(card.getByRole("list", { name: "Custom" })).toHaveCount(0);
+	await expect(card.getByRole("button", { name: "Export CSV" })).toHaveCount(0);
+	await expect(card.getByRole("group", { name: "Group by" })).toHaveCount(0);
+	await expect(card.getByRole("grid")).toHaveCount(0);
 
 	// Act
 	await card.getByRole("link", { name: "Open table" }).click();
@@ -110,27 +98,25 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	await page.goto(`/projects/${project}/networks/${network}`);
 
 	// Assert
-	const list = card.getByRole("list", { name: "Custom statistics" });
+	const list = card.getByRole("list", { name: "Custom" });
 	const row = list.getByRole("listitem").filter({ hasText: "Gas supply" });
 	await expect(row).toContainText(figure(200));
+	await expect(
+		card.getByRole("button", { name: "Actions for Gas supply" }),
+	).toHaveCount(0);
 
 	// Act
 	await page.reload();
 
 	// Assert
-	const gas = built.getByRole("row").filter({
-		has: page.getByRole("gridcell", { name: "gas", exact: true }),
-	});
-	await expect(gas.locator('[col-id="measure:optimal_capacity"]')).toHaveText(
-		"300",
-	);
-	await expect(gas.locator('[col-id="measure:supply"]')).toHaveText("200");
+	await expect(total("Optimal capacity")).toContainText(figure(300));
+	await expect(total("Supply")).toContainText(figure(200));
 
 	// Act
 	await card.getByRole("link", { name: "Open table" }).click();
 
 	// Assert
-	await expect(page).toHaveURL(/\/statistics\?group=carrier$/);
+	await expect(page).toHaveURL(/\/statistics$/);
 	await expect(
 		page.getByRole("heading", { level: 1, name: "Statistics" }),
 	).toBeVisible();

@@ -1,32 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
-import type { DataGridHandle } from "@/components/data-grid";
-import { ReadFailed } from "@/features/networks/read-failed";
+import { OverviewListSection } from "@/features/networks/overview-list";
 import { statisticsLink } from "@/features/shell/tab-links";
-import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
-import { BuiltInTable } from "@/features/statistics/built-in-table";
+import { BuiltInTotals } from "@/features/statistics/built-in-totals";
 import { CustomStatisticsSummary } from "@/features/statistics/custom-statistics-summary";
-import { ResultsExpired } from "@/features/statistics/results-expired";
-import { useBuiltInStatistics } from "@/features/statistics/use-built-in-statistics";
-import {
-	takeReturnFocus,
-	useReturnFocus,
-} from "@/features/statistics/use-return-focus";
-import {
-	cardGroupings,
-	keyLabel,
-	type MeasureSeries,
-} from "@/features/statistics/utils";
-import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import {
 	Card,
 	CardAction,
@@ -34,9 +12,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/ui/card";
-import { ArrowRight, Download } from "@/ui/icons";
-import { Skeleton } from "@/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+import { ArrowRight } from "@/ui/icons";
 
 export interface StatisticsCardProps {
 	network: Network;
@@ -45,234 +21,58 @@ export interface StatisticsCardProps {
 }
 
 export function StatisticsCard({ network, version }: StatisticsCardProps) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const { project, name } = network;
 	const earlier = version !== undefined;
-	const [asked, setAsked] = useState<string>();
-	const built = useBuiltInStatistics(network, { group: asked });
-	const ready = built.stage === "ready" ? built : undefined;
-	const readOnly = useReadOnlyVersion();
-	const grid = useRef<DataGridHandle>(null);
-	const openTable = useRef<HTMLAnchorElement>(null);
-	// Add is only on the tab, so the focus it would take after a delete or a discard
-	// comes here.
-	const request = useReturnFocus((state) => state.request);
-	useEffect(() => {
-		if (
-			request?.kind !== "add" ||
-			request.project !== project ||
-			request.network !== name
-		)
-			return;
-		takeReturnFocus(openTable.current, request);
-	}, [request, project, name]);
-
-	const link = statisticsLink(project, name, version ?? null, ready?.shown);
-	const navigate = useNavigate();
-	const shownGroup = ready?.shown;
-	const openSeries = useCallback(
-		({ measure, group }: MeasureSeries) =>
-			void navigate(
-				statisticsLink(project, name, version ?? null, shownGroup, {
-					measure,
-					row: [...group],
-				}),
-			),
-		[navigate, project, name, version, shownGroup],
-	);
-	const fileVersion =
-		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
-
-	const skeleton = (
-		<div
-			role="status"
-			aria-label={t`Loading statistics`}
-			className="flex flex-col gap-2.5 px-3.5 py-3"
-		>
-			<Skeleton className="h-3 w-full bg-foreground/8" />
-			<Skeleton className="h-3 w-11/12 bg-foreground/8" />
-			<Skeleton className="h-3 w-full bg-foreground/8" />
-			<Skeleton className="h-3 w-2/3 bg-foreground/8" />
-		</div>
-	);
-	const summary = (solved: boolean) => (
-		<CustomStatisticsSummary
-			network={network}
-			link={link}
-			solved={solved}
-			earlier={earlier}
-		/>
-	);
-
-	let body: ReactNode;
-	if (built.stage === "unsolved")
-		body = (
-			<CardContent className="flex flex-col gap-4">
-				<p>
-					{earlier
-						? t`No solve wrote this version's results.`
-						: t`This version has no solve yet. Its statistics show once it is solved.`}
-				</p>
-			</CardContent>
-		);
-	else if (built.stage === "loading") body = skeleton;
-	else if (built.stage === "failed")
-		body = (
-			<CardContent className="flex flex-col gap-4">
-				<ReadFailed
-					title={t`Couldn't read the statistics.`}
-					error={built.error}
-					onRetry={built.retry}
-				/>
-			</CardContent>
-		);
-	else if (built.stage === "unavailable")
-		body = (
-			<CardContent className="flex flex-col gap-4">
-				<div className="flex flex-col gap-1">
-					<p>
-						{t`Built-in statistics need run values, which this server does not keep.`}
-					</p>
-					<p className="text-foreground-secondary text-sm">{built.detail}</p>
-				</div>
-			</CardContent>
-		);
-	else {
-		const { view, notes, updating, measureKeys, shown } = built;
-		let table: ReactNode;
-		if (view.kind === "expired")
-			table = <ResultsExpired error={view.error} earlier={earlier} />;
-		else if (view.kind === "failed")
-			table = (
-				<ReadFailed
-					title={t`Couldn't read the statistics.`}
-					error={view.error}
-					onRetry={view.retry}
-				/>
-			);
-		else if (view.kind === "loading") table = skeleton;
-		else
-			table = (
-				<div
-					aria-busy={updating}
-					className={cn("transition-opacity", updating && "opacity-60")}
-				>
-					<BuiltInTable
-						ref={grid}
-						measures={view.measures}
-						runId={built.runId}
-						framework={network.framework}
-						filters={updating ? null : undefined}
-						onSeriesOpen={openSeries}
-						className="h-72"
-					/>
-				</div>
-			);
-		body = (
-			<CardContent className="flex flex-col gap-4">
-				<div className="flex flex-wrap items-center gap-2">
-					<span
-						aria-hidden="true"
-						className="text-foreground-secondary text-xs"
-					>
-						{t`Group by`}
-					</span>
-					<ToggleGroup
-						size="xs"
-						className="max-w-full flex-wrap"
-						aria-label={t`Group by`}
-						value={[shown]}
-						onValueChange={(next) => {
-							const [chosen] = next;
-							if (chosen !== undefined) setAsked(chosen);
-						}}
-					>
-						{cardGroupings(measureKeys).map((each) => (
-							<ToggleGroupItem key={each} value={each}>
-								{keyLabel(i18n, each)}
-							</ToggleGroupItem>
-						))}
-					</ToggleGroup>
-				</div>
-				<div className="flex flex-col gap-2">
-					<div
-						role="status"
-						aria-label={t`Table status`}
-						className="flex flex-col gap-1 text-foreground-secondary text-sm empty:sr-only"
-					>
-						{notes.map(({ text, retry }) => (
-							<p key={text} className="flex flex-wrap items-center gap-x-2">
-								{text}
-								{retry && (
-									<Button variant="link" size="xs" onClick={retry}>
-										{t`Try again`}
-									</Button>
-								)}
-							</p>
-						))}
-					</div>
-					{table}
-				</div>
-			</CardContent>
-		);
-	}
-
+	const runId = network.results_run_id;
+	const link = statisticsLink(project, name, version ?? null);
 	return (
-		<CardShell
-			actions={
-				<>
-					{ready !== undefined && (
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={!ready.exportable}
-							onClick={() =>
-								grid.current?.exportCsv({
-									fileName: `${name}${fileVersion}-statistics-by-${ready.shown}`,
-									allColumns: true,
-								})
-							}
-						>
-							<Download data-icon="inline-start" />
-							{t`Export CSV`}
-						</Button>
-					)}
+		<Card aria-label={t`Statistics`}>
+			<CardHeader>
+				<CardTitle>{t`Statistics`}</CardTitle>
+				<CardAction>
 					<Link
-						ref={openTable}
 						{...link}
-						className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 font-medium text-brand text-sm underline-offset-4 hover:underline"
+						className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 					>
 						{t`Open table`}
 						<ArrowRight className="size-3.5" />
 					</Link>
-				</>
-			}
-		>
-			{body}
-			{(network.derived_values ?? []).length > 0 && (
-				<CardContent className="pt-0">
-					{summary(built.stage !== "unsolved")}
-				</CardContent>
-			)}
-		</CardShell>
-	);
-}
-
-function CardShell({
-	actions,
-	children,
-}: {
-	actions?: ReactNode;
-	children: ReactNode;
-}) {
-	const { t } = useLingui();
-	return (
-		<Card aria-label={t`Statistics`}>
-			<CardHeader className="h-auto min-h-10 flex-wrap py-2">
-				<CardTitle>{t`Statistics`}</CardTitle>
-				{actions && <CardAction className="gap-2">{actions}</CardAction>}
+				</CardAction>
 			</CardHeader>
-			{children}
+			<CardContent className="flex flex-col gap-4">
+				{runId == null ? (
+					<p className="text-sm text-muted-foreground">
+						{earlier
+							? t`No solve wrote this version's results.`
+							: t`No solve yet.`}
+					</p>
+				) : (
+					<>
+						<OverviewListSection
+							label={t({ message: "Built-in", context: "statistics" })}
+						>
+							<BuiltInTotals
+								network={network}
+								runId={runId}
+								link={link}
+								earlier={earlier}
+							/>
+						</OverviewListSection>
+						{(network.derived_values ?? []).length > 0 && (
+							<OverviewListSection
+								label={t({ message: "Custom", context: "statistics" })}
+							>
+								<CustomStatisticsSummary
+									network={network}
+									link={link}
+									earlier={earlier}
+								/>
+							</OverviewListSection>
+						)}
+					</>
+				)}
+			</CardContent>
 		</Card>
 	);
 }
