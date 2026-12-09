@@ -66,8 +66,9 @@ def last_release_work(tmp_path_factory: pytest.TempPathFactory) -> Path:
     ids=lambda param: f"{param[0]}-{param[1].value}",
 )
 def seeded_root(request: pytest.FixtureRequest, last_release_work: Path) -> Iterator[_Seeded]:
-    """One root filled by the last release, kept for every test of this module: the
-    download, the install and the solve cost minutes, and no test here writes."""
+    """One root filled by the release the test id names, kept for every test of this
+    module: the download, the install and the solve cost minutes, and no test here
+    writes."""
     release: str
     kind: WarehouseKind
     release, kind = request.param
@@ -103,16 +104,16 @@ def opened_root(seeded_root: _Seeded, monkeypatch: pytest.MonkeyPatch) -> _Seede
 def _seed(work: Path, release: str, kind: WarehouseKind, database_url: str | None) -> _Seeded:
     """A seeding that failed fails these tests, whichever side failed. The nightly runs
     them in a leg its release does not wait on, so a night that proved nothing says so
-    rather than passing, and release.yml waits on them, so it publishes nothing. The
-    script exits 0 and writes no manifest only for a ``full`` seeding with no second
-    release to read."""
+    rather than passing, and release.yml waits on them, so it publishes nothing. Only a
+    ``full`` seeding with no second release to read skips, and the script says so with
+    a ``no-second-release`` file."""
     command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value, "--release", release]
     if database_url is not None:
         command += ["--database-url", database_url]
     subprocess.run(command, check=True)
     seeding = work / kind.value if release == "newest" else work / "full" / kind.value
     manifest = seeding / "seeded.json"
-    if release == "full" and not manifest.exists():
+    if release == "full" and not manifest.exists() and (seeding / "no-second-release").exists():
         pytest.skip("the newest release is a full release, or no full release is published")
     return _Seeded(json.loads(manifest.read_text(encoding="utf-8")), database_url)
 

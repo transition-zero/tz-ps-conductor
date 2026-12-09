@@ -295,7 +295,8 @@ def test_a_newest_full_release_is_the_only_release_read(tmp_path: Path) -> None:
     assert full.returncode == 0, full.stderr
     assert _find_seeded_tag(full) is None
     assert "no second release to read" in full.stderr
-    assert not (tmp_path / "work" / "full").exists()
+    assert (tmp_path / "work" / "full" / "NON_VERSIONED" / "no-second-release").is_file()
+    assert not (tmp_path / "work" / "full" / "NON_VERSIONED" / "root").exists()
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
@@ -316,6 +317,23 @@ def test_no_full_release_leaves_the_newest_pre_release_the_only_release_read(
     assert full.returncode == 0, full.stderr
     assert _find_seeded_tag(full) is None
     assert "no second release to read" in full.stderr
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_the_full_release_read_leaves_a_full_release_with_no_wheel_out(tmp_path: Path) -> None:
+    # Arrange
+    releases = [
+        _build_release("v1.0.0", "2026-12-01T13:00:00Z"),
+        _build_release("v1.0.1", "2026-12-02T13:00:00Z", has_wheel=False),
+        _build_release("v1.1.0-rc.1", "2026-12-03T13:00:00Z", is_prerelease=True),
+    ]
+
+    # Act
+    newest, full = _seed_both_releases(tmp_path, releases)
+
+    # Assert
+    assert _find_seeded_tag(newest) == "v1.1.0-rc.1"
+    assert _find_seeded_tag(full) == "v1.0.0"
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
@@ -407,7 +425,24 @@ def test_a_newest_seeding_that_wrote_no_manifest_fails_the_read_back_rather_than
     pytest.fail("a newest seeding with no manifest read nothing and raised nothing")
 
 
-def test_a_full_seeding_that_wrote_no_manifest_skips_the_read_back(
+def test_a_full_seeding_with_no_second_release_skips_the_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        "tests.test_reading_the_last_release_data._SCRIPT",
+        _write_a_seeding_that_fills_nothing(tmp_path),
+    )
+    seeding = tmp_path / "work" / "full" / WarehouseKind.NON_VERSIONED.value
+    seeding.mkdir(parents=True)
+    (seeding / "no-second-release").touch()
+
+    # Act / Assert
+    with pytest.raises(pytest.skip.Exception, match="no full release"):
+        _seed(tmp_path / "work", "full", WarehouseKind.NON_VERSIONED, None)
+
+
+def test_a_full_seeding_that_wrote_nothing_without_saying_why_fails_the_read_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -416,9 +451,16 @@ def test_a_full_seeding_that_wrote_no_manifest_skips_the_read_back(
         _write_a_seeding_that_fills_nothing(tmp_path),
     )
 
-    # Act / Assert
-    with pytest.raises(pytest.skip.Exception, match="no full release"):
+    # Act
+    try:
         _seed(tmp_path / "work", "full", WarehouseKind.NON_VERSIONED, None)
+    except pytest.skip.Exception:
+        pytest.fail("a full seeding with no manifest and no reason skipped its tests")
+    except FileNotFoundError:
+        return
+
+    # Assert
+    pytest.fail("a full seeding with no manifest read nothing and raised nothing")
 
 
 def test_it_refuses_a_release_it_does_not_know(tmp_path: Path) -> None:
