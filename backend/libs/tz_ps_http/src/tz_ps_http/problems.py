@@ -59,8 +59,13 @@ from tz_ps_runner import (
 )
 from tz_ps_workflow import (
     DuplicateStepNameError,
+    EarlierOutputNotFoundError,
+    EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
+    EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
     NetworkNotInOutputError,
+    StepKeyNotFoundError,
     StepOutputExpiredError,
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
@@ -213,7 +218,7 @@ def _network_not_solved(exc: Exception) -> str:
 def _build_output_not_kept_detail(exc: Exception) -> str:
     # ``str(exc)`` names an object store key, which is server layout, and tells a Python
     # caller to save an output; the request already names the run and the step.
-    return "the run kept no network of this step, so there is none to save"
+    return "the run kept no network of this step, so there is none to read"
 
 
 def _build_outputs_expired_detail(exc: Exception) -> str:
@@ -762,6 +767,19 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     StepPackageBrokenError: _STEP_NOT_AVAILABLE,
     DuplicateStepNameError: _STEP_NOT_AVAILABLE,
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
+    StepKeyNotFoundError: Problem(
+        422, "step-key-not-found", "Step key names no step, loop or pass of the workflow"
+    ),
+    EarlierRunOfAnotherWorkflowError: Problem(
+        422, "earlier-run-of-another-workflow", "Earlier run is a run of another workflow"
+    ),
+    EarlierRunNotEndedError: Problem(409, "earlier-run-not-ended", "Earlier run has not ended"),
+    EarlierRunNotStoredError: Problem(
+        422, "earlier-run-not-stored", "Earlier run is not a run of a stored workflow"
+    ),
+    EarlierOutputNotFoundError: Problem(
+        422, "earlier-output-not-found", "Earlier run holds no output that the start needs"
+    ),
     UnreadableWorkflowError: Problem(
         409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
     ),

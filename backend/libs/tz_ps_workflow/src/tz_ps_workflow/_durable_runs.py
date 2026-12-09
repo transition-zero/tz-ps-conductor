@@ -6,7 +6,7 @@ from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import ObjectKey, RecordResult, WorkflowRunRecord, WorkflowRunStatus
-from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
+from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder, set_log_context
 
 from tz_ps_workflow._engine import (
     EngineModule,
@@ -17,9 +17,12 @@ from tz_ps_workflow._engine import (
     stop_runs_in_this_process,
     validate_the_run_is_not_stopping,
 )
+from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_starts import RunStart, load_run_start
+from tz_ps_workflow._run_stops import RunStop
 from tz_ps_workflow._step_objects import build_run_prefix
 from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
@@ -49,7 +52,7 @@ class WorkflowEngine:
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         """Held for the whole call, so a stop of this process reaches a run whose stored code
         it has not loaded yet."""
-        with add_run_in_this_process(run_id):
+        with set_log_context(workflow_run=run_id), add_run_in_this_process(run_id):
             record = _read_record(self._store, run_id)
             if not record.status.is_terminal:
                 self._run_from_record(record, recorder)
@@ -139,9 +142,12 @@ def _run_stored(
 ) -> None:
     run_id = stored.record.run_id
     report = RunReport(run_id, stored.record.executor_id, store)
-    outputs = stored.build_outputs(object_store)
+    finder = build_recording_run_finder(stored.record, report.list_steps, store)
+    outputs = stored.build_outputs(object_store, finder)
     previews = StepPreviews(run_id, object_store)
     module = EngineModule(stored.load_entry_function(), stored.build_condition_names())
+    stop = RunStop(stored.record.request.up_to_step_key)
+    start = _load_run_start(stored, store)
     run_to_end(
         EngineRun(
             run_id,
@@ -152,11 +158,23 @@ def _run_stored(
             module,
             stored.values,
             stored.solve_params,
+            stop,
+            start,
             object_store,
             store,
         )
     )
     set_run_end(run_id, report.ended.exception())
+
+
+def _load_run_start(stored: StoredRun, store: WorkflowRunStore) -> RunStart:
+    """The earlier run has ended, so a replay reads the same rows."""
+    request = stored.record.request
+    if request.from_run_id is None or request.from_step_key is None:
+        return RunStart(None)
+    return load_run_start(
+        store, stored.graph, earlier_run_id=request.from_run_id, step_key=request.from_step_key
+    )
 
 
 def _record_fault(store: WorkflowRunStore, record: WorkflowRunRecord, fault: Exception) -> None:

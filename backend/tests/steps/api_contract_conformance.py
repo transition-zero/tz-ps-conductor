@@ -129,6 +129,19 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not unpublished, f"the contract documents no response for: {unpublished}"
 
 
+@then("each documented success body has the media types the app gives it")
+def _(conformance_context: ConformanceContext) -> None:
+    served = _operations(conformance_context.served)
+    differing = {
+        (operation["operationId"], status): (sorted(documented), sorted(described))
+        for key, operation in _operations(conformance_context.contract).items()
+        for status in set(operation["responses"]) & set(_SUCCESS)
+        if (documented := set(operation["responses"][status].get("content", {})))
+        != (described := set(served[key]["responses"][status].get("content", {})))
+    }
+    assert not differing, f"contract and served media types differ: {differing}"
+
+
 @then("each documented success body requires the fields the contract requires")
 def _(conformance_context: ConformanceContext) -> None:
     served = _operations(conformance_context.served)

@@ -178,7 +178,7 @@ function environment(
 
 /** `userData: null` leaves the app to pin its own folder. Otherwise the app is given a
  * `preferences.json` there that dismisses the welcome dialog, unless `welcomeShown` is
- * false, and, when packaged, its first-run notice. */
+ * false. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
@@ -198,7 +198,6 @@ async function launch(
 			path.join(userData, "preferences.json"),
 			JSON.stringify({
 				...(welcomeShown ? { welcomeShown } : {}),
-				...(packaged === undefined ? {} : { productTipsNoticeShown: true }),
 				...preferences,
 			}),
 		);
@@ -1158,10 +1157,6 @@ test("pins its folder to tz-ps-conductor in the app data folder", async () => {
 	mkdirSync(pinned, { recursive: true });
 	const port = await freePort();
 	writeFileSync(path.join(pinned, "backend.json"), JSON.stringify({ port }));
-	writeFileSync(
-		path.join(pinned, "preferences.json"),
-		JSON.stringify({ productTipsNoticeShown: true }),
-	);
 
 	// Act
 	const { app, page } = await launch(
@@ -3226,13 +3221,13 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	await app.close();
 });
 
-test("Product tips and surveys is on until turned off, which saves at once and restarts nothing", async () => {
+test("Share usage data is on until turned off, which saves at once and restarts nothing", async () => {
 	// Arrange
 	const { app, userData, backendPids } = await launchOnFakeBackend({});
 	const pids = backendPids();
 	const settings = await openSettings(app, "Diagnostics");
 	const tips = settings.getByRole("checkbox", {
-		name: "Product tips and surveys",
+		name: "Share usage data with TransitionZero",
 	});
 	await expect(tips).toBeChecked();
 
@@ -3243,7 +3238,7 @@ test("Product tips and surveys is on until turned off, which saves at once and r
 	// Assert
 	expect(
 		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
-	).toMatchObject({ productTips: false, productTipsNoticeShown: true });
+	).toMatchObject({ productTips: false });
 	expect(readSettingsFile()).toEqual({});
 	expect(backendPids()).toEqual(pids);
 	await app.close();
@@ -3251,12 +3246,6 @@ test("Product tips and surveys is on until turned off, which saves at once and r
 
 test("a build told to carry no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
 	// Arrange
-	const userData = path.join(scratch, "user-data");
-	mkdirSync(userData, { recursive: true });
-	writeFileSync(
-		path.join(userData, "preferences.json"),
-		JSON.stringify({ productTipsNoticeShown: true }),
-	);
 	const { app, page } = await launchOnFakeBackend(
 		{},
 		{ [NO_USERPILOT_VARIABLE]: "1" },
