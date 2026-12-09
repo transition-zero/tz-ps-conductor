@@ -199,6 +199,7 @@ export function ChartFilters({
 				taken={taken()}
 				disabled={readOnly}
 				name={page ? t`Add a condition` : t`Add filter`}
+				page={page}
 				className="self-start border-dashed [&>svg:last-child]:hidden"
 				data-add-filter
 				onPick={(field) =>
@@ -355,6 +356,7 @@ function ChartFiltersRow({
 					taken={taken}
 					disabled={readOnly}
 					name={t`${label} attribute`}
+					page={page}
 					className="min-w-0 flex-1 justify-start font-normal"
 					current={field}
 					tip={`${label} · ${shown.key}`}
@@ -571,6 +573,7 @@ function ChartFiltersAttributes({
 	current,
 	disabled,
 	name,
+	page,
 	className,
 	tip,
 	children,
@@ -584,6 +587,7 @@ function ChartFiltersAttributes({
 	disabled: boolean;
 	// A combobox takes no name from its content.
 	name: string;
+	page: boolean;
 	className: string;
 	// The closed control truncates its label and key; this shows both whole.
 	tip?: string;
@@ -624,7 +628,10 @@ function ChartFiltersAttributes({
 				</TooltipTrigger>
 				<TooltipContent>{tip}</TooltipContent>
 			</Tooltip>
-			<ComboboxContent className="flex min-w-96 flex-col">
+			<ComboboxContent
+				variant={page ? "panel" : "default"}
+				className="flex min-w-96 flex-col"
+			>
 				<ComboboxInput
 					showTrigger={false}
 					placeholder={t`Search attributes`}

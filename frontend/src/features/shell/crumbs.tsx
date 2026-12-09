@@ -716,8 +716,8 @@ export function VersionBadge({
 			}
 			container={container}
 			className={cn(
-				"ms-1.5 h-7 shrink-0 rounded-md ps-2.5 pe-2 font-medium",
-				quiet && "ms-0 h-6 gap-1 rounded-md ps-1.5 pe-1 text-sm",
+				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
+				quiet && "ms-0 h-6 gap-1 ps-1.5 pe-1 text-sm",
 				quiet && plain
 					? "text-muted-foreground"
 					: stale

@@ -8,13 +8,15 @@ import { CheckIcon, ChevronRightIcon } from "@/ui/icons";
 type Variant = "default" | "elevated";
 const VariantContext = React.createContext<Variant>("default");
 
+// Not `shadow-float`: the design draws its dark-theme float shadow on menus in both
+// themes, as the context menu and popover do.
 const contentVariants = cva(
 	"z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto text-popover-foreground duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-start-2 data-[side=inline-start]:slide-in-from-end-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
 	{
 		variants: {
 			variant: {
 				default:
-					"rounded-lg border border-border-strong bg-popover p-1 shadow-float",
+					"rounded-lg border border-border-strong bg-popover p-1 shadow-[0_0_0_1px_rgb(255_255_255/6%),0_16px_48px_-12px_rgb(0_0_0/70%)]",
 				elevated: "rounded-[16px] bg-card p-2 shadow-menu",
 			},
 		},
@@ -181,7 +183,7 @@ function DropdownMenuSubContent({
 		<DropdownMenuContent
 			data-slot="dropdown-menu-sub-content"
 			className={cn(
-				"w-auto min-w-[96px] rounded-lg border border-border-strong bg-popover p-1 text-popover-foreground shadow-float duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+				"w-auto min-w-[96px] rounded-lg border border-border-strong bg-popover p-1 text-popover-foreground shadow-[0_0_0_1px_rgb(255_255_255/6%),0_16px_48px_-12px_rgb(0_0_0/70%)] duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 				className,
 			)}
 			align={align}

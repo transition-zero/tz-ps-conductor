@@ -85,7 +85,7 @@ export function RunControls({
 						ref={holdPill}
 						variant="ghost"
 						className={cn(
-							"rounded-full aria-pressed:bg-accent aria-pressed:text-foreground",
+							"aria-pressed:bg-accent aria-pressed:text-foreground",
 							quiet && "font-normal",
 						)}
 						aria-pressed={logsFor?.id === run.id}
@@ -105,7 +105,7 @@ export function RunControls({
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
 						className={cn(
-							buttonVariants({ variant: "ghost", className: "rounded-full" }),
+							buttonVariants({ variant: "ghost" }),
 							quiet && "font-normal",
 						)}
 					>

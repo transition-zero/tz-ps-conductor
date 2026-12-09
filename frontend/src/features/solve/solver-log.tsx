@@ -188,7 +188,6 @@ export function SolverLog({
 					<ToggleGroup
 						aria-label={t`Level`}
 						className="bg-foreground/7"
-						size="xs"
 						value={[level]}
 						onValueChange={([next]) => {
 							if (next !== undefined) setLevel(next as Level | "all");
