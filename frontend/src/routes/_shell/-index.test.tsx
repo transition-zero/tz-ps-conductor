@@ -589,38 +589,11 @@ test("a slow load shows four placeholder runs, three projects and six networks",
 	await rendered;
 });
 
-test("a failed project read shows its detail in Projects alone", async () => {
-	// Arrange
-	server.use(
-		getListRunsMockHandler(page([run("r1", "succeeded", 1)])),
-		http.get("*/projects", () =>
-			HttpResponse.json(
-				{
-					title: "Server error",
-					status: 500,
-					detail: "The warehouse is down.",
-				},
-				{ status: 500 },
-			),
-		),
-	);
-
-	// Act
-	await renderWithRouter({ initialLocation: "/" });
-
-	// Assert
-	expect(
-		await (await section("Projects")).findByText("The warehouse is down."),
-	).toBeVisible();
-	expect(
-		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
-	).toBeVisible();
-});
-
-test("a failed section shows an alert, and Try again reads that section again", async () => {
+test("a failed project read shows an alert in Projects alone, and Try again reads it again", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
+		getListRunsMockHandler(page([run("r1", "succeeded", 1)])),
 		getListProjectsMockHandler(() => {
 			if (failing)
 				throw HttpResponse.json(
@@ -640,6 +613,9 @@ test("a failed section shows an alert, and Try again reads that section again", 
 	// Assert
 	expect(alert).toHaveTextContent("Could not load this section");
 	expect(alert).toHaveTextContent("The warehouse is down.");
+	expect(
+		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+	).toBeVisible();
 
 	// Act
 	failing = false;

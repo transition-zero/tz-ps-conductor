@@ -87,6 +87,7 @@ import {
 	GRID_HALVES,
 	SMALLEST_CHART,
 } from "@/features/visualisation/constants";
+import { CustomisePanel } from "@/features/visualisation/customise";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
 import {
 	type CardEditing,
@@ -481,11 +482,6 @@ function VisualisationTabCharts({
 		frame?.scrollIntoView?.({ block: "nearest" });
 		frame?.querySelector<HTMLElement>("[data-chart-menu]")?.focus();
 	}, [editing]);
-	// A card deleted has no editor to open.
-	const editedGone =
-		editing !== undefined &&
-		editing.card !== NEW_CARD &&
-		!cards.some(({ id }) => id === editing.card);
 	const [grid, setGrid] = useState<HTMLDivElement | null>(null);
 	const [titleRow, setTitleRow] = useState<HTMLDivElement | null>(null);
 	// 0 until measured, when every card is drawn at its own width.
@@ -931,7 +927,34 @@ function VisualisationTabCharts({
 	};
 	let editorCard: ReactNode = null;
 	let editorPanel: ReactNode = null;
-	if (editing && editedChart)
+	// A chart draws its own settings panel, so one that throws loses it; this stands in.
+	let brokenPanel: ReactNode = null;
+	if (editing && editedChart) {
+		const onChange = (change: Partial<ChartSettings>) =>
+			changeEdited((held) =>
+				updateChart(held, editedChart.id, change, !current),
+			);
+		const onReset = () =>
+			changeEdited((held) =>
+				resetChart(held, editedChart.id, presets, !current),
+			);
+		const onHide = () => edit(editing.card, { ...search(), panel: "hidden" });
+		brokenPanel = (
+			<CustomisePanel
+				settings={editedChart}
+				catalogue={catalogue}
+				carriers={looks}
+				network={network}
+				window={null}
+				answer={undefined}
+				onChange={onChange}
+				onReset={onReset}
+				readOnly={!current}
+				tab={editing.tab ?? "chart"}
+				onTab={onEditorTab}
+				onHide={onHide}
+			/>
+		);
 		editorCard = (
 			<ChartCardFill
 				key={editedChart.id}
@@ -951,26 +974,18 @@ function VisualisationTabCharts({
 				carriers={looks}
 				catalogue={catalogue}
 				current={current}
-				onChange={(change) =>
-					changeEdited((held) =>
-						updateChart(held, editedChart.id, change, !current),
-					)
-				}
-				onReset={() =>
-					changeEdited((held) =>
-						resetChart(held, editedChart.id, presets, !current),
-					)
-				}
+				onChange={onChange}
+				onReset={onReset}
 				editor={{
 					panel: settingsPanel,
 					tab: editing.tab ?? "chart",
 					onTab: onEditorTab,
 					onType: setEditedType,
-					onHide: () => edit(editing.card, { ...search(), panel: "hidden" }),
+					onHide,
 				}}
 			/>
 		);
-	else if (editing && target?.kind === "metric") {
+	} else if (editing && target?.kind === "metric") {
 		const label = metricLabel(i18n, target, facts);
 		editorCard = sized(
 			target,
@@ -1110,12 +1125,17 @@ function VisualisationTabCharts({
 							<ErrorBoundary
 								resetKey={target}
 								fallback={(error, reset) => (
-									<ErrorBoundaryFallback
-										title={t`This card could not be drawn`}
-										hint={t`Try again, or close the editor.`}
-										error={error}
-										onRetry={reset}
-									/>
+									<>
+										<ErrorBoundaryFallback
+											title={t`This card could not be drawn`}
+											hint={t`Try again, or close the editor.`}
+											error={error}
+											onRetry={reset}
+										/>
+										{brokenPanel &&
+											settingsPanel &&
+											createPortal(brokenPanel, settingsPanel)}
+									</>
 								)}
 							>
 								{editorCard}
@@ -1135,11 +1155,9 @@ function VisualisationTabCharts({
 			)}
 		</>
 	);
-	const leave = editing &&
-		adding === undefined &&
-		(editedGone || !editorCard) && (
-			<VisualisationTabLeave key={editing.card} onLeave={closeEditor} />
-		);
+	const leave = editing && adding === undefined && !editorCard && (
+		<VisualisationTabLeave key={editing.card} onLeave={closeEditor} />
+	);
 	if (shown.length === 0)
 		return page(
 			<>
