@@ -69,6 +69,8 @@ updates:
       # types offer no API that the oldest supported runtime lacks.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Pinned to the release @tanstack/charts depends on, and moves only with it.
+      - dependency-name: "d3-hierarchy"
     groups:
       dev-dependencies:
         dependency-type: "development"
