@@ -956,6 +956,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     parameter_types_by_stem: dict[str, list[str]] = {}
     expansions: dict[str, dict[str, Any] | None] = {}
     parameter_specs: dict[str, str] = {}
+    inputs: set[tuple[str, str]] = set()
     for stem, component in registry["components"].items():
         if stem in stems:
             raise ValueError(
@@ -1017,6 +1018,13 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             )
             for a, group, paired_input in _group_attributes(stem, parameter_attributes)
         ]
+        inputs |= {(stem, a.name) for a in parameter_attributes if a.is_input}
+    unused = sorted(set(allowed_values.ALLOWED_VALUES) - inputs)
+    if unused:
+        raise ValueError(
+            f"ALLOWED_VALUES names inputs the registry does not declare: {unused}; "
+            "PyPSA may have renamed them."
+        )
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions
     )

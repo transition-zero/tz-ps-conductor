@@ -3655,11 +3655,15 @@ components:
     SolveOptionChoice:
       type: object
       required: [value]
-      description: One value an option may take.
+      description: >-
+        One value a client may choose, for a solve option or for a field that
+        allows only some values.
       properties:
         value:
           type: string
-          description: What a run's `solve_params` holds to choose it.
+          description: >-
+            What the client sends to choose it: what a run's `solve_params`
+            holds for an option, or a component body holds for a field.
         label:
           type: [string, 'null']
           description: >-

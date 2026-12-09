@@ -43,7 +43,7 @@ export type SetCellsColumn =
 			kinds?: string;
 			// Undefined while the names are read.
 			choices?: readonly string[];
-			// What a choice shows, where it is not the choice itself.
+			// A column of allowed values. Keyed by choice; a choice not in it shows as itself.
 			labels?: ReadonlyMap<string, string>;
 			// Whether the value must be one of the names, so Set waits for them.
 			isNameRequired?: boolean;
@@ -319,6 +319,10 @@ function ChoicesControl({
 }) {
 	const { t } = useLingui();
 	const items = choices ?? [];
+	const shown = (value: string) => labels?.get(value) ?? value;
+	const byLabel = new Map(
+		[...(labels ?? [])].map(([value, label]) => [label, value]),
+	);
 	// Base UI handles Escape itself: the open menu takes it to close, and the closed
 	// input takes it to clear the pick. Neither reaches the dialog, so the dialog is
 	// closed here instead, by the Escape the menu does not need.
@@ -327,12 +331,13 @@ function ChoicesControl({
 		<Combobox<string>
 			items={items}
 			value={items.includes(text) ? text : null}
-			inputValue={text}
+			inputValue={shown(text)}
+			itemToStringLabel={shown}
 			onOpenChange={(open) => {
 				isOpen.current = open;
 			}}
 			onInputValueChange={(typed, { reason }) => {
-				if (TYPED.has(reason)) onText(typed);
+				if (TYPED.has(reason)) onText(byLabel.get(typed) ?? typed);
 			}}
 			onValueChange={(picked, { reason }) => {
 				if (reason !== "escape-key" && picked !== null) onText(picked);
@@ -352,12 +357,16 @@ function ChoicesControl({
 			/>
 			<ComboboxContent>
 				<ComboboxEmpty>
-					{choices === undefined ? t`Loading…` : t`No name matches.`}
+					{choices === undefined
+						? t`Loading…`
+						: labels === undefined
+							? t`No name matches.`
+							: t`No value matches.`}
 				</ComboboxEmpty>
 				<ComboboxList>
 					{(each: string) => (
 						<ComboboxItem key={each} value={each}>
-							{labels?.get(each) ?? each}
+							{shown(each)}
 						</ComboboxItem>
 					)}
 				</ComboboxList>

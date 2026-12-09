@@ -289,6 +289,15 @@ class ParameterType(NamedModel):
         description="The only values a string field may hold, or None where it may hold any",
     )
 
+    @model_validator(mode="after")
+    def _validate_allowed_values_are_strings(self) -> ParameterType:
+        if self.allowed_values is not None and self.value_type is not ValueType.STRING:
+            raise ValueError(
+                f"{self.name!r} is a {self.value_type.value} field; only a string field "
+                "takes allowed values"
+            )
+        return self
+
 
 class Parameter(BaseModel):
     """One attribute's values for one component, frozen.

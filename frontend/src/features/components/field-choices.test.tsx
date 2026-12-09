@@ -50,6 +50,7 @@ const CONSTRAINTS = [
 	{ component_type: "GlobalConstraint", name: "CO2 limit", sense: "<=" },
 	{ component_type: "GlobalConstraint", name: "Gas limit", sense: "<=" },
 	{ component_type: "GlobalConstraint", name: "Odd limit", sense: "=<" },
+	{ component_type: "GlobalConstraint", name: "Odd limit 2", sense: "=<" },
 ] as ComponentBody[];
 
 const PATH = `${NETWORK}/components/global_constraints`;
@@ -163,6 +164,75 @@ test("a cell holding a value its field does not allow shows it in the picker and
 	expect(cellOf("Odd limit", "sense")).toHaveTextContent("=<");
 });
 
+test("Ctrl+Enter from an untouched picker over values its field does not allow writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openGrid();
+	await user.click(cellOf("Odd limit", "sense"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	await screen.findByRole("combobox", { name: "Sense of Odd limit 2" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByText(/takes only its listed values/)).toBeNull();
+	expect(cellOf("Odd limit", "sense")).toHaveTextContent("=<");
+	expect(cellOf("Odd limit 2", "sense")).toHaveTextContent("=<");
+});
+
+test("Ctrl+Enter over a range that spans a field with allowed values writes only where the value is allowed, and lists the rest", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openGrid();
+	await user.click(cellOf("CO2 limit", "sense"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
+	const input = await screen.findByRole("textbox", {
+		name: "Constant of CO2 limit",
+	});
+	await user.clear(input);
+	await user.type(input, "1000");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	const draft = (await stored()) as { entries: { patch: object }[] };
+	expect(draft).toMatchObject({
+		entries: [{ name: "CO2 limit", patch: { constant: 1000 } }],
+	});
+	expect(draft.entries[0]?.patch).not.toHaveProperty("sense");
+	expect(
+		await screen.findByText(/sense takes only its listed values/),
+	).toBeVisible();
+	expect(cellOf("CO2 limit", "sense")).toHaveTextContent("<=");
+});
+
+test("the Edit panel shows a value its field does not allow", async () => {
+	// Arrange
+	await openGrid();
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cellOf("Odd limit", "sense"),
+	});
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+
+	// Assert
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Odd limit" }),
+	);
+	expect(panel.getByRole("combobox", { name: "sense" })).toHaveTextContent(
+		"=<",
+	);
+});
+
 test("the Add panel's dropdown lists a field's allowed values in the declared order", async () => {
 	// Arrange
 	const panel = await openAddPanel();
@@ -263,6 +333,42 @@ test("Set selected cells over a field with allowed values offers them and writes
 		entries: [
 			{ name: "CO2 limit", patch: { sense: ">=" } },
 			{ name: "Gas limit", patch: { sense: ">=" } },
+		],
+	});
+});
+
+test("Set selected cells over a labelled list shows and finds a choice by its label and writes its value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openGrid();
+	await user.click(cellOf("CO2 limit", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: cellOf("Gas limit", "type"),
+	});
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	const box = dialog.getByRole("combobox", { name: "Type" });
+
+	// Act
+	await user.type(box, "Prim");
+	await user.click(
+		await screen.findByRole("option", { name: "Primary energy" }),
+	);
+	const shown = (box as HTMLInputElement).value;
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(shown).toBe("Primary energy");
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ name: "CO2 limit", patch: { type: "primary_energy" } },
+			{ name: "Gas limit", patch: { type: "primary_energy" } },
 		],
 	});
 });

@@ -1044,7 +1044,6 @@ export function shownDefault(
 	);
 }
 
-/** What a choice shows: the label the API gives it, else its value. */
 export const choiceLabel = (choice: SolveOptionChoice) =>
 	choice.label ?? choice.value;
 
@@ -1174,6 +1173,15 @@ const blank = (value: unknown) =>
 	value === undefined ||
 	(typeof value === "string" && value.trim() === "");
 
+// A blank value resets the field, which any field takes.
+const isOutsideAllowed = (field: FieldDescription, value: unknown) =>
+	field.allowed_values != null &&
+	!blank(value) &&
+	!field.allowed_values.some(
+		(choice) =>
+			choice.value === (typeof value === "string" ? value.trim() : value),
+	);
+
 export interface CellWrite {
 	row: DraftRow;
 	field: string;
@@ -1301,6 +1309,10 @@ export function planCells(
 			rule(t`${name} spans several lines`);
 		} else if (problem !== undefined) {
 			rule(problem);
+		} else if (
+			isOutsideAllowed(field, "text" in cell ? cell.text : cell.value)
+		) {
+			rule(t`${name} takes only its listed values`);
 		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)

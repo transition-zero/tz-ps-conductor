@@ -1,8 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type {
-	FieldDescription,
-	SolveOptionChoice,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useContext, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { BOXED } from "@/features/component-panel/constants";
@@ -117,7 +114,6 @@ export function PanelControl({
 			<ChoiceControl
 				id={id}
 				field={field}
-				allowed={field.allowed_values}
 				text={text}
 				invalid={invalid}
 				describedBy={describedBy}
@@ -346,7 +342,6 @@ function ReferenceControl({
 function ChoiceControl({
 	id,
 	field,
-	allowed,
 	text,
 	invalid,
 	describedBy,
@@ -356,13 +351,10 @@ function ChoiceControl({
 	disabled,
 	autoFocus,
 	end,
-}: EditableProps &
-	Pick<PanelControlProps, "disabled" | "autoFocus" | "end"> & {
-		allowed: readonly SolveOptionChoice[];
-	}) {
+}: EditableProps & Pick<PanelControlProps, "disabled" | "autoFocus" | "end">) {
 	const { t, i18n } = useLingui();
 	const defaultText = shownDefault(i18n, field);
-	const items = allowed.map((each) => ({
+	const items = (field.allowed_values ?? []).map((each) => ({
 		value: each.value,
 		label: choiceLabel(each),
 	}));

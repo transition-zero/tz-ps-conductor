@@ -107,7 +107,6 @@ function choicesColumn(
 	};
 }
 
-// Columns share a menu of allowed values only when they allow the same values.
 const allowedKey = (field: FieldDescription) =>
 	field.allowed_values?.map((each) => each.value).join("\n");
 
