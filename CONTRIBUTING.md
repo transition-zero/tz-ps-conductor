@@ -476,10 +476,11 @@ commit): `SKIP=trufflehog git commit ...`.
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
 hand with the part of the version to bump (the first release is `0.1.0`). It computes the
 next version from the newest release tag `vX.Y.Z`, then runs the tests the nightly runs:
-the backend's drift checks, and its tests on Linux with every Python the backend supports
-and on Windows and GitHub's macOS runner with the floor Python. It also runs the tests that
-read a storage root the last published release filled, and the frontend, frontend SDK and
-end-to-end suites. The tests take most of the hour a release takes. Only when every one
+the backend's drift checks, its tests on Linux with every Python the backend supports and
+on Windows and GitHub's macOS runner with the floor Python, and the frontend, frontend SDK
+and end-to-end suites. It also runs the tests that read a storage root the last published
+release filled, which the nightly runs but does not wait on. The tests take most of the
+hour a release takes. Only when every one
 passes does it build the wheel and call `desktop.yml` to build the desktop app on Windows,
 Linux and macOS (Apple silicon). Only when every build has passed, it creates the release
 `vX.Y.Z` with all the files at once, so a failed test or build leaves no tag. The release

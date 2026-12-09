@@ -168,8 +168,8 @@ takes its own pre-releases and the stable releases, never another label's. On ch
 channel the app offers that channel's newest build, even when it is older than the one you
 run. A pre-release build starts on its own channel. The choice is kept by the app, not in
 the Conductor config.
-A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
-backend's tests pass on all three.
+A nightly is built for Windows, Linux and macOS each night that `main` has moved and every
+test leg passes. [Releases](../CONTRIBUTING.md#releases) in `CONTRIBUTING.md` lists the legs.
 
 ## Building the app
 
