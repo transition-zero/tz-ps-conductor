@@ -528,6 +528,24 @@ test("a turned label of wide capitals is cut to 110px in Figtree", () => {
 	expect(((text.length - 1) * 0.78 + 1) * 11).toBeLessThanOrEqual(110);
 });
 
+test("accented names that fit level stay level", () => {
+	// Arrange
+	// Outside Figtree's table, "é" would measure as 1em; as "e" it is 0.55em.
+	const names = Array.from({ length: 12 }, () => "éééééé");
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 700,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	for (const label of categoryLabels(container))
+		expect(label.hasAttribute("transform")).toBe(false);
+});
+
 test("names the library's estimate fits level but Figtree paints too wide are turned", () => {
 	// Arrange
 	// A 1 is 0.28em by the estimate and 0.42em in Figtree.

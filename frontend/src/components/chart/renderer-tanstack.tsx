@@ -340,7 +340,6 @@ export function ChartPanel({
 			ref={panelRef}
 			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
-			data-width={chartWidth || undefined}
 			// Hidden, a thinned label is left out of find in page.
 			className="relative text-muted-foreground text-xs [&_text[opacity='0']]:invisible"
 			style={{ width }}

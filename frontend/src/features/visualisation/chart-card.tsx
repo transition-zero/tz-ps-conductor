@@ -31,6 +31,7 @@ import {
 	HEIGHT,
 	openingWindow,
 	type PlotRect,
+	POSITION_LABEL_ROOM,
 	sameWindow,
 	slantedLabelRoom,
 	timeQuery,
@@ -283,6 +284,8 @@ export function ChartCard({
 	// The plot takes the card's height left after everything else it shows.
 	const [plot, setPlot] = useState(PREFERRED_PLOT);
 	const plotNow = useRef(plot);
+	// The width the chart draws at, wider than the card when its bars scroll.
+	const drawnWidth = useRef(0);
 
 	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
 	const [askedZoom, setAsked] = useState<ChartWindow | null>();
@@ -710,12 +713,9 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
-			const width = content.querySelector<HTMLElement>(
-				'[data-slot="chart-panel"]',
-			)?.dataset.width;
 			const labelRoom =
 				turnable && positions?.kind === "groups"
-					? slantedLabelRoom(positions.names, Number(width ?? 0))
+					? slantedLabelRoom(positions.names, drawnWidth.current)
 					: 0;
 			// The card's border, top and bottom.
 			const wanted =
@@ -729,6 +729,7 @@ export function ChartCard({
 	const drew = useRef(false);
 	const [plotted, setPlotted] = useState(false);
 	const notePlot = useCallback((plot: PlotRect) => {
+		drawnWidth.current = plot.x + plot.width + POSITION_LABEL_ROOM;
 		if (plot.width > 0) setPlotted(true);
 	}, []);
 	useEffect(() => {

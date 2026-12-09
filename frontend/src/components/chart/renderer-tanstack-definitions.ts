@@ -340,7 +340,9 @@ const FIGTREE = [
 ];
 
 function figtreeWidth(character: string) {
-	const width = FIGTREE[(character.codePointAt(0) ?? 0) - 32];
+	// By its base letter, so "é" measures as "e".
+	const base = character.normalize("NFD");
+	const width = FIGTREE[(base.codePointAt(0) ?? 0) - 32];
 	return width === undefined ? emWidth(character) : width / 100;
 }
 
@@ -368,7 +370,10 @@ function shortLabel(label: string, maxEms = MAX_LABEL_EMS, width = emWidth) {
 	return `${head}…${tail}`;
 }
 
-// 1.25 is a label's line height, 10 the strip's gap under the plot, 4 the gap between turned lines.
+// The gap between the plot and its turned labels, in pixels.
+const STRIP_GAP = 10;
+
+// 1.25 is a label's line height, 4 the gap between turned lines.
 function slantedLabels(
 	labels: readonly string[],
 	width: number,
@@ -391,7 +396,7 @@ function slantedLabels(
 	);
 	if (step <= 0 || !overlaps) return undefined;
 	const line = fontSize * 1.25;
-	const cap = Math.min(110, (0.4 * height - 10) / Math.SQRT1_2 - line);
+	const cap = Math.min(110, (0.4 * height - STRIP_GAP) / Math.SQRT1_2 - line);
 	const every = Math.ceil((fontSize + 4) / Math.SQRT1_2 / step);
 	const gaps = Math.max(1, Math.floor((count - 1) / every));
 	const cut = (position: number) => {
@@ -442,7 +447,7 @@ export function slantedLabelRoom(labels: readonly string[], width: number) {
 	);
 	return (
 		(widest * slanted.fontSize + slanted.line) * Math.SQRT1_2 +
-		10 -
+		STRIP_GAP -
 		MARGIN.bottom
 	);
 }

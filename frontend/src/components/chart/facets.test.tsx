@@ -366,8 +366,6 @@ test("a readout in a panel lists only the rows that fit, then Total and how many
 	expect(within(readout).getByText("Total")).toBeInTheDocument();
 });
 
-// Only a horizontal bar chart places its readout by its height: a read on every pointer
-// move laid out the whole page.
 test("a panel whose names turn lists only the readout rows its shorter plot holds", () => {
 	// Arrange
 	const names = [
@@ -408,6 +406,8 @@ test("a panel whose names turn lists only the readout rows its shorter plot hold
 	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
 });
 
+// Only a horizontal bar chart places its readout by its height: a read on every pointer
+// move laid out the whole page.
 test("a column chart never measures its readout as the pointer moves", () => {
 	// Arrange
 	renderFacets();

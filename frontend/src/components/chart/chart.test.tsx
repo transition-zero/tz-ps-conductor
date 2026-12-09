@@ -1109,6 +1109,27 @@ test("a scrolling column chart leaves its scrollbar room under its labels", () =
 	expect(scroller()).toHaveClass("pb-2.5");
 });
 
+test("a scrolling column chart whose labels stay level keeps its height", () => {
+	// Arrange
+	const names = Array.from({ length: 60 }, (_, index) => String(index % 10));
+
+	// Act
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			positions={{ kind: "groups", names }}
+			entries={groupsOf(60, 1).entries}
+		/>,
+	);
+
+	// Assert
+	expect(scroller()).not.toHaveClass("pb-2.5");
+});
+
 test("hiding an entry keeps a scrolling column chart its width, so its labels stay put", async () => {
 	// Arrange
 	const user = userEvent.setup();

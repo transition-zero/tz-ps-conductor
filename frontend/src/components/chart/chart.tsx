@@ -24,6 +24,7 @@ import {
 	barLabelRoom,
 	CANVAS_BARS,
 	MARGIN,
+	slantedLabelRoom,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -544,8 +545,12 @@ function ChartLayout({
 				<ScrollArea
 					data-slot="chart-scroll-x"
 					orientation="horizontal"
-					// Room for the scrollbar, which would otherwise lie over the labels.
-					className="pb-2.5"
+					// Room for the scrollbar, which would otherwise lie over turned labels.
+					className={cn(
+						positions.kind === "groups" &&
+							slantedLabelRoom(positions.names, wide) > 0 &&
+							"pb-2.5",
+					)}
 					// The pinned value axis sits at the left, which a fade would hide.
 					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
 				>
