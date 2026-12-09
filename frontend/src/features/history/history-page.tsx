@@ -220,6 +220,14 @@ export function HistoryPage({
 				current={current}
 				pair={pair}
 				onPick={pick}
+				// The restore wrote the picked version back, so the pair reads the
+				// version restored against the one written from it.
+				onRestored={(restored) =>
+					void show(
+						restored,
+						[restored.from, restored.to].filter((id) => id !== null),
+					)
+				}
 				draft={
 					record === undefined || changeCount(record) === 0
 						? undefined

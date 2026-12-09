@@ -293,6 +293,7 @@ export function VersionHistoryRow({
 			accentTop: boolean;
 			accentBottom: boolean;
 			onPick: () => void;
+			action?: ReactNode;
 	  }
 )) {
 	const { t, i18n } = useLingui();
@@ -352,7 +353,7 @@ export function VersionHistoryRow({
 					<span className="truncate text-xs text-muted-foreground">{note}</span>
 				)}
 			</span>{" "}
-			{"link" in mode && mode.action !== undefined && (
+			{mode.action !== undefined && (
 				<span aria-hidden className={CHANGES_SLOT} />
 			)}
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
@@ -363,21 +364,9 @@ export function VersionHistoryRow({
 	return (
 		<li className="group/row relative">
 			{"link" in mode ? (
-				<>
-					<Link {...mode.link} className={cn(ROW, rowHeight)}>
-						{content}
-					</Link>
-					{mode.action !== undefined && (
-						<div
-							className={cn(
-								"absolute end-18 top-1/2 -translate-y-1/2",
-								CHANGES_REVEAL,
-							)}
-						>
-							{mode.action}
-						</div>
-					)}
-				</>
+				<Link {...mode.link} className={cn(ROW, rowHeight)}>
+					{content}
+				</Link>
 			) : (
 				<>
 					<button
@@ -397,6 +386,16 @@ export function VersionHistoryRow({
 						{noted}
 					</span>
 				</>
+			)}
+			{mode.action !== undefined && (
+				<div
+					className={cn(
+						"absolute end-18 top-1/2 -translate-y-1/2",
+						CHANGES_REVEAL,
+					)}
+				>
+					{mode.action}
+				</div>
 			)}
 		</li>
 	);
