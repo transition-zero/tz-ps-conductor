@@ -114,8 +114,10 @@
 	--animate-type-reveal:
 		type-reveal-in 280ms ease-out both, type-reveal 1600ms ease-out;
 	--animate-shimmer: shimmer 1.4s var(--ease-standard) infinite;
-	--color-type-carrier: #8a8f3c;
-	--color-type-constraint: #8d5a97;
+	--color-type-carrier-solar: #f2b705;
+	--color-type-carrier-wind: #2f6fdc;
+	--color-type-carrier-gas: #e0473f;
+	--color-type-constraint: #2f6b3a;
 	--color-type-shape: #7a8a99;
 	--color-type-standard-type: #a1887f;
 	--color-type-shunt: #5f7d4e;
