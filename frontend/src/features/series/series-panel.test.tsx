@@ -560,6 +560,33 @@ test("moving over the chart shows the step's date and value alone, and highlight
 	expect(readout).not.toHaveTextContent("p_max_pu");
 });
 
+test("the grid's selected steps shade the chart, and a selection of every step shades nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	stubPlotRect(600, 200);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	const value = (step: string) =>
+		within(shown).getByTestId(gridTestId.cell(step, "value"));
+	const shade = () => shown.querySelector("[data-slot=chart-shade]");
+
+	// Act
+	await user.click(value("0"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(shade()).not.toBeNull());
+
+	// Act
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
+});
+
 test("over a bucket of many hours the chart highlights one row, its first", async () => {
 	// Arrange
 	const year = Array.from({ length: 8760 }, (_, index) =>

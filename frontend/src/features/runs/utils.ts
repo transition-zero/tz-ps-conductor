@@ -227,14 +227,24 @@ export function layOutOptions(options: readonly SolveOption[]) {
 		return { top: [], after, rest: others, advanced: false };
 	}
 	const rest = others.filter((option) => !isTop(option));
-	const isRows = (option: SolveOption) => controlOf(option) === "rows";
+	const groups = optionGroups(rest).map(({ slug }) => slug);
+	const group = (option: SolveOption) => groups.indexOf(option.group.slug);
+	const rank = (option: SolveOption) => CONTROL_RANK[controlOf(option)];
 	return {
 		top: others.filter(isTop),
 		after,
-		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
+		rest: [...rest].sort((a, b) => group(a) - group(b) || rank(a) - rank(b)),
 		advanced: true,
 	};
 }
+
+const CONTROL_RANK: Record<Control, number> = {
+	text: 0,
+	number: 0,
+	select: 0,
+	switch: 1,
+	rows: 2,
+};
 
 /**
  * The options ticked in `params` that change the inputs once the solve succeeds, in the

@@ -61,7 +61,8 @@ interface Written {
 	count: number;
 	undo: WriteUndo | undefined;
 	skipped: SkippedCells[];
-	// Of `skipped`, the cells the type's own rules refused, as a replay can.
+	// Of `skipped`, the cells a rule refused, as a replay can: the type's own rules or a
+	// field's allowed values.
 	ruled: SkippedCells[];
 	settled?: Promise<CellsSettled>;
 }
@@ -475,7 +476,7 @@ export function useRangeWrites({
 	};
 
 	// Text set into a range says nothing of a cell that does not take it, once any
-	// does, but lists a cell the type's own rules refused.
+	// does, but lists a cell a rule refused.
 	const set: SetCells = (range, text) => {
 		once(write(allCells(range, text)), ({ skipped, ruled, count }) =>
 			warn(count === 0 ? skipped : ruled, undefined, count > 0),

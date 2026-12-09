@@ -74,6 +74,7 @@ export function QuickLook({
 			swipeDirection="right"
 		>
 			<DrawerContent
+				className="w-120"
 				onClick={(event) => {
 					if (
 						event.button === 0 &&
@@ -142,7 +143,7 @@ function Look({
 							goneText
 						) : data && !types.isPending ? (
 							<CatchNotFound fallback={() => goneText}>
-								<NetworkFacts network={data} newestRun />
+								<NetworkFacts network={data} newestRun labelColumn />
 							</CatchNotFound>
 						) : error ? (
 							<ReadFailed

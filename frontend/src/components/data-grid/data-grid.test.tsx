@@ -2728,6 +2728,95 @@ test("Shift+click selects down a column whose id holds an apostrophe", async () 
 	expect(tinted("Tarifa")).toBe(true);
 });
 
+test("the range, or else the focused cell, is reported as it changes, and nothing after Escape until the focus moves", async () => {
+	// Arrange
+	const onCellRangeChange = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeChange={onCellRangeChange}
+		/>,
+	);
+	await user.click(await screen.findByText("Alqueva"));
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p1"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p1", "p2"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith(undefined),
+	);
+
+	// Act
+	await user.keyboard("{ArrowDown}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p3"],
+			colIds: ["name"],
+		}),
+	);
+});
+
+test("a focused cell whose row the new rows replace is reported as the row now there", async () => {
+	// Arrange
+	const onCellRangeChange = vi.fn();
+	const user = userEvent.setup();
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			cellRange
+			onCellRangeChange={onCellRangeChange}
+		/>
+	);
+	const { rerender } = render(grid(PLANTS));
+	await user.click(await screen.findByText("Alqueva"));
+	await user.keyboard("{ArrowDown}");
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p2"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	rerender(grid(PLANTS.map((plant) => ({ ...plant, id: `${plant.id}-next` }))));
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p2-next"],
+			colIds: ["name"],
+		}),
+	);
+});
+
 test("Delete straight after a Tab clears the cell moved to, not the one left", async () => {
 	// Arrange
 	const onCellRangeClear = vi.fn();

@@ -8,13 +8,14 @@ from collections.abc import Callable
 import pytest
 from tz_ps_expressions import build_figure_key
 from tz_ps_models import Aggregate, Figure, NetworkKey, Parameter, ValueKind
+from tz_ps_ports import UnknownScheduledJobError
 
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
 from tz_ps_pypsa import PyPSAFramework
 
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
-from tz_ps_conductor.figures_backfill import FiguresBackfill
+from tz_ps_conductor.figures_backfill import FIGURES_JOB, FiguresBackfill
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -126,7 +127,7 @@ class TestTheFiguresFillingJob:
         # Assert
         assert (written.figure_count, written.failure) == (1, None)
         assert _read_figure("dispatched") is None
-        assert backfill.list_networks_missing_figures() == []
+        assert backfill.find_next_network_missing_figures() is None
 
     def test_a_figure_over_a_measure_the_version_holds_none_of_is_not_a_zero(
         self, declare: Callable[..., None]
@@ -167,19 +168,19 @@ class TestTheFiguresFillingJob:
             "rows": [{"key": None, "value": 70.0}],
         }
 
-    def test_it_lists_a_network_whose_version_answers_no_figure(
+    def test_it_finds_a_network_whose_version_answers_no_figure(
         self, declare: Callable[..., None]
     ) -> None:
         # Arrange
         declare(CAPACITY)
 
         # Act
-        listed = _build_backfill().list_networks_missing_figures()
+        found = _build_backfill().find_next_network_missing_figures()
 
         # Assert
-        assert listed == [(KEY.project, KEY.name)]
+        assert found == KEY
 
-    def test_it_lists_no_network_once_every_figure_is_filled(
+    def test_it_finds_no_network_once_every_figure_is_filled(
         self, declare: Callable[..., None]
     ) -> None:
         # Arrange
@@ -188,10 +189,54 @@ class TestTheFiguresFillingJob:
         backfill.write_missing_figures(KEY.project, KEY.name)
 
         # Act
-        listed = backfill.list_networks_missing_figures()
+        found = backfill.find_next_network_missing_figures()
 
         # Assert
-        assert listed == []
+        assert found is None
+
+    def test_a_part_fills_the_network_it_finds(self, declare: Callable[..., None]) -> None:
+        # Arrange
+        declare(CAPACITY)
+        backfill = _build_backfill()
+
+        # Act
+        answered = backfill.run_scheduled_job(FIGURES_JOB.name)
+
+        # Assert
+        assert answered is True
+        assert _read_figure("capacity") is not None
+
+    def test_a_part_answers_false_once_nothing_is_left(self, declare: Callable[..., None]) -> None:
+        # Arrange
+        declare(CAPACITY)
+        backfill = _build_backfill()
+        backfill.run_scheduled_job(FIGURES_JOB.name)
+
+        # Act
+        answered = backfill.run_scheduled_job(FIGURES_JOB.name)
+
+        # Assert
+        assert answered is False
+
+    def test_a_part_tries_a_network_once_in_one_firing(
+        self, declare: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A network a part cannot fill must not hold the firing on itself for ever."""
+        # Arrange
+        declare(CAPACITY)
+        backfill = _build_backfill()
+        monkeypatch.setattr(get_warehouse().networks, "write_figures", lambda *args, **kwargs: None)
+
+        # Act
+        first = backfill.run_scheduled_job(FIGURES_JOB.name)
+        second = backfill.run_scheduled_job(FIGURES_JOB.name)
+
+        # Assert
+        assert (first, second) == (True, False)
+
+    def test_a_part_of_an_unknown_name_is_refused(self) -> None:
+        with pytest.raises(UnknownScheduledJobError):
+            _build_backfill().run_scheduled_job("no-such-job")
 
     def test_a_figure_it_cannot_work_out_is_marked_and_not_tried_again(
         self, declare: Callable[..., None]
@@ -213,7 +258,7 @@ class TestTheFiguresFillingJob:
             "hash": REFUSED.hash_definition(),
             "rows": None,
         }
-        assert backfill.list_networks_missing_figures() == []
+        assert backfill.find_next_network_missing_figures() is None
 
     def test_a_figure_whose_expression_moved_is_worked_out_again(
         self, declare: Callable[..., None]

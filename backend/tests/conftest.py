@@ -246,8 +246,8 @@ def no_backfill_under_a_memory_test(
         return
     start = dependencies.start_runner
 
-    def start_with_no_backfill(*, submits_the_backfills: bool) -> Runner:
-        return start(submits_the_backfills=False)
+    def start_with_no_backfill(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
+        return start(submits_the_jobs_due_at_start=False)
 
     monkeypatch.setattr(dependencies, "start_runner", start_with_no_backfill)
 

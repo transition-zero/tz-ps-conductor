@@ -40,7 +40,11 @@ export function haloFor(pixel: Uint8ClampedArray) {
 export function drawGlyph(id: string) {
 	const [glyph = "", color = "", mode, ring] = id.split("|");
 	if (glyph === DOT_GRID.id) return drawDotGrid(color);
-	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
+	const d =
+		MAP_GLYPHS[glyph] ??
+		GLYPHS.get(glyph)
+			?.map((path) => path.d)
+			.join("");
 	if (d === undefined) return null;
 	const ratio = 2;
 	const box = GLYPH_PX + 6;

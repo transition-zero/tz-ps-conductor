@@ -167,6 +167,7 @@ export function useGlobalConstraintResults({
 					default_rank: null,
 					group: "constraint",
 					paired_input: null,
+					allowed_values: null,
 				}),
 			),
 		[hints],
