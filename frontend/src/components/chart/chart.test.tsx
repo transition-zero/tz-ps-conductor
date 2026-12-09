@@ -1309,6 +1309,20 @@ test("a cut legend keeps Show all's place beside +N more", async () => {
 	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
 });
 
+test("a legend its entries fill to three rows keeps Show all's place in a row under them", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(21), width: FULL_WIDTH });
+	const reserved = screen.getByText("Show all").closest("button");
+	expect(reserved).toHaveClass("invisible");
+
+	// Act
+	await user.click(legendEntry("Unit 21"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+});
+
 test("an entry cut from the legend while it holds the keyboard's focus stops dimming the others", async () => {
 	// Arrange
 	const { rerender } = renderChart({
@@ -1336,6 +1350,22 @@ test("an entry cut from the legend while it holds the keyboard's focus stops dim
 
 	// Assert
 	expect(rectsOf(colourOf(2))).toHaveLength(3);
+});
+
+test("a filter that drops the entry under the pointer stops it lighting its line", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	(filterBox() as HTMLElement).focus();
+	await user.hover(legendEntry("Unit 40"));
+	expect(rectsOf(colourOf(1))).toHaveLength(0);
+
+	// Act
+	await user.keyboard("UNIT 1");
+
+	// Assert
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
+	expect(rectsOf(colourOf(40))).toHaveLength(0);
 });
 
 test("Escape on Hide these clears the filter too, and gives the focus back to the box", async () => {

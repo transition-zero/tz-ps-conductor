@@ -108,8 +108,8 @@ export const ChartLegend = memo(function ChartLegend({
 	const filterable = !whole && sorted.length > slots;
 	const query = filterable ? filter.trim() : "";
 	useEffect(() => {
-		if (columns !== undefined && !filterable && filter) setFilter("");
-	}, [columns, filterable, filter, setFilter]);
+		if (!filterable && filter) setFilter("");
+	}, [filterable, filter, setFilter]);
 	// A chart left with one entry drops its legend, and with it the box to clear a fade.
 	useEffect(() => () => setFilter(""), [setFilter]);
 	const matching = query
@@ -121,15 +121,18 @@ export const ChartLegend = memo(function ChartLegend({
 	const expanded = opened && overflows;
 	const cut = overflows && !opened;
 	const listed = cut ? matching.slice(0, slots - 1) : matching;
-	// An entry cut from the list while it holds the focus fires no blur.
+	// An entry cut from the list while it holds the focus or the pointer fires no blur
+	// or pointer leave.
 	useEffect(() => {
-		if (
-			focused.current === null ||
-			listed.some(({ entry }) => entryId(entry) === focused.current)
-		)
+		const kept = (id: string | null) =>
+			listed.some(({ entry }) => entryId(entry) === id) ? id : null;
+		const nowFocused = kept(focused.current);
+		const nowPointed = kept(pointed.current);
+		if (nowFocused === focused.current && nowPointed === pointed.current)
 			return;
-		focused.current = null;
-		highlight(pointed.current);
+		focused.current = nowFocused;
+		pointed.current = nowPointed;
+		highlight(nowFocused ?? nowPointed);
 	});
 
 	const changeFilter = (text: string) => {
@@ -273,7 +276,8 @@ export const ChartLegend = memo(function ChartLegend({
 			{t`Show all`}
 		</Button>
 	);
-	// A cell is free after the entries, except when they fill all three rows.
+	// A cell is free after the entries, except when they fill all three rows: then Show
+	// all takes a row of its own under them.
 	const inGrid = !cut && !expanded && listed.length < slots;
 
 	if (pie)
@@ -410,7 +414,7 @@ export const ChartLegend = memo(function ChartLegend({
 					</p>
 				)}
 			</ScrollArea>
-			{(expanded || (!cut && !inGrid && anyHidden)) && (
+			{!cut && !inGrid && (
 				<div className="flex items-center gap-2">
 					{expanded && (
 						<Button
