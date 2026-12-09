@@ -28,7 +28,7 @@ export function OverviewListSection({
 }) {
 	return (
 		<div className="flex flex-col gap-1.5">
-			<h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
+			<h3 className="ps-3 text-sm font-semibold text-foreground">{label}</h3>
 			{children}
 		</div>
 	);

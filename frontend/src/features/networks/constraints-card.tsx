@@ -155,7 +155,14 @@ function GlobalRow({
 						<span className="font-medium wrap-anywhere text-foreground">
 							{constraint.name}
 						</span>
-						{type && <Badge variant="outline">{type}</Badge>}
+						{type && (
+							<Badge
+								variant="outline"
+								className="rounded-full border-transparent bg-muted"
+							>
+								{type}
+							</Badge>
+						)}
 					</span>
 					<span className="truncate text-foreground-secondary tabular-nums">
 						{words}
