@@ -1,12 +1,17 @@
-// Stands in for `tz-ps-composer serve`, keeping to the supervisor contract.
+// Stands in for `tz-ps-conductor serve`, keeping to the supervisor contract.
 // FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
 // a start count across restarts and records how each run stopped.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
 const state = process.env.FAKE_BACKEND_STATE;
-const config = process.env.TZ_PS_COMPOSER_CONFIG;
+const config = process.env.TZ_PS_CONDUCTOR_CONFIG;
 // A config document's `fake_backend.mode` wins, so a restart can change the behaviour.
 const mode =
 	(config === undefined ? undefined : JSON.parse(config).fake_backend?.mode) ??
@@ -48,13 +53,13 @@ if (config !== undefined) {
 	record(`document ${config}`);
 	if (portFlag !== -1) {
 		process.stderr.write(
-			"tz-ps-composer: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+			"tz-ps-conductor: error: --port cannot be used with TZ_PS_CONDUCTOR_CONFIG\n",
 		);
 		process.exit(2);
 	}
 }
 
-// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Composer holds.
+// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Conductor holds.
 const held = process.env.FAKE_BACKEND_ROOT_IN_USE;
 if (
 	mode === "root-in-use" ||
@@ -63,14 +68,14 @@ if (
 		JSON.parse(config).storage?.root_path === held)
 ) {
 	process.stderr.write(
-		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
+		"tz-ps-conductor: error: Conductor is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);
 	process.exit(4);
 }
 
 if (mode === "config-error") {
 	process.stderr.write(
-		"tz-ps-composer: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+		"tz-ps-conductor: error: --port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set\n",
 	);
 	process.exit(2);
 }
@@ -85,7 +90,7 @@ if (mode === "long-traceback") {
 		[
 			"Traceback (most recent call last):",
 			...frames(200),
-			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"tz_ps_conductor.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			...frames(400),
 			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
 			"",
@@ -95,14 +100,14 @@ if (mode === "long-traceback") {
 }
 
 // The tail of what the backend prints, and its exit code, when the app's lifespan
-// refuses to start. FAKE_BACKEND_REFUSE names a top-level key of the config document
-// that the lifespan refuses.
-const refused = process.env.FAKE_BACKEND_REFUSE;
+// refuses to start. FAKE_BACKEND_REFUSE is `section.key=value`, a value of the config
+// document that the lifespan refuses.
+const refused = process.env.FAKE_BACKEND_REFUSE?.match(/^(\w+)\.(\w+)=(.*)$/);
 if (
 	mode === "startup-failure" ||
-	(refused !== undefined &&
+	(refused != null &&
 		config !== undefined &&
-		JSON.parse(config)[refused] !== undefined)
+		String(JSON.parse(config)[refused[1]]?.[refused[2]]) === refused[3])
 ) {
 	process.stderr.write(
 		[
@@ -114,7 +119,7 @@ if (
 			"",
 			"Traceback (most recent call last):",
 			'  File "dependencies.py", line 179, in get_config',
-			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"tz_ps_conductor.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			"solve_memory_fraction",
 			"  Input should be less than or equal to 0.95 [type=less_than_equal, input_value=2, input_type=int]",
 			"    For further information visit https://errors.pydantic.dev/2.14/v/less_than_equal",
@@ -130,7 +135,7 @@ if (
 // exception is not the reason, so a reason read from stderr would be wrong.
 if (mode === "startup-failed-event" || mode === "root-in-use-event") {
 	process.stdout.write(
-		`${JSON.stringify({ event: "startup-failed", reason: "GitNotInstalledError", detail: 'storage.git_path is "/nope", which is not an executable' })}\n`,
+		`${JSON.stringify({ event: "startup-failed", reason: "GitNotInstalledError", detail: 'storage.warehouse_settings.git_path is "/nope", which is not an executable' })}\n`,
 	);
 	process.stderr.write(
 		[
@@ -188,7 +193,16 @@ function listRuns() {
 		.map((status, index) => ({ id: `run-${index}`, status }));
 }
 
+// Read at start, as the backend reads its config, so a save that waits keeps the old answer.
+const servesMcp =
+	config !== undefined && JSON.parse(config).mcp?.enabled === true;
+
 const server = createServer((request, response) => {
+	if (request.url === "/api/capabilities") {
+		response.setHeader("content-type", "application/json");
+		response.end(JSON.stringify({ mcp_server: { is_available: servesMcp } }));
+		return;
+	}
 	if (request.url?.startsWith("/api/runs")) {
 		const runs = listRuns();
 		response.setHeader("content-type", "application/json");
@@ -202,8 +216,21 @@ const server = createServer((request, response) => {
 		);
 		return;
 	}
-	response.end("fake backend");
+	answerPage(request, response, true);
 });
+
+// A page waits to answer while a `hold-page` file is in FAKE_BACKEND_STATE, and records
+// that it is held.
+function answerPage(request, response, first) {
+	if (state !== undefined && existsSync(path.join(state, "hold-page"))) {
+		if (first) {
+			record(`held ${request.url}`);
+		}
+		setTimeout(() => answerPage(request, response, false), 50);
+		return;
+	}
+	response.end("fake backend");
+}
 
 // The line uvicorn logs, and its exit code, when the port cannot be bound.
 server.on("error", (error) => {
@@ -213,12 +240,25 @@ server.on("error", (error) => {
 	process.exit(3);
 });
 
-server.listen(port, "127.0.0.1", () => {
+// A restart waits to listen while a `hold-restart` file is in FAKE_BACKEND_STATE.
+function listen(callback) {
+	if (
+		start > 1 &&
+		state !== undefined &&
+		existsSync(path.join(state, "hold-restart"))
+	) {
+		setTimeout(() => listen(callback), 50);
+		return;
+	}
+	server.listen(port, "127.0.0.1", callback);
+}
+
+listen(() => {
 	if (mode === "never-listen") {
 		return;
 	}
 	const url = `http://127.0.0.1:${server.address().port}/`;
-	process.stdout.write(`Serving Composer at ${url}\n`);
+	process.stdout.write(`Serving Conductor at ${url}\n`);
 	process.stdout.write(
 		`${JSON.stringify({ event: "starting", url: "http://127.0.0.1:1/" })}\n`,
 	);

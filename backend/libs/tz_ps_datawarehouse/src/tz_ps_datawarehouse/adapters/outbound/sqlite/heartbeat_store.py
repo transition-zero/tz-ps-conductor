@@ -21,6 +21,10 @@ class SqliteExecutorHeartbeatStore(ExecutorHeartbeatStore):
         with self._engine.connect() as connection:
             return list(connection.execute(STATEMENTS.build_live_executors_query(since)).scalars())
 
+    def discard_beat(self, executor_id: str) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(STATEMENTS.build_beat_delete(executor_id))
+
     def discard_beats_before(self, before: float) -> None:
         with self._engine.begin() as connection:
             connection.execute(STATEMENTS.build_beats_delete(before))

@@ -25,9 +25,9 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, NetworkStatus, ProjectModel
 from tz_ps_ports import ObjectStore
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
-from tz_ps_composer.series_patch_lines import iterate_item_lines, iterate_series_lines
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import build_object_store, get_warehouse
+from tz_ps_conductor.series_patch_lines import iterate_item_lines, iterate_series_lines
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

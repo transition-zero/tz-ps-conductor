@@ -10,6 +10,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 _BACKEND = Path(__file__).parents[1]
 
@@ -110,17 +111,28 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     project = _committed()["project"]
 
     assert project["scripts"] == {
-        "tz-ps-composer": "tz_ps_app.__main__:main",
+        "tz-ps-conductor": "tz_ps_app.__main__:main",
         "tz-ps-http": "tz_ps_http.__main__:main",
     }
     assert project["entry-points"] == {
-        "tz_ps_composer.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
-        "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_reader_pypsa.loader:load_pypsa_network"},
+        "tz_ps_conductor.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
+        "tz_ps_conductor.network_file_formats": {"pypsa-netcdf": "tz_ps_files_pypsa:PyPSANetCDF"},
+        "tz_ps_conductor.demo_data": {"conductor": "tz_ps_demo_data:build_demo_project"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
-        "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
-        "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
+        "tz_ps_conductor.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
+        "tz_ps_conductor.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
         "tz_ps_workflow.steps": {"workflow": "tz_ps_workflow.steps"},
-        "tz_ps_composer.workflow_runs": {"engine": "tz_ps_workflow._durable_runs:WorkflowEngine"},
+        "tz_ps_conductor.workflow_runs": {"engine": "tz_ps_workflow._durable_runs:WorkflowEngine"},
+        "tz_ps_datawarehouse.warehouses": {
+            "GIT": "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend",
+            "NON_VERSIONED": (
+                "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends"
+                ":NonVersionedBackend"
+            ),
+            "POSTGRESQL": (
+                "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
+            ),
+        },
     }
 
 
@@ -168,8 +180,16 @@ def test_a_name_two_members_point_at_the_same_target_is_kept_once(
     assert manifest["project"]["entry-points"] == _committed()["project"]["entry-points"]
 
 
+_NOT_RELEASED = {
+    "tz-ps-testing",
+    "tz-ps-calliope",
+    "tz-ps-files-calliope",
+    "tz-ps-solver-calliope",
+}
+
+
 def _not_released_directories() -> set[str]:
-    return {name.replace("-", "_") for name in gen._NOT_RELEASED}
+    return {name.replace("-", "_") for name in _NOT_RELEASED}
 
 
 def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
@@ -180,26 +200,45 @@ def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
         if path.parent.name not in _not_released_directories()
     )
 
-    assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_composer", *shipped]
+    assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_conductor", *shipped]
     assert hatch["artifacts"] == ["libs/tz_ps_app/src/tz_ps_app/static"]
 
 
-def test_no_package_in_the_not_released_set_is_shipped() -> None:
+def test_the_released_members_listed_are_every_member_but_those_that_say_they_are_not(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert gen.main(["--list-released"]) == 0
+
+    assert set(capsys.readouterr().out.split()) == _workspace_distributions() - _NOT_RELEASED
+
+
+def test_a_member_that_says_it_is_not_released_leaves_the_wheel(tmp_path: Path) -> None:
     # Arrange
-    packages = _committed()["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-    shipped = {Path(package).name for package in packages}
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
+    with member.open("a", encoding="utf-8") as file:
+        file.write("\n[tool.tz-ps-conductor]\nreleased = false\n")
+
+    # Act
+    manifest = gen.build_manifest(workspace)
 
     # Assert
-    assert {
-        "tz-ps-testing",
-        "tz-ps-calliope",
-        "tz-ps-reader-calliope",
-        "tz-ps-solver-calliope",
-    } == gen._NOT_RELEASED
-    assert shipped & _not_released_directories() == set()
-    assert "tz_ps_calliope" in {
-        path.parent.name for path in _BACKEND.glob("libs/*/pyproject.toml")
-    }, "the set is checked against nothing unless a Calliope member exists"
+    packages = manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+    assert "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa" not in packages
+    solvers = manifest["project"]["entry-points"].get("tz_ps_runner.solvers", {})
+    assert "pypsa" not in solvers
+
+
+def test_a_released_value_that_is_not_a_boolean_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
+    with member.open("a", encoding="utf-8") as file:
+        file.write('\n[tool.tz-ps-conductor]\nreleased = "false"\n')
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="tz-ps-solver-pypsa: released"):
+        gen.build_manifest(workspace)
 
 
 def test_the_committed_manifest_carries_no_version() -> None:
@@ -222,6 +261,74 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
+def test_the_manifest_declares_the_licence_and_its_files() -> None:
+    # Act
+    project = _committed()["project"]
+
+    # Assert
+    assert project["license"] == "Apache-2.0 AND MIT"
+    assert project["license-files"] == ["LICENSE", "NOTICE", "LICENSES/MIT.txt"]
+
+
+def test_the_image_build_copies_every_licence_file() -> None:
+    # No CI job builds the Dockerfile, so a licence file it does not copy fails only there.
+    dockerfile = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
+    wheel_stage = dockerfile.partition(" AS wheel\n")[2].partition("\nFROM ")[0]
+
+    # Act
+    copied = {
+        source
+        for line in wheel_stage.splitlines()
+        if line.startswith("COPY ") and "--from" not in line
+        for source in line.split()[1:-1]
+    }
+
+    # Assert
+    assert set(gen.LICENCE_FILES) <= copied
+
+
+def test_staging_ships_the_pypsa_and_calliope_credits(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    mit = (destination / "LICENSES" / "MIT.txt").read_text(encoding="utf-8")
+    assert "Copyright (c) 2015-2026 PyPSA contributors" in mit
+    assert "The above copyright notice and this permission notice shall be included" in mit
+    notice = (destination / "NOTICE").read_text(encoding="utf-8")
+    assert "PyPSA v1.4.0" in notice
+    assert "Copyright since 2013 Calliope contributors listed in AUTHORS" in notice
+
+
+def test_the_manifest_requires_a_hatchling_that_writes_the_licence_expression() -> None:
+    # Act
+    requires = _committed()["build-system"]["requires"]
+
+    # Assert
+    # 1.27 is the first hatchling that writes `project.license` as `License-Expression`.
+    # A measured build of the staged manifest on 1.26 carries no licence in its metadata,
+    # or carries the old free-text `License` field, so the wheel loses the declaration
+    # this file exists to make.
+    assert requires == ["hatchling>=1.27"]
+
+
+def test_staging_copies_every_licence_file_the_manifest_declares(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    # PEP 639 resolves each glob against the project root, which is the staged folder, so
+    # a declared file that is not copied there fails the build.
+    declared = _committed()["project"]["license-files"]
+    assert [name for name in declared if not (destination / name).is_file()] == []
+
+
 @pytest.mark.parametrize(
     "version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "1.2.3.dev", "1.2.3.dev1x", "$(rm)"]
 )
@@ -237,7 +344,9 @@ def test_staging_refuses_a_version_the_release_flow_does_not_make(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("version", ["1.2.3", "0.1.1.dev20261005", "0.0.0+pr459.596f3f9"])
+@pytest.mark.parametrize(
+    "version", ["1.2.3", "0.1.1.dev20261005", "1.3.0rc1", "1.3.0b12", "0.0.0+pr459.596f3f9"]
+)
 def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
     assert gen.main(["--validate-version", version]) == 0
 
@@ -270,7 +379,7 @@ def test_staging_refuses_a_destination_that_is_not_empty(tmp_path: Path) -> None
 def test_the_drift_check_runs_in_ci() -> None:
     import yaml
 
-    workflow = _BACKEND.parent / ".github" / "workflows" / "backend.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
         name: [
@@ -282,14 +391,9 @@ def test_the_drift_check_runs_in_ci() -> None:
     }
     holders = [name for name, steps in running.items() if steps]
 
-    assert holders, "no step in backend.yml runs release-manifest-check"
+    assert holders, "no step in backend-drift.yml runs release-manifest-check"
     for name in holders:
         job = jobs[name]
-        assert "if" not in job, f"{name} runs the check but is conditionally disabled"
-        assert all("if" not in jobs[needed] for needed in _needs(job))
+        assert job["if"] == "inputs.pypsa", f"{name} runs the check but is conditionally disabled"
+        assert "needs" not in job
         assert all("if" not in step for step in running[name])
-
-
-def _needs(job: dict[str, Any]) -> list[str]:
-    needs = job.get("needs", [])
-    return [needs] if isinstance(needs, str) else list(needs)

@@ -9,7 +9,7 @@ def test_an_unknown_run_parameter_is_refused_naming_it_and_the_accepted_keys() -
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({"solver_option": {}})
+        validate_run_parameters({"solver_option": {}}, "plan")
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert "'solver_option'" in str(raised.value)
@@ -20,7 +20,7 @@ def test_backend_goes_to_the_build_and_every_other_key_to_the_solve() -> None:
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     parameters = validate_run_parameters(
-        {"backend": "highs", "zero_threshold": 1e-9, "solver_options": {"threads": 1}}
+        {"backend": "highs", "zero_threshold": 1e-9, "solver_options": {"threads": 1}}, "plan"
     )
 
     assert parameters.backend == "highs"
@@ -32,7 +32,7 @@ def test_a_backend_other_than_highs_is_refused_naming_it(backend: str) -> None:
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({"backend": backend})
+        validate_run_parameters({"backend": backend}, "plan")
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert f"'{backend}'" in str(raised.value)
@@ -44,7 +44,7 @@ def test_a_solver_choice_is_refused_as_an_unknown_run_parameter(name: str) -> No
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({name: "glpk"})
+        validate_run_parameters({name: "glpk"}, "plan")
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert f"'{name}'" in str(raised.value)
@@ -55,7 +55,7 @@ def test_a_solver_option_off_the_allow_list_is_refused_naming_it(option: str) ->
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({"solver_options": {"threads": 1, option: "/tmp/out"}})
+        validate_run_parameters({"solver_options": {"threads": 1, option: "/tmp/out"}}, "plan")
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert f"'{option}'" in str(raised.value)
@@ -66,7 +66,7 @@ def test_solver_options_that_are_not_a_mapping_are_refused() -> None:
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({"solver_options": ["log_file"]})
+        validate_run_parameters({"solver_options": ["log_file"]}, "plan")
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert "solver_options" in str(raised.value)
@@ -86,7 +86,7 @@ def test_shadow_prices_are_refused_as_an_unknown_run_parameter() -> None:
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({"shadow_prices": ["balance_demand"]})
+        validate_run_parameters({"shadow_prices": ["balance_demand"]}, "plan")
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert "'shadow_prices'" in str(raised.value)

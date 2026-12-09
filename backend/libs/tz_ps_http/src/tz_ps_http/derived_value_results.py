@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-import numpy as np
 from tz_ps_models import (
     ConstraintProblem,
     DerivedValueResult,
@@ -97,31 +96,27 @@ def _build_result(result: DerivedValueResult) -> DerivedValueResultBody:
 
 
 def build_derived_value_cells(cells: Cells) -> DerivedValueCells:
-    """A row's total is the sum of its held cells over time, or the cell itself where the
-    value does not vary over time; a row holding no cell has none."""
     dimensions = [
         *([Dimension.COMPONENTS] if cells.components is not None else []),
         *([Dimension.TIME] if cells.has_time else []),
     ]
     names = cells.components if cells.components is not None else (None,)
     types = cells.component_types or (None,) * len(names)
+    totals = cells.calculate_totals()
     rows = []
     for row, (component_type, name) in enumerate(zip(types, names, strict=True)):
-        values = cells.values[row]
-        is_held = cells.is_held[row]
         listed: list[ExtendedFloat | None] = [
             normalise_extended_float(float(value)) if held else None
-            for value, held in zip(values.tolist(), is_held.tolist(), strict=True)
-        ]
-        with np.errstate(all="ignore"):
-            total = (
-                normalise_extended_float(float(np.sum(values[is_held]))) if is_held.any() else None
+            for value, held in zip(
+                cells.values[row].tolist(), cells.is_held[row].tolist(), strict=True
             )
+        ]
+        total = totals[row]
         rows.append(
             DerivedValueCellRow(
                 component_type=component_type,
                 component=name,
-                total=total,
+                total=None if total is None else normalise_extended_float(total),
                 values=listed if cells.has_time else None,
             )
         )

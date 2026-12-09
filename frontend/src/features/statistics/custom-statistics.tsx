@@ -1,325 +1,139 @@
-import {
-	CheckCircleIcon,
-	DownloadSimpleIcon,
-	PencilSimpleIcon,
-	PlusIcon,
-	TrashIcon,
-	WarningCircleIcon,
-} from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
-import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
-import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { useWriteNetworkDerivedValues } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import {
-	getGetRunDerivedValuesQueryKey,
-	getGetRunDerivedValuesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
-import { useState } from "react";
-import { readProblem } from "#/features/forms/problem";
-import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
-import { calledMeasures } from "#/features/networks/measures";
-import { writeCsv } from "#/features/runs/cells";
-import { pollWhile } from "#/features/runs/run-status";
-import {
-	isComputing,
-	StillComputing,
-	Unavailable,
-} from "#/features/runs/still-computing";
-import { seriesHeader } from "#/features/series/csv";
-import { ifMatch } from "#/features/series/series-write";
-import { ExpressionText } from "#/lib/expressions/expression-text";
-import { saveFile } from "#/lib/save-file";
-import { Alert, AlertDescription } from "#/ui/components/alert";
-import { Button } from "#/ui/components/button";
-import { PageSection } from "#/ui/components/page-header";
-import { CustomStatisticPanel } from "./custom-statistic-panel";
-import { Shaped } from "./statistic-value";
+import { useLingui } from "@lingui/react/macro";
+import type {
+	DerivedValue,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { type ReactNode, useId } from "react";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
+import { CustomStatistic } from "@/features/statistics/custom-statistic";
+import { CustomStatisticActions } from "@/features/statistics/custom-statistic-actions";
+import { isNotSolved } from "@/features/statistics/derived-values";
+import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
+import { Skeleton } from "@/ui/skeleton";
 
-export function derivedValuesQueryOptions(
-	runId: string | undefined,
-	versionId: string | null | undefined,
-	enabled: boolean,
-) {
-	return {
-		...getGetRunDerivedValuesQueryOptions(runId ?? "", {
-			query: {
-				queryKey: [...getGetRunDerivedValuesQueryKey(runId ?? ""), versionId],
-				refetchInterval: pollWhile(isComputing),
-			},
-		}),
-		enabled,
-	};
+export interface CustomStatisticsProps {
+	network: Network;
+	earlier: boolean;
 }
 
-export function CustomStatistics({
-	network,
-	runId,
-}: {
-	network: Network;
-	runId: string | undefined;
-}) {
+export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
+	const { t } = useLingui();
+	const headingId = useId();
 	const saved = network.derived_values ?? [];
-	const [panel, setPanel] = useState<"new" | DerivedValue | undefined>(
-		undefined,
-	);
-	const [deleting, setDeleting] = useState<DerivedValue | undefined>(undefined);
-	const write = useWriteNetworkDerivedValues({
-		request: { headers: ifMatch(network.version_id) },
+	const access = useDraftAccessOf({
+		project: network.project,
+		name: network.name,
 	});
-	const deleteStatistic = (name: string) =>
-		write.mutateAsync({
-			project: network.project,
-			name: network.name,
-			data: { derived_values: saved.filter((one) => one.name !== name) },
-		});
-	const results = useQuery(
-		derivedValuesQueryOptions(
-			runId,
-			network.version_id,
-			runId !== undefined && (saved.length > 0 || panel !== undefined),
-		),
+	const edits = !earlier && (access === undefined || access === "writer");
+	const { results } = useDerivedValueResults(network);
+	const actions = !edits
+		? undefined
+		: (name: string) => (
+				<CustomStatisticActions
+					network={network}
+					statistic={name}
+					place="tab"
+				/>
+			);
+	const outcomes = new Map(
+		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
 	);
-	const measures = useQuery(
-		getGetFrameworkMeasuresQueryOptions(network.framework),
-	).data;
-	const worked = results.data?.derived_values;
-	const failure =
-		results.error === null
-			? undefined
-			: (readProblem(results.error)?.detail ??
-				"Could not work out the custom statistics.");
-
-	return (
-		<PageSection
-			title="Custom statistics"
-			actions={
-				<Button variant="outline" size="sm" onClick={() => setPanel("new")}>
-					<PlusIcon data-icon="inline-start" />
-					Add custom statistic
-				</Button>
-			}
-		>
-			{failure !== undefined && (
-				<Alert variant="destructive">
-					<AlertDescription>{failure}</AlertDescription>
-				</Alert>
-			)}
-			{results.data !== undefined && saved.length > 0 && (
-				<>
-					<StillComputing measures={results.data.measures_computing} />
-					<Unavailable measures={results.data.measures_unavailable} />
-				</>
-			)}
-			{saved.length === 0 ? (
-				<p className="text-muted-foreground text-sm">
-					No custom statistics. A custom statistic is a formula over a solve's
-					results, such as a capacity factor.
-				</p>
-			) : (
-				<ul aria-label="Custom statistics" className="flex flex-col gap-4">
+	// A save that leaves the results key as it was leaves the old outcome under the new text.
+	// A refetch that says the network is not solved leaves the old data in place.
+	const noSolve = !network.results_run_id || isNotSolved(results.error);
+	const outcomeOf = ({ name, expression }: DerivedValue) => {
+		if (noSolve) return undefined;
+		const outcome = outcomes.get(name);
+		return outcome?.expression === expression ? outcome : undefined;
+	};
+	const reading =
+		results.isFetching &&
+		saved.some((each) => outcomes.has(each.name) && !outcomeOf(each));
+	let notice: ReactNode = null;
+	if (noSolve)
+		notice = (
+			<p className="text-foreground-secondary text-sm">
+				{earlier
+					? t`No solve wrote this version's results.`
+					: t`Solve the network to see its value.`}
+			</p>
+		);
+	else if (results.data === undefined)
+		notice = results.error ? (
+			<ReadFailed
+				title={t`Couldn't read the custom statistics.`}
+				error={results.error}
+				onRetry={() => void results.refetch()}
+			/>
+		) : (
+			<div role="status" aria-label={t`Loading custom statistics`}>
+				<Skeleton className="h-4 w-48 bg-foreground/8" />
+			</div>
+		);
+	else if (results.error)
+		notice = (
+			<ReadFailed
+				title={t`Couldn't read the custom statistics.`}
+				error={results.error}
+				onRetry={() => void results.refetch()}
+			/>
+		);
+	else if (reading)
+		notice = (
+			<div role="status" aria-label={t`Loading custom statistics`}>
+				<Skeleton className="h-4 w-48 bg-foreground/8" />
+			</div>
+		);
+	// An earlier version has no actions to keep in place, so it shows nothing until read.
+	const loadingEarlier =
+		earlier && !noSolve && results.data === undefined && !results.error;
+	const body: ReactNode =
+		saved.length === 0 ? (
+			<p className="text-foreground-secondary text-sm">
+				{t`No custom statistics`}
+			</p>
+		) : loadingEarlier ? (
+			<div role="status" aria-label={t`Loading custom statistics`}>
+				<Skeleton className="h-32 w-full rounded-xl bg-foreground/8" />
+			</div>
+		) : (
+			<>
+				{notice}
+				<List>
 					{saved.map((statistic) => (
 						<CustomStatistic
 							key={statistic.name}
-							runId={runId}
+							network={network.name}
 							statistic={statistic}
-							result={worked?.find(({ name }) => name === statistic.name)}
+							outcome={outcomeOf(statistic)}
 							timesteps={results.data?.timesteps ?? []}
-							measures={measures}
-							onEdit={() => setPanel(statistic)}
-							onDelete={() => setDeleting(statistic)}
+							actions={actions?.(statistic.name)}
 						/>
 					))}
-				</ul>
-			)}
-			<CustomStatisticPanel
-				network={network}
-				runId={runId}
-				isLive={results.data?.is_live}
-				editing={panel === "new" ? undefined : panel}
-				open={panel !== undefined}
-				onOpenChange={(open) => {
-					if (!open) {
-						setPanel(undefined);
-					}
-				}}
-				onDelete={deleteStatistic}
-			/>
-			<DeleteListedDialog
-				network={network}
-				name={deleting?.name}
-				noun="custom statistic"
-				write={deleteStatistic}
-				onClose={() => setDeleting(undefined)}
-			/>
-		</PageSection>
-	);
-}
-
-function CustomStatistic({
-	runId,
-	statistic: { name, expression, unit, description },
-	result,
-	timesteps,
-	measures,
-	onEdit,
-	onDelete,
-}: {
-	runId: string | undefined;
-	statistic: DerivedValue;
-	result: DerivedValueResult | undefined;
-	timesteps: readonly string[];
-	measures: Parameters<typeof calledMeasures>[0];
-	onEdit: () => void;
-	onDelete: () => void;
-}) {
-	const value = result?.value ?? null;
-	const problem = result?.problem ?? null;
+				</List>
+			</>
+		);
 	return (
-		<li>
-			<section
-				aria-label={name}
-				className="flex flex-col gap-2 rounded-xl bg-card p-4 ring-1 ring-foreground/10"
-			>
-				<header className="flex flex-wrap items-start gap-x-3 gap-y-1">
-					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<h3 className="flex items-center gap-2 font-medium">
-							{name}
-							{result !== undefined &&
-								(problem === null ? (
-									<CheckCircleIcon
-										role="img"
-										aria-label="Worked out"
-										className="size-4 text-success"
-									/>
-								) : (
-									<WarningCircleIcon
-										role="img"
-										aria-label="Has an error"
-										className="size-4 text-destructive"
-									/>
-								))}
-							{value === null && unit !== undefined && unit !== "" && (
-								<span className="font-normal text-muted-foreground text-xs">
-									{unit}
-								</span>
-							)}
-						</h3>
-						<code className="whitespace-pre-wrap break-words font-mono text-muted-foreground text-xs">
-							<ExpressionText text={expression} />
-						</code>
-						<CalledUnits called={calledMeasures(measures, expression)} />
-						{description !== undefined && description !== "" && (
-							<p className="text-muted-foreground text-sm">{description}</p>
-						)}
-					</div>
-					{value !== null && runId !== undefined && (
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() =>
-								saveFile(
-									`run-${runId}-${name}.csv`,
-									new Blob([derivedCsv(name, unit ?? "", value, timesteps)], {
-										type: "text/csv",
-									}),
-								)
-							}
-						>
-							<DownloadSimpleIcon data-icon="inline-start" />
-							Download CSV
-						</Button>
-					)}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={`Edit ${name}`}
-						onClick={onEdit}
-					>
-						<PencilSimpleIcon />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={`Delete ${name}`}
-						onClick={onDelete}
-					>
-						<TrashIcon />
-					</Button>
-				</header>
-				{problem !== null ? (
-					<p className="text-destructive text-sm">{problem.message}</p>
-				) : (
-					value !== null && (
-						<Shaped
-							name={name}
-							unit={unit ?? ""}
-							value={value}
-							timesteps={timesteps}
-						/>
-					)
+		<section aria-labelledby={headingId} className="flex flex-col gap-3">
+			<div className="flex min-h-8 items-center justify-between gap-2">
+				<h2 id={headingId} className="font-semibold text-lg">
+					{t`Custom statistics`}
+				</h2>
+				{edits && (
+					<AddCustomStatistic
+						project={network.project}
+						name={network.name}
+						place="tab"
+					/>
 				)}
-			</section>
-		</li>
+			</div>
+			{body}
+		</section>
 	);
 }
 
-function CalledUnits({ called }: { called: readonly MeasureDescription[] }) {
-	if (called.length === 0) {
-		return null;
-	}
-	return (
-		<ul
-			aria-label="Units"
-			className="flex flex-wrap gap-x-3 text-muted-foreground text-xs"
-		>
-			{called.map(({ name, unit }) => (
-				<li key={name}>
-					<span className="font-mono">{name}</span> {unit}
-				</li>
-			))}
-		</ul>
-	);
-}
-
-function derivedCsv(
-	name: string,
-	unit: string,
-	value: DerivedValueCells,
-	timesteps: readonly string[],
-): string {
-	const header = seriesHeader(name, unit === "" ? null : unit);
-	const byComponent = value.dimensions.includes("components");
-	const overTime = value.dimensions.includes("time");
-	if (byComponent && overTime) {
-		return writeCsv(
-			[
-				"timestep",
-				...value.rows.map((row) =>
-					seriesHeader(row.component ?? "", unit === "" ? null : unit),
-				),
-			],
-			timesteps.map((timestep, index) => [
-				timestep,
-				...value.rows.map((row) => row.values?.[index] ?? null),
-			]),
-		);
-	}
-	if (overTime) {
-		const values = value.rows[0]?.values ?? [];
-		return writeCsv(
-			["timestep", header],
-			timesteps.map((timestep, index) => [timestep, values[index] ?? null]),
-		);
-	}
-	if (byComponent) {
-		return writeCsv(
-			["component", header],
-			value.rows.map((row) => [row.component, row.total]),
-		);
-	}
-	return writeCsv([header], [[value.rows[0]?.total ?? null]]);
+function List({ children }: { children: ReactNode }) {
+	return <div className="flex flex-col gap-4">{children}</div>;
 }

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import tz_ps_workflow.steps
 from tz_ps_workflow import LoopBody, LoopInput, LoopItem, Output, Var, Workflow
+from tz_ps_workflow._engine import start_runs_in_this_process
 from tz_ps_workflow.steps import (
     Scale,
     add_built_assets,
@@ -21,12 +22,12 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _NOTEBOOK_CELL = """\
 from enum import Enum
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -57,6 +58,11 @@ def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
 @step(name="keywordless.add_count", version=1, recovery=Recovery.RECOMPUTE)
 def add_count(value: float, *names: str, **amounts: float) -> float:
     return value + len(names) + sum(amounts.values())
+
+
+@step(name="keywordless.scale", version=1, recovery=Recovery.RECOMPUTE)
+def scale(value: float, factor: float, /, **amounts: float) -> float:
+    return value * factor + sum(amounts.values())
 """
 
 
@@ -213,8 +219,10 @@ def set_recursion_limit() -> Iterator[Callable[[int], None]]:
 @pytest.fixture(autouse=True)
 def _release_the_ambient_dependencies() -> Iterator[None]:
     """A run reads and writes the workflow run store under this test's home, which the next
-    test must not inherit."""
+    test must not inherit. The clear stops the workflow runs of this process, and a stop
+    refuses every later run until a start, so each test starts as a fresh process does."""
     clear_dependencies()
+    start_runs_in_this_process()
     yield
     clear_dependencies()
 

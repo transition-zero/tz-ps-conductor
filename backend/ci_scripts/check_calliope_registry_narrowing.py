@@ -6,8 +6,8 @@ attributes of its Global, so five changes break one written before the bump:
   - a removed parameter, lookup or setting: the attribute is no longer declared;
   - one whose kind changed, such as a parameter that became an output: it is no longer
     accepted as written;
-  - a lookup or setting whose dtype changed: a stored value of the old dtype no longer
-    validates;
+  - a lookup or setting whose dtype changed, or a parameter whose recorded dtype changed:
+    a stored value of the old dtype no longer validates;
   - a parameter that loses its resample_method, or its series capability: a stored
     series on it is no longer accepted.
 
@@ -35,7 +35,6 @@ ARTEFACT = Path("backend/libs/tz_ps_calliope/src/tz_ps_calliope/registry/calliop
 BASE_REF = "origin/main"
 
 _STORED = (EntryKind.PARAMETER, EntryKind.LOOKUP, EntryKind.SETTING)
-_TYPED_BY_DTYPE = (EntryKind.LOOKUP, EntryKind.SETTING)
 
 
 def compare(before: Registry, after: Registry) -> tuple[list[str], list[str]]:
@@ -53,7 +52,11 @@ def compare(before: Registry, after: Registry) -> tuple[list[str], list[str]]:
         if old.kind in _STORED and new.kind is not old.kind:
             blocking.append(f"KIND      {name}: {old.kind} -> {new.kind}")
             continue
-        if old.kind in _TYPED_BY_DTYPE and new.dtype != old.dtype:
+        # A parameter's dtype is compared only when the old entry records one.
+        records_dtype = old.kind in (EntryKind.LOOKUP, EntryKind.SETTING) or (
+            old.kind is EntryKind.PARAMETER and old.dtype is not None
+        )
+        if records_dtype and new.dtype != old.dtype:
             blocking.append(f"DTYPE     {old.kind} {name}: {old.dtype} -> {new.dtype}")
         if old.kind is EntryKind.PARAMETER and old.resample_method and not new.resample_method:
             blocking.append(f"RESAMPLE  parameter {name} lost its resample_method")

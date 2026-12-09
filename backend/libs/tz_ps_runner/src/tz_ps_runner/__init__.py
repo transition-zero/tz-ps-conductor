@@ -24,18 +24,27 @@ from tz_ps_runner.errors import (
     RunNotFinishedError,
     RunTargetMismatchError,
     RunWritingResultsError,
+    RunWroteNoResultsError,
     UnknownSolverError,
 )
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
 from tz_ps_runner.local_process_solver import (
+    LocalProcessExporter,
     LocalProcessSolver,
+    SolveProcessSettings,
+    discard_left_solve_directories,
+)
+from tz_ps_runner.process_work import (
+    ExportFileRecord,
+    PreparedExport,
+    PreparedExportFactory,
     PreparedMeasures,
     PreparedMeasuresFactory,
     PreparedSolve,
     PreparedSolveFactory,
+    PreparedWork,
+    ProcessRecord,
     SolveProcessLog,
-    SolveProcessSettings,
-    discard_left_solve_directories,
 )
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import AttemptCompletion, Runner
@@ -60,6 +69,7 @@ __all__ = [
     "RunFinishedError",
     "RunHasNoResultsError",
     "RunNotFinishedError",
+    "RunWroteNoResultsError",
     "RunTargetMismatchError",
     "RunWritingResultsError",
     "UnknownSolverError",
@@ -68,11 +78,17 @@ __all__ = [
     "HandoverSpace",
     "discard_orphan_handovers",
     "discard_left_solve_directories",
+    "ExportFileRecord",
+    "LocalProcessExporter",
     "LocalProcessSolver",
+    "PreparedExport",
+    "PreparedExportFactory",
     "PreparedMeasures",
     "PreparedMeasuresFactory",
     "PreparedSolve",
     "PreparedSolveFactory",
+    "PreparedWork",
+    "ProcessRecord",
     "SolveProcessLog",
     "SolveProcessSettings",
     "LocalSolveWorker",

@@ -112,7 +112,9 @@ def test_await_wakes_on_the_completion_event_without_polling(
         run = SolveRun(
             run_id=runner.solve(
                 RunRequest(
-                    input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+                    method="optimize",
+                    input=StoredVersionInput(network=stored_network),
+                    target=NewVersionTarget(),
                 )
             ),
             runner=runner,
@@ -157,7 +159,9 @@ def test_await_survives_the_completion_landing_on_another_replica(
         run = SolveRun(
             run_id=submitting.solve(
                 RunRequest(
-                    input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+                    method="optimize",
+                    input=StoredVersionInput(network=stored_network),
+                    target=NewVersionTarget(),
                 )
             ),
             runner=submitting,

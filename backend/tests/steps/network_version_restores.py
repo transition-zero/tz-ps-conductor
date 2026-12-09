@@ -7,7 +7,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import get, network_url

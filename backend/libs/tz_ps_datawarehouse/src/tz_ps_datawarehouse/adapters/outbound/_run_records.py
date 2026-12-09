@@ -7,7 +7,7 @@ import logging
 from datetime import datetime
 from typing import Any, TypeVar, cast
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy import Row
 from tz_ps_models import (
     ExtendedFloat,
@@ -16,15 +16,16 @@ from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
-    LogSource,
     Outcome,
     RecordResult,
     Run,
     RunInput,
     RunLogLine,
     RunView,
+    RunWarning,
     VersionId,
 )
+from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_datawarehouse.adapters.outbound._run_kinds import build_run_input, build_run_target
@@ -38,8 +39,7 @@ ModelType = TypeVar("ModelType", bound=BaseModel)
 # reported.
 _UNREADABLE_DETAIL = "the stored outcome could not be read"
 
-_MAX_LOGGED_PROBLEMS = 5
-_MAX_LOGGED_PROBLEM_CHARACTERS = 300
+_RUN_WARNINGS = TypeAdapter(tuple[RunWarning, ...])
 
 
 def serialize_model(model: BaseModel | None) -> str | None:
@@ -60,23 +60,27 @@ def parse_model_or_none(
             "%s has an unreadable %s: %s",
             record,
             model_type.__name__,
-            _build_problem_summary(invalid),
+            build_validation_summary(invalid),
         )
         return None
 
 
-def _build_problem_summary(invalid: ValidationError) -> str:
-    # The stored text is not logged, and pydantic's own message quotes it.
-    found = invalid.errors(include_input=False, include_url=False, include_context=False)
-    problems = "; ".join(
-        f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
-        for problem in found[:_MAX_LOGGED_PROBLEMS]
-    )
-    if len(problems) > _MAX_LOGGED_PROBLEM_CHARACTERS:
-        problems = problems[:_MAX_LOGGED_PROBLEM_CHARACTERS] + "..."
-    if len(found) > _MAX_LOGGED_PROBLEMS:
-        problems += f"; and {len(found) - _MAX_LOGGED_PROBLEMS} more"
-    return problems
+def serialize_run_warnings(warnings: tuple[RunWarning, ...]) -> str | None:
+    return _RUN_WARNINGS.dump_json(warnings).decode() if warnings else None
+
+
+def _parse_run_warnings(row: Row[Any]) -> tuple[RunWarning, ...]:
+    """As ``parse_model_or_none``: a warning of a newer vocabulary must not fail the run's
+    read."""
+    if row.warnings is None:
+        return ()
+    try:
+        return _RUN_WARNINGS.validate_json(row.warnings)
+    except ValidationError as invalid:
+        logger.error(
+            "run %r has unreadable warnings: %s", row.run_id, build_validation_summary(invalid)
+        )
+        return ()
 
 
 def build_run(row: Row[Any]) -> Run:
@@ -85,6 +89,7 @@ def build_run(row: Row[Any]) -> Run:
         input=build_run_input(row),
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
+        method=row.method,
         created_at=row.created_at,
         finished_at=row.finished_at,
         output_version_id=(
@@ -92,6 +97,7 @@ def build_run(row: Row[Any]) -> Run:
         ),
         objective=_parse_objective(row.objective),
         solve_seconds=row.solve_seconds,
+        warnings=_parse_run_warnings(row),
     )
 
 
@@ -105,6 +111,7 @@ def build_run_request(row: Row[Any]) -> RunRequest:
         input=build_run_input(row),
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
+        method=row.method,
     )
 
 
@@ -113,9 +120,7 @@ def build_job(row: Row[Any]) -> Job:
 
 
 def build_log_line(row: Row[Any]) -> RunLogLine:
-    return RunLogLine(
-        seq=row.seq, at=parse_time(row.at), source=LogSource(row.source), text=row.text
-    )
+    return RunLogLine(seq=row.seq, at=parse_time(row.at), source=row.source, text=row.text)
 
 
 def build_job_attempt(row: Row[Any] | None) -> JobAttempt | None:

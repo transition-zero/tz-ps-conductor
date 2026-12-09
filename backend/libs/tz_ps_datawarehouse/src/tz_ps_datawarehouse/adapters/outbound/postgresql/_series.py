@@ -162,3 +162,22 @@ class RenamedSeries:
                 "version_number": version_number,
             },
         )
+
+
+@dataclass(frozen=True)
+class SeriesCopies:
+    """A version's renamed series and the series a person's change staged, which name no key
+    in common."""
+
+    renamed: RenamedSeries
+    staged: StagedSeries
+
+    @property
+    def count(self) -> int:
+        return self.renamed.count + self.staged.count
+
+    async def write(
+        self, connection: AsyncConnection, network_id: int, version_number: int
+    ) -> None:
+        await self.renamed.write(connection, network_id, version_number)
+        await self.staged.write(connection, network_id, version_number)

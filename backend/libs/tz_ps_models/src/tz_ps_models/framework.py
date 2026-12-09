@@ -6,7 +6,7 @@ import warnings
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
 from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.component import (
@@ -21,13 +21,21 @@ from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
+from tz_ps_models.figures import Figure
+from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
+from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
-from tz_ps_models.values import is_series_value
+from tz_ps_models.values import MetadataValue, is_series_value
+from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -43,16 +51,24 @@ def _discover_if_set() -> None:
         _discover()
 
 
+def _normalise_name(framework_name: str) -> str:
+    return NamedModel.normalise_name(framework_name, "framework name")
+
+
+def _find_normalised_name(framework_name: str) -> str | None:
+    """None for a name that is empty once normalised. A lookup answers "not registered"
+    for one rather than raising a bare ValueError a transport cannot map."""
+    try:
+        return _normalise_name(framework_name)
+    except ValueError:
+        return None
+
+
 @runtime_checkable
 class Framework(Protocol):
     """
     Framework Model representing a modelling framework
     """
-
-    @classmethod
-    def _normalise_name(cls, framework_name: str) -> str:
-        """Tidy a framework model name (strip surrounding whitespace and lowercase)."""
-        return NamedModel.normalise_name(framework_name, "framework name")
 
     @classmethod
     def set_discovery(cls, discover: Callable[[], None] | None) -> None:
@@ -76,7 +92,7 @@ class Framework(Protocol):
         if not isinstance(framework, Framework):
             raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
 
-        normalised_name = cls._normalise_name(framework.name)
+        normalised_name = _normalise_name(framework.name)
         if normalised_name in _frameworks:
             return _frameworks[normalised_name]
 
@@ -85,14 +101,14 @@ class Framework(Protocol):
 
     @classmethod
     def register_unsupported(cls, name: str) -> Framework:
-        """Register a generic framework under ``name``, for one Composer does not support.
+        """Register a generic framework under ``name``, for one Conductor does not support.
 
         A registered name is answered as it stands, without a warning.
         """
         if cls.is_registered(name):
             return cls.get(name)
         warnings.warn(
-            f"framework {name!r} is not supported by Composer: its networks hold generic "
+            f"framework {name!r} is not supported by Conductor: its networks hold generic "
             "components, with no kind or capability checks",
             UnsupportedFrameworkWarning,
             stacklevel=2,
@@ -113,22 +129,13 @@ class Framework(Protocol):
         :return:
         """
         _discover_if_set()
-        normalised_name = cls._find_normalised_name(framework_name)
+        normalised_name = _find_normalised_name(framework_name)
         if normalised_name is None or normalised_name not in _frameworks:
             registered = ", ".join(fw.name for fw in _frameworks.values()) or "none"
             raise UnknownFrameworkError(
                 f"framework {framework_name!r} not registered; registered: {registered}"
             )
         return _frameworks[normalised_name]
-
-    @classmethod
-    def _find_normalised_name(cls, framework_name: str) -> str | None:
-        """None for a name that is empty once normalised. A lookup answers "not registered"
-        for one rather than raising a bare ValueError a transport cannot map."""
-        try:
-            return cls._normalise_name(framework_name)
-        except ValueError:
-            return None
 
     @classmethod
     def list_frameworks(cls) -> list[Framework]:
@@ -140,7 +147,7 @@ class Framework(Protocol):
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
         _discover_if_set()
-        return cls._find_normalised_name(framework_name) in _frameworks
+        return _find_normalised_name(framework_name) in _frameworks
 
     @classmethod
     def validate_framework_name(cls, framework_name: str) -> None:
@@ -155,7 +162,7 @@ class Framework(Protocol):
     @property
     def normalised_name(self) -> str:
         """Returns a normalised name of the framework"""
-        return self._normalise_name(self.name)
+        return _normalise_name(self.name)
 
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
@@ -174,6 +181,48 @@ class Framework(Protocol):
         return SolveOptions()
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        """The methods a run of this framework's networks may take. The first is the
+        default method, which a run naming none takes, and its options are
+        ``solve_options``."""
+        return (
+            RunMethod(
+                name="solve",
+                label="Solve",
+                description="Solves the network.",
+                options=self.solve_options,
+            ),
+        )
+
+    @property
+    def default_method(self) -> str:
+        return self.methods[0].name
+
+    def find_method(self, name: str) -> RunMethod | None:
+        return next((method for method in self.methods if method.name == name), None)
+
+    def get_method(self, name: str) -> RunMethod:
+        found = self.find_method(name)
+        if found is None:
+            declared = ", ".join(method.name for method in self.methods)
+            raise UnknownMethodError(
+                f"{self.name} declares no method {name!r}; it declares: {declared}"
+            )
+        return found
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        """Whether ``model`` meets a precondition its components answer: every kind but
+        ``has_results``, which the version's metadata answers. ``model`` is loaded
+        without its series values, so an implementer must read none. A kind the
+        framework does not check is not met, so a method declaring it is refused."""
+        return False
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        """What a run that succeeded reports about its results, read from the metadata its
+        solver wrote."""
+        return ()
+
+    @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
         stale exactly when a description served from it would change."""
@@ -184,9 +233,14 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "methods": [method.model_dump(mode="json") for method in self.methods],
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "measure_keys": self.measure_keys,
+            "measures": [measure.serialize() for measure in self.measures],
+            "built_ins": [built_in.serialize() for built_in in self.built_ins],
+            "money_unit": self.money_unit,
+            "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -205,6 +259,18 @@ class Framework(Protocol):
         self.get_component_type(component_type)
         return ()
 
+    @property
+    def has_whole_network_rules(self) -> bool:
+        """Whether this framework's own rules read components beyond the ones a caller
+        writes, which a caller holding part of a network cannot answer.
+
+        True for a framework that overrides ``list_network_problems``, because those rules
+        read whatever components they like: a Calliope network's links and maths read the
+        whole model. The base answers no problem, so it needs nothing beyond what it is
+        given.
+        """
+        return type(self).list_network_problems is not Framework.list_network_problems
+
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         """Every problem of the network as a whole, each located at a component attribute;
         a problem of a component as a whole is located at its ``name``.
@@ -214,6 +280,47 @@ class Framework(Protocol):
         component holds.
         """
         return []
+
+    @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        """The snapshot weightings a network of this framework holds. A network of a
+        framework that declares none takes none."""
+        return ()
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts energy, which ``total_timestep_weight``,
+        ``capacity_factor`` and each ``is_energy`` built-in read. It must be one of
+        ``snapshot_weighting_names``, or None to count each snapshot 1."""
+        return None
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts money. A mean or a count over time of an
+        ``is_money`` measure or attribute reads it, and so does a sum over time of such an
+        attribute. It must be one of ``snapshot_weighting_names``, or None to count each
+        snapshot 1."""
+        return None
+
+    @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """Whether a solve with an objective needs the ``money_weighting_name`` weighting
+        above 0 at every snapshot. Read only where that name is set."""
+        return False
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges for the part of a
+        year the ``money_weighting_name`` weighting sums to, in hours. A slice that leaves
+        less than a year then warns. Read only where ``money_weighting_name`` is set. None
+        where no cost is charged that way."""
+        return None
+
+    @property
+    def has_curve_start_rule(self) -> bool:
+        """Whether a curve's first breakpoint may not be above 0, on a generic component
+        too."""
+        return False
 
     @property
     def supports_constraints(self) -> bool:
@@ -235,6 +342,61 @@ class Framework(Protocol):
         from the field of its own name."""
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
+    @property
+    def location_key(self) -> str | None:
+        """The key that reads where each of a run's values is (the ``bus`` column of
+        ``RUN_VALUES_COLUMNS``), or None where the solver writes no place."""
+        return None
+
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        """What a solve of this framework's networks computes and stores per component. Its
+        solver must compute each one."""
+        return ()
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        """The framework's own formulas a derived value on its networks may call, besides
+        its measures and the generic built-ins the expression language offers on them."""
+        return ()
+
+    @property
+    def figures(self) -> tuple[Figure, ...]:
+        """The headline numbers a write of this framework's networks works out and stores
+        with the version, so a reader answers one without running its expression."""
+        return ()
+
+    @property
+    def money_unit(self) -> str | None:
+        """The unit of ``objective()``, or None for a framework whose solves report none."""
+        return None
+
+    @property
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        """The ready-made panels a view of this framework's networks may add."""
+        return ()
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        """By group key, where its values have a colour and a label of their own."""
+        return {}
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        """Each note is a plain sentence true of this framework at the version it pins, and
+        ``docs_url`` the docs of that version, never of a newer one. A note describes the
+        framework's own models; it never names a Conductor screen, tool or limitation."""
+        return FrameworkGuide()
+
+    def find_figure(self, name: str) -> Figure | None:
+        return next((figure for figure in self.figures if figure.name == name), None)
+
+    def find_measure(self, name: str) -> Measure | None:
+        return next((measure for measure in self.measures if measure.name == name), None)
+
+    def find_built_in(self, name: str) -> BuiltIn | None:
+        return next((built_in for built_in in self.built_ins if built_in.name == name), None)
+
     def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup | None:
         """What a derived value's check and calculation read of the framework and of
         ``network``, a model that may hold none of its series. ``None`` as the network
@@ -244,8 +406,9 @@ class Framework(Protocol):
 
     def find_constraint_lookup(self, network: NetworkModel | None) -> ConstraintLookup | None:
         """What a custom constraint's check reads of the framework and of ``network``, as
-        ``find_value_lookup`` answers for a derived value. None for a framework that takes
-        no constraints."""
+        ``find_value_lookup`` answers for a derived value. None where the check reads the
+        shared grammar alone; ``supports_constraints`` decides whether a network of this
+        framework may hold constraints at all."""
         return None
 
     @property
@@ -293,11 +456,7 @@ class Framework(Protocol):
         for a name read back off a stored network, where the spelling is the one that
         was written.
         """
-        return self._types_by_exact_name.get(name)
-
-    @cached_property
-    def _types_by_exact_name(self) -> dict[str, ComponentType]:
-        return {component_type.name: component_type for component_type in self.component_types}
+        return next((ct for ct in self.component_types if ct.name == name), None)
 
     def get_component_type(self, type_name: str) -> ComponentType:
         """The ComponentType this framework declares for ``type_name``.
@@ -324,9 +483,7 @@ class Framework(Protocol):
         ComponentType against a framework_name string that may name no registered
         framework.
         """
-        return cls._normalise_name(component_type.framework_name) == cls._normalise_name(
-            framework_name
-        )
+        return _normalise_name(component_type.framework_name) == _normalise_name(framework_name)
 
     def has_component_type(self, component_type: ComponentType) -> bool:
         """Whether component_type belongs to this framework (normalised-name comparison)."""
@@ -354,6 +511,14 @@ class ComponentModelFramework(Framework):
     def name(self) -> str:
         return self._name
 
+    @cached_property
+    def _types_by_exact_name(self) -> dict[str, ComponentType]:
+        return {component_type.name: component_type for component_type in self.component_types}
+
+    @override
+    def find_component_type(self, name: str) -> ComponentType | None:
+        return self._types_by_exact_name.get(name)
+
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         name = data.get("name")
         if not isinstance(name, str):
@@ -380,7 +545,7 @@ class _EveryAttribute(frozenset[str]):
 
 
 class UnsupportedFramework(ComponentModelFramework):
-    """A framework Composer does not support. It declares no series capability, so any
+    """A framework Conductor does not support. It declares no series capability, so any
     attribute may hold a series."""
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

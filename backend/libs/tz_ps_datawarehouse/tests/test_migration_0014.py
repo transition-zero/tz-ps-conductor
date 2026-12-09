@@ -45,7 +45,7 @@ def test_a_run_from_before_the_take_over_has_no_executor_so_any_process_can_take
     # Assert
     record = store.get(_RUN)
     assert (record.executor_id, record.request.steps) == (None, ())
-    assert [run.run_id for run in store.list_unowned_runs({"alive"})] == [_RUN]
+    assert [run.run_id for run in store.list_unowned_runs(since=0.0)] == [_RUN]
 
 
 def test_the_downgrade_removes_the_heartbeats_and_keeps_the_workflow_runs(

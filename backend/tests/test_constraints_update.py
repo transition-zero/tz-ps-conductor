@@ -3,16 +3,16 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import duckdb
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, CustomConstraint, NetworkModel, ProjectModel
+from tz_ps_testing.held_statements import set_duckdb_refusal_outside_held_statements
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 
 _TIMESTEP_COUNTS = (3, 600)
 """600 is past the 512 values a stored version keeps in its document, so those series sit
@@ -70,7 +70,7 @@ def _refuse(*args: object, **kwargs: object) -> Any:
 
 
 def _refuse_every_series_access(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(duckdb, "connect", _refuse)
+    set_duckdb_refusal_outside_held_statements(monkeypatch, _refuse)
     monkeypatch.setattr(StoredSeries, "read", _refuse)
     monkeypatch.setattr(StoredSeries, "write", _refuse)
     monkeypatch.setattr(_git, "extract_series", _refuse)

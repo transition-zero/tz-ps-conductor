@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-import asyncio
 import logging
+import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dbos import DBOS
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
@@ -29,8 +29,19 @@ from tz_ps_durable_runner.runtime import (
     QUEUE_NAME,
     find_solve_queue,
     import_durably,
+    submit_workflow_run,
 )
-from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
+from tz_ps_models import (
+    ImportFailureReason,
+    ImportOutcome,
+    ImportStatus,
+    NewVersionTarget,
+    RecordResult,
+    StoredVersionInput,
+    VersionId,
+)
+from tz_ps_ports import StepRecorder, WorkflowRuns
+from tz_ps_testing.dbos_tables import list_dbos_workflow_names
 
 IMPORT_QUEUE_POLL_SECONDS = 0.1
 
@@ -91,7 +102,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
     storage = StorageConfig(
         root_path=str(tmp_path),
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=postgresql_url,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
     )
     work = recording_work()
     start_durable_runtime(runtime_for(work, url=build_workflows_url(storage)))
@@ -107,20 +118,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
         stop_durable_runtime()
 
     # Assert
-    assert _list_workflow_names(postgresql_url) == ["solve_durably"]
-
-
-def _list_workflow_names(url: str) -> list[str]:
-    async def read() -> list[str]:
-        engine = create_async_engine(url, poolclass=NullPool)
-        try:
-            async with engine.connect() as connection:
-                rows = await connection.execute(text("SELECT name FROM dbos.workflow_status"))
-                return list(rows.scalars())
-        finally:
-            await engine.dispose()
-
-    return asyncio.run(read())
+    assert list_dbos_workflow_names(postgresql_url) == ["solve_durably"]
 
 
 def test_relaunching_against_a_different_database_is_refused(
@@ -174,6 +172,58 @@ def test_dbos_still_logs_a_workflow_failure_the_runner_did_not_log(
     assert [type(record.exc_info[1]) for record in dbos_errors if record.exc_info] == [
         ImportStepsNotBoundError
     ]
+
+
+class _StorageTimeoutError(Exception):
+    pass
+
+
+class FailingImportSteps:
+    """Raises from the one step it is told to, as a storage timeout would."""
+
+    def __init__(self, failing_step: str) -> None:
+        self.failing_step = failing_step
+        self.recorded: list[ImportOutcome] = []
+
+    def _raise_if_failing(self, step: str) -> None:
+        if step == self.failing_step:
+            raise _StorageTimeoutError(step)
+
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return ImportStatus.RUNNING
+
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        self._raise_if_failing("read_staged_file")
+        return None
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        self._raise_if_failing("mark_saving")
+        return ImportStatus.RUNNING
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
+        self._raise_if_failing("save_read_network")
+        return ImportOutcome.build_success(VersionId("v1"))
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        self.recorded.append(outcome)
+
+
+@pytest.mark.parametrize("failing_step", ["read_staged_file", "mark_saving", "save_read_network"])
+def test_a_step_that_raises_after_the_import_runs_records_a_failure(
+    runtime_for: Any, recording_work: WorkFactory, failing_step: str
+) -> None:
+    # Arrange
+    steps = FailingImportSteps(failing_step)
+    start_durable_runtime(runtime_for(recording_work(), imports=steps))
+
+    # Act
+    try:
+        DBOS.start_workflow(import_durably, "import-1").get_result()
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert [outcome.failure_reason for outcome in steps.recorded] == [ImportFailureReason.UNKNOWN]
 
 
 def test_the_queue_takes_its_concurrency_from_the_config(
@@ -291,6 +341,104 @@ def test_a_launched_runtime_beats_in_the_jobs_database(
         assert runtime.heartbeats.list_live_executor_ids(since=launched) == [DBOS.executor_id]
     finally:
         stop_durable_runtime()
+
+
+class _BlockingImportSteps:
+    """Holds the import inside one step, so a stop runs while work of this process that is
+    not a workflow run still runs."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.left = threading.Event()
+
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return ImportStatus.RUNNING
+
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        self.started.set()
+        self.release.wait(timeout=_TIMEOUT_SECONDS)
+        self.left.set()
+        return None
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        return ImportStatus.RUNNING
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
+        return ImportOutcome.build_success(VersionId("v1"))
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        return None
+
+
+def test_a_stop_keeps_its_beat_while_other_work_of_this_process_runs(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    """A take-over reaches every workflow of an executor whose beat has gone, and the stop
+    ends no import, so the beat is what stops a second process importing the same file."""
+    # Arrange
+    steps = _BlockingImportSteps()
+    runtime = runtime_for(recording_work(), imports=steps)
+    start_durable_runtime(runtime)
+    DBOS.start_workflow(import_durably, "import-1")
+    assert steps.started.wait(timeout=_TIMEOUT_SECONDS)
+
+    # Act
+    stop_durable_runtime()
+
+    # Assert
+    assert runtime.heartbeats.list_live_executor_ids(since=0.0) != []
+    steps.release.set()
+    assert steps.left.wait(timeout=_TIMEOUT_SECONDS)
+
+
+class _BlockingWorkflowRuns:
+    """Holds the run inside the engine, so a stop runs while a workflow run of this process
+    still runs."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.left = threading.Event()
+
+    def run(self, run_id: str, recorder: StepRecorder) -> None:
+        self.started.set()
+        self.release.wait(timeout=_TIMEOUT_SECONDS)
+        self.left.set()
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return []
+
+    def start_runs(self) -> None:
+        return None
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        return []
+
+    def find_missing_step_package(self, run_id: str) -> str | None:
+        return None
+
+
+def test_a_stop_after_a_rebind_without_an_engine_keeps_its_beat_while_a_run_runs(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    """A rebind leaves the earlier engine's run running here, and the stop of the runs asks
+    no engine, so the beat is what stops a second process taking that run over."""
+    # Arrange
+    runs = _BlockingWorkflowRuns()
+    without_an_engine = runtime_for(recording_work())
+    start_durable_runtime(replace(without_an_engine, workflow_runs=cast(WorkflowRuns, runs)))
+    submit_workflow_run("run-1")
+    assert runs.started.wait(timeout=_TIMEOUT_SECONDS)
+    start_durable_runtime(without_an_engine)
+
+    # Act
+    stop_durable_runtime()
+
+    # Assert
+    assert without_an_engine.heartbeats.list_live_executor_ids(since=0.0) != []
+    runs.release.set()
+    assert runs.left.wait(timeout=_TIMEOUT_SECONDS)
 
 
 def test_the_import_queue_is_checked_ten_times_a_second(
