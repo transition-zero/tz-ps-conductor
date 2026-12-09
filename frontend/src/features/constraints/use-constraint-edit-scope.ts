@@ -10,7 +10,11 @@ import type {
 	ImportLeft,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
-import { type SkippedCells, tickId } from "@/features/components/utils";
+import {
+	draftId,
+	type SkippedCells,
+	tickId,
+} from "@/features/components/utils";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	addConstraint,
@@ -210,12 +214,12 @@ export function useConstraintEditScope({
 				recordKey,
 				CUSTOM_CONSTRAINTS,
 				cells.flatMap(({ row, field }) =>
-					field === undefined ? [] : [{ name: tickId(row), field }],
+					field === undefined ? [] : [{ name: draftId(row), field }],
 				),
 			);
 			for (const { row, field } of cells)
 				if (field === undefined)
-					state.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, tickId(row));
+					state.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, draftId(row));
 		};
 		const notChanged = (row: DraftRow, refuse: (why: string) => void) => {
 			const named = asText(row.body.name);
@@ -331,7 +335,7 @@ export function useConstraintEditScope({
 							field,
 							value,
 							(why) => {
-								const key = tickId(row);
+								const key = draftId(row);
 								const held = refusedCells.get(key);
 								if (held === undefined)
 									refusedCells.set(key, {
@@ -391,7 +395,7 @@ export function useConstraintEditScope({
 					answered = true;
 					if (outcome !== "stored") return;
 					clearMarks(
-						writes.filter(({ row }) => !run.refusedCells.has(tickId(row))),
+						writes.filter(({ row }) => !run.refusedCells.has(draftId(row))),
 					);
 					left?.({
 						rows: writes
@@ -472,7 +476,7 @@ export function useConstraintEditScope({
 				return new Set(
 					namesTaken(
 						rows,
-						rows.find((each) => tickId(each) === key),
+						rows.find((each) => draftId(each) === key),
 					),
 				);
 			},

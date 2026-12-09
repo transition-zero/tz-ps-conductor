@@ -99,7 +99,6 @@ export function ErrorPage({ error }: ErrorComponentProps) {
 	);
 }
 
-/** The shell itself fails, so nothing of it is drawn. */
 export function ErrorPageWindow({ error }: ErrorComponentProps) {
 	if (isNotFound(error)) throw error;
 	const { t } = useLingui();

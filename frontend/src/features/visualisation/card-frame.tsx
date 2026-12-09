@@ -72,6 +72,13 @@ export interface CardFrameProps {
 	children: () => ReactNode;
 }
 
+// Not drawn again per pointer move: during a resize only what measures its own size
+// lays out again, at the size `laid` gives it. Called here, under the boundary, so a
+// throw while building the card is caught too.
+function CardFrameContent({ children }: { children: () => ReactNode }) {
+	return useMemo(() => children(), [children]);
+}
+
 export function CardFrame({
 	cols,
 	sizing,
@@ -82,9 +89,6 @@ export function CardFrame({
 	children,
 }: CardFrameProps) {
 	const { t, i18n } = useLingui();
-	// Not drawn again per pointer move: during a resize only what measures its own size
-	// lays out again, at the size `laid` gives it.
-	const content = useMemo(() => children(), [children]);
 	const [frame, setFrame] = useState<HTMLDivElement | null>(null);
 	useLayoutEffect(() => {
 		if (!onFit) return;
@@ -131,7 +135,7 @@ export function CardFrame({
 			className={cn(
 				"relative size-full",
 				resizing &&
-					"pointer-events-none select-none overflow-hidden rounded-lg",
+					"pointer-events-none select-none overflow-hidden rounded-xl",
 			)}
 			data-stored-cols={cols}
 		>
@@ -172,13 +176,13 @@ export function CardFrame({
 						</section>
 					)}
 				>
-					{content}
+					<CardFrameContent>{children}</CardFrameContent>
 				</ErrorBoundary>
 			</div>
 			<div
 				aria-hidden
 				className={cn(
-					"pointer-events-none absolute inset-0 rounded-lg ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
+					"pointer-events-none absolute inset-0 rounded-xl ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
 					sizing && "opacity-100",
 				)}
 			/>

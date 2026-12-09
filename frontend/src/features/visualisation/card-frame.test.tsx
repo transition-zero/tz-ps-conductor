@@ -73,3 +73,22 @@ test("a card with no editor offers only Try again", () => {
 	expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Customise" })).toBeNull();
 });
+
+test("a throw while the card is built is caught by its frame too", () => {
+	// Act
+	render(
+		<CardFrame
+			cols={6}
+			fits={new Map()}
+			id="card"
+			broken={{ title: "Buses", handle: null, menu: null }}
+		>
+			{() => {
+				throw new TypeError("No settings");
+			}}
+		</CardFrame>,
+	);
+
+	// Assert
+	expect(screen.getByRole("alert")).toHaveTextContent("No settings");
+});

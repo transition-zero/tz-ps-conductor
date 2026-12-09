@@ -30,6 +30,8 @@ export interface TypeSwitcherProps {
 	type: string;
 	declared: readonly ComponentTypeSummary[];
 	counts: Readonly<Record<string, number>>;
+	// The rows a filter leaves of the type's, while it hides any.
+	shown?: number;
 	listCovered?: boolean;
 }
 
@@ -40,6 +42,7 @@ export function TypeSwitcher({
 	type,
 	declared,
 	counts,
+	shown,
 	listCovered = false,
 }: TypeSwitcherProps) {
 	const { t, i18n } = useLingui();
@@ -96,18 +99,27 @@ export function TypeSwitcher({
 		);
 	};
 
+	const total = i18n.number(counts[type] ?? current?.count ?? 0);
+	const rows = shown === undefined ? undefined : i18n.number(shown);
+	const label = typeLabel(type);
 	const face = (
 		<>
 			{glyph !== undefined && <ComponentGlyph glyph={glyph} />}
-			<span className="truncate @max-3xl/toolbar:sr-only">
+			<span
+				aria-hidden={rows !== undefined}
+				className="truncate @max-3xl/toolbar:sr-only"
+			>
 				{typeLabel(type)}
 			</span>
 			<span
 				aria-hidden
 				className="text-xs font-normal text-foreground-faint tabular-nums"
 			>
-				{i18n.number(counts[type] ?? current?.count ?? 0)}
+				{rows === undefined ? total : t`${rows} of ${total}`}
 			</span>
+			{rows !== undefined && (
+				<span className="sr-only">{t`${label}, ${rows} of ${total} shown`}</span>
+			)}
 		</>
 	);
 	if (listShown)

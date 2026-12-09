@@ -1,12 +1,21 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+
+// Listening from module load catches a route's first preload, which runs before any
+// effect would.
+let failed = false;
+const listeners = new Set<() => void>();
+window.addEventListener("vite:preloadError", () => {
+	failed = true;
+	for (const listener of listeners) listener();
+});
 
 /** Whether a code file has failed to load since the page opened, as Vite reports it. */
 export function useCodeLoadFailed() {
-	const [failed, setFailed] = useState(false);
-	useEffect(() => {
-		const fail = () => setFailed(true);
-		window.addEventListener("vite:preloadError", fail);
-		return () => window.removeEventListener("vite:preloadError", fail);
-	}, []);
-	return failed;
+	return useSyncExternalStore(
+		(listener) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		() => failed,
+	);
 }

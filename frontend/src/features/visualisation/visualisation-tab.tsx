@@ -30,6 +30,10 @@ import {
 	type LayoutConstraint,
 	minMaxSize,
 } from "react-grid-layout/core";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -278,7 +282,7 @@ function VisualisationTabDashboards({
 	if (dashboards === undefined || shown === undefined)
 		return (
 			<>
-				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
+				<h1 className="text-title font-semibold">{t`Visualisation`}</h1>
 				{children}
 				{error && dashboards === undefined ? (
 					<ReadFailed
@@ -482,9 +486,6 @@ function VisualisationTabCharts({
 		editing !== undefined &&
 		editing.card !== NEW_CARD &&
 		!cards.some(({ id }) => id === editing.card);
-	useEffect(() => {
-		if (editedGone) closeEditor();
-	});
 	const [grid, setGrid] = useState<HTMLDivElement | null>(null);
 	const [titleRow, setTitleRow] = useState<HTMLDivElement | null>(null);
 	// 0 until measured, when every card is drawn at its own width.
@@ -696,7 +697,7 @@ function VisualisationTabCharts({
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
 			<div ref={setTitleRow} className="flex flex-wrap items-center gap-2">
-				<div className="me-auto flex min-w-0 items-center gap-2 text-2xl">
+				<div className="me-auto flex min-w-0 items-center gap-2 text-title">
 					<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
 					<span aria-hidden className="shrink-0 text-muted-foreground">
 						/
@@ -901,7 +902,7 @@ function VisualisationTabCharts({
 	// A metric is drawn at its dashboard size, not stretched.
 	const sized = (card: Card, content: ReactNode) => (
 		<ScrollArea
-			className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
+			className="min-h-0 min-w-0 flex-1 rounded-xl border border-border-strong border-dashed"
 			viewportClassName="*:flex *:min-h-full"
 		>
 			<div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
@@ -1020,7 +1021,7 @@ function VisualisationTabCharts({
 	} else if (editing && target?.kind === "markdown")
 		editorCard = (
 			<ScrollArea
-				className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
+				className="min-h-0 min-w-0 flex-1 rounded-xl border border-border-strong border-dashed"
 				viewportClassName="*:flex *:min-h-full"
 			>
 				<div className="flex flex-1 flex-col items-center justify-center p-4">
@@ -1106,7 +1107,18 @@ function VisualisationTabCharts({
 					panel={setPanel}
 					card={
 						<>
-							{editorCard}
+							<ErrorBoundary
+								fallback={(error, reset) => (
+									<ErrorBoundaryFallback
+										title={t`This card could not be drawn`}
+										hint={t`Change its settings, or close the editor.`}
+										error={error}
+										onRetry={reset}
+									/>
+								)}
+							>
+								{editorCard}
+							</ErrorBoundary>
 							{editorPanel &&
 								settingsPanel &&
 								createPortal(editorPanel, settingsPanel)}
@@ -1124,8 +1136,9 @@ function VisualisationTabCharts({
 	);
 	const leave = editing &&
 		adding === undefined &&
-		!editedGone &&
-		!editorCard && <VisualisationTabLeave onLeave={closeEditor} />;
+		(editedGone || !editorCard) && (
+			<VisualisationTabLeave key={editing.card} onLeave={closeEditor} />
+		);
 	if (shown.length === 0)
 		return page(
 			<>
@@ -1414,6 +1427,7 @@ function VisualisationTabCharts({
 								return (
 									<div key={id} {...cellProps(card)}>
 										<CardFrame
+											key={`${network.version_id}/${network.results_run_id}`}
 											{...frame(card)}
 											broken={{
 												title,
@@ -1556,7 +1570,7 @@ function AddCardBox({
 	return (
 		<div
 			className={cn(
-				"flex flex-col items-center justify-center gap-1.5 rounded-lg border border-border-strong border-dashed p-6",
+				"flex flex-col items-center justify-center gap-1.5 rounded-xl border border-border-strong border-dashed p-6",
 				className,
 			)}
 		>
@@ -1628,8 +1642,8 @@ const GRID_MOTION = cn(
 	"[&_.react-grid-layout]:relative [&_.react-grid-layout]:transition-all [&_.react-grid-layout]:duration-200",
 	"[&_.react-grid-item]:transition-all [&_.react-grid-item]:duration-200 [&_.react-grid-item]:ease-out",
 	"[&_.react-grid-item.resizing]:z-10 [&_.react-grid-item.resizing]:transition-none [&_.react-grid-placeholder.placeholder-resizing]:transition-none",
-	"[&_.react-draggable-dragging]:z-30 [&_.react-draggable-dragging]:rounded-lg [&_.react-draggable-dragging]:shadow-float [&_.react-draggable-dragging]:transition-none",
-	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-lg [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
+	"[&_.react-draggable-dragging]:z-30 [&_.react-draggable-dragging]:rounded-xl [&_.react-draggable-dragging]:shadow-float [&_.react-draggable-dragging]:transition-none",
+	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-xl [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
 	"motion-reduce:[&_.react-grid-item]:transition-none motion-reduce:[&_.react-grid-layout]:transition-none",
 );
 
@@ -1772,7 +1786,7 @@ function VisualisationTabChart({
 				title,
 				handle: grip,
 				menu: <ChartCardMenu title={title} {...actions} onFit={fit} />,
-				onEdit: props.onEdit && (() => props.onEdit?.()),
+				onEdit: props.onEdit,
 			}}
 		>
 			{() =>

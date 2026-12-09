@@ -41,7 +41,6 @@ export function ErrorBoundaryFallback({
 	error: unknown;
 	onRetry: () => void;
 	className?: string;
-	/** More actions beside Try again. */
 	children?: ReactNode;
 }) {
 	const { t } = useLingui();

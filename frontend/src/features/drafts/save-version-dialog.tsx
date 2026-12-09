@@ -39,10 +39,10 @@ import {
 	componentTypeQueryOptions,
 	deletedMessage,
 	deletedReferenceIn,
+	draftId,
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
-	tickId,
 } from "@/features/components/utils";
 import {
 	constraintRows,
@@ -92,6 +92,7 @@ import {
 	trackVersionSaved,
 } from "@/features/drafts/track-save";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useGoToCell } from "@/features/drafts/use-go-to-cell";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
@@ -379,6 +380,7 @@ function SaveVersionDialogBody({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const goToCell = useGoToCell();
 	const record = useDraftRecord(project, name);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const framework = network.data?.framework ?? "";
@@ -973,7 +975,7 @@ function SaveVersionDialogBody({
 			batch.constraints = constraintsAfter(parts.constraints, held);
 			sentConstraints = constraintRows(parts.constraints, held)
 				.filter((row) => row.status !== "deleted")
-				.map((row) => ({ key: tickId(row), name: String(row.body.name) }));
+				.map((row) => ({ key: draftId(row), name: String(row.body.name) }));
 		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
@@ -1191,19 +1193,14 @@ function SaveVersionDialogBody({
 		return { ...written, created: true };
 	};
 
-	const goTo = (refusal: BatchRefusal) => {
-		useSaveVersion.getState().goTo({
+	const goTo = (refusal: BatchRefusal) =>
+		goToCell({
 			project,
 			name,
 			type: refusal.entry.type,
 			key: refusal.entry.name,
 			field: refusal.field ?? "name",
 		});
-		void navigate({
-			to: "/projects/$project/networks/$name/components/$type",
-			params: { project, name, type: refusal.entry.type },
-		});
-	};
 
 	const unchangedSinceRefusal =
 		outcome?.kind === "refused" &&

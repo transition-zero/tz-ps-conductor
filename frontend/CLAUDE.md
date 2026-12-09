@@ -109,6 +109,10 @@ person's approval first,** and states its reason.
   value or one used across features. A one-off takes the nearest Tailwind step
   (`text-xl`, `top-23.5`); an arbitrary value only inside `src/ui`. Corners step
   off `--radius`.
+- **A type size or weight the design uses between Tailwind's steps is a token** in
+  `styles.css`'s `@theme` (`text-md`, `text-title`, `font-emphasis`), and its key goes
+  in `cn`'s `extend.theme` too: unregistered, `cn` reads `text-title` as a colour and
+  drops it (owner, 2026-12-08).
 - **A button takes the nearest of our four sizes, not the design's pixel height:** 24px
   is `xs`, 26–28px `sm`, 30–32px `default`, 36–40px `lg`. Add no size variant.
 - **Content that scrolls inside a container goes in `ScrollArea`** from

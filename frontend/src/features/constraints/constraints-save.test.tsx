@@ -448,7 +448,7 @@ test("a refused constraint is listed in the Save dialog, and Go to cell opens it
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	const refused = await screen.findByTestId(
-		gridTestId.cell("c1", "expression"),
+		gridTestId.cell("c:c1", "expression"),
 	);
 	await waitFor(() => expect(refused).toHaveFocus());
 	expect(within(refused).getByTitle("Expected an expression.")).toBeVisible();
@@ -639,7 +639,11 @@ async function refusedAtCoal() {
 		await dialog.findByRole("list", { name: "Refused changes" }),
 	);
 	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
 }
 
 test("Go to cell clears a filter that hides the refused constraint", async () => {
@@ -660,7 +664,7 @@ test("Go to cell clears a filter that hides the refused constraint", async () =>
 	);
 	await waitFor(() =>
 		expect(
-			screen.getByTestId(gridTestId.cell("c1", "expression")),
+			screen.getByTestId(gridTestId.cell("c:c1", "expression")),
 		).toHaveFocus(),
 	);
 });
@@ -697,13 +701,15 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	await open();
 	await refusedAtCoal();
 	const expression = () =>
-		screen.getByTestId(gridTestId.cell("c1", "expression"));
+		screen.getByTestId(gridTestId.cell("c:c1", "expression"));
 	expect(
 		within(expression()).getByTitle("Expected an expression."),
 	).toBeVisible();
 
 	// Act
-	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "description")));
+	await user.dblClick(
+		screen.getByTestId(gridTestId.cell("c:c1", "description")),
+	);
 	const description = await screen.findByRole("textbox", {
 		name: "Description of coal_out",
 	});
@@ -717,13 +723,14 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	).toBeVisible();
 	await user.pointer({
 		keys: "[MouseRight]",
-		target: screen.getByTestId(gridTestId.cell("c1", "name")),
+		target: screen.getByTestId(gridTestId.cell("c:c1", "name")),
 	});
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	fireEvent.change(
-		within(
-			await screen.findByRole("form", { name: "Edit coal_out" }),
-		).getByRole("textbox", { name: "expression" }),
+		within(await screen.findByRole("form", { name: "coal_out" })).getByRole(
+			"textbox",
+			{ name: "expression" },
+		),
 		{ target: { value: "sum(Generator.p) <= 0" } },
 	);
 	const apply = screen.getByRole("button", { name: "Apply to draft" });
@@ -793,7 +800,7 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	await refusedAtCoal();
 
 	// Act
-	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "name")));
+	await user.dblClick(screen.getByTestId(gridTestId.cell("c:c1", "name")));
 	const name = await screen.findByRole("textbox", { name: "Name" });
 	await user.clear(name);
 	await user.type(name, "coal_x{Enter}");
@@ -819,13 +826,13 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	await act(async () => draftsSettled());
 
 	// Assert
-	expect(screen.getByTestId(gridTestId.cell("c1", "name"))).toHaveTextContent(
+	expect(screen.getByTestId(gridTestId.cell("c:c1", "name"))).toHaveTextContent(
 		"coal_x",
 	);
 	expect(
-		within(screen.getByTestId(gridTestId.cell("c1", "expression"))).getByTitle(
-			"Expected an expression.",
-		),
+		within(
+			screen.getByTestId(gridTestId.cell("c:c1", "expression")),
+		).getByTitle("Expected an expression."),
 	).toBeVisible();
 	const second = await waitFor(() => {
 		const row = screen
@@ -1282,7 +1289,7 @@ test("a constraint added with no expression keeps Save off, listed with the requ
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	await waitFor(() =>
 		expect(
-			screen.getByTestId(gridTestId.cell("n1", "expression")),
+			screen.getByTestId(gridTestId.cell("c:n1", "expression")),
 		).toHaveFocus(),
 	);
 	expect(batches).toEqual([]);

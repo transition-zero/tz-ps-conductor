@@ -128,7 +128,8 @@ export interface SeriesPanelProps {
 	// Why the time axis at `version` could not be read.
 	axisError?: unknown;
 	onAxisRetry?: () => void;
-	// While a save lands, until the version it wrote is read.
+	// While a save lands, until the version it wrote is read, or while the row waits for
+	// a saved row of its name. It takes no writes meanwhile.
 	landing?: boolean;
 	// Why the page's own read failed; the panel shows it rather than values the page no
 	// longer stands behind.
@@ -213,7 +214,7 @@ export function SeriesPanel({
 		network,
 		readOnly ? version : undefined,
 	);
-	const writable = !locked && compatible && kept;
+	const writable = !locked && compatible && kept && !landing;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 
 	const createId = createIdOf(record, description.url_token, component);
