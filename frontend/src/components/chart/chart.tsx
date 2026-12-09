@@ -24,6 +24,7 @@ import {
 	barLabelRoom,
 	CANVAS_BARS,
 	MARGIN,
+	slantedLabelRoom,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -117,6 +118,7 @@ function ChartLayout({
 	caption,
 	whole = false,
 	exported = false,
+	scrolls = true,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -292,6 +294,7 @@ function ChartLayout({
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
+	const [plotHeight, setPlotHeight] = useState<number>();
 	const [measured, setMeasured] = useState<number>();
 	const measure = useCallback((node: HTMLDivElement | null) => {
 		if (!node) return;
@@ -318,12 +321,15 @@ function ChartLayout({
 	const firstPlot = useCallback(
 		(plot: PlotRect) => {
 			setPlotWidth(plot.width);
+			setPlotHeight(plot.height);
 			onPlot?.(plot);
 		},
 		[onPlot],
 	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
+	// Turned labels take a strip from the panel, so a facet's plot is read once drawn.
+	const facetPlot = plotHeight ?? facetHeight - MARGIN.top - MARGIN.bottom;
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
 	// shared range differently.
 	const yTicks = useMemo(() => {
@@ -335,7 +341,7 @@ function ChartLayout({
 					)
 				: undefined;
 		if (!range) return undefined;
-		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
+		const plot = facetPlot;
 		// A bar chart over groups runs its values across the plot, whose width the first
 		// panel reports.
 		const count =
@@ -360,7 +366,7 @@ function ChartLayout({
 		stacked,
 		type,
 		plotWidth,
-		facetHeight,
+		facetPlot,
 		shownCount,
 	]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
@@ -408,8 +414,9 @@ function ChartLayout({
 	};
 
 	// A column chart over groups too narrow for its bars is drawn wider, to scroll.
+	// Counted over every entry, hidden or not, so hiding one moves no label.
 	const bars =
-		type === "column" ? Math.max(1, drawn[0]?.entries.length ?? 1) : 1;
+		type === "column" ? Math.max(1, panels[0]?.entries.length ?? 1) : 1;
 	const needed =
 		MARGIN.left +
 		MARGIN.right +
@@ -418,6 +425,7 @@ function ChartLayout({
 		);
 	const room = panel.width ?? measured;
 	const wide =
+		scrolls &&
 		!facets &&
 		positions.kind === "groups" &&
 		(type === "column" || type === "stacked-column") &&
@@ -459,7 +467,7 @@ function ChartLayout({
 				zeroRows={zeroRows}
 				compact={panel.compactReadout}
 				announce={index === Math.min(announcer, drawn.length - 1)}
-				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
+				room={facets ? facetPlot : undefined}
 			/>
 		);
 		return pie ? (
@@ -554,6 +562,12 @@ function ChartLayout({
 				<ScrollArea
 					data-slot="chart-scroll-x"
 					orientation="horizontal"
+					// Room for the scrollbar, which would otherwise lie over turned labels.
+					className={cn(
+						positions.kind === "groups" &&
+							slantedLabelRoom(positions.names, wide) > 0 &&
+							"pb-2.5",
+					)}
 					// The pinned value axis sits at the left, which a fade would hide.
 					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
 				>

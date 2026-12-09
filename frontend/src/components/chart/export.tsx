@@ -102,7 +102,7 @@ export function ChartExport({
 				</p>
 			))}
 			<ChartStoreContext value={store}>
-				<Chart {...chart} timeWindowControl={false} exported />
+				<Chart {...chart} timeWindowControl={false} scrolls={false} exported />
 			</ChartStoreContext>
 			{notes.map((line) => (
 				<p
@@ -195,7 +195,9 @@ function composeChartSvg(frame: HTMLElement): string {
 							.replace(` xmlns="${SVG_NS}"`, "")
 							.replace(/ font-family="[^"]*"/, ""),
 					)
-					.replace("<svg", `<svg x="${x}" y="${y}"`),
+					.replace("<svg", `<svg x="${x}" y="${y}"`)
+					// A thinned label, drawn unseen to size its strip, is left out.
+					.replaceAll(/<text[^>]* opacity="0"[^>]*>[^<]*<\/text>/g, ""),
 			);
 		} else if (element.matches(".ts-chart-canvas")) {
 			const canvas = element.querySelector<HTMLCanvasElement>(

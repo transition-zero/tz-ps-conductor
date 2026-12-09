@@ -139,6 +139,8 @@ export interface ChartProps extends PanelProps {
 	whole?: boolean;
 	/** Draws every legend entry, wrapped, with no "+N more" or filter box, for an export. */
 	exported?: boolean;
+	/** False keeps a column chart too narrow for its bars at its width, for an export. */
+	scrolls?: boolean;
 }
 
 export interface ChartPanelProps extends PanelProps {
