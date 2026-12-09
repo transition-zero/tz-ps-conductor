@@ -65,6 +65,10 @@ from tz_ps_runner import (
     start_solves_in_this_process,
     stop_solves_in_this_process,
 )
+from tz_ps_runner.solves_in_this_process import (
+    add_solve_in_this_process,
+    validate_the_solves_are_not_stopping,
+)
 from tz_ps_testing.solved_handover import write_solved_handover
 
 _TIMEOUT_SECONDS = 60.0
@@ -247,6 +251,19 @@ def test_a_stop_waits_for_a_solve_to_leave_its_step(
 
     # Assert
     assert running == []
+
+
+def test_a_solve_that_outlives_the_stop_stays_refused_after_the_next_start() -> None:
+    with add_solve_in_this_process("old-job"):
+        assert stop_solves_in_this_process(0.0) == ["old-job"]
+
+        start_solves_in_this_process()
+
+        with pytest.raises(SolveStoppedError):
+            validate_the_solves_are_not_stopping()
+
+    with add_solve_in_this_process("new-job"):
+        validate_the_solves_are_not_stopping()
 
 
 def test_a_solve_is_refused_while_this_process_stops(

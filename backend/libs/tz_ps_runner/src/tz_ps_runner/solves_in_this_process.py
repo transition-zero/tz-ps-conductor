@@ -7,6 +7,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from typing import Final
 
 from tz_ps_ports import SolveStoppedError
@@ -15,6 +16,8 @@ from tz_ps_ports import SolveStoppedError
 class _SolvesInThisProcess:
     def __init__(self) -> None:
         self._changed = threading.Condition()
+        self._generation = 0
+        self._solve_generation = ContextVar[int | None]("solve_generation", default=None)
         self._job_ids: list[str] = []
         self._is_stopping = False
 
@@ -24,11 +27,13 @@ class _SolvesInThisProcess:
         it to leave."""
         with self._changed:
             self._validate_not_stopping()
+            token = self._solve_generation.set(self._generation)
             self._job_ids.append(job_id)
         try:
             yield
         finally:
             with self._changed:
+                self._solve_generation.reset(token)
                 self._job_ids.remove(job_id)
                 self._changed.notify_all()
 
@@ -37,11 +42,14 @@ class _SolvesInThisProcess:
             self._validate_not_stopping()
 
     def _validate_not_stopping(self) -> None:
-        if self._is_stopping:
+        generation = self._solve_generation.get()
+        if self._is_stopping or (generation is not None and generation != self._generation):
             raise SolveStoppedError
 
     def stop_each(self, timeout_seconds: float) -> list[str]:
         with self._changed:
+            # A step that outlives this stop must still see it after the next start.
+            self._generation += 1
             self._is_stopping = True
             self._changed.wait_for(lambda: not self._job_ids, timeout_seconds)
             return list(self._job_ids)
@@ -61,8 +69,8 @@ def add_solve_in_this_process(job_id: str) -> AbstractContextManager[None]:
 
 
 def validate_the_solves_are_not_stopping() -> None:
-    """Raises ``SolveStoppedError`` while this process stops. A solver that can end its
-    solve asks this while it solves."""
+    """Raises ``SolveStoppedError`` while this process stops. A solve that outlives the
+    stop still gets this error after the next start."""
     _SOLVES.validate_not_stopping()
 
 
