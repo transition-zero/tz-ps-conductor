@@ -1,0 +1,165 @@
+{
+	"texts": {
+		"Apache-2.0": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/Apache-2.0.txt",
+			"version": "v3.29.0",
+			"sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+		},
+		"BSD-3-Clause": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/BSD-3-Clause.txt",
+			"version": "v3.29.0",
+			"sha256": "3cf06aba3588c41c514f6946bb2d757b413ff6491647d474800f55edca75dcb4"
+		},
+		"BSD-Attribution-HPND-disclaimer": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/BSD-Attribution-HPND-disclaimer.txt",
+			"version": "v3.29.0",
+			"sha256": "50dfd9d2ba0a6ec94be6abbf2dc52a0f175ccb8d9bb50df3dde4cc63d783ce3b"
+		},
+		"GPL-3.0-only": {
+			"source": "https://www.gnu.org/licenses/gpl-3.0.txt",
+			"version": "3, 29 June 2007",
+			"sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+		},
+		"LGPL-2.1-or-later": {
+			"source": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
+			"version": "2.1, February 1999",
+			"sha256": "592987e8510228d546540b84a22444bde98e48d03078d3b2eefcd889bec5ce8c"
+		},
+		"LGPL-3.0-only": {
+			"source": "https://www.gnu.org/licenses/lgpl-3.0.txt",
+			"version": "3, 29 June 2007",
+			"sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+		},
+		"LicenseRef-MIT-Kerberos": {
+			"source": "https://github.com/krb5/krb5/blob/krb5-1.21.3-final/NOTICE",
+			"version": "krb5-1.21.3-final",
+			"sha256": "7601361a275aadbe35c90185519323c28730d60c553683e56fd06cf9c5f749a6"
+		},
+		"LicenseRef-com_err": {
+			"source": "https://github.com/tytso/e2fsprogs/blob/v1.42.9/lib/et/com_err.c#L2-L11",
+			"version": "v1.42.9",
+			"sha256": "b916d48f7ffa6820cc76cf6b6e758a0473fe4e3dbead4043c1ec0690fb40eb14"
+		},
+		"LicenseRef-libselinux": {
+			"source": "https://github.com/SELinuxProject/selinux/blob/libselinux-2.5/libselinux/LICENSE",
+			"version": "libselinux-2.5",
+			"sha256": "86657b4c0fe868d7cbd977cb04c63b6c667e08fa51595a7bc846ad4bed8fc364"
+		},
+		"MIT": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/MIT.txt",
+			"version": "v3.29.0",
+			"sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+		},
+		"OLDAP-2.8": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/OLDAP-2.8.txt",
+			"version": "v3.29.0",
+			"sha256": "bf30f8254b6698a79e867d0a7d641bbbd3460f7c2f16cab9c6816718815c2ded"
+		},
+		"OpenSSL": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/OpenSSL.txt",
+			"version": "v3.29.0",
+			"sha256": "57bf9f4cefe46ae1ef5b3ae83505f01ec8b2ac94a473e2c9e3fb1f80de1e23b8"
+		},
+		"PCRE2-exception": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/PCRE2-exception.txt",
+			"version": "v3.29.0",
+			"sha256": "9bb8552f23d2a44e265c13e83e16928853f29675cc37d3887f71287e9040c4fd"
+		},
+		"PostgreSQL": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/PostgreSQL.txt",
+			"version": "v3.29.0",
+			"sha256": "d443a7dc550da2be365b4e924bb8779101e1c318d15bb78e5cb6374cadd8b6c0"
+		}
+	},
+	"packages": {
+		"antlr4-python3-runtime": {
+			"version": "4.13.2",
+			"licence": "BSD-3-Clause",
+			"file": "packages/antlr4-python3-runtime-4.13.2.txt",
+			"source": "https://github.com/antlr/antlr4/blob/4.13.2/LICENSE.txt",
+			"sha256": "3db1fb3ee79a4b4f9918fc4d0f6133bf18a3cf787f126cd22f8aa9b862281c0c"
+		},
+		"lazy-val": {
+			"version": "1.0.5",
+			"licence": "MIT",
+			"copyright": "Vladimir Krivosheev",
+			"source": "package.json of lazy-val 1.0.5: \"license\": \"MIT\", \"author\": \"Vladimir Krivosheev\""
+		},
+		"react-remove-scroll-bar": {
+			"version": "2.3.8",
+			"licence": "MIT",
+			"copyright": "Anton Korzunov <thekashey@gmail.com>",
+			"source": "package.json of react-remove-scroll-bar 2.3.8: \"license\": \"MIT\", \"author\": \"Anton Korzunov <thekashey@gmail.com>\""
+		}
+	},
+	"electron": {
+		"version": "45.6.1",
+		"files": {
+			"darwin": ["Electron Framework.framework", "* Helper.app", "* Helper (*).app"],
+			"win32": ["dxcompiler.dll", "electron_wer.dll", "ffmpeg.dll", "vk_swiftshader.dll", "vulkan-1.dll"],
+			"linux": ["libffmpeg.so", "libvk_swiftshader.so", "libvulkan.so.1"]
+		}
+	},
+	"native": [
+		{
+			"name": "Mantle",
+			"version": "2a8e2123a3931038179ee06105c9e6ec336b12ea",
+			"licence": "MIT",
+			"copyright": "GitHub, Inc.",
+			"source": "https://github.com/Mantle/Mantle/blob/2a8e2123a3931038179ee06105c9e6ec336b12ea/LICENSE.md",
+			"files": { "darwin": ["Mantle.framework"] }
+		},
+		{
+			"name": "ReactiveObjC",
+			"version": "74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76",
+			"licence": "MIT",
+			"copyright": "2012 - 2016, GitHub, Inc.",
+			"source": "https://github.com/ReactiveCocoa/ReactiveObjC/blob/74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76/LICENSE.md",
+			"files": { "darwin": ["ReactiveObjC.framework"] }
+		},
+		{
+			"name": "Squirrel.Mac",
+			"version": "fffea30e4a339a7f7d69a3391314b72548d209bd",
+			"licence": "MIT",
+			"copyright": "2013 GitHub",
+			"source": "https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/LICENSE",
+			"files": { "darwin": ["Squirrel.framework"] }
+		}
+	],
+	"unresolved": {
+		"win32": ["d3dcompiler_47.dll"]
+	},
+	"appimage": {
+		"electron_builder": "26.18.0",
+		"files": [
+			"usr/lib/libXss.so.1",
+			"usr/lib/libXtst.so.6",
+			"usr/lib/libappindicator.so.1",
+			"usr/lib/libgconf-2.so.4",
+			"usr/lib/libindicator.so.7",
+			"usr/lib/libnotify.so.4",
+			"runtime-x64"
+		]
+	},
+	"duckdb_extensions": {
+		"318dabb": {
+			"name": "DuckDB postgres extension (postgres_scanner)",
+			"duckdb": "v1.5.6",
+			"licence": "MIT",
+			"copyright": "2018-2025 Stichting DuckDB Foundation",
+			"source": "https://github.com/duckdb/duckdb-postgres/tree/318dabb2474fc3789b0199301a2e661e19c1b4fc",
+			"includes": [
+				{
+					"name": "libpq 18.3",
+					"licence": "PostgreSQL",
+					"source": "https://github.com/duckdb/duckdb-postgres/blob/318dabb2474fc3789b0199301a2e661e19c1b4fc/vcpkg_ports/libpq/vcpkg.json"
+				},
+				{
+					"name": "OpenSSL",
+					"licence": "Apache-2.0",
+					"source": "https://github.com/duckdb/duckdb-postgres/blob/318dabb2474fc3789b0199301a2e661e19c1b4fc/CMakeLists.txt"
+				}
+			]
+		}
+	}
+}
