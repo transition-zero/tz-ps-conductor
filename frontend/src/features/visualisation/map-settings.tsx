@@ -135,15 +135,18 @@ export function MapSettings({
 			groupLabels,
 			type,
 			descriptions,
-			[],
+			measures,
 			builtIns,
 			network.derived_values ?? [],
 			solved,
 			[],
 		).flatMap((group) => {
 			const items = group.items.filter(
-				({ types, shape }) =>
-					types.length === 1 && types[0] === type && shape.components,
+				({ formula, types, shape }) =>
+					!formula.id.startsWith("measure:") &&
+					types.length === 1 &&
+					types[0] === type &&
+					shape.components,
 			);
 			return items.length === 0
 				? []
@@ -194,12 +197,12 @@ export function MapSettings({
 			? t`Summarised over the card's time window.`
 			: t`It does not change over time.`;
 	};
-	const setBuses = (buses: MapBuses) => {
-		setPending({
-			component_type: buses.component_type,
-			aggregate: buses.aggregate,
-		});
-		onChange({ ...card, buses: buses.value === null ? null : buses });
+	const setBuses = ({
+		value,
+		...buses
+	}: Omit<MapBuses, "value"> & { value: MapBuses["value"] | null }) => {
+		setPending(buses);
+		onChange({ ...card, buses: value === null ? null : { ...buses, value } });
 	};
 	const busTypes = [
 		{

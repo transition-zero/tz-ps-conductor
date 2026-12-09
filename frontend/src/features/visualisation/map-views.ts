@@ -394,7 +394,7 @@ const channels = (hex: string) =>
 /** The ramp's colour at `at`, from 0 to 1; past either end takes that end's colour. */
 export function rampColour(dark: boolean, at: number): string {
 	const stops = dark ? DARK : LIGHT;
-	const clamped = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0));
+	const clamped = Math.min(1, Math.max(0, Number.isNaN(at) ? 0 : at));
 	const upper = stops.findIndex(([, stop]) => stop >= clamped);
 	const [high, to] = stops[Math.max(upper, 0)] ?? ["#000000", 0];
 	const [low, from] = stops[Math.max(upper - 1, 0)] ?? [high, to];
@@ -429,7 +429,7 @@ export function scaleOf(
 	let high = Number.NEGATIVE_INFINITY;
 	for (const series of values)
 		for (const value of series)
-			if (value !== null) {
+			if (value !== null && Number.isFinite(value)) {
 				low = Math.min(low, value);
 				high = Math.max(high, value);
 			}
@@ -461,7 +461,7 @@ export function mapTitle(i18n: I18n, card: MapCard): string {
 	if (card.title) return card.title;
 	const parts = [
 		card.branches && valueName(i18n, card.branches),
-		card.buses?.value && busValueName(i18n, card.buses, false),
+		card.buses && busValueName(i18n, card.buses, false),
 	].filter((part): part is string => !!part);
 	return parts.join(" · ") || i18n._(msg`New map`);
 }
@@ -482,7 +482,7 @@ export function busValueName(
 	buses: MapBuses,
 	legend: boolean,
 ): string {
-	const name = buses.value ? valueName(i18n, buses.value) : "";
+	const name = valueName(i18n, buses.value);
 	const { aggregate } = buses;
 	if (aggregate === null || (!legend && aggregate === "sum")) return name;
 	const how = i18n._(AT_BUS[aggregate]);

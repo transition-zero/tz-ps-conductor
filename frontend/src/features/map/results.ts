@@ -239,7 +239,16 @@ export function withResults(
 					{ type: "LineString" as const, coordinates: leg },
 					link.properties,
 				);
-				return [link, styled(only, key, false)];
+				const rest = feature(
+					{
+						type: "MultiLineString" as const,
+						coordinates: link.geometry.coordinates.filter(
+							(_, index) => index !== at,
+						),
+					},
+					{ ...link.properties, secondary: true },
+				);
+				return [rest, styled(only, key, false)];
 			}),
 		),
 		// A flow arrow replaces the static arrow on the leg it marks.

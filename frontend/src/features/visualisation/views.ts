@@ -265,7 +265,9 @@ function readMap(display: Fields, query: PanelQuery | null) {
 			value === undefined ||
 			!(aggregate === null || CHART_AGGREGATES(aggregate))
 				? undefined
-				: { component_type: buses.component_type, value, aggregate };
+				: value === null
+					? null
+					: { component_type: buses.component_type, value, aggregate };
 	}
 	if (lines === undefined || bus === undefined) return undefined;
 	return {
@@ -276,12 +278,8 @@ function readMap(display: Fields, query: PanelQuery | null) {
 	} satisfies Omit<MapCard, "id" | "cols" | "rows">;
 }
 
-const writeMapValue = <V>(value: MapValue<V> | null) =>
-	value === null
-		? { view: null }
-		: "view" in value
-			? { view: value.view }
-			: { formula: { ...value.formula } };
+const writeMapValue = <V>(value: MapValue<V>) =>
+	"view" in value ? { view: value.view } : { formula: { ...value.formula } };
 
 const labelOf = (display: Fields) =>
 	[display.title, display.label, display.heading].find(isText) ?? "";

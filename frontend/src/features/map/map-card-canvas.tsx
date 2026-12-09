@@ -200,7 +200,6 @@ export function MapCardCanvas({
 				onZoomIn={() => map.current?.zoomIn()}
 				onZoomOut={() => map.current?.zoomOut()}
 				onFit={() => {
-					view.current = null;
 					if (network.bounds)
 						map.current?.fitBounds(network.bounds, {
 							padding: fitPadding(

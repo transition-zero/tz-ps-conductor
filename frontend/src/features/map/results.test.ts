@@ -200,6 +200,24 @@ test("a multi-port link takes results on its bus0–bus1 leg alone, keeping its 
 		],
 	});
 	expect(
+		shown.links.features
+			.filter(({ properties }) => !("colour" in properties))
+			.map(({ geometry, properties }) => [geometry, "secondary" in properties]),
+	).toEqual([
+		[
+			{
+				type: "MultiLineString",
+				coordinates: [
+					[
+						[1, 50],
+						[5, 52],
+					],
+				],
+			},
+			true,
+		],
+	]);
+	expect(
 		shown.symbols.features.filter(
 			({ properties }) => properties.glyph === "arrow",
 		),

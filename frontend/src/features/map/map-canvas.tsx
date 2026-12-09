@@ -17,12 +17,13 @@ import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
+	DOT_STEPS,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/draw-zoom";
 import { INTERACTIVE } from "@/features/map/map-hits";
-import { DOT_STEPS, type MapInk, MapLayers } from "@/features/map/map-layers";
+import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import type { MapHover } from "@/features/map/map-tooltip";
 import {
 	type MapResults,
@@ -163,10 +164,7 @@ export function MapCanvas({
 		() => (results ? withResults(drawn, results, spread) : drawn),
 		[drawn, results, spread],
 	);
-	const layered = useMemo(
-		() => (held ? { flow, dots } : undefined),
-		[held, flow, dots],
-	);
+	const layered = useMemo(() => (held ? { dots } : undefined), [held, dots]);
 	useMovingDots(map, dots && results?.moving === true);
 	const attach = useCallback(
 		(ref: MapRef | null) => {

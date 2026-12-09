@@ -11,6 +11,7 @@ import {
 	BUS_PX,
 	DOT_PX_BY_ZOOM,
 	DOT_RING_PX,
+	DOT_STEPS,
 	GHOST_DASH_PX,
 	GHOST_OPACITY,
 	GLYPH_PX,
@@ -62,12 +63,6 @@ const COLOURED: ExpressionSpecification = ["has", "colour"];
 const RESULT_WIDTH: ExpressionSpecification = ["get", "resultWidth"];
 
 const DOTS_PX = 3;
-
-/** Dash steps that move a dot one unit long every four along a line, half a unit a step. */
-export const DOT_STEPS = Array.from({ length: 8 }, (_, step) => {
-	const at = step / 2;
-	return at + 1 <= 4 ? [0, at, 1, 3 - at] : [at - 3, 3, 4 - at];
-});
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
 const DOT_LABEL_TEXT_PX = 11;
@@ -131,8 +126,7 @@ export const MapLayers = memo(function MapLayers({
 	};
 	hovered: { layer: string; properties: Record<string, unknown> } | null;
 	ink: MapInk;
-	/** A map card's results: `flow` draws flow arrows over the links' own. */
-	results?: { flow: boolean; dots: boolean };
+	results?: { dots: boolean };
 }) {
 	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
 	// A colour a map card gives a feature, or the one the map tab draws it in.

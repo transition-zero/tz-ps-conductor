@@ -287,7 +287,7 @@ export function MapCard({
 		goTo,
 	} = useMapPlayback({
 		steps: stepCount,
-		window: asked,
+		window: [pageKey, asked],
 		frame: loaded.window,
 		seen,
 	});
@@ -313,7 +313,6 @@ export function MapCard({
 							: 0
 						: scaled(scale, value),
 			);
-		// Each bus colour draws an image of its own, so buses take one of a few colours.
 		const busColour = (scale: Scale | null) => (value: number) =>
 			rampColour(
 				dark,
@@ -985,7 +984,7 @@ function MapCardTimeline({
 					</>
 				)}
 			</div>
-			<div className="relative h-8 min-w-0 flex-1">
+			<div className="relative h-8 min-w-0 flex-1 rounded-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
 				<svg
 					aria-hidden
 					viewBox={`0 0 ${Math.max(1, trace.length - 1)} 30`}
@@ -1078,7 +1077,7 @@ function MapCardTooltip({
 				: type === "line"
 					? t`Line ${name}`
 					: t`Transformer ${name}`;
-		if (branches && type !== "transformer") {
+		if (branches && type !== "transformer" && !properties.secondary) {
 			const value = at(branches.values.get(key), step);
 			const rating = branches.ratings.get(key);
 			const flow = at(branches.flows?.get(key), step);

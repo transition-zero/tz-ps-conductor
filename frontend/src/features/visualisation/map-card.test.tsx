@@ -820,6 +820,45 @@ describe("the editor", () => {
 		expect(changes.at(-1)?.branches).toEqual({ view: "power-flow" });
 	});
 
+	test("a custom statistic that calls a measure is offered, the measure itself is not", async () => {
+		// Arrange
+		network = {
+			...network,
+			derived_values: [
+				{ name: "Doubled supply", expression: "supply(Line) * 2" },
+			],
+		};
+		const supply = {
+			name: "supply",
+			arguments: ["component_type"],
+			description: "",
+			unit: "MWh",
+			dimensions: ["components" as const, "time" as const],
+			component_types: null,
+		};
+		renderWithQuery(
+			<MapSettings
+				card={map()}
+				network={network}
+				catalogue={{ ...catalogue(), measures: [supply] }}
+				onHide={() => {}}
+				onChange={() => {}}
+			/>,
+		);
+
+		// Act
+		await userEvent.click(screen.getAllByRole("combobox")[0] as HTMLElement);
+
+		// Assert
+		const options = (await screen.findAllByRole("option")).map(
+			(option) => option.textContent,
+		);
+		expect(options).toContain("Doubled supply");
+		expect(options.filter((option) => /^Supply/.test(option ?? ""))).toEqual(
+			[],
+		);
+	});
+
 	test("a formula on another type is refused for lines and links, naming the fix", async () => {
 		// Arrange
 		settings(map());
@@ -1023,6 +1062,20 @@ test("a link flowing from bus1 to bus0 says so, with its backward limit as a pos
 	expect(tooltip).toHaveTextContent("Link dc");
 	expect(tooltip).toHaveTextContent("Directionc → a");
 	expect(tooltip).toHaveTextContent("Limit1 MW");
+});
+
+test("a multi-port link's other leg names the link and shows none of its bus0–bus1 leg's results", async () => {
+	// Arrange
+	show(map({ branches: { view: "power-flow" } }));
+	await screen.findByRole("button", { name: "Play" });
+
+	// Act
+	const tooltip = await hover("link-hits", { name: "dc", secondary: true });
+
+	// Assert
+	expect(tooltip).toHaveTextContent("Link dc");
+	expect(tooltip).not.toHaveTextContent("Direction");
+	expect(tooltip).not.toHaveTextContent("Limit");
 });
 
 test("a branch with a rating but no usable limit at the step shown says so", async () => {

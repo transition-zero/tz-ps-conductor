@@ -124,8 +124,7 @@ export type MapValue<V> = { view: V } | { formula: Formula };
 
 export interface MapBuses {
 	component_type: string;
-	/** Null while a component is picked and its value is not. */
-	value: MapValue<BusView> | null;
+	value: MapValue<BusView>;
 	/** Null for buses, which take one value each. */
 	aggregate: Exclude<PanelQueryAggregate, "count"> | null;
 }

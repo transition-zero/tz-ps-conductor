@@ -181,3 +181,9 @@ export const MAP_MIN_PX = 160;
 export const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 export const DIM = { tab: 0.35, filter: 0.15 };
+
+/** Dash steps that move a dot one unit long every four along a line, half a unit a step. */
+export const DOT_STEPS = Array.from({ length: 8 }, (_, step) => {
+	const at = step / 2;
+	return at + 1 <= 4 ? [0, at, 1, 3 - at] : [at - 3, 3, 4 - at];
+});

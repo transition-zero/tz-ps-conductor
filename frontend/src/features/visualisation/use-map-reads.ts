@@ -323,7 +323,6 @@ export function useMapReads({
 		return { status, data };
 	};
 	const shown = { branches: layerOf("branches"), buses: layerOf("buses") };
-	const drawsPlaying = LAYERS.some((layer) => shown[layer].data?.plays);
 	const fresh = {
 		window,
 		resolution: resolution ?? ("monthly" as const),
@@ -331,13 +330,6 @@ export function useMapReads({
 		silhouette,
 	};
 	const frame = useRef(fresh);
-	if (!holding)
-		frame.current = {
-			...fresh,
-			silhouette:
-				silhouette.length > 0 || !drawsPlaying
-					? silhouette
-					: frame.current.silhouette,
-		};
+	if (!holding) frame.current = fresh;
 	return { ...shown, ...frame.current };
 }
