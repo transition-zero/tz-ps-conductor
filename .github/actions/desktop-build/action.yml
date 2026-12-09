@@ -205,6 +205,26 @@ runs:
           ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
           "${signing[@]}"
 
+    # The payload's own Python lists what it has installed, which is not what uv.lock
+    # names: the payload replaces upstream HiGHS with TZ-HiGHS.
+    - name: Write an SBOM for each installer
+      shell: bash
+      working-directory: desktop
+      run: |
+        version=${APP_VERSION:-$(node -p 'require("./package.json").version')}
+        python=payload/python/bin/python3
+        [[ $RUNNER_OS == Windows ]] && python=payload/python/python.exe
+        shopt -s nullglob
+        outputs=()
+        for installer in release/*.exe release/*.dmg release/*.AppImage; do
+          outputs+=(--output "$installer.cdx.json")
+        done
+        if (( ${#outputs[@]} == 0 )); then
+          echo "::error::electron-builder wrote no installer to write an SBOM for."
+          exit 1
+        fi
+        "$python" -I ../backend/ci_scripts/sbom.py installer --version "$version" "${outputs[@]}"
+
     # electron-builder names the metadata for the publish channel, `${channel}`, which
     # is the version's pre-release id (nightly, rc, beta) or latest.
     - name: Check the update metadata is for this version's channel

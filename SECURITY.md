@@ -22,6 +22,22 @@ Conductor is beta software with no release branches. A fix goes to `main`, and o
 newest release and the newest nightly pre-release carry it. We publish no fix for an
 older release.
 
+## Software bill of materials
+
+Each release and each nightly pre-release carries a CycloneDX JSON software bill of
+materials (SBOM) for the wheel and for each desktop installer. Each one is an asset of
+the [GitHub release](https://github.com/transition-zero/tz-ps-conductor/releases), named
+after the file it describes with `.cdx.json` added, such as
+`tz_ps_conductor-1.2.0-py3-none-any.whl.cdx.json`.
+
+- The wheel's SBOM lists the Python packages that `backend/uv.lock` pins and the npm
+  packages of the bundled web app.
+- An installer's SBOM lists the Python and the Python packages the installer carries, the
+  npm packages of the web app and the desktop shell, and Electron.
+
+Each entry names the package's version and its package URL (purl), so a scanner such as
+Grype or OSV-Scanner can check a release without rebuilding it.
+
 ## Scope
 
 Conductor is a server. One process serves the web app and its API, keeps every version of

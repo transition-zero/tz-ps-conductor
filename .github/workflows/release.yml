@@ -124,6 +124,9 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/release/desktop
 
+      - name: Check the wheel and each installer has an SBOM
+        run: python3 backend/ci_scripts/sbom.py check "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/*
+
       # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
       # once every asset is attached. It deletes the draft on a failed upload, which leaves
       # the next attempt free to release the same version; --draft would leave it behind.

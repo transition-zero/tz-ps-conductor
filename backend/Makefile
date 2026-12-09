@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check member-lists member-lists-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check member-lists member-lists-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-sbom release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -140,6 +140,12 @@ release:
 	rm -rf build/release
 	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version '$(VERSION)'
 	uv build build/release
+
+# Writes the wheel's CycloneDX SBOM beside it, from uv.lock and the frontend's lock.
+release-sbom:
+	$(if $(VERSION),,$(error VERSION is required, e.g. make release-sbom VERSION=0.1.0))
+	$(if $(filter 1,$(words $(wildcard build/release/dist/*.whl))),,$(error expected one wheel in build/release/dist; run `make release` first))
+	uv run python ci_scripts/sbom.py wheel --version '$(VERSION)' --output '$(wildcard build/release/dist/*.whl).cdx.json'
 
 release-smoke:
 	uv run python ci_scripts/smoke_test_wheel.py build/release/dist

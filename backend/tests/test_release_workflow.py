@@ -93,6 +93,36 @@ def test_nothing_is_released_unless_the_wheel_built_and_passed_the_smoke_test(
 
 
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_nothing_is_released_unless_the_wheel_and_each_installer_has_an_sbom(
+    workflow: str,
+) -> None:
+    jobs = _load(workflow)["jobs"]
+    steps = jobs[_job_running(jobs, "gh release create")]["steps"]
+    runs = [str(step.get("run", "")) for step in steps]
+    check = next(i for i, run in enumerate(runs) if "sbom.py check" in run)
+    create = next(i for i, run in enumerate(runs) if "gh release create" in run)
+
+    assert check < create
+    assert '"$RUNNER_TEMP/release"/dist/*' in runs[check]
+    assert '"$RUNNER_TEMP/release"/desktop/*' in runs[check]
+
+
+def test_the_wheel_sbom_is_written_into_the_kept_folder_after_the_smoke_test() -> None:
+    runs = [str(step.get("run", "")) for step in _load("build-wheel.yml")["jobs"]["build"]["steps"]]
+    smoke = next(i for i, run in enumerate(runs) if "release-smoke" in run)
+
+    assert any("make -C backend release-sbom" in run for run in runs[smoke + 1 :])
+
+
+def test_the_desktop_build_writes_an_sbom_for_each_installer_after_building_it() -> None:
+    steps = _desktop_build_steps()["steps"]
+    runs = [str(step.get("run", "")) for step in steps]
+    installer = next(i for i, step in enumerate(steps) if step.get("name") == "Build the installer")
+
+    assert any("sbom.py installer" in run for run in runs[installer + 1 :])
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
 def test_a_dry_run_releases_nothing(workflow: str) -> None:
     jobs = _load(workflow)["jobs"]
 
@@ -581,6 +611,7 @@ _DESKTOP_FILES = [
     "desktop/release/*.zip",
     "desktop/release/*.zip.blockmap",
     "desktop/release/*.AppImage",
+    "desktop/release/*.cdx.json",
     "desktop/release/latest*.yml",
     "desktop/release/nightly*.yml",
     "desktop/release/rc*.yml",
