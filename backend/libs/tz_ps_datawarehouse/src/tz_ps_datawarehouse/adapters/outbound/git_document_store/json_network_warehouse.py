@@ -101,6 +101,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._query_answers import build_kept_answers
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
     read_computed_measures,
@@ -1502,7 +1503,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             version = _read_version_id_in(payload, path)
             # Answers that carry an earlier version id are dropped here.
             held = read_query_answers(payload, version, path)
-            entry = build_query_answers_entry(version, {**held, **answers})
+            entry = build_query_answers_entry(version, build_kept_answers(held, answers))
             _write_payload_keeping_version(path, payload, {QUERY_ANSWERS_KEY: entry})
 
     def find_query_answer(

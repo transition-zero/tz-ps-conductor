@@ -26,7 +26,7 @@ import math
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol, TypeAlias
+from typing import Any, Final, Protocol, TypeAlias
 
 import numpy as np
 import numpy.typing as npt
@@ -80,6 +80,11 @@ from tz_ps_datawarehouse.view_warehouse import AsyncViewWarehouse, ViewWarehouse
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
+
+MAX_STORED_ANSWERS_FOR_A_VERSION: Final = 20
+"""The most value-query answers one version keeps. A backend holds a version's answers
+together, so every read of one parses them all, and a page load of a version a user has
+zoomed many times would cost more than working the answer out again."""
 
 
 def as_finite_aggregate(value: float | None) -> float | None:
@@ -1164,6 +1169,10 @@ class NetworkWarehouse(Protocol):
         """Store each of ``answers`` on version ``version_id``. A key is a digest from
         ``build_answer_key`` and its value the text ``serialize_grouped_values_for_storage``
         answers. A digest the version already holds takes the new text in place of the old.
+
+        A version keeps ``MAX_STORED_ANSWERS_FOR_A_VERSION`` answers, and a write over that
+        drops the least recently written. A write under a digest the version holds counts as
+        the newest.
 
         The version keeps its id and everything else it holds. A write that changes the
         version's values drops every answer stored on it, which is ``update_run_values``

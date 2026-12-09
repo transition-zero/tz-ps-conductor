@@ -12,6 +12,7 @@ from tz_ps_datawarehouse import (
     ProjectWarehouse,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.warehouse import MAX_STORED_ANSWERS_FOR_A_VERSION
 from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
 from tz_ps_models.grouped_values import (
     Aggregate,
@@ -95,6 +96,58 @@ def written(stored: NetworkWarehouse) -> Written:
 
 def _find_written(stored: NetworkWarehouse, written: Written) -> str | None:
     return stored.find_query_answer(KEY, SUPPLY_DIGEST, version_id=written.version_id)
+
+
+class TestTheAnswersOneVersionKeeps:
+    """A version holds its answers together, so every read of one parses them all. A user
+    who zooms a chart asks a query of its own each time, so the number kept is bounded."""
+
+    def test_the_write_over_the_cap_drops_the_least_recently_written_answer(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        version_id = _current(stored)
+        digests = _build_digests(MAX_STORED_ANSWERS_FOR_A_VERSION + 1)
+
+        # Act
+        _write_one_answer_each(stored, digests, version_id)
+
+        # Assert
+        assert _list_held_digests(stored, digests, version_id) == digests[1:]
+
+    def test_an_answer_written_again_is_the_newest_of_them(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        version_id = _current(stored)
+        digests = _build_digests(MAX_STORED_ANSWERS_FOR_A_VERSION + 1)
+        _write_one_answer_each(stored, digests[:-1], version_id)
+
+        # Act
+        _write_one_answer_each(stored, [digests[0], digests[-1]], version_id)
+
+        # Assert
+        assert _list_held_digests(stored, digests, version_id) == [digests[0], *digests[2:]]
+
+
+def _build_digests(count: int) -> list[str]:
+    return [f"{index:064x}" for index in range(count)]
+
+
+def _write_one_answer_each(
+    stored: NetworkWarehouse, digests: list[str], version_id: VersionId
+) -> None:
+    for digest in digests:
+        text = _answer_to(SUPPLY, float(int(digest, 16)), version_id)
+        stored.write_query_answers(KEY, {digest: text}, version_id=version_id)
+
+
+def _list_held_digests(
+    stored: NetworkWarehouse, digests: list[str], version_id: VersionId
+) -> list[str]:
+    return [
+        digest
+        for digest in digests
+        if stored.find_query_answer(KEY, digest, version_id=version_id) is not None
+    ]
 
 
 class TestAnAnswerStoredOnAVersion:

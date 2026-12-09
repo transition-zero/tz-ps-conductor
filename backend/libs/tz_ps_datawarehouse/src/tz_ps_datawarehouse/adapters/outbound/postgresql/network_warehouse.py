@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, cast, insert, select, text, update
+from sqlalchemy import Row, Select, cast, delete, insert, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.dialects.postgresql import insert as insert_or_update
@@ -198,6 +198,7 @@ from tz_ps_datawarehouse.errors import (
 )
 from tz_ps_datawarehouse.figure_metadata import build_figure_metadata
 from tz_ps_datawarehouse.warehouse import (
+    MAX_STORED_ANSWERS_FOR_A_VERSION,
     AsyncNetworkWarehouse,
     ComponentsChange,
     ConstraintsChange,
@@ -1527,7 +1528,31 @@ async def _write_query_answer_rows(
                 VERSION_QUERY_ANSWER.c.version_number,
                 VERSION_QUERY_ANSWER.c.digest,
             ],
-            set_={"answer": statement.excluded.answer},
+            # The write order as well, so a digest written again counts as the newest.
+            set_={
+                "answer": statement.excluded.answer,
+                "write_order": statement.excluded.write_order,
+            },
+        )
+    )
+    await _delete_the_answers_over_the_cap(connection, found)
+
+
+async def _delete_the_answers_over_the_cap(connection: AsyncConnection, found: VersionAt) -> None:
+    of_this_version = (
+        VERSION_QUERY_ANSWER.c.network_id == found.row.network_id,
+        VERSION_QUERY_ANSWER.c.version_number == found.row.version_number,
+    )
+    kept = (
+        select(VERSION_QUERY_ANSWER.c.digest)
+        .where(*of_this_version)
+        .order_by(VERSION_QUERY_ANSWER.c.write_order.desc())
+        .limit(MAX_STORED_ANSWERS_FOR_A_VERSION)
+        .scalar_subquery()
+    )
+    await connection.execute(
+        delete(VERSION_QUERY_ANSWER).where(
+            *of_this_version, VERSION_QUERY_ANSWER.c.digest.not_in(kept)
         )
     )
 

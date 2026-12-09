@@ -197,6 +197,9 @@ VERSION_QUERY_ANSWER = Table(
     # Text, not JSONB: a read must answer the bytes a write received, and JSONB reorders keys
     # and drops spacing.
     Column("answer", Text, nullable=False),
+    # Counts the writes, so the version keeps the answers written last. A write under a
+    # digest the version holds takes a fresh number.
+    Column("write_order", BigInteger, Identity(always=False), nullable=False),
     ForeignKeyConstraint(
         ["network_id", "version_number"],
         ["version.network_id", "version.version_number"],

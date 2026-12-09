@@ -104,6 +104,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._query_answers import build_kept_answers
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_FILE,
     copy_run_values,
@@ -2407,10 +2408,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         with self._mirror.hold(key):
             self._validate_the_version_takes_a_ref(key, commit_sha)
             expected = _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
-            held = {
-                **_git.read_added_query_answers(self._root, commit_sha, reader=self._reader),
-                **answers,
-            }
+            held = build_kept_answers(
+                _git.read_added_query_answers(self._root, commit_sha, reader=self._reader), answers
+            )
             _git.write_query_answers_ref(
                 self._root,
                 commit_sha,
