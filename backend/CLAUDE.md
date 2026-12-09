@@ -76,7 +76,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
-| `make release-metadata-check` | Check with twine that the metadata of the wheel and sdist `make release` built parses and their README renders on PyPI. |
+| `make release-metadata-check` | Check with twine that the metadata of the wheel and sdist `make release` built is what PyPI accepts. twine does not render a Markdown README. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
@@ -181,10 +181,6 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   its own `[dependency-groups] dev`, so its wheel does not carry it. **Confirm a new
   runtime dependency, or a change to wheel or packaging config, with the user first,**
   naming the group and the reason, before editing `pyproject.toml`.
-- **A Python tool that CI runs is a dependency of the `dev` group, run through a `make`
-  target with `uv run`** (owner, 2026-12-09), as `twine` is for
-  `make release-metadata-check`. `uv.lock` then pins it. No workflow runs one with `uvx`
-  or `uv run --with`, whose version nothing holds.
 - **A dependency a main path always reaches is a runtime dependency, not an extra.** An
   extra is for a driver a contract never imports, so a package that needs only the
   contract does not carry it: `tz-ps-datawarehouse`'s `sqlite` and `postgresql`. A package

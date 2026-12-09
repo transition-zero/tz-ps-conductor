@@ -68,9 +68,9 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: make -C backend release VERSION="$VERSION"
 
-      # A nightly and a dry run upload nothing, so this is where they learn that a
-      # release's metadata or README would fail on PyPI.
-      - name: Check the wheel and sdist metadata and README for PyPI
+      # A nightly and a dry run upload nothing, so this is where they learn that PyPI
+      # would refuse a release's metadata.
+      - name: Check the wheel and sdist metadata for PyPI
         run: make -C backend release-metadata-check
 
       - name: Smoke-test the wheel in a fresh virtualenv

@@ -80,3 +80,9 @@ what it does.
   `backend/tests/test_release_workflow.py` fails when the two `build` jobs need other
   legs, a shared leg differs, or the nightly's tracking issue or Slack alert leaves a leg
   out.
+- **A Python tool a workflow runs is pinned** (owner, 2026-12-09): a dependency of
+  `backend/pyproject.toml`'s `dev` group, run with `uv run` through a `make` target, as
+  `twine` is for `make -C backend release-metadata-check`, so `uv.lock` pins it; or, when
+  it must be on PATH, `uv tool install <name>==<version>`, as `desktop.yml` installs
+  `py-spy`. No workflow runs one with `uvx` or `uv run --with`, whose version nothing
+  holds.

@@ -537,7 +537,8 @@ fix as a new version; a yanked version still installs for anyone who pins it.
 `backend/release/README.md` is the page PyPI shows, and
 `backend/ci_scripts/generate_release_manifest.py` holds the rest of what it shows. Every
 build runs `make -C backend release-metadata-check`, which asks twine whether PyPI would
-take the files, so a nightly or a dry run finds a README that does not render.
+accept the files' metadata, so a nightly or a dry run finds metadata PyPI would refuse.
+twine does not render a Markdown README, so read the page on PyPI after a release.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
@@ -576,10 +577,9 @@ whether it signed.
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
 runs the same tests as a real run. Only if they pass does it build and smoke-test the
 wheel and every desktop target, and it creates no release, tag, PyPI upload, Slack post or
-prune. A
-release dry run takes about an hour, as a release does. A nightly dry run never touches
-the `nightly-tests` issue. The installers and metadata stay as workflow artifacts for 14
-days.
+prune. A release dry run takes about an hour, as a release does. A nightly dry run never
+touches the `nightly-tests` issue. The installers and metadata stay as workflow artifacts
+for 14 days.
 
 ```bash
 gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true

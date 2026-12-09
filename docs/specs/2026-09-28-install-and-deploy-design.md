@@ -226,14 +226,15 @@ default. A run that is not a dry run refuses to start from any other branch.
       in, every member's `src/` package, and the static bundle. `uv build` there
       produces one wheel and one sdist in `backend/build/release/dist/`. Nothing in the
       repository carries a version.
-   3. `make -C backend release-smoke` installs the wheel with `pip` into a fresh
+   3. `make -C backend release-metadata-check` runs `twine check --strict` on both
+      files, so metadata PyPI would refuse fails the build. twine does not render a
+      Markdown README.
+   4. `make -C backend release-smoke` installs the wheel with `pip` into a fresh
       virtualenv, runs `tz-ps-composer serve --no-open --root <tmp>`, and checks that
       `/` answers the frontend's index (HTML, not the `make bundle` hint) and that
       `/api/projects` lists the reserved project. This is the only test that the wheel
       is complete: a missing entry point, a lost static file or a dependency the
       manifest dropped are invisible to the workspace tests.
-   4. `make -C backend release-metadata-check` runs `twine check --strict` on both
-      files, so a README or metadata PyPI would refuse fails the build.
    5. The wheel and sdist are uploaded as the workflow artifact
       `tz-ps-composer-X.Y.Z`.
 3. **Tag and release.** `gh release create vX.Y.Z` with the wheel and sdist, at the
