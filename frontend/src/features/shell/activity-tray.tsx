@@ -19,12 +19,7 @@ import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useEndingNotices } from "@/features/runs/use-ending-notices";
 import { activityRunsQueryOptions, isInFlight } from "@/features/runs/utils";
 import { Button } from "@/ui/button";
-import {
-	CircleCheckIcon,
-	InfoIcon,
-	ListChecksIcon,
-	TriangleAlertIcon,
-} from "@/ui/icons";
+import { CircleCheckIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -130,9 +125,9 @@ export function ActivityTray() {
 		return () => clearTimeout(timer);
 	}, [nextExpiry]);
 
-	const running =
-		rows.filter((row) => RANK[row.status] < RANK.failed).length +
-		(sending ? unsent : 0);
+	const inProgress = rows.filter((row) => row.finished_at === undefined);
+	const finished = rows.filter((row) => row.finished_at !== undefined);
+	const running = inProgress.length + (sending ? unsent : 0);
 	const failed = rows.filter((row) => row.status === "failed").length;
 	const runningCount = i18n.number(running);
 	const failedCount = i18n.number(failed);
@@ -180,34 +175,24 @@ export function ActivityTray() {
 				// A long list scrolls under the button; it does not slide up over the top bar.
 				collisionAvoidance={{ side: "none" }}
 				aria-label={t`Activity`}
-				className="w-105 gap-0 p-0"
+				className="w-96 gap-0"
 			>
-				<div className="flex items-center gap-2 border-b px-4 py-3">
+				<div className="flex items-baseline gap-2 px-2.5 pt-1.5 pb-2">
 					<span className="font-semibold">{t`Activity`}</span>
-					{(rows.length > 0 || sending) && (
-						<>
-							<span className="text-xs text-muted-foreground">
-								{counts.length > 0 && `· ${counts.join(" · ")}`}
-							</span>
-							<Button
-								variant="ghost"
-								size="xs"
-								className="ms-auto"
-								onClick={clearFinished}
-							>
-								{t`Clear finished`}
-							</Button>
-						</>
+					{counts.length > 0 && (
+						<span className="text-xs text-muted-foreground">
+							{`· ${counts.join(" · ")}`}
+						</span>
 					)}
 				</div>
 				{cantCheck && (
-					<p className="flex items-center gap-2 border-b bg-warning/10 px-4 py-2 text-xs text-warning-text">
+					<p className="mb-1 flex items-center gap-2 rounded-md bg-warning/10 px-2.5 py-2 text-xs text-warning-text">
 						<TriangleAlertIcon className="size-3.5 shrink-0" />
 						{t`Can't check on solves. Trying again.`}
 					</p>
 				)}
 				{rows.length === 0 && !sending ? (
-					<div className="flex flex-col items-center gap-1 px-8 pt-9 pb-10 text-center">
+					<div className="flex flex-col items-center gap-1 px-8 pt-6 pb-8 text-center">
 						<CircleCheckIcon className="mb-2 size-6 text-foreground-faint" />
 						<span className="font-medium">{t`Nothing running`}</span>
 						<span className="max-w-65 text-xs text-muted-foreground">
@@ -218,26 +203,69 @@ export function ActivityTray() {
 					<>
 						<ScrollArea className="flex min-h-0 flex-col">
 							{/* ScrollArea's content is min-width fit-content; containment keeps a long name from widening it. */}
-							<ul className="contain-inline-size">
-								{sending && (
-									<li className="border-b last:border-b-0">
-										<UploadingRow />
-									</li>
+							<div className="contain-inline-size">
+								{(sending || inProgress.length > 0) && (
+									<ActivityTrayGroup label={t`In progress`}>
+										{sending && (
+											<li>
+												<UploadingRow />
+											</li>
+										)}
+										{inProgress.map(({ id, row }) => (
+											<li key={id}>{row}</li>
+										))}
+									</ActivityTrayGroup>
 								)}
-								{rows.map(({ id, row }) => (
-									<li key={id} className="border-b last:border-b-0">
-										{row}
-									</li>
-								))}
-							</ul>
+								{finished.length > 0 && (
+									<ActivityTrayGroup
+										label={t`Finished`}
+										hint={t`Cleared after 24 hours`}
+									>
+										{finished.map(({ id, row }) => (
+											<li key={id}>{row}</li>
+										))}
+									</ActivityTrayGroup>
+								)}
+							</div>
 						</ScrollArea>
-						<p className="flex items-start gap-2 rounded-b-lg border-t bg-muted/50 px-4 py-2.5 text-xs text-muted-foreground">
-							<InfoIcon className="mt-0.5 size-3.5 shrink-0" />
-							{t`Imports and solves carry on if you close this window. Finished ones clear after 24 hours.`}
-						</p>
+						<div className="-mx-1 mt-1 flex items-center gap-2 border-t px-3.5 pt-1.5 pb-0.5">
+							<span className="text-xs text-muted-foreground">
+								{t`Keeps running if you close this window.`}
+							</span>
+							{finished.length > 0 && (
+								<Button
+									variant="ghost"
+									size="xs"
+									className="ms-auto"
+									onClick={clearFinished}
+								>
+									{t`Clear finished`}
+								</Button>
+							)}
+						</div>
 					</>
 				)}
 			</PopoverContent>
 		</Popover>
+	);
+}
+
+export function ActivityTrayGroup({
+	label,
+	hint,
+	children,
+}: {
+	label: string;
+	hint?: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<section className="not-first:mt-1.5">
+			<div className="flex items-baseline justify-between gap-2 px-2.5 pt-1 pb-0.5 text-xs">
+				<span className="font-medium text-muted-foreground">{label}</span>
+				{hint && <span className="text-foreground-faint">{hint}</span>}
+			</div>
+			<ul>{children}</ul>
+		</section>
 	);
 }

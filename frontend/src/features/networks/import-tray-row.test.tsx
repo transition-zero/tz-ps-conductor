@@ -143,7 +143,7 @@ test("a running import shows in the top bar, and the popover names its step", as
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("SciGRID 2035")).toBeVisible();
 	expect(tray.getByText(/Saving components/)).toBeVisible();
-	expect(tray.getByText("into vn")).toBeVisible();
+	expect(tray.getByText(/· into vn$/)).toBeVisible();
 });
 
 test("Cancel cancels the import, drops it from the tray and sends network_imported as cancelled once", async () => {

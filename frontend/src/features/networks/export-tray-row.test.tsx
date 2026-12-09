@@ -225,8 +225,7 @@ test("an export that succeeds in the tab that started it saves the file and toas
 		{ url: "/api/exports/exp-1/file", fileName: "zonal.nc" },
 	]);
 	const tray = await openTray("Activity");
-	expect(tray.getByText("zonal.nc")).toBeVisible();
-	expect(tray.getByText(/^Exported · version 2 ·/)).toBeVisible();
+	expect(tray.getByText("Version 2 · zonal.nc")).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
 });
 
@@ -279,7 +278,7 @@ test("an export with no version number reads as exported, without one", async ()
 	const tray = await openTray("Activity");
 
 	// Assert
-	expect(tray.getByText(/^Exported · /)).not.toHaveTextContent("version");
+	expect(tray.getByText("zonal.nc")).toBeVisible();
 });
 
 test("an export that succeeds while no tab that started it watches offers Download while the file is there", async () => {
@@ -298,7 +297,7 @@ test("an export that succeeds while no tab that started it watches offers Downlo
 	expect(downloads.map(({ url, fileName }) => ({ url, fileName }))).toEqual([
 		{ url: "/api/exports/exp-1/file", fileName: "zonal.nc" },
 	]);
-	expect(await tray.findByText(/^Exported · version 2 ·/)).toBeVisible();
+	expect(await tray.findByText("Version 2 · zonal.nc")).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
 });
 

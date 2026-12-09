@@ -21,13 +21,6 @@ import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { downloadFile } from "@/lib/save-file";
 import { Button } from "@/ui/button";
-import {
-	CircleCheckIcon,
-	CircleDashedIcon,
-	CircleXIcon,
-	Loader2Icon,
-	TriangleAlertIcon,
-} from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
 export function ExportTrayRow({ entry }: { entry: ExportEntry }) {
@@ -79,18 +72,12 @@ function RunningRow({ entry }: { entry: ExportEntry }) {
 	const queued = entry.status === "queued";
 	return (
 		<TrayRow
-			icon={
-				queued ? (
-					<CircleDashedIcon className="text-muted-foreground" />
-				) : (
-					<Loader2Icon className="animate-spin text-brand" />
-				)
-			}
+			tone={queued ? "queued" : "running"}
 			title={entry.name}
 			note={t`Exporting ${title}`}
 			action={
 				<Button
-					variant="outline"
+					variant="ghost"
 					size="sm"
 					disabled={cancel.isPending}
 					onClick={() => void cancelExport()}
@@ -99,7 +86,7 @@ function RunningRow({ entry }: { entry: ExportEntry }) {
 				</Button>
 			}
 		>
-			<span className="text-foreground-secondary tabular-nums">
+			<span className="tabular-nums">
 				{queued ? t`Waiting` : t`Exporting`} ·{" "}
 				<Elapsed since={entry.started_at ?? entry.submitted_at} />
 			</span>
@@ -113,13 +100,12 @@ function LostRow({ entry }: { entry: ExportEntry }) {
 	const title = entry.title;
 	return (
 		<TrayRow
-			className="bg-warning/10"
-			icon={<TriangleAlertIcon className="text-warning-text" />}
+			tone="lost"
 			title={entry.name}
 			note={t`Exporting ${title}`}
 			action={
 				<Button
-					variant="outline"
+					variant="ghost"
 					size="sm"
 					onClick={() => useExportTray.getState().forget(entry.id)}
 				>
@@ -128,7 +114,7 @@ function LostRow({ entry }: { entry: ExportEntry }) {
 			}
 		>
 			<span className="text-warning-text">{t`Can't check on this export. Trying again.`}</span>
-			<span className="text-muted-foreground">
+			<span>
 				{entry.status === "queued"
 					? t`Last seen waiting, ${ago}`
 					: t`Last seen exporting, ${ago}`}
@@ -140,22 +126,23 @@ function LostRow({ entry }: { entry: ExportEntry }) {
 function SavedRow({ entry }: { entry: ExportEntry }) {
 	const { t, i18n } = useLingui();
 	const ago = useRelativeTime();
+	const name = entry.name;
 	const number =
 		entry.version_number === null
 			? undefined
 			: i18n.number(entry.version_number);
 	return (
 		<TrayRow
-			icon={<CircleCheckIcon className="text-success" />}
-			title={entry.name}
-			note={entry.file_name}
+			tone="succeeded"
+			title={t`Exported ${name}`}
+			when={entry.finished_at ? ago(entry.finished_at) : undefined}
 			action={<ExportAgain entry={entry} />}
+			onDismiss={() => useExportTray.getState().forget(entry.id)}
 		>
-			<span className="text-foreground-secondary">
+			<span className="truncate">
 				{[
-					t`Exported`,
-					number === undefined ? undefined : t`version ${number}`,
-					entry.finished_at ? ago(entry.finished_at) : undefined,
+					number === undefined ? undefined : t`Version ${number}`,
+					entry.file_name,
 				]
 					.filter(Boolean)
 					.join(" · ")}
@@ -197,12 +184,12 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 
 	return (
 		<TrayRow
-			icon={<CircleCheckIcon className="text-success" />}
+			tone="succeeded"
 			title={entry.name}
 			note={entry.file_name}
 			action={
 				<Button
-					variant="outline"
+					variant="ghost"
 					size="sm"
 					disabled={!checked || read.isFetching}
 					onClick={() => void download()}
@@ -211,9 +198,7 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 				</Button>
 			}
 		>
-			<span className="text-foreground-secondary">
-				{t`Ready · finished while this tab was closed`}
-			</span>
+			<span>{t`Ready · finished while this tab was closed`}</span>
 		</TrayRow>
 	);
 }
@@ -238,7 +223,7 @@ function ExportAgain({ entry }: { entry: ExportEntry }) {
 
 	return (
 		<Button
-			variant="outline"
+			variant="ghost"
 			size="sm"
 			disabled={starting}
 			onClick={() => void exportAgain()}
@@ -252,7 +237,7 @@ function GoneRow({ entry }: { entry: ExportEntry }) {
 	const { t } = useLingui();
 	return (
 		<TrayRow
-			icon={<TriangleAlertIcon className="text-destructive" />}
+			tone="failed"
 			title={entry.name}
 			note={entry.file_name}
 			action={<ExportAgain entry={entry} />}
@@ -269,7 +254,7 @@ function FailedRow({ entry }: { entry: ExportEntry }) {
 	const title = entry.title;
 	return (
 		<TrayRow
-			icon={<TriangleAlertIcon className="text-destructive" />}
+			tone="failed"
 			title={entry.name}
 			note={t`Exporting ${title}`}
 			action={<ExportAgain entry={entry} />}
@@ -283,12 +268,8 @@ function CancelledRow({ entry }: { entry: ExportEntry }) {
 	const { t } = useLingui();
 	const title = entry.title;
 	return (
-		<TrayRow
-			icon={<CircleXIcon className="text-muted-foreground" />}
-			title={entry.name}
-			note={t`Exporting ${title}`}
-		>
-			<span className="text-foreground-secondary">{t`Cancelled`}</span>
+		<TrayRow tone="cancelled" title={entry.name} note={t`Exporting ${title}`}>
+			<span>{t`Cancelled`}</span>
 		</TrayRow>
 	);
 }

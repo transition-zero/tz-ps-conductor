@@ -142,8 +142,7 @@ test("a running solve shows its status and project, and View goes to its run and
 	// Assert
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
-	expect(tray.getByText(/^Running · 4m \d+s$/)).toBeVisible();
-	expect(tray.getByText("in North Sea")).toBeVisible();
+	expect(tray.getByText(/^Running · 4m \d+s · in North Sea$/)).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Dismiss" })).toBeNull();
 	expect(tray.queryByRole("button", { name: "Cancel" })).toBeNull();
 	const view = tray.getByRole("link", { name: "View" });
@@ -173,7 +172,7 @@ test("a queued solve counts its wait from when it was submitted", async () => {
 	const tray = await openTray("Activity: 1 running");
 
 	// Assert
-	expect(tray.getByText(/^Queued · 5m \d+s$/)).toBeVisible();
+	expect(tray.getByText(/^Queued · 5m \d+s · in North Sea$/)).toBeVisible();
 });
 
 test("a solved run shows how long it took, and View dismisses it", async () => {
@@ -189,7 +188,8 @@ test("a solved run shows how long it took, and View dismisses it", async () => {
 
 	// Assert
 	expect(tray.getByText("Solved base-2030")).toBeVisible();
-	expect(tray.getByText("Took 3m 0s · 12m ago")).toBeVisible();
+	expect(tray.getByText("Took 3m 0s")).toBeVisible();
+	expect(tray.getByText("12m ago")).toBeVisible();
 	expect(tray.queryByText("partly converged")).toBeNull();
 	expect(tray.getByRole("button", { name: "Dismiss" })).toBeVisible();
 
@@ -258,12 +258,13 @@ test("a failed solve says why, where and when, and can be viewed or dismissed", 
 	// Assert
 	expect(tray.getByText("· 1 failed")).toBeVisible();
 	expect(tray.getByText("Couldn't solve base-2030")).toBeVisible();
+	expect(tray.getByText("Infeasible")).toBeVisible();
 	expect(
-		tray.getByText(
-			"Infeasible. The solver found no dispatch that meets every constraint.",
+		tray.getByTitle(
+			"The solver found no dispatch that meets every constraint.",
 		),
-	).toBeVisible();
-	expect(tray.getByText("in North Sea · 6m ago")).toBeVisible();
+	).toHaveTextContent("Infeasible · in North Sea");
+	expect(tray.getByText("6m ago")).toBeVisible();
 	expect(tray.getByRole("link", { name: "View" })).toBeVisible();
 	expect(tray.getByRole("button", { name: "Dismiss" })).toBeVisible();
 });

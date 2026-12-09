@@ -9,13 +9,7 @@ import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { isInFlight, isPartlyConverged } from "@/features/runs/utils";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { Button, buttonVariants } from "@/ui/button";
-import {
-	CircleAlertIcon,
-	CircleCheckIcon,
-	CircleDashedIcon,
-	Loader2Icon,
-} from "@/ui/icons";
+import { buttonVariants } from "@/ui/button";
 
 export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 	const { t } = useLingui();
@@ -37,12 +31,7 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 			params={{ project: network.project, name: network.name }}
 			search={{ run: run.id }}
 			// Without cn the base's transparent border outranks the outline's.
-			className={cn(
-				buttonVariants({
-					variant: run.status === "succeeded" ? "default" : "outline",
-					size: "sm",
-				}),
-			)}
+			className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
 			onClick={(event) => {
 				// A modified click opens the run elsewhere and leaves this page as it is.
 				if (
@@ -59,31 +48,19 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 			{t`View`}
 		</Link>
 	);
-	const dismiss = (
-		<Button variant="ghost" size="sm" onClick={() => dismissRuns([run.id])}>
-			{t`Dismiss`}
-		</Button>
-	);
+	const dismiss = () => dismissRuns([run.id]);
 
 	if (isInFlight(run))
 		return (
 			<TrayRow
-				icon={
-					run.status === "queued" ? (
-						<CircleDashedIcon className="text-muted-foreground" />
-					) : (
-						<Loader2Icon className="animate-spin text-brand" />
-					)
-				}
+				tone={run.status === "queued" ? "queued" : "running"}
 				title={name ? t`Solving ${name}` : t`Workflow run`}
 				action={view}
 			>
-				<span className="text-foreground-secondary tabular-nums">
+				<span className="tabular-nums">
 					{labels[run.status]} · <Elapsed since={began} />
+					{project && ` · ${t`in ${project}`}`}
 				</span>
-				{project && (
-					<span className="text-muted-foreground">{t`in ${project}`}</span>
-				)}
 			</TrayRow>
 		);
 
@@ -91,19 +68,15 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 		const { title, meaning } = failures[run.failure_reason ?? "unknown"];
 		return (
 			<TrayRow
-				className="bg-destructive/5"
-				icon={<CircleAlertIcon className="text-destructive" />}
+				tone="failed"
 				title={name ? t`Couldn't solve ${name}` : t`Workflow run`}
-				action={
-					<>
-						{dismiss}
-						{view}
-					</>
-				}
+				when={when}
+				action={view}
+				onDismiss={dismiss}
 			>
-				<span className="text-destructive">{t`${title}. ${meaning}`}</span>
-				<span className="text-muted-foreground">
-					{project ? t`in ${project} · ${when}` : when}
+				<span className="truncate" title={meaning}>
+					<span className="text-destructive">{title}</span>
+					{project && ` · ${t`in ${project}`}`}
 				</span>
 			</TrayRow>
 		);
@@ -115,17 +88,14 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 		);
 		return (
 			<TrayRow
-				icon={<CircleCheckIcon className="text-success" />}
+				tone="succeeded"
 				title={name ? t`Solved ${name}` : t`Workflow run`}
-				action={
-					<>
-						{dismiss}
-						{view}
-					</>
-				}
+				when={when}
+				action={view}
+				onDismiss={dismiss}
 			>
-				<span className="text-foreground-secondary tabular-nums">
-					{run.finished_at ? t`Took ${took} · ${when}` : when}
+				<span className="tabular-nums">
+					{run.finished_at ? t`Took ${took}` : labels.succeeded}
 					{isPartlyConverged(run) && (
 						<>
 							{" · "}
@@ -139,11 +109,12 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 
 	return (
 		<TrayRow
-			icon={<CircleDashedIcon className="text-muted-foreground" />}
+			tone="cancelled"
 			title={name ?? t`Workflow run`}
-			action={dismiss}
+			when={when}
+			onDismiss={dismiss}
 		>
-			<span className="text-foreground-secondary">{labels.cancelled}</span>
+			<span>{labels.cancelled}</span>
 		</TrayRow>
 	);
 }
