@@ -13,6 +13,7 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRecord,
     PartialNetworkError,
+    TypeColumns,
     VersionId,
     VersionInfo,
     parse_network_no_series,
@@ -105,3 +106,29 @@ def test_a_page_refuses_a_question_about_the_whole_network(question: str) -> Non
     # Act / Assert
     with pytest.raises(PartialNetworkError):
         getattr(page, question)("Generator", "gas")
+
+
+class TestAPortFamilyPattern:
+    """``TypeColumns`` keeps a family's declared ``pattern``, so a framework whose members
+    carry a dimension rather than a port number selects its own members."""
+
+    @pytest.mark.parametrize(
+        ("pattern", "attribute", "selected"),
+        [
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus2", True),
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus10", True),
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus1", False),
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus02", False),
+            (r"^flow_cap\[[^\[\]]+\](?![\s\S])", "flow_cap[electricity]", True),
+            (r"^flow_cap\[[^\[\]]+\](?![\s\S])", "flow_cap", False),
+            (r"^flow_cap\[[^\[\]]+\](?![\s\S])", "flow_cap[a]\n", False),
+        ],
+    )
+    def test_an_attribute_is_selected_only_where_the_pattern_matches_it(
+        self, pattern: str, attribute: str, selected: bool
+    ) -> None:
+        # Arrange
+        columns = TypeColumns("Link", frozenset(), frozenset({pattern}))
+
+        # Act / Assert
+        assert columns.is_attribute_selected(attribute) is selected

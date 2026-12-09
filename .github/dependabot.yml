@@ -1,4 +1,5 @@
 version: 2
+
 updates:
   # GitHub Actions used across all workflows in .github/workflows.
   - package-ecosystem: "github-actions"
@@ -9,6 +10,21 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  # Base images pinned by tag and digest in the root Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      # Bumped by hand: the runtime image's Python is the backend's floor, which
+      # backend/tests/test_python_versions.py holds every shipped build to.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # Backend Python dependencies (uv reads pyproject.toml + uv.lock).
   - package-ecosystem: "uv"
@@ -35,6 +51,10 @@ updates:
       - dependency-name: "duckdb"
         versions: [">=2.0.0, <2.0.2"]
     groups:
+      # highspy-extras loads only into a highspy of its own version. A dependency
+      # joins the first group it matches, so this one stays above the others.
+      highspy:
+        patterns: ["highspy", "highspy-extras"]
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:
         dependency-type: "development"
@@ -48,6 +68,28 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    ignore:
+      # Held at the major of the Node floor in package.json's engines, so the
+      # types offer no API that the oldest supported runtime lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Pinned to the release @tanstack/charts depends on, and moves only with it.
+      - dependency-name: "d3-hierarchy"
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
+
+  # The SDK the frontend compiles: the parser's runtime (antlr4ng, antlr4-c3), and the
+  # generators, Orval and antlr-ng, with their tooling. A bump of a production
+  # dependency fails lock-check until `make -C frontend-sdk refresh` runs and the app's
+  # lockfile is committed.
+  - package-ecosystem: "npm"
+    directory: "/frontend-sdk"
+    schedule:
+      interval: "weekly"
     open-pull-requests-limit: 5
     ignore:
       # Held at the major of the Node floor in package.json's engines, so the
@@ -57,19 +99,10 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: "development"
+      # antlr4-c3 pins antlr4ng exactly, so a lone antlr4ng bump installs a second copy.
       production-minor-patch:
         dependency-type: "production"
         update-types: ["minor", "patch"]
-
-  # The SDK both frontends share: Orval, which generates it, and its tooling.
-  - package-ecosystem: "npm"
-    directory: "/frontend-sdk"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      dev-dependencies:
-        dependency-type: "development"
 
   # Desktop npm dependencies: build tooling, and electron-updater at run time.
   - package-ecosystem: "npm"

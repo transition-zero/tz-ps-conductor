@@ -167,6 +167,32 @@ def _iterate_references(node: Expression) -> Iterator[Reference]:
                 yield from _iterate_references(argument)
 
 
+def iterate_calls(parsed: ParsedConstraint | Expression) -> Iterator[Call]:
+    """Every function call, in the order written."""
+    if not isinstance(parsed, ParsedConstraint):
+        yield from _iterate_calls(parsed)
+        return
+    for side in (parsed.left, parsed.right):
+        yield from _iterate_calls(side)
+
+
+def _iterate_calls(node: Expression) -> Iterator[Call]:
+    match node:
+        case Negation(operand=operand) | LogicalNot(operand=operand):
+            yield from _iterate_calls(operand)
+        case (
+            Operation(left=left, right=right)
+            | Comparison(left=left, right=right)
+            | LogicalOperation(left=left, right=right)
+        ):
+            yield from _iterate_calls(left)
+            yield from _iterate_calls(right)
+        case Call(arguments=arguments):
+            yield node
+            for argument in arguments:
+                yield from _iterate_calls(argument)
+
+
 def find_start(node: Expression) -> int:
     """Where the text of ``node`` starts."""
     if isinstance(node, Operation | Comparison | LogicalOperation):

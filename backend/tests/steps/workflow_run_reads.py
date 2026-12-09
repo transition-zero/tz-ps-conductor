@@ -23,7 +23,7 @@ from tests.steps.api_lifecycle import LifecycleContext, _body
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.support import notebook_run_child
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import get_persistence, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_persistence, get_workflow_run_store
 
 _EXECUTOR: Final = "notebook"
 _CODE_HASH: Final = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
@@ -142,7 +142,11 @@ def _(
 
 @given(parsers.parse('a cancel of workflow run "{label}" is requested'))
 def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str) -> None:
-    get_workflow_run_store().record_cancel_request(_get_run_id(workflow_run_reads_context, label))
+    # since=0.0 treats any beat as live, so the cancel marks the run of this test's writer
+    # rather than ending it.
+    get_workflow_run_store().record_cancel(
+        _get_run_id(workflow_run_reads_context, label), since=0.0
+    )
 
 
 @given(parsers.parse('workflow run "{label}" records these steps'))

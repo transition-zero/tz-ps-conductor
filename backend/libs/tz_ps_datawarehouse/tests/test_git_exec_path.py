@@ -10,6 +10,7 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in gits are shell scripts")
 
@@ -53,7 +54,9 @@ def stand_in_gits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[S
 
 def _save_and_read_a_network(root: Path) -> NetworkModel:
     warehouse = build_warehouse(
-        StorageConfig(root_path=str(root), warehouse_kind=WarehouseKind.GIT)
+        build_warehouse_dependencies(
+            StorageConfig(root_path=str(root), warehouse_kind=WarehouseKind.GIT)
+        )
     )
     warehouse.projects.create(ProjectModel(name="acme"))
     warehouse.networks.add(

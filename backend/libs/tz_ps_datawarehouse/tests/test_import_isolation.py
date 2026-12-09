@@ -58,11 +58,23 @@ def test_building_a_warehouse_does_not_load_a_driver() -> None:
             import sys
             import tempfile
 
-            from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
+            from tz_ps_datawarehouse import (
+                StorageConfig,
+                WarehouseDependencies,
+                WarehouseKind,
+                build_warehouse,
+            )
+            from tz_ps_local_objectstore import LocalObjectStore
 
             with tempfile.TemporaryDirectory() as root:
+                storage = StorageConfig(
+                    root_path=root, warehouse_kind=WarehouseKind.NON_VERSIONED
+                )
                 build_warehouse(
-                    StorageConfig(root_path=root, warehouse_kind=WarehouseKind.NON_VERSIONED)
+                    WarehouseDependencies(
+                        storage=storage,
+                        object_store=LocalObjectStore(storage.object_store_path),
+                    )
                 )
             """
         )

@@ -21,6 +21,7 @@ from tz_ps_workflow._graph import (
     iterate_loops_in_pass,
 )
 from tz_ps_workflow._loops import OnLimit
+from tz_ps_workflow._recording_runs import RecordingRowFinder, read_pass_count
 from tz_ps_workflow._step_keys import (
     build_pass_key,
     build_pass_row_key,
@@ -58,7 +59,10 @@ class NodeState:
 
 
 def list_node_statuses(
-    graph: WorkflowGraph, step_records: Iterable[StepRecord], run_status: WorkflowRunStatus
+    graph: WorkflowGraph,
+    step_records: Iterable[StepRecord],
+    run_status: WorkflowRunStatus,
+    find_recording_row: RecordingRowFinder | None = None,
 ) -> list[NodeState]:
     """One state for each step, loop and condition, for each pass of the loops around it, in
     the order of the graph. A loop with no pass gives its body for pass 1. A node with a
@@ -68,8 +72,9 @@ def list_node_statuses(
     through it. When both paths of a condition can run with no record, a condition in either
     path answers ``succeeded``. The engine writes some records late, so the answer shows only
     what the records show. Each pass writes a row of its own, but a run from before those rows
-    shows no pass that ran no step."""
-    walk = _Walk({record.step_key: record for record in step_records})
+    shows no pass that ran no step. A run that reuses a loop whole writes no row of its passes,
+    so ``find_recording_row`` gives their count. Without it such a loop shows one pass."""
+    walk = _Walk({record.step_key: record for record in step_records}, find_recording_row)
     top = _TOP.build_gone_past_place() if run_status is WorkflowRunStatus.SUCCEEDED else _TOP
     return list(walk.iterate_block(graph.steps, top))
 
@@ -125,8 +130,11 @@ class _Path:
 
 
 class _Walk:
-    def __init__(self, records: Mapping[str, StepRecord]) -> None:
+    def __init__(
+        self, records: Mapping[str, StepRecord], find_recording_row: RecordingRowFinder | None
+    ) -> None:
         self._records = records
+        self._find_recording_row = find_recording_row
 
     def iterate_block(self, steps: Sequence[Step], place: _Place) -> Iterator[NodeState]:
         for step, step_place in zip(steps, self._list_step_places(steps, place), strict=True):
@@ -182,7 +190,7 @@ class _Walk:
     def _list_pass_places(self, loop: Loop, place: _Place) -> list[_Place]:
         """Pass 1 when no record has a pass yet, so a loop that has not started gives its body."""
         loop_key = place.build_step_key(loop.step_id)
-        last_pass = max(self._list_pass_numbers(loop_key), default=1)
+        last_pass = self._calculate_pass_count(loop_key)
         if self._is_finished_in_later_pass(loop, place.build_pass_place(loop_key, last_pass)):
             last_pass += 1
         return [
@@ -261,6 +269,14 @@ class _Walk:
     def _find_status(self, step_key: str) -> StepStatus | None:
         record = self._records.get(step_key)
         return None if record is None else record.status
+
+    def _calculate_pass_count(self, loop_key: str) -> int:
+        own = max(self._list_pass_numbers(loop_key), default=0)
+        return own or self._read_recorded_pass_count(loop_key) or 1
+
+    def _read_recorded_pass_count(self, loop_key: str) -> int:
+        find_row = self._find_recording_row
+        return 0 if find_row is None else read_pass_count(find_row, loop_key)
 
     def _list_pass_numbers(self, loop_key: str) -> list[int]:
         numbers = (find_pass_number(step_key, loop_key) for step_key in self._records)

@@ -22,6 +22,16 @@ const settings: SettingsBridge = {
 		ipcRenderer.invoke("settings:choose-folder", current),
 	chooseProgram: (current) =>
 		ipcRenderer.invoke("settings:choose-program", current),
+	chooseLicence: (current) =>
+		ipcRenderer.invoke("settings:choose-licence", current),
+	addGurobi: () => ipcRenderer.invoke("settings:add-gurobi"),
+	updateGurobi: () => ipcRenderer.invoke("settings:update-gurobi"),
+	cancelGurobi: () => ipcRenderer.invoke("settings:cancel-gurobi"),
+	onGurobiProgress: (listener) => {
+		ipcRenderer.on("settings:gurobi-progress", (_event, progress) =>
+			listener(progress),
+		);
+	},
 	showFolder: (folder) => ipcRenderer.invoke("settings:show-folder", folder),
 	openLogs: () => ipcRenderer.invoke("settings:open-logs"),
 };

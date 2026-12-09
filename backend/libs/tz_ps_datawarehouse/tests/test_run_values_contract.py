@@ -17,6 +17,8 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     ComponentModel,
+    ComponentType,
+    Framework,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -258,8 +260,37 @@ def _measured_network() -> NetworkModel:
     return network
 
 
+class _LocatedFramework(Framework):
+    def __init__(self, location_key: str) -> None:
+        self._location_key = location_key
+
+    @property
+    def name(self) -> str:
+        return "pypsa"
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return ()
+
+    @property
+    def location_key(self) -> str:
+        return self._location_key
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel.model_validate(data)
+
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError
+
+
 @pytest.mark.usefixtures("needs_series")
 class TestAReadOfTheRunValues:
+    @pytest.fixture(autouse=True)
+    def _located_at_a_bus(self, clear_registry: None, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "tz_ps_models.framework._frameworks", {"pypsa": _LocatedFramework("bus")}
+        )
+
     @pytest.fixture(autouse=True)
     def _only_with_run_values(self, keeps_run_values: bool) -> None:
         if not keeps_run_values:
@@ -316,6 +347,57 @@ class TestAReadOfTheRunValues:
             RunValueGroup("supply", ("Generator", "south"), 6.0, None),
             RunValueGroup("supply", ("Link", "south"), 0.6, None),
         )
+
+    def test_the_framework_names_the_key_that_reads_a_row_s_location(
+        self, stored: NetworkWarehouse, measured: VersionInfo, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_models.framework._frameworks", {"pypsa": _LocatedFramework("zone")}
+        )
+
+        # Act
+        by_zone, by_bus = (
+            stored.read_run_values(
+                KEY,
+                RunValuesQuery(
+                    names=frozenset({"supply"}),
+                    filters={"component_type": frozenset({"Link"})},
+                    group_by=(key,),
+                ),
+                version_id=measured.version_id,
+            ).groups
+            for key in ("zone", "bus")
+        )
+
+        # Assert
+        assert by_zone == (
+            RunValueGroup("supply", ("north",), 0.4, None),
+            RunValueGroup("supply", ("south",), 0.6, None),
+        )
+        assert by_bus == (RunValueGroup("supply", (None,), 1.0, None),)
+
+    def test_a_filter_on_the_framework_s_location_key_keeps_the_rows_at_that_place(
+        self, stored: NetworkWarehouse, measured: VersionInfo, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_models.framework._frameworks", {"pypsa": _LocatedFramework("zone")}
+        )
+
+        # Act
+        table = stored.read_run_values(
+            KEY,
+            RunValuesQuery(
+                names=frozenset({"supply"}),
+                filters={"component_type": frozenset({"Link"}), "zone": frozenset({"south"})},
+                group_by=("component",),
+            ),
+            version_id=measured.version_id,
+        )
+
+        # Assert
+        assert table.groups == (RunValueGroup("supply", ("north_south",), 0.6, None),)
 
     def test_a_branch_s_ports_sum_to_its_own_total(
         self, stored: NetworkWarehouse, measured: VersionInfo

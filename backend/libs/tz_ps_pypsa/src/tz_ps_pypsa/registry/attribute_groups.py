@@ -56,8 +56,6 @@ _NAMES_BY_GROUP: Final[dict[ParameterGroup, tuple[str, ...]]] = {
         "x_pu_eff",
         "r_pu_eff",
         "phase_shift_opt",
-        "v_mag_pu",
-        "v_ang",
         "generator",
         "f_nom",
         "r_per_length",
@@ -186,7 +184,17 @@ _NAMES_BY_GROUP: Final[dict[ParameterGroup, tuple[str, ...]]] = {
     ),
     ParameterGroup.EMISSIONS: ("co2_emissions",),
     ParameterGroup.CONSTRAINT: ("carrier_attribute", "sense", "constant", "investment_period"),
-    ParameterGroup.RESULTS: ("p", "q", "p0", "p1", "q0", "q1", "marginal_price"),
+    ParameterGroup.RESULTS: (
+        "p",
+        "q",
+        "p0",
+        "p1",
+        "q0",
+        "q1",
+        "marginal_price",
+        "v_mag_pu",
+        "v_ang",
+    ),
 }
 
 GROUP_BY_NAME: Final[dict[str, ParameterGroup]] = {
@@ -219,7 +227,6 @@ PAIRED_INPUTS: Final[dict[str, tuple[str, ...]]] = {
     "x_pu_eff": ("x",),
     "r_pu_eff": ("r",),
     "phase_shift_opt": ("phase_shift",),
-    "v_mag_pu": ("v_mag_pu_set",),
     "capital_cost_piecewise_opt": ("capital_cost",),
     "marginal_cost_piecewise_opt": ("marginal_cost",),
     "state_of_charge": ("state_of_charge_set",),

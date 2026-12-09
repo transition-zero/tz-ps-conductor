@@ -52,7 +52,7 @@ class Workflow(WorkflowBuilder):
         that never reaches it runs to its end. A key that names no step, loop or pass of the
         workflow raises ``StepKeyNotFoundError`` before anything runs, and a pass number beyond
         its loop's passes fails the loop when it starts."""
-        arguments = RunArguments(project, values, solve_params or {}, up_to)
+        arguments = RunArguments(project, values, solve_params or {}, up_to=up_to)
         return run_workflow(self._graph, arguments)
 
     def run_from(

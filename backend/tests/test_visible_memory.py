@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tz_ps_composer import visible_memory
-from tz_ps_composer.visible_memory import find_cgroup_memory_limit_bytes, read_visible_memory_bytes
+from tz_ps_conductor import visible_memory
+from tz_ps_conductor.visible_memory import find_cgroup_memory_limit_bytes, read_visible_memory_bytes
 
 GIB = 1024**3
 _V1_NO_LIMIT = "9223372036854771712"

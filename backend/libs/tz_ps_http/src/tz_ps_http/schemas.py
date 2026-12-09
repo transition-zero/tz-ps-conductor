@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import (
     AfterValidator,
@@ -13,33 +13,51 @@ from pydantic import (
     JsonValue,
     RootModel,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    Aggregate,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
+    ImportPhase,
     ImportStatus,
+    InvalidObjectKeyError,
+    MethodWrites,
     NetworkRef,
     NetworkStatus,
+    NumberRow,
+    ObjectKey,
+    OverTime,
     ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
+    RunFact,
     RunLogLine,
+    RunWarning,
     SeriesSupport,
+    SolveOptionGroup,
     StepStatus,
     StorableText,
+    TypeGlyph,
+    TypeSection,
+    TypeVisibility,
     ValueType,
+    View,
+    ViewPreset,
     WorkflowRunStatus,
+    WorkflowVersionInfo,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -48,16 +66,21 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.values import MetadataValue
+from tz_ps_models.query_body import FilterCondition, QueryBody
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
+from tz_ps_workflow import SAVE_TITLE
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
+from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
+MAX_PAGE_LIMIT = 200
+"""The most rows one page of a listing holds, over HTTP and through an MCP tool."""
 
 ComponentBody = dict[str, Any]
 """One component as it travels on the wire, keyed by attribute name."""
@@ -108,6 +131,28 @@ def build_problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     return {status: {"content": content} for status in statuses}
 
 
+def build_stored_workflow_version(version: WorkflowVersionInfo) -> StoredWorkflowVersion:
+    copied = version.copied_from
+    return StoredWorkflowVersion(
+        version_id=version.version_id,
+        version_number=version.version_number,
+        title=version.title,
+        description=version.description,
+        author=version.author,
+        code_hash=version.code_hash,
+        created_at=version.created_at,
+        parent_version_id=version.parent_version_id,
+        restored_from=version.restored_from,
+        copied_from=(
+            None
+            if copied is None
+            else WorkflowCopiedFrom(
+                project=copied.project, workflow=copied.workflow, version_id=copied.version_id
+            )
+        ),
+    )
+
+
 def build_problem_schemas() -> dict[str, Any]:
     """``Error`` and everything it references, keyed by name, for components/schemas."""
     schema = Error.model_json_schema(ref_template=_COMPONENT_REF)
@@ -121,6 +166,11 @@ class RunStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+class UnfinishedRunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
 
 
 def _validate_a_trimmed_name(name: str) -> str:
@@ -192,11 +242,19 @@ class Project(BaseModel):
 
 class ProjectSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    FEWEST_NETWORKS_FIRST = "network_count"
+    MOST_NETWORKS_FIRST = "-network_count"
+    LAST_UPDATED_LAST = "last_updated_at"
     LAST_UPDATED_FIRST = "-last_updated_at"
 
 
 class NetworkSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    PROJECT = "project"
+    PROJECT_DESCENDING = "-project"
+    LAST_UPDATED_LAST = "updated_at"
     LAST_UPDATED_FIRST = "-updated_at"
 
 
@@ -230,6 +288,9 @@ class Constraint(BaseModel):
 def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constraint]:
     validate_distinct_constraint_names(constraint.name for constraint in constraints)
     return constraints
+
+
+ConstraintList = Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
 
 
 class DerivedValue(BaseModel):
@@ -278,22 +339,43 @@ class NetworkUpdate(BaseModel):
         return self
 
 
+WeightingValuesByName = dict[str, list[ExtendedFloat]]
+"""A JSON body cannot hold a NaN or an infinity as a number, so it spells them as
+``ExtendedFloat`` strings, which reach the model's check and are refused there."""
+
+
 class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
+    snapshot_weightings: WeightingValuesByName | None = None
+    title: VersionTitle | None = None
+
+
+class SnapshotWeightings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weightings: WeightingValuesByName
+    title: VersionTitle | None = None
+
+
+class NetworkSnapshotWeightings(BaseModel):
+    version_id: str
+    weightings: dict[str, list[float]]
 
 
 class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    constraints: ConstraintList
+    title: VersionTitle | None = None
 
 
 class NetworkDerivedValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
+    title: VersionTitle | None = None
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -309,8 +391,8 @@ class ConstraintCheckProblem(BaseModel):
 
 
 class QuantityMatchCount(BaseModel):
-    """For a PyPSA capacity, a variable is an extendable component and a constant a fixed
-    one."""
+    """A capacity is a variable where the solve decides it, even between equal bounds, and a
+    constant where the framework holds it as a number."""
 
     quantity: str
     position: int
@@ -334,6 +416,8 @@ class ConstraintCheck(BaseModel):
 class CheckedDerivedValue(BaseModel):
     name: str
     problems: list[ConstraintCheckProblem]
+    unit: str | None
+    """The unit a values query of the expression answers; null where none can be worked out."""
 
 
 class DerivedValueCheck(BaseModel):
@@ -375,6 +459,8 @@ class NetworkSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     version_id: str
+    status: NetworkStatus
+    unfinished_run_status: UnfinishedRunStatus | None
     component_counts: dict[str, int]
     snapshot_count: int
 
@@ -392,6 +478,11 @@ class CopiedFrom(BaseModel):
     version_id: str
 
 
+class AuthoringStep(BaseModel):
+    workflow_run_id: str
+    step_key: str
+
+
 class NetworkVersion(BaseModel):
     version_id: str
     version_number: int
@@ -403,6 +494,7 @@ class NetworkVersion(BaseModel):
     restored_from: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     copied_from: CopiedFrom | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 class SeriesRef(BaseModel):
@@ -458,7 +550,7 @@ class GlobalConstraintResult(ConstraintResult):
 class NetworkResults(BaseModel):
     version_id: str | None = None
     authoring_run_id: str | None = None
-    objective: float
+    objective: float | None
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
@@ -564,10 +656,63 @@ VersionTitle = Annotated[
 """One line, because a version keeps only the first line of its title."""
 
 
+# Not SkipJsonSchema[None]: its union tags each list error's location with the branch.
+def _remove_null_choice(schema: dict[str, Any]) -> None:
+    (choice,) = [held for held in schema.pop("anyOf") if held.get("type") != "null"]
+    schema.update(choice)
+    schema.pop("default", None)
+
+
 class ComponentBatch(BaseModel):
-    operations: list[ComponentOperation] = Field(min_length=1)
+    model_config = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {"required": ["constraints"]},
+                {"properties": {"operations": {"minItems": 1}}},
+            ]
+        }
+    )
+
+    constraints: Annotated[ConstraintList | None, Field(json_schema_extra=_remove_null_choice)] = (
+        None
+    )
+    """Ahead of ``operations``, whose check reads it."""
+    operations: list[ComponentOperation]
     title: VersionTitle | None = None
     description: StorableText | None = None
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _validate_constraints_not_null(cls, constraints: object) -> object:
+        if constraints is None:
+            raise ValueError("constraints may be left out, but not sent as null")
+        return constraints
+
+    @field_validator("operations")
+    @classmethod
+    def _validate_operations_or_constraints(
+        cls, operations: list[ComponentOperation], info: ValidationInfo
+    ) -> list[ComponentOperation]:
+        # A list that failed its own check is absent from `info.data`, and refused already.
+        if not operations and "constraints" in info.data and info.data["constraints"] is None:
+            raise PydanticCustomError(
+                "too_short",
+                "List should have at least {min_length} item after validation, not {actual_length}",
+                {"field_type": "List", "min_length": 1, "actual_length": 0},
+            )
+        return operations
+
+
+class ComponentDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: Annotated[str, Field(min_length=1, pattern=r"^[^@]")]
+    """A stored version: a leading `@` is a reserved name such as `@latest`."""
+    operations: list[ComponentOperation]
+
+
+class ConstraintCheckRequest(NetworkConstraints):
+    draft: ComponentDraft | None = None
 
 
 class VersionRestore(BaseModel):
@@ -604,10 +749,54 @@ class ComponentPage(BaseModel):
     ] = None
 
 
+ColumnValues = list[bool | int | float | str | None]
+"""One attribute's value for each component of a page, in the order of ``name``.
+
+A number, a text or a boolean is the component's own value. ``"Series"`` and ``"Curve"``
+say that the component holds a value of a shape a column cannot carry, and ``"Infinity"``,
+``"-Infinity"`` and ``"NaN"`` spell a number JSON cannot carry, as an ``ExtendedFloat``
+does. A null says that the component holds no value of the attribute, or holds one whose
+type is not the attribute's.
+"""
+
+
+class ComponentTypeColumns(BaseModel):
+    name: list[str]
+    columns: dict[str, ColumnValues]
+    total: int
+
+
+class ComponentColumns(BaseModel):
+    version_id: str
+    types: dict[str, ComponentTypeColumns]
+    """One section for each url token the request named."""
+
+    limit: int | None
+    offset: int
+    aggregates: Annotated[
+        dict[str, dict[str, dict[str, dict[str, float | None]]]] | SkipJsonSchema[None],
+        Field(exclude_if=lambda held: held is None),
+    ] = None
+    """Keyed aggregate, then url token, then attribute, then component name. Absent where
+    the request asked for no aggregate."""
+
+
 class WriteWarning(BaseModel):
     type: str
     location: str
     message: str
+
+
+class LocatedMessage(BaseModel):
+    type: str
+    component_type: str | None
+    name: str | None
+    attribute: str | None
+    message: str
+
+
+class TimestepsSliceWrite(NetworkVersion):
+    warnings: list[WriteWarning]
 
 
 class RemovedComponent(BaseModel):
@@ -681,6 +870,7 @@ class MeasureDescription(BaseModel):
     description: str
     unit: str
     dimensions: list[Dimension]
+    component_types: list[str] | None
 
 
 class FrameworkMeasures(BaseModel):
@@ -688,8 +878,40 @@ class FrameworkMeasures(BaseModel):
     built_ins: list[MeasureDescription]
 
 
+class FigureDescription(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    is_result_figure: bool
+    group_by: str | None
+    aggregate: Aggregate | None
+    hash: str
+    """The digest the stored figure of this expression carries, so a client can tell a
+    figure worked out from this definition from one a release left behind."""
+    component_tokens: list[str]
+
+
+class FrameworkFigures(BaseModel):
+    figures: list[FigureDescription]
+
+
 class FrameworkPage(BaseModel):
     items: list[Framework]
+
+
+class ViewPresetPage(BaseModel):
+    items: list[ViewPreset]
+
+
+class ViewPage(BaseModel):
+    items: list[View]
+    total: int
+
+
+class ViewOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[Annotated[str, Field(min_length=1)]]
 
 
 class Capability(BaseModel):
@@ -698,9 +920,25 @@ class Capability(BaseModel):
     detail: str
 
 
+class NetworkFileFormat(BaseModel):
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+class NetworkFilesCapability(Capability):
+    formats: list[NetworkFileFormat]
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    network_files: NetworkFilesCapability
+    workflow_runs: Capability
+    mcp_server: Capability
 
 
 class NewerRelease(BaseModel):
@@ -715,11 +953,25 @@ class AppVersion(BaseModel):
     newer_release: NewerRelease | None
 
 
+class ComponentTypeSection(BaseModel):
+    slug: TypeSection
+    rank: int
+
+
+class ComponentTypeDisplay(BaseModel):
+    glyph: TypeGlyph
+    rank: int
+    visibility: TypeVisibility
+    section: ComponentTypeSection
+    parent: str | None
+
+
 class ComponentTypeSummary(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
     field_count: int
+    display: ComponentTypeDisplay
 
 
 class ComponentTypeSummaryPage(BaseModel):
@@ -737,10 +989,37 @@ class StandardTypePage(BaseModel):
 
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
+    group: SolveOptionGroup
 
 
 class SolveOptionPage(BaseModel):
     items: list[SolveOption]
+
+
+class RunMethod(BaseModel):
+    name: str
+    label: str
+    description: OptInDescription = None
+    preconditions: list[str]
+    writes: MethodWrites
+    has_objective: bool
+    options: list[SolveOption]
+
+
+class RunMethodPage(BaseModel):
+    items: list[RunMethod]
+
+
+class NetworkMethod(BaseModel):
+    name: str
+    is_available: bool
+    reason: str | None
+    detail: str
+
+
+class NetworkMethodPage(BaseModel):
+    version_id: str
+    items: list[NetworkMethod]
 
 
 class CurveSupport(BaseModel):
@@ -795,6 +1074,7 @@ class ComponentTypeDescription(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
+    display: ComponentTypeDisplay
     fields: list[FieldDescription]
     port_families: list[PortFamily]
     referenced_by: list[IncomingReference]
@@ -803,6 +1083,7 @@ class ComponentTypeDescription(BaseModel):
 class RunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    method: str | None = None
     solve_params: dict[str, JsonValue] = {}
 
 
@@ -818,7 +1099,10 @@ class Run(BaseModel):
     finished_at: datetime | None = None
     objective: ExtendedFloat | None = None
     solve_seconds: float | None = None
+    method: str
     solve_params: dict[str, JsonValue]
+    warnings: list[RunWarning]
+    facts: list[RunFact]
 
 
 class RunPage(BaseModel):
@@ -844,9 +1128,11 @@ class RunLogPage(BaseModel):
 class NetworkImport(BaseModel):
     id: str
     status: ImportStatus
+    phase: ImportPhase | None = None
     project: str
     name: str
     framework: str
+    format: str
     file_name: str
     submitted_at: datetime
     started_at: datetime | None = None
@@ -855,18 +1141,62 @@ class NetworkImport(BaseModel):
     failure_reason: ImportFailureReason | None = None
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
-    warnings: list[WriteWarning]
+    problems: list[LocatedMessage]
+    warnings: list[LocatedMessage]
+    dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    has_file: bool
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
+    problems: list[LocatedMessage]
 
 
 class WorkflowRun(BaseModel):
     id: str
     name: str | None
     project: str | None
+    workflow_version_id: str | None
     status: WorkflowRunStatus
     note: str | None
+    is_cancel_requested: bool
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# The route expands `values` as keywords beside these two, so a value of either name would
+# collide and raise TypeError before any validation could answer for it.
+_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key"})
+
+
+def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    reserved = sorted(_RUN_KEYWORDS.intersection(values))
+    if reserved:
+        raise ValueError(f"a value may not be named {' or '.join(repr(n) for n in reserved)}")
+    return values
+
+
+class WorkflowRunCreate(BaseModel):
+    """``values`` holds the value of each variable of the workflow, as JSON. A variable the
+    body leaves out takes the workflow's own default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
+    solve_params: dict[str, dict[str, JsonValue]] = {}
 
 
 class WorkflowRunPage(BaseModel):
@@ -876,13 +1206,97 @@ class WorkflowRunPage(BaseModel):
     offset: int
 
 
+class WorkflowCopiedFrom(BaseModel):
+    project: str
+    workflow: str
+    version_id: str
+
+
+class StoredWorkflowVersion(BaseModel):
+    """One version of a stored workflow. ``author`` is always null until the service has
+    log-in: decision 9 of #1438."""
+
+    version_id: str
+    version_number: int
+    title: str
+    description: str
+    author: str | None
+    code_hash: str
+    created_at: datetime
+    parent_version_id: str | None
+    restored_from: str | None
+    copied_from: WorkflowCopiedFrom | None
+
+
+class StoredWorkflowVersionPage(BaseModel):
+    items: list[StoredWorkflowVersion]
+
+
 class Workflow(BaseModel):
+    """One workflow of a project, stored or run or both.
+
+    ``version`` is the current stored version, and is null for a workflow the server stores
+    no version of: a run started from Python names its workflow, and the server stores
+    nothing of it. ``latest_run`` is null for a stored workflow no run has started.
+    """
+
     name: str
-    latest_run: WorkflowRun
+    version: StoredWorkflowVersion | None
+    latest_run: WorkflowRun | None
 
 
 class WorkflowPage(BaseModel):
     items: list[Workflow]
+
+
+class StoredWorkflow(BaseModel):
+    """A stored workflow read at one version.
+
+    ``code`` is the Python module the fluent API generates, and is the source of truth.
+    ``workflow`` is that module read back into the JSON form, and is null when the stored
+    code no longer reads back, with ``unreadable_reason`` saying why: decision 11 of
+    #1438. ``code`` answers either way.
+    """
+
+    project: str
+    name: str
+    version: StoredWorkflowVersion
+    version_count: int
+    code: str
+    workflow: WorkflowForm | None
+    unreadable_reason: str | None
+
+
+class StoredWorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText | None = None
+
+
+class StoredWorkflowCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    # The same pattern the restore segment and the version query carry: `@latest` here
+    # would copy the current version with no `If-Match`, which answers 428.
+    version_id: Annotated[str, Field(pattern=STORED_VERSION_PATTERN)] | None = None
+    title: StorableText | None = None
 
 
 class WorkflowRunStep(BaseModel):
@@ -1078,6 +1492,28 @@ class DerivedValueComparison(BaseModel):
     changed: list[ChangedDerivedValue]
 
 
+class WeightingValue(BaseModel):
+    value: float
+    snapshots: int
+
+
+class WeightingSummary(BaseModel):
+    values: Annotated[list[WeightingValue], Field(max_length=5)]
+    other_snapshots: int
+
+
+class ComparedWeighting(BaseModel):
+    name: str
+    changed: bool
+    from_summary: WeightingSummary = Field(serialization_alias="from")
+    to_summary: WeightingSummary = Field(serialization_alias="to")
+
+
+class SnapshotWeightingsComparison(BaseModel):
+    changed: bool
+    weightings: list[ComparedWeighting]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -1093,6 +1529,7 @@ class NetworkVersionComparison(BaseModel):
     series: SeriesComparison
     constraints: ConstraintComparison
     derived_values: DerivedValueComparison
+    snapshot_weightings: SnapshotWeightingsComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
@@ -1110,10 +1547,23 @@ class SeriesValues(BaseModel):
     values: list[ExtendedFloat] = Field(min_length=1)
 
 
-def build_series_patch_schemas() -> dict[str, Any]:
+# `edit_components` reads its form as it streams, so no model describes it. A part other
+# than these two is skipped, so the schema admits extra members.
+_COMPONENT_BATCH_WITH_SERIES = {
+    "type": "object",
+    "required": ["batch"],
+    "properties": {
+        "batch": {"$ref": _COMPONENT_REF.format(model="ComponentBatch")},
+        "series": {"$ref": _COMPONENT_REF.format(model="SeriesPatch")},
+    },
+}
+
+
+def build_streamed_body_schemas() -> dict[str, Any]:
     return {
         "SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF),
         "SeriesValues": SeriesValues.model_json_schema(ref_template=_COMPONENT_REF),
+        "ComponentBatchWithSeries": _COMPONENT_BATCH_WITH_SERIES,
     }
 
 
@@ -1121,7 +1571,7 @@ class RunResults(BaseModel):
     # No defaults: the contract requires all four, and a default would leave them out of
     # the generated schema's required list.
     run_id: str
-    objective: float
+    objective: float | None
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
@@ -1176,6 +1626,82 @@ class ExpressionPreviewRequest(BaseModel):
     mode: ExpressionMode
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
+    draft: ComponentDraft | None = None
+
+
+class TimeWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] | None = None
+    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
+
+
+class GroupLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: Annotated[int, Field(ge=1)]
+    other: bool = False
+
+
+class ValueQuery(QueryBody):
+    time: TimeWindow | None = None
+    limits: dict[str, GroupLimit] = {}
+    split_by_sign: bool = False
+    page_conditions: list[FilterCondition] = []
+
+
+class ReducedTime(BaseModel):
+    offset: int
+    limit: int
+    reduced_by: OverTime
+    starts: list[int] | None
+
+
+class GroupKey(BaseModel):
+    by: str
+    values: list[str | None]
+    total: int
+    has_other: bool
+
+
+class GroupedSeries(BaseModel):
+    groups: list[int]
+    values: list[ExtendedFloat | None]
+    negative: list[ExtendedFloat | None] | None
+
+    # Pydantic writes a non-finite float as null, which here means "no value".
+    @field_validator("values", "negative", mode="before")
+    @classmethod
+    def _encode_non_finite(cls, values: object) -> object:
+        if isinstance(values, NumberRow):
+            values = values.list_numbers()
+        if not isinstance(values, list | tuple):
+            return values
+        return [normalise_extended_float(value) for value in values]
+
+
+class GroupedColumn(BaseModel):
+    expression: str
+    unit: str | None
+    component_types: list[str]
+    series: list[GroupedSeries]
+    time: ReducedTime | None
+
+
+class GroupedValues(BaseModel):
+    version_id: str
+    results_run_id: str | None
+    expression: str
+    unit: str | None
+    varies_over_time: bool
+    component_types: list[str]
+    aggregate: Aggregate
+    time: ReducedTime | None
+    keys: list[GroupKey]
+    series: list[GroupedSeries]
+    ignored_page_keys: list[str]
+    columns: list[GroupedColumn]
 
 
 class PreviewedComponent(BaseModel):
@@ -1185,8 +1711,8 @@ class PreviewedComponent(BaseModel):
 
 class ExpressionPreview(BaseModel):
     version_id: str
-    """The version read: in the derived mode, the one holding the latest results where
-    there is one."""
+    """The version read: with a draft, the version it names; otherwise, in the derived
+    mode, the one holding the latest results where there is one."""
     timesteps: list[str]
     matched: int
     components: list[PreviewedComponent]
@@ -1203,14 +1729,6 @@ class MeasureQuery(BaseModel):
     group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
     filters: dict[str, list[str]] = {}
     over_time: bool = False
-
-    @field_validator("measures")
-    @classmethod
-    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
-        unknown = [name for name in measures if find_measure(name) is None]
-        if unknown:
-            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
-        return measures
 
 
 class MeasureRow(BaseModel):
@@ -1294,3 +1812,77 @@ class RunComparison(BaseModel):
     group_by: list[str]
     measures: list[ComparedMeasure]
     derived_values: list[ComparedDerivedValue]
+
+
+class PreviewTable(BaseModel):
+    name: str
+    columns: list[str]
+    rows: list[list[JsonValue]]
+    row_count: int
+
+
+class StepPreview(BaseModel):
+    step_key: str
+    value: JsonValue
+    is_cut: bool
+    tables: list[PreviewTable]
+
+
+def _validate_step_key(step_key: str) -> str:
+    """A step key becomes the segments of an object key, so a key no object store can hold
+    answers 422 at the field rather than 500 from the reader."""
+    try:
+        ObjectKey(step_key)
+    except InvalidObjectKeyError as error:
+        raise ValueError(str(error)) from error
+    return step_key
+
+
+StepKey = Annotated[str, Field(min_length=1), AfterValidator(_validate_step_key)]
+"""One step of a run, as `<loop key>/<pass>/` for each loop around it and then the step id."""
+
+
+class NetworkReference(BaseModel):
+    # AddressableName, not ProjectName: the reference carries the reserved token for the
+    # unassigned project, which a project name may not be.
+    project: AddressableName
+    name: AddressableName
+    version_id: str | None = None
+
+
+class SaveStepOutputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step_key: StepKey
+    as_new_version_of: NetworkReference | None = None
+    as_new_network: NetworkReference | None = None
+    title: Annotated[StorableText, Field(min_length=1)] = SAVE_TITLE
+
+    @model_validator(mode="after")
+    def _validate_exactly_one_target(self) -> SaveStepOutputRequest:
+        named = [self.as_new_version_of, self.as_new_network]
+        if len([target for target in named if target is not None]) != 1:
+            raise ValueError("give exactly one of as_new_version_of and as_new_network")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_a_new_network_names_no_version(self) -> SaveStepOutputRequest:
+        """The save raises for this too, with an error no problem type names, so the answer
+        would be 500 rather than the validation problem."""
+        if self.as_new_network is not None and self.as_new_network.version_id is not None:
+            raise ValueError("as_new_network names a version, and a new network has none")
+        return self
+
+
+class SavedStepOutput(BaseModel):
+    workflow_run_id: str
+    step_key: str
+    network: NetworkReference
+    saved_at: datetime
+
+
+class SavedStepOutputPage(BaseModel):
+    items: list[SavedStepOutput]
+    total: int
+    limit: int | None
+    offset: int

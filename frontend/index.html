@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en-GB">
   <head>
@@ -7,19 +8,16 @@
     <link rel="icon" href="/icon-32.png" sizes="32x32" type="image/png" />
     <link rel="icon" href="/icon-16.png" sizes="16x16" type="image/png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
-    <title>Composer</title>
-    <!-- The theme provider sets the class only once React has mounted; this sets it
-    before first paint, so it reads the key and values the provider writes. -->
+    <title>Conductor</title>
     <script>
+      // Mirrors ThemeProvider (src/components/theme-provider.tsx) so the first paint is themed.
       try {
-        const theme = localStorage.getItem("theme");
-        if (
+        const theme = localStorage.getItem("vite-ui-theme");
+        const dark =
           theme === "dark" ||
           (theme !== "light" &&
-            matchMedia("(prefers-color-scheme: dark)").matches)
-        ) {
-          document.documentElement.classList.add("dark");
-        }
+            matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.add(dark ? "dark" : "light");
       } catch {}
     </script>
   </head>

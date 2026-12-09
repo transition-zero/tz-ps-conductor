@@ -79,7 +79,9 @@ def stored_network(networks: NetworkWarehouse, projects: ProjectWarehouse) -> Ne
 def run_id(run_store: RunStore, stored_network: NetworkRef) -> str:
     """A real run: recording a success stamps the run it belongs to as finished."""
     request = RunRequest(
-        input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+        method="optimize",
+        input=StoredVersionInput(network=stored_network),
+        target=NewVersionTarget(),
     )
     return run_store.submit(request).run_id
 

@@ -26,7 +26,10 @@ from tz_ps_models import (
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
-from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    IncompleteSeries,
+    ParquetSeriesReader,
+)
 from tz_ps_datawarehouse.errors import RefusedSeries, SeriesChangeRefusedError
 
 _FRAMEWORK_NAME = "framework_name"
@@ -55,8 +58,7 @@ class ValidatedSeriesReader:
     they are written onto.
 
     ``build_version_with_incoming_series`` asks its reader for the lengths and tags the
-    document from that answer, so the merge has to see exactly what was validated. Reading
-    them twice would also run the query twice.
+    document from that answer, so the merge has to see exactly what was validated.
     """
 
     reader: ParquetSeriesReader
@@ -85,6 +87,9 @@ class ValidatedSeriesReader:
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         return self.lengths
+
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]:
+        return self.reader.read_incomplete_series()
 
     def build_narrowed(self, kept: AbstractSet[SeriesIdentity]) -> ValidatedSeriesReader:
         """The series outside ``kept`` stay in the parquet, and no write copies them."""

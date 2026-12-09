@@ -16,8 +16,8 @@ from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa import models
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.errors import ComponentNotFoundError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import ComponentNotFoundError
+from tz_ps_conductor.network import Network
 
 _ERRORS: dict[str, type[Exception]] = {
     "ComponentNotFoundError": ComponentNotFoundError,

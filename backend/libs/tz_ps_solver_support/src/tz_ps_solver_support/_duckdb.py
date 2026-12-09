@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import duckdb
-from tz_ps_duckdb_filesystem import StoredObjectFileSystem
+from tz_ps_duckdb_filesystem import StoredObjectFileSystem, build_connection_settings
 from tz_ps_models import FailureReason
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits
 
@@ -28,10 +28,10 @@ def _set_limits(connection: duckdb.DuckDBPyConnection, limits: SolveLimits | Non
     if limits is None:
         return
     limits.spill_directory.mkdir(parents=True, exist_ok=True)
-    connection.execute(f"SET memory_limit={encode_sql_literal(f'{limits.memory_limit_bytes}B')}")
-    connection.execute(
-        f"SET temp_directory={encode_sql_literal(limits.spill_directory.as_posix())}"
-    )
+    for setting, value in build_connection_settings(
+        limits.memory_limit_bytes, limits.spill_directory
+    ):
+        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
 
 
 def build_out_of_memory_error(error: duckdb.OutOfMemoryException) -> SolveError:

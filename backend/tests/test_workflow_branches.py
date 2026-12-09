@@ -8,7 +8,7 @@ from tz_ps_testing.workflow_steps import calculate_component_count, remove_compo
 from tz_ps_workflow import BranchBody, BranchResults, BranchStart, BranchValue, Var, Workflow
 from tz_ps_workflow.steps import load
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _HOURS = 24
 _GENERATORS = ("gas-1", "gas-2", "gas-3")

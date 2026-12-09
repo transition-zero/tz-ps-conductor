@@ -1,5 +1,6 @@
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -14,9 +15,12 @@ import {
 	calculateSolveMemory,
 	checkStorageFolder,
 	DEFAULT_SETTINGS,
+	expandHome,
+	moveRetiredKeys,
 	type OwnedSettings,
 	readConfigSource,
 	readOwnedSettings,
+	saveMovedConfigFile,
 	validateSettings,
 	writeConfigDocument,
 } from "../src/config-document.ts";
@@ -41,7 +45,7 @@ test.afterEach(() => {
 });
 
 function defaultFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeDefaultConfig(text: string) {
@@ -73,7 +77,7 @@ test("keeps every key it does not own, and removes an owned key set back to its 
 			http_server: { allowed_origins: ["http://example.org"] },
 		},
 		{
-			"durable.worker_concurrency": 2,
+			"durable.worker_concurrency": 1,
 			"compute.solve_memory_fraction": 0.8,
 			"telemetry.endpoint": "https://otel.example.org",
 		},
@@ -83,6 +87,7 @@ test("keeps every key it does not own, and removes an owned key set back to its 
 	expect(written).toEqual({
 		storage: { root_path: "/data", max_inline_series_length: 10 },
 		durable: { storage_max_attempts: 5 },
+		compute: { solve_memory_unlimited: false },
 		http_server: { allowed_origins: ["http://example.org"] },
 		telemetry: { endpoint: "https://otel.example.org" },
 	});
@@ -113,15 +118,267 @@ test("writes version history turned on as GIT, from which the backend does not f
 	expect(written).toEqual({ storage: { warehouse_kind: "GIT" } });
 });
 
-test("removes the git path when version history is turned off", () => {
+test("removes the warehouse settings when version history is turned off", () => {
 	// Act
 	const written = saved(
-		{ storage: { git_path: "/opt/git/bin/git" } },
+		{
+			storage: {
+				warehouse_kind: "GIT",
+				warehouse_settings: { git_path: "/opt/git/bin/git" },
+			},
+		},
 		{ "storage.warehouse_kind": "NON_VERSIONED" },
 	);
 
 	// Assert
 	expect(written).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("leaves no empty warehouse settings when the git path returns to the default", () => {
+	// Act
+	const written = saved(
+		{ storage: { warehouse_settings: { git_path: "/opt/git/bin/git" } } },
+		{ "storage.warehouse_settings.git_path": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({});
+});
+
+test("keeps the other warehouse settings when the git path returns to the default", () => {
+	// Act
+	const written = saved(
+		{
+			storage: {
+				warehouse_settings: { git_path: "/opt/git/bin/git", other: 1 },
+			},
+		},
+		{ "storage.warehouse_settings.git_path": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({ storage: { warehouse_settings: { other: 1 } } });
+});
+
+test("moves an old git path into the warehouse settings", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/opt/git", root_path: "/r" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { root_path: "/r", warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("keeps the other warehouse settings when it moves the git path", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/opt/git", warehouse_settings: { other: 1 } },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { warehouse_settings: { other: 1, git_path: "/opt/git" } },
+	});
+});
+
+test("keeps the new git path when the document holds both", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/old", warehouse_settings: { git_path: "/new" } },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { warehouse_settings: { git_path: "/new" } },
+	});
+});
+
+test("drops a null git path instead of moving it", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "NON_VERSIONED", git_path: null },
+	});
+
+	// Assert
+	expect(moved).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("saves the file with its old git path moved", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readWritten()).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("leaves a file that holds no old key as it was written", () => {
+	// Arrange
+	const text = '{"storage": {"root_path": "/r"}}';
+	writeDefaultConfig(text);
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readFileSync(defaultFile(), "utf8")).toBe(text);
+});
+
+test("writes no file for an inline document with an old git path", () => {
+	// Arrange
+	const env = {
+		[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+	};
+
+	// Act
+	saveMovedConfigFile(env, home);
+
+	// Assert
+	expect(existsSync(defaultFile())).toBe(false);
+});
+
+test("leaves the git path of a kind other than GIT for the backend to report", () => {
+	// Arrange
+	const document = {
+		storage: { warehouse_kind: "POSTGRESQL", git_path: "/opt/git" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("moves the git path of a GIT warehouse", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "GIT", git_path: "/opt/git" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git" },
+		},
+	});
+});
+
+test("leaves warehouse settings that are not an object as they are", () => {
+	// Arrange
+	const document = {
+		storage: { git_path: "/opt/git", warehouse_settings: "x" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("leaves a document with no old git path as it is", () => {
+	// Arrange
+	const document = { storage: { root_path: "/r" }, other: 1 };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual({ storage: { root_path: "/r" }, other: 1 });
+});
+
+test("does not change the document it is given", () => {
+	// Arrange
+	const document = { storage: { git_path: "/opt/git" } };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).not.toBe(document);
+	expect(document).toEqual({ storage: { git_path: "/opt/git" } });
+});
+
+test("reads a file with an old git path as the new shape", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	const source = readConfigSource({}, home);
+
+	// Assert
+	if (source.kind !== "file") {
+		throw new Error(`the document was ${source.kind}`);
+	}
+	expect(source.document).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+	expect(readOwnedSettings(source.document)).toMatchObject({
+		"storage.warehouse_settings.git_path": "/opt/git",
+	});
+});
+
+test("reads an inline document with an old git path as the new shape", () => {
+	// Act
+	const source = readConfigSource(
+		{
+			[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+		},
+		home,
+	);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "inline",
+		document: { storage: { warehouse_settings: { git_path: "/opt/git" } } },
+	});
+});
+
+test("keeps a share of memory when fewer solves or no share would derive no limit", () => {
+	// Act
+	const fewer = saved(
+		{ durable: { worker_concurrency: 2 } },
+		{ "durable.worker_concurrency": 1 },
+	);
+	const shareRemoved = saved(
+		{ compute: { solve_memory_fraction: 0.5 } },
+		{ "compute.solve_memory_fraction": 0.8 },
+	);
+
+	// Assert
+	expect(fewer).toEqual({ compute: { solve_memory_unlimited: false } });
+	expect(shareRemoved).toEqual({ compute: { solve_memory_unlimited: false } });
+});
+
+test("leaves no limit derived when a change keeps it", () => {
+	// Act
+	const written = saved({}, { "durable.max_attempts": 5 });
+
+	// Assert
+	expect(written).toEqual({ durable: { max_attempts: 5 } });
+});
+
+test("writes the new shape on the next save", () => {
+	// Act
+	const written = saved(
+		{ storage: { git_path: "/opt/git", root_path: "/r" } },
+		{ "durable.worker_concurrency": 3 },
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { root_path: "/r", warehouse_settings: { git_path: "/opt/git" } },
+		durable: { worker_concurrency: 3 },
+	});
 });
 
 test("removes a hand-set solve limit when asked to use a share of memory", () => {
@@ -132,10 +389,12 @@ test("removes a hand-set solve limit when asked to use a share of memory", () =>
 	);
 
 	// Assert
-	expect(written).toEqual({ compute: { memory_limit_bytes: GIB } });
+	expect(written).toEqual({
+		compute: { memory_limit_bytes: GIB, solve_memory_unlimited: false },
+	});
 });
 
-test("writes no limit, and removes the key when a limit comes back", () => {
+test("writes no limit, and a limit coming back, even at the default", () => {
 	// Act
 	const unlimited = saved({}, { "compute.solve_memory_unlimited": true });
 	const limited = saved(
@@ -145,7 +404,7 @@ test("writes no limit, and removes the key when a limit comes back", () => {
 
 	// Assert
 	expect(unlimited).toEqual({ compute: { solve_memory_unlimited: true } });
-	expect(limited).toEqual({});
+	expect(limited).toEqual({ compute: { solve_memory_unlimited: false } });
 });
 
 test("turns file logging off with null, and back on by removing the key", () => {
@@ -181,7 +440,7 @@ test("reads the owned keys from the document, and the default for each it leaves
 	writeDefaultConfig(
 		JSON.stringify({
 			durable: { worker_concurrency: 4 },
-			logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 		}),
 	);
 	const source = readConfigSource({}, home);
@@ -195,8 +454,80 @@ test("reads the owned keys from the document, and the default for each it leaves
 	expect(settings).toEqual({
 		...DEFAULT_SETTINGS,
 		"durable.worker_concurrency": 4,
+		"compute.solve_memory_unlimited": false,
 		"logging.file.level": "DEBUG",
 	});
+});
+
+test("reads both Gurobi keys from the document, and neither when the section is absent", () => {
+	// Act
+	const present = readOwnedSettings({
+		gurobi: {
+			package_path: "/solvers/gurobipy",
+			licence_file: "/me/gurobi.lic",
+		},
+	});
+	const absent = readOwnedSettings({});
+
+	// Assert
+	expect(present["gurobi.package_path"]).toBe("/solvers/gurobipy");
+	expect(present["gurobi.licence_file"]).toBe("/me/gurobi.lic");
+	expect(absent["gurobi.package_path"]).toBeUndefined();
+	expect(absent["gurobi.licence_file"]).toBeUndefined();
+});
+
+test("writes both Gurobi keys into the gurobi section", () => {
+	// Act
+	const written = saved(
+		{ storage: { root_path: "/data" } },
+		{
+			"gurobi.package_path": "/solvers/gurobipy",
+			"gurobi.licence_file": "/me/gurobi.lic",
+		},
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { root_path: "/data" },
+		gurobi: {
+			package_path: "/solvers/gurobipy",
+			licence_file: "/me/gurobi.lic",
+		},
+	});
+});
+
+test("removing both Gurobi keys removes the section, and keeps what else it holds", () => {
+	// Arrange
+	const both = {
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	};
+
+	// Act
+	const pruned = saved(
+		{
+			storage: { root_path: "/data" },
+			gurobi: {
+				package_path: "/solvers/gurobipy",
+				licence_file: "/me/gurobi.lic",
+			},
+		},
+		both,
+	);
+	const kept = saved(
+		{
+			gurobi: {
+				package_path: "/solvers/gurobipy",
+				licence_file: "/me/gurobi.lic",
+				other: 1,
+			},
+		},
+		both,
+	);
+
+	// Assert
+	expect(pruned).toEqual({ storage: { root_path: "/data" } });
+	expect(kept).toEqual({ gurobi: { other: 1 } });
 });
 
 test("creates a missing document at the backend's default path", () => {
@@ -351,6 +682,136 @@ test("refuses each owned key outside the backend's rules", () => {
 	expect(errors["telemetry.endpoint"]).not.toContain("secret");
 });
 
+test("refuses one Gurobi key without the other, on the key that is missing", () => {
+	// Act
+	const noLicence = validateSettings(
+		{ ...DEFAULT_SETTINGS, "gurobi.package_path": "/solvers/gurobipy" },
+		A_32_GIB_MACHINE,
+		"linux",
+	);
+	const noPackage = validateSettings(
+		{ ...DEFAULT_SETTINGS, "gurobi.licence_file": "/me/gurobi.lic" },
+		A_32_GIB_MACHINE,
+		"linux",
+	);
+
+	// Assert
+	expect(Object.keys(noLicence)).toEqual(["gurobi.licence_file"]);
+	expect(Object.keys(noPackage)).toEqual(["gurobi.package_path"]);
+});
+
+test("refuses a relative Gurobi path, and accepts an absolute one or one under ~", () => {
+	// Act
+	const relative = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"gurobi.package_path": "solvers/gurobipy",
+			"gurobi.licence_file": "gurobi.lic",
+		},
+		A_32_GIB_MACHINE,
+	);
+	const absolute = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"gurobi.package_path": path.resolve("solvers", "gurobipy"),
+			"gurobi.licence_file": "~/gurobi.lic",
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(relative).sort()).toEqual([
+		"gurobi.licence_file",
+		"gurobi.package_path",
+	]);
+	expect(absolute).toEqual({});
+});
+
+test("refuses a Gurobi path as the backend does on each platform", () => {
+	// Arrange
+	const check = (platform: NodeJS.Platform, ...paths: string[]) =>
+		paths.map(
+			(value) =>
+				Object.keys(
+					validateSettings(
+						{
+							...DEFAULT_SETTINGS,
+							"gurobi.package_path": value,
+							"gurobi.licence_file": "~/gurobi.lic",
+						},
+						A_32_GIB_MACHINE,
+						platform,
+					),
+				).length === 0,
+		);
+
+	// Act
+	const windows = check(
+		"win32",
+		"C:\\solvers\\gurobipy",
+		"\\\\server\\share\\gurobipy",
+		"~\\gurobi",
+		"~/gurobi",
+		"\\gurobi",
+		"solvers",
+	);
+	const posix = check("darwin", "/solvers", "~/gurobi", "~\\gurobi", "C:\\x");
+
+	// Assert
+	expect(windows).toEqual([true, true, true, true, false, false]);
+	expect(posix).toEqual([true, true, false, false]);
+});
+
+test("refuses a Gurobi path with a NUL character", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"gurobi.package_path": "/solvers/gurobi\0py",
+			"gurobi.licence_file": "/me/gurobi.lic",
+		},
+		A_32_GIB_MACHINE,
+		"linux",
+	);
+
+	// Assert
+	expect(Object.keys(errors)).toEqual(["gurobi.package_path"]);
+});
+
+test("expands ~ to the home folder, and ~\\ too on Windows", () => {
+	// Act
+	const expanded = [
+		expandHome("~\\gurobi.lic", "C:\\Users\\me", "win32"),
+		expandHome("~/gurobi.lic", "C:\\Users\\me", "win32"),
+		expandHome("~\\gurobi.lic", "/home/me", "linux"),
+		expandHome("~/gurobi.lic", "/home/me", "linux"),
+	];
+
+	// Assert
+	expect(expanded).toEqual([
+		"C:\\Users\\me\\gurobi.lic",
+		"C:\\Users\\me\\gurobi.lic",
+		"~\\gurobi.lic",
+		"/home/me/gurobi.lic",
+	]);
+});
+
+test("refuses an explicit null for either Gurobi key", () => {
+	// Arrange
+	const settings = readOwnedSettings({
+		gurobi: { package_path: null, licence_file: null },
+	});
+
+	// Act
+	const errors = validateSettings(settings, A_32_GIB_MACHINE);
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"gurobi.licence_file",
+		"gurobi.package_path",
+	]);
+});
+
 test("refuses usage data with no endpoint, and a git path without version history", () => {
 	// Act
 	const errors = validateSettings(
@@ -358,14 +819,14 @@ test("refuses usage data with no endpoint, and a git path without version histor
 			...DEFAULT_SETTINGS,
 			"telemetry.enabled": true,
 			"storage.warehouse_kind": "NON_VERSIONED",
-			"storage.git_path": "/opt/git/bin/git",
+			"storage.warehouse_settings.git_path": "/opt/git/bin/git",
 		},
 		A_32_GIB_MACHINE,
 	);
 
 	// Assert
 	expect(Object.keys(errors).sort()).toEqual([
-		"storage.git_path",
+		"storage.warehouse_settings.git_path",
 		"telemetry.enabled",
 	]);
 });
@@ -373,7 +834,11 @@ test("refuses usage data with no endpoint, and a git path without version histor
 test("refuses solves at once that leave a solve less than 256 MiB", () => {
 	// Act
 	const errors = validateSettings(
-		{ ...DEFAULT_SETTINGS, "durable.worker_concurrency": 1 },
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": false,
+		},
 		{ cpus: 8, memoryBytes: 256 * MIB },
 	);
 
@@ -471,6 +936,32 @@ test("refuses a folder inside the old one, and one the old one is inside", () =>
 
 	// Assert
 	expect(errors.every((error) => error !== undefined)).toBe(true);
+});
+
+test("writes mcp.enabled when AI clients are on, and writes it false without dropping the import folder", () => {
+	// Act
+	const on = applyChanges(
+		{ mcp: { import_folder: "/inbox" } },
+		{ "mcp.enabled": true },
+	);
+	const off = applyChanges(on, { "mcp.enabled": false });
+
+	// Assert
+	expect(on).toEqual({ mcp: { import_folder: "/inbox", enabled: true } });
+	expect(off).toEqual({ mcp: { import_folder: "/inbox", enabled: false } });
+	expect(readOwnedSettings(on)["mcp.enabled"]).toBe(true);
+	expect(readOwnedSettings(off)["mcp.enabled"]).toBe(false);
+});
+
+test("keeps the mcp section when AI clients are turned off", () => {
+	// Act
+	const off = applyChanges(
+		{ mcp: { enabled: true } },
+		{ "mcp.enabled": false },
+	);
+
+	// Assert
+	expect(off).toEqual({ mcp: { enabled: false } });
 });
 
 test("refuses a folder that cannot be written to", () => {
