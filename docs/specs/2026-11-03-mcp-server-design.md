@@ -314,17 +314,25 @@ The owner chose each shape on 2026-12-08.
   count. A weighting that is not equal also answers its values over the window.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
-  named for the network, its version number, the type and the attribute, and a later
-  call for the same four replaces it.
+  named for the network, its version number, the type and the attribute, then 8 hex
+  digits of a digest of the project and network names, so two networks never share a
+  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  agent names the file to the user by the readable part, and gives the path only when
+  the user asks where the file is (owner, 2026-12-09).
 - `write_series` takes `csv` in place of `series`: one attribute's series in such a file
   in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
   network's timestep labels in order, so a file made for another time axis writes
   nothing. A column with no value writes nothing; a column with a value in some rows only
   is refused. The values of the file become Python floats, as the values of `series` do.
+  A header loses a unit in square brackets only when it is the attribute's unit, so a
+  component named `solar [roof]` keeps its name.
 - `compare_versions` takes `series_values`: one type and attribute, and the components
   to keep if not all. `Project.read_series_value_differences` stages that selection of
-  both versions and one DuckDB query joins them by timestep index, so only the five
-  numbers of each series that differs become Python floats. The answer names each such
+  both versions and one DuckDB query joins them by url token and timestep index, each
+  version's series under the spelling of its type that a read of that version answers,
+  so only the five numbers of each series that differs become Python floats. It takes the
+  comparison itself, and refuses a network deleted and created again since the
+  comparison. The answer names each such
   series as `changed_values` with how many timesteps changed, the first and the last of
   them, and the largest and the mean difference; it answers no value. One call compares
   one attribute, so no call reads every series of the network. Two versions with
