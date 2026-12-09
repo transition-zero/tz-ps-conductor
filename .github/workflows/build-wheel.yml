@@ -68,6 +68,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: make -C backend release VERSION="$VERSION"
 
+      # A nightly and a dry run upload nothing, so this is where they learn that PyPI
+      # would refuse a release's files.
+      - name: Check that PyPI would take the wheel and sdist
+        run: make -C backend release-metadata-check
+
       - name: Smoke-test the wheel in a fresh virtualenv
         run: make -C backend release-smoke
 

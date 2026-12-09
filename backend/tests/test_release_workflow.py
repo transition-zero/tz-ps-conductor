@@ -433,6 +433,89 @@ def test_a_nightly_never_deploys_pages() -> None:
     assert all(job.get("uses") != _DEPLOY_PAGES for job in jobs.values())
 
 
+_PYPI_UPLOAD = "pypa/gh-action-pypi-publish"
+_DOWNLOAD_ARTIFACT = "actions/download-artifact"
+
+
+def _jobs_of_every_workflow() -> dict[tuple[str, str], dict[str, Any]]:
+    return {
+        (path.name, name): job
+        for path in sorted(_WORKFLOWS.glob("*.yml"))
+        for name, job in _load(path.name)["jobs"].items()
+    }
+
+
+def _name_the_environment(job: dict[str, Any]) -> object:
+    environment = job.get("environment")
+    return environment["name"] if isinstance(environment, dict) else environment
+
+
+def test_only_a_release_uploads_to_pypi_and_a_nightly_never_does() -> None:
+    uploaders = {key for key, job in _jobs_of_every_workflow().items() if _PYPI_UPLOAD in str(job)}
+
+    assert uploaders == {("release.yml", "pypi")}
+
+
+def test_a_release_and_a_pre_release_upload_to_pypi_once_the_github_release_exists() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+
+    assert publish in _needs(jobs["pypi"])
+    assert _compact(jobs["pypi"]["if"]) == "${{!inputs.dry_run}}"
+
+
+def test_nothing_waits_on_the_upload_to_pypi() -> None:
+    # A reviewer approves the upload, so a job that needed it would hold the pages and
+    # the prune back until a person answered.
+    jobs = _load("release.yml")["jobs"]
+
+    assert [name for name in jobs if "pypi" in _ancestors(jobs, name)] == []
+
+
+def test_only_the_upload_job_can_mint_a_pypi_credential() -> None:
+    # PyPI trusts release.yml in the pypi environment, so any job that names the
+    # environment and holds id-token could upload.
+    every = _jobs_of_every_workflow()
+    job = every[("release.yml", "pypi")]
+
+    assert {key for key, other in every.items() if _name_the_environment(other) == "pypi"} == {
+        ("release.yml", "pypi")
+    }
+    assert job["permissions"] == {"id-token": "write"}
+    assert all("run" not in step for step in job["steps"])
+    assert [str(step["uses"]).partition("@")[0] for step in job["steps"]] == [
+        _DOWNLOAD_ARTIFACT,
+        _PYPI_UPLOAD,
+    ]
+
+
+def test_pypi_takes_the_files_the_smoke_test_proved() -> None:
+    jobs = _load("release.yml")["jobs"]
+    [download] = _steps_using(jobs["pypi"], _DOWNLOAD_ARTIFACT)
+    [upload] = _steps_using(jobs["pypi"], _PYPI_UPLOAD)
+    [github] = [
+        step
+        for step in _steps_using(jobs[_job_running(jobs, "gh release create")], _DOWNLOAD_ARTIFACT)
+        if "name" in step["with"]
+    ]
+
+    assert download["with"]["name"] == github["with"]["name"]
+    assert upload["with"] == {"packages-dir": download["with"]["path"], "skip-existing": True}
+
+
+def test_every_build_asks_whether_pypi_would_take_its_files() -> None:
+    # A nightly and a dry run upload nothing, so the build is where they find out.
+    build = _load("build-wheel.yml")["jobs"]["build"]["steps"]
+    order = [str(step.get("run", "")) for step in build]
+    makefile = (REPOSITORY / "backend" / "Makefile").read_text(encoding="utf-8")
+
+    release = next(i for i, run in enumerate(order) if "make -C backend release " in run)
+    assert any("make -C backend release-metadata-check" in run for run in order[release + 1 :])
+    assert (
+        "release-metadata-check:\n\tuv run twine check --strict build/release/dist/*\n" in makefile
+    )
+
+
 def test_the_site_is_built_under_the_repository_path_against_the_configured_api() -> None:
     job, index = _site_build(_load("deploy-pages.yml")["jobs"])
     build = job["steps"][index]

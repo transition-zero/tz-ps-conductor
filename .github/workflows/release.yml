@@ -244,6 +244,35 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* $PRERELEASE --target "$GITHUB_SHA" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md"
 
+  # PyPI never takes a version twice, so the upload follows the GitHub release: a failed
+  # upload leaves the release standing, and this job is run again alone. skip-existing
+  # lets that second run pass a file the first one uploaded. The artifact is the one the
+  # smoke test proved, so a skipped name is the tested file. PyPI trusts release.yml in
+  # the pypi environment and nothing else, and the action mints its credential from this
+  # job's OIDC token, so the repository holds no PyPI secret. A nightly is never uploaded:
+  # PyPI keeps every file, and a nightly is deleted after seven days.
+  pypi:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tz-ps-conductor/${{ needs.plan.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tz-ps-conductor-${{ needs.plan.outputs.version }}
+          path: dist
+
+      - name: Upload the wheel and the sdist to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true
+
   prune:
     needs: [plan, release]
     if: ${{ !inputs.dry_run && inputs.prerelease == 'none' && needs.plan.outputs.prune != '' }}
