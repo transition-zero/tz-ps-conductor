@@ -58,7 +58,7 @@ export function ExportMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent container={container} align="end" className="w-60">
 				<DropdownMenuGroup>
-					<DropdownMenuLabel>
+					<DropdownMenuLabel className="px-2 pt-2 pb-1 font-medium leading-tight text-muted-foreground">
 						{filtered
 							? plural(total, {
 									one: `Filtered: ${rows} of # row`,
