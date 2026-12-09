@@ -1052,17 +1052,14 @@ function VisualisationTabCharts({
 			/>
 		);
 	} else if (editing && target?.kind === "map") {
-		// At the card's dashboard height, and as wide as the editor leaves room for.
 		editorCard = (
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col justify-center">
-				<div className="max-h-full" style={{ height: cardHeight(target.rows) }}>
-					<MapCard
-						network={network}
-						card={target}
-						catalogue={catalogue}
-						solve={solve}
-					/>
-				</div>
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				<MapCard
+					network={network}
+					card={target}
+					catalogue={catalogue}
+					solve={solve}
+				/>
 			</div>
 		);
 		editorPanel = (

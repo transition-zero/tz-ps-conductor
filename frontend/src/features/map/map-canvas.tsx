@@ -120,7 +120,6 @@ export function MapCanvas({
 	interactive = true,
 	attribution = "bottom-left",
 	results,
-	cooperative = false,
 }: {
 	map: RefObject<MapRef | null>;
 	basemap: { attempt: number; failed: boolean };
@@ -146,8 +145,6 @@ export function MapCanvas({
 	attribution?: ControlPosition;
 	/** A map card's results at the step shown. */
 	results?: MapResults;
-	/** A plain wheel scrolls the page; ⌘ or Ctrl with the wheel, or a pinch, zooms. */
-	cooperative?: boolean;
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
@@ -225,11 +222,6 @@ export function MapCanvas({
 				"Map.Title": t`Map`,
 				"AttributionControl.ToggleAttribution": t`Toggle attribution`,
 				"AttributionControl.MapFeedback": t`Map feedback`,
-				...(cooperative && {
-					"CooperativeGesturesHandler.WindowsHelpText": t`Use Ctrl + scroll to zoom the map`,
-					"CooperativeGesturesHandler.MacHelpText": t`Use ⌘ + scroll to zoom the map`,
-					"CooperativeGesturesHandler.MobileHelpText": t`Use two fingers to move the map`,
-				}),
 			}}
 			initialViewState={{
 				bounds,
@@ -242,7 +234,6 @@ export function MapCanvas({
 			dragRotate={false}
 			touchPitch={false}
 			interactive={interactive}
-			cooperativeGestures={cooperative}
 			attributionControl={false}
 			style={{ position: "absolute", inset: 0 }}
 			interactiveLayerIds={INTERACTIVE}

@@ -435,18 +435,6 @@ test("the busiest branch named under the card zooms the map to it", async () => 
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalled();
 });
 
-test.each([
-	["on a dashboard, a plain wheel scrolls the page", () => {}, true],
-	["in the editor, a plain wheel zooms the map", undefined, false],
-])("%s", async (_, onEdit, cooperative) => {
-	// Act
-	show(map({ branches: { view: "power-flow" } }), null, onEdit);
-
-	// Assert
-	await waitFor(() => expect(mapDouble.mounts).toBeGreaterThan(0));
-	expect(mapDouble.props?.cooperativeGestures).toBe(cooperative);
-});
-
 test("the flow dots stand still while paused and move while playing", async () => {
 	// Arrange
 	show(map({ branches: { view: "power-flow" } }));
