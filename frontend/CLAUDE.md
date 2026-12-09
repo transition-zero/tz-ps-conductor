@@ -89,6 +89,9 @@ person's approval first,** and states its reason.
   `if (isApiNotFound(error)) throw notFound(); throw error;`. The router's `isNotFound`
   tests its own not-found. `_shell`'s one `notFoundComponent` draws it, and an
   unmatched URL reaches it through `_shell/$`.
+- **The workflow editor holds its draft in `useWorkflowDraft`, a persisted store, not
+  in the query cache.** The cache holds the saved version, which Save sends back as its
+  `If-Match`; a draft that read from the cache would lose every edit on a refetch.
 - A route file is wiring; its components come from `src/features`. Every page sits
   under the pathless `_shell.tsx`, in `src/routes/_shell/`.
 - **A URL has one segment per tab:** `/projects/$project/networks/$name` is Overview,
@@ -122,6 +125,10 @@ person's approval first,** and states its reason.
 - **`src/components/chart/` is the chart system,** and with `data-grid/` one of the two
   nested directories in `src/components`. Its spec is
   `docs/specs/2026-11-26-chart-system-design.md`.
+- **A node kind the contract adds needs a row in `FRAME_ICONS` and in `useFrameWords`**
+  of `src/features/workflows/`, or the canvas cannot draw or name it. `DrawnFrameKind`
+  in `form.ts` is every kind the canvas draws; `FrameKind` is the smaller set the step
+  browser offers.
 
 ## Text
 
