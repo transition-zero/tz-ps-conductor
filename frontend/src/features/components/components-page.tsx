@@ -322,20 +322,17 @@ export function ComponentsPage({
 	);
 }
 
-// Keyed by the type it shows, so its filter, sort and widths start afresh on another.
 // Whether a create now under `name` holds the name of a saved row, or did when last seen
 // under it; a create that did hands nothing on to that row once it goes.
 function shadows(
 	seen: { name: string; shadowed: boolean } | undefined,
 	name: string,
-	items: readonly ComponentBody[],
+	savedNames: ReadonlySet<string>,
 ) {
-	return (
-		(seen?.name === name && seen.shadowed) ||
-		items.some((each) => each.name === name)
-	);
+	return (seen?.name === name && seen.shadowed) || savedNames.has(name);
 }
 
+// Keyed by the type it shows, so its filter, sort and widths start afresh on another.
 export function ComponentsPageCard({
 	project,
 	name,
@@ -447,6 +444,10 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
+	const savedNames = useMemo(
+		() => new Set(items.map((each) => each.name)),
+		[items],
+	);
 	const itemsNow = useRef(items);
 	itemsNow.current = items;
 	const record = useDraftRecord(project, name, version === undefined);
@@ -567,13 +568,13 @@ export function ComponentsPageCard({
 				const id = tickId(row);
 				const name = row.body.name;
 				const shadowed =
-					row.saved === undefined && shadows(before.get(id), name, items);
+					row.saved === undefined && shadows(before.get(id), name, savedNames);
 				return [
 					[id, { name, shadowed, discards: discardsNow.current }] as const,
 				];
 			}),
 		);
-	}, [loadedRows, items, rowsVersion]);
+	}, [loadedRows, savedNames, rowsVersion]);
 	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
 		type,
 		held: current?.held,
@@ -1125,7 +1126,7 @@ export function ComponentsPageCard({
 		const shadowed = shadows(
 			seen?.opened === panel.opened ? seen : undefined,
 			name,
-			items,
+			savedNames,
 		);
 		if (
 			seen?.opened !== panel.opened ||
