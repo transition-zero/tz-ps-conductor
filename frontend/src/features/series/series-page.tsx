@@ -1168,14 +1168,20 @@ function SeriesPageBoard({
 		[],
 	);
 	const [selected, setSelected] = useState<{ from: number; to: number }>();
+	// A range's rows are contiguous timesteps, so its ends bound it.
 	const select = useCallback((range: CellRange | undefined) => {
-		let from = Number.POSITIVE_INFINITY;
-		let last = -1;
-		for (const id of range?.rowIds ?? []) {
-			from = Math.min(from, Number(id));
-			last = Math.max(last, Number(id));
-		}
-		setSelected(last < 0 ? undefined : { from, to: last + 1 });
+		const first = range?.rowIds[0];
+		const last = range?.rowIds.at(-1);
+		const next =
+			first === undefined || last === undefined
+				? undefined
+				: {
+						from: Math.min(Number(first), Number(last)),
+						to: Math.max(Number(first), Number(last)) + 1,
+					};
+		setSelected((prev) =>
+			prev?.from === next?.from && prev?.to === next?.to ? prev : next,
+		);
 	}, []);
 	const grid = useRef<DataGridHandle>(null);
 	// Before the grid takes columns without editors, which an open editor would outlive.

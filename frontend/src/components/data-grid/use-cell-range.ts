@@ -979,6 +979,7 @@ export function useCellRange<TRow>({
 				if (cells !== undefined && grid !== undefined) selectCells(grid, cells);
 				else if (store.lost()) changed(store.clear());
 				else if (store.current() !== undefined) repaint();
+				report();
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
 			// a go-to, ends it; otherwise Delete and copy would act on cells the person

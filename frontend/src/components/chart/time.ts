@@ -291,8 +291,8 @@ export function positionRange(
 
 /**
  * Snapshots `[from, to)` as positions among `positions`, which end at snapshot `end`: a
- * bucket's snapshots spread evenly from its position to the next, so `end` is
- * `positions.length`. Undefined when none of them is plotted.
+ * bucket's snapshots spread evenly from its position to the next, and snapshot `end`
+ * maps to position `positions.length`. Undefined when none of them is plotted.
  */
 export function shadedPositions(
 	positions: Snapshots,

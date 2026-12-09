@@ -167,17 +167,22 @@ function ChartLayout({
 	const shownPositions: ChartPositions = shownTime ?? positions;
 	const shadeFrom = shade?.from;
 	const shadeTo = shade?.to;
+	const windowEnd = timeWindow
+		? timeWindow.offset + timeWindow.length
+		: labels.length;
+	// A host that buckets only the window passes no position past it, so the last one's
+	// bucket would otherwise run to the period's end.
 	const shaded = useMemo(
 		() =>
 			snapshots && shownTime && shadeFrom !== undefined && shadeTo !== undefined
 				? shadedPositions(
 						shownTime.snapshots,
-						positionEnd(snapshots, end - 1, labels.length),
+						Math.min(positionEnd(snapshots, end - 1, labels.length), windowEnd),
 						shadeFrom,
 						shadeTo,
 					)
 				: undefined,
-		[snapshots, shownTime, end, labels.length, shadeFrom, shadeTo],
+		[snapshots, shownTime, end, labels.length, windowEnd, shadeFrom, shadeTo],
 	);
 	const panels = useMemo(
 		() => facets?.panels ?? [{ title, entries }],

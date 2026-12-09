@@ -1181,3 +1181,40 @@ test("zooming keeps a shade on its snapshots, and one outside the window draws n
 	// Assert
 	expect(shadeBox()).toBeNull();
 });
+
+test("a shade on the last snapshot of a window that holds only its own positions is one step wide", () => {
+	// Arrange
+	const store = createChartStore();
+	act(() => store.getState().zoom({ offset: 20, length: 20 }));
+	let rect: PlotRect | undefined;
+	stubPlotRect(WIDTH, HEIGHT);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart
+				type="line"
+				title="Dispatch"
+				entries={[
+					{ ...LOAD, values: LOAD.values.slice(20, 40), band: undefined },
+				]}
+				positions={{ kind: "time", snapshots: HOURS.snapshots.slice(20, 40) }}
+				period={HOURS.snapshots.map(({ label }) => label)}
+				timeWindowControl={false}
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				shade={{ from: 39, to: 40 }}
+				onPlot={(plot) => {
+					rect = plot;
+				}}
+			/>
+		</ChartStoreContext>,
+	);
+	if (!rect) throw new Error("the plot is drawn");
+
+	// Act
+	const box = spanOf(shadeBox());
+
+	// Assert
+	expect(box.width).toBeCloseTo(rect.width / 19);
+	expect(box.left + box.width).toBeCloseTo(rect.x + rect.width);
+});
