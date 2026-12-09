@@ -731,7 +731,7 @@ test("narrowing the toolbar until the chips beside an open +N list no longer fit
 	await expect(all).toBeVisible();
 
 	// Act
-	await page.setViewportSize({ width: 1290, height: 900 });
+	await page.setViewportSize({ width: 1330, height: 900 });
 
 	// Assert
 	await expect(all).toBeHidden();
