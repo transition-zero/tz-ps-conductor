@@ -11,11 +11,13 @@ from tz_ps_models import (
     MethodPrecondition,
     NetworkModel,
     RunMethod,
+    RunWarning,
     SolveOptions,
 )
 from tz_ps_models.errors import Inconsistency, InvalidNetworkFileError
 from tz_ps_models.framework import Framework
 from tz_ps_models.starting_views import StartingViews
+from tz_ps_models.values import MetadataValue
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.capacities import has_cyclic_storage, is_every_capacity_fixed
@@ -33,6 +35,7 @@ from tz_ps_calliope.methods import CALLIOPE_METHODS, FIXED_CAPACITIES, NO_CYCLIC
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
+from tz_ps_calliope.run_warnings import build_run_warnings
 from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS
 from tz_ps_calliope.starting_views import read_starting_views
 
@@ -108,6 +111,9 @@ class CalliopeFramework(Framework):
         if precondition.name == NO_CYCLIC_STORAGE.name:
             return not has_cyclic_storage(model)
         return super().is_precondition_met(precondition, model)
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return build_run_warnings(metadata)
 
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         return list_network_problems(model)

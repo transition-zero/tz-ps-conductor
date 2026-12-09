@@ -887,14 +887,11 @@ def get_network_snapshot_weightings(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects, version)
-    version_id = _get_version_id(network)
-    _set_etag(response, version_id)
+    found = projects.get(project).read_snapshot_weightings(name, version_id=version)
+    _set_etag(response, found.version_id)
     return schemas.NetworkSnapshotWeightings(
-        version_id=version_id,
-        weightings={
-            weighting: list(values) for weighting, values in network.snapshot_weightings.items()
-        },
+        version_id=found.version_id,
+        weightings={weighting: list(values) for weighting, values in found.weightings.items()},
     )
 
 
@@ -4551,7 +4548,6 @@ def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> sch
 # -- exports -----------------------------------------------------------------
 
 OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
-NETCDF_MEDIA_TYPE = "application/x-netcdf"
 _EXPORT_CHUNK_BYTES = 1024 * 1024
 
 
@@ -4616,12 +4612,8 @@ def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> sch
     "/exports/{id}/file",
     operation_id="get_export_file",
     responses={
-        200: {
-            "content": {
-                NETCDF_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-                OCTET_STREAM_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-            }
-        },
+        # The file format names the extension, and so the type.
+        200: {"content": {"*/*": {"schema": {"type": "string", "format": "binary"}}}},
         **schemas.build_problem_responses(404, 409, 410),
     },
     response_class=StreamingResponse,
@@ -4791,7 +4783,8 @@ def _find_imported_network(
         "Whether each method the network's framework declares can run on the network's "
         "latest version, in the order list_framework_methods lists them. A method that "
         "cannot names the first of its preconditions the version does not meet as its "
-        "`reason`, the slug a run submitted with it is refused with."
+        "`reason`, the slug a run submitted with it is refused with. `warnings` names what "
+        "a run of the method on the version may not do as a user expects, though it can run."
     ),
 )
 def list_network_methods(
@@ -4812,6 +4805,7 @@ def list_network_methods(
                 is_available=availability.is_available,
                 reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
+                warnings=list(availability.warnings),
             )
             for availability in network.list_method_availability()
         ],

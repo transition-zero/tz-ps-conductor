@@ -20,8 +20,8 @@ ABS_NAME: Final = "abs"
 
 _PREVIOUS_PREFIX: Final = "previous_"
 
-# The keywords of Workflow.run and of StoredWorkflow.run, so a variable of one of these
-# names could not be given. A keyword added to either call belongs here too.
+# The parameters of Workflow.run and of StoredWorkflow.run, so a variable of one of these
+# names could not be given. A parameter added to either call belongs here too.
 _RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key", "up_to"})
 
 # The names the editor's own routes take under /projects/{project}/workflows/, so a
@@ -61,7 +61,7 @@ def validate_variable_name(name: str) -> str:
     _validate_pattern("variable name", name, _UNDERSCORED, "step_mw")
     _validate_not_keyword("variable name", name, name)
     if name in _RUN_KEYWORDS:
-        raise ReservedNameError(f"the variable name {name!r} is a keyword of Workflow.run")
+        raise ReservedNameError(f"the variable name {name!r} is a parameter of Workflow.run")
     return name
 
 

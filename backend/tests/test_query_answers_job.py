@@ -22,7 +22,7 @@ from tz_ps_models import (
     ViewContent,
 )
 from tz_ps_models.grouped_values import build_value_query
-from tz_ps_models.query_answers import MAX_STORED_ANSWER_NUMBERS
+from tz_ps_models.query_answers import MAX_STORED_ANSWER_NUMBERS, build_answer_key
 from tz_ps_ports import UnknownScheduledJobError, build_log_context
 
 # Discovery is off in the test process, so without this import the framework is registered
@@ -157,6 +157,20 @@ def _store_the_answer_for(found: MissingAnswer | None) -> None:
     assert found is not None
     get_warehouse().networks.write_query_answers(
         found.key, {found.digest: '{"format": 1}'}, version_id=found.version_id
+    )
+
+
+_MOVED_RUN_VALUES = "measures/run-1"
+"""The revision a version's run values would move to once a measures write gave it some.
+Every version here holds none, so its revision is "" until a test moves it."""
+
+
+def _move_the_run_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Puts the one effect a measures write has on a read in place: the version keeps its
+    id, and the revision of its run values moves. The write itself needs a solve."""
+    networks = get_warehouse().networks
+    monkeypatch.setattr(
+        networks, "read_run_values_revision", lambda *arguments, **named: _MOVED_RUN_VALUES
     )
 
 
@@ -311,6 +325,31 @@ def test_a_request_for_that_panel_reads_the_answer_the_part_stored(
     project = projects.get(KEY.project)
     planned = project.read_value_plan(KEY.name, build_value_query(panel.query))
     assert project.find_stored_values(planned) is not None
+
+
+def test_the_job_asks_for_the_answer_of_the_run_values_the_version_holds(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job and a request must build one key. A key the job built on the run values of
+    no version is a key no request for the same panel ever reads, so every answer the job
+    stored would be worked out again."""
+    # Arrange
+    panel = _panel("p1", DEMAND)
+    _save_a_view("Overview", [panel])
+    assert panel.query is not None
+    _move_the_run_values(monkeypatch)
+
+    # Act
+    found = _build_job(projects).find_next_missing_answer()
+
+    # Assert
+    assert found is not None
+    planned = projects.get(KEY.project).read_value_plan(KEY.name, build_value_query(panel.query))
+    assert planned.run_values_revision == _MOVED_RUN_VALUES
+    assert found.run_values_revision == _MOVED_RUN_VALUES
+    assert found.digest == build_answer_key(
+        planned.record, planned.query, planned.run_values_revision
+    )
 
 
 def test_a_view_of_every_panel_it_may_hold_settles(projects: ProjectFactory) -> None:
@@ -672,7 +711,7 @@ def test_a_starting_panel_over_time_asks_the_window_the_network_opens_on(
     one_network_of_hourly_snapshots: ProjectFactory,
 ) -> None:
     """The window is the network's, not the document's: ten days of hourly snapshots open
-    on the first week, and a chart of daily points opens on every day."""
+    on the first week."""
     # Arrange
     job = _build_job(one_network_of_hourly_snapshots)
 
@@ -681,7 +720,4 @@ def test_a_starting_panel_over_time_asks_the_window_the_network_opens_on(
 
     # Assert
     windows = [answer.query.time for answer in found if answer.query.group_by[:1] == (TIME_KEY,)]
-    assert windows == [
-        TimeWindow(offset=0, limit=168),
-        TimeWindow(offset=0, limit=240, bucket_starts=tuple(day * 24 for day in range(10))),
-    ]
+    assert windows == [TimeWindow(offset=0, limit=168), TimeWindow(offset=0, limit=168)]

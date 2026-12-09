@@ -93,7 +93,10 @@ from tz_ps_models.query_answers import (
     serialize_grouped_values_for_storage,
 )
 from tz_ps_models.snapshot_weightings import (
+    VersionSnapshotWeightings,
+    build_full_snapshot_weightings,
     build_kept_snapshot_weightings,
+    list_declared_weighting_names,
 )
 from tz_ps_models.values import find_unmatched_timestep
 
@@ -322,6 +325,20 @@ class Project:
         return self._warehouse.networks.get_record(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
+
+    def read_snapshot_weightings(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> VersionSnapshotWeightings:
+        """Every weighting the network's framework declares, each with one value for each
+        snapshot, read without building a component of the version. Raises what
+        ``get_network_record`` raises."""
+        record = self.get_network_record(name, version_id=version_id)
+        held = self._warehouse.networks.read_snapshot_weightings(
+            record.key, version_id=record.version.version_id
+        )
+        declared = list_declared_weighting_names(record.framework_name, held)
+        full = build_full_snapshot_weightings(held, declared, len(record.timesteps))
+        return VersionSnapshotWeightings(record.version.version_id, full)
 
     def get_views(self, name: str) -> NetworkViews:
         """The views of one of this project's networks, which belong to the network
@@ -1053,28 +1070,31 @@ class Project:
         )
 
     def find_stored_values(self, planned: PlannedValues) -> GroupedValues | None:
-        """The answer stored on the planned version under the plan's query, or None where
-        the version holds none, or holds one in a form this process cannot read. Raises
-        what ``get_network`` raises."""
+        """The answer stored on the planned version under the plan's query and the run
+        values the plan read, or None where the version holds none, or holds one in a form
+        this process cannot read. Raises what ``get_network`` raises."""
         held = self._warehouse.networks.find_query_answer(
             planned.record.key,
-            build_answer_key(planned.record, planned.query),
+            build_answer_key(planned.record, planned.query, planned.run_values_revision),
             version_id=planned.record.version.version_id,
         )
         return None if held is None else parse_stored_grouped_values(held)
 
     def write_stored_values(self, planned: PlannedValues, grouped: GroupedValues) -> None:
-        """Stores ``grouped`` on the planned version under the plan's query, where it holds
-        no more numbers than ``MAX_STORED_ANSWER_NUMBERS`` and the version's run values have
-        not moved since the plan. A storage failure is logged and not raised: a lost answer
-        costs the next reader its read and nothing else."""
+        """Stores ``grouped`` on the planned version under the plan's query and the run
+        values the plan read, where it holds no more numbers than
+        ``MAX_STORED_ANSWER_NUMBERS``. A storage failure is logged and not raised: a lost
+        answer costs the next reader its read and nothing else.
+
+        ``expected_run_values`` saves a pointless write: no reader of the moved values would
+        find the key this answer goes under."""
         if not is_storable_answer(grouped):
             return
         try:
             self._warehouse.networks.write_query_answers(
                 planned.record.key,
                 {
-                    build_answer_key(planned.record, planned.query): (
+                    build_answer_key(planned.record, planned.query, planned.run_values_revision): (
                         serialize_grouped_values_for_storage(grouped)
                     )
                 },

@@ -518,6 +518,7 @@ WORKFLOW_RUNS = Table(
     Column("run_id", Text, primary_key=True),
     Column("code_hash", Text, nullable=False),
     Column("values_json", Text, nullable=False),
+    Column("given_variable_names_json", Text, nullable=True),
     Column("steps_json", Text, nullable=False),
     Column("solve_params_json", Text, nullable=False),
     Column("status", Text, nullable=False),

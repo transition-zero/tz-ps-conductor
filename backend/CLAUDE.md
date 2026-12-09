@@ -2,8 +2,8 @@
 
 Python backend for Conductor. Managed with **uv** and built
 with **hatchling**. Requires Python >=3.13,<3.15. `.python-version` keeps a local
-environment on 3.13, the floor the shipped builds and pull requests use; the nightly also
-tests 3.14.
+environment on 3.13, the floor the shipped builds and pull requests use; the nightly and a
+release also test 3.14.
 
 ## Layout (src layout)
 
@@ -73,6 +73,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
 | `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
+| `make member-lists` | Rewrite the lists in `pyproject.toml` and `mutation.toml` that name the packages under `libs/`. Run it after adding or removing one; the script's docstring says what a new framework still needs by hand. |
+| `make member-lists-check` | Verify those lists match `libs/`, as `tests/test_generate_member_lists.py` does. |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
@@ -238,8 +240,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **import-linter holds the boundaries** (`[tool.importlinter]` in `pyproject.toml`). The
   `layers` contract is the architecture, and each `forbidden` contract's comment says what
-  it protects. A new package needs a row in the layers contract and a place in each
-  hand-kept list; `tests/test_import_contracts.py` names what is missing.
+  it protects. A new package that is no framework's needs a row in the layers contract;
+  `make member-lists` writes the other lists.
 - **A contract lives with the package that owns the concept,** and is reached by
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
@@ -320,6 +322,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
   too), and that queue runs one part at a time across every process, so a measures part
   and an export never run at once. Work that spawns such a process goes on that queue.
+- **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
+  the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
+  `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at
+  a time, so a job that works on a thread of the API process under the read budget never
+  waits behind a solve-sized job. **Only a job the read budget bounds takes
+  `IN_PROCESS`.** A job that starts a process keeps the default, and so does a job that
+  works in this process without that bound, such as the figures job: what it holds beside a
+  measures part is a memory decision, not a queue decision.
 
 ### Errors
 
@@ -712,7 +722,9 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   single-row custom constraint's result under `build_constraint_binding_key` and
   `build_constraint_dual_key`. A constraint with a row per cell writes its result to the
   run values instead (`RunValueKind.DUAL` and `BINDING`), and no metadata key. The runner
-  reads them only from the version the run authored, never off the solve.
+  reads them only from the version the run authored, never off the solve. The one
+  exception is the applied-fixes record (`build_fix_applied_key`), which the runner reads
+  off the solve because it decides how that version is written.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.
@@ -748,7 +760,7 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a whole
   object. **A `count(DISTINCT ...)` spills only while its groups are few:** one distinct
   value for each row holds the whole object and fails, which is why `read_wide_frames`
-  checks a frame's grid by the slot a part read leaves empty.
+  checks a frame's grid by the slot the read leaves empty.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.

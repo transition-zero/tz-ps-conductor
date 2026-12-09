@@ -819,7 +819,7 @@ def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestCli
     assert _list(network, "copy") == []
 
 
-def test_pypsa_answers_its_thirty_eight_view_presets_with_no_drawing(client: TestClient) -> None:
+def test_pypsa_answers_its_forty_one_view_presets_with_no_drawing(client: TestClient) -> None:
     # Act
     response = get(client, "/api/frameworks/pypsa/view-presets")
 
@@ -827,7 +827,7 @@ def test_pypsa_answers_its_thirty_eight_view_presets_with_no_drawing(client: Tes
     assert response.status_code == 200, response.text
     _validate(response.json(), "ViewPresetPage")
     items = response.json()["items"]
-    assert len(items) == 38
+    assert len(items) == 41
     assert {key for item in items for key in item} == {"id", "title", "query"}
     assert {key for item in items for key in item["query"]} == set(PanelQuery.model_fields)
     assert (items[0]["id"], items[0]["title"]) == ("dispatch", "Dispatch over time by carrier")
@@ -849,8 +849,8 @@ def test_pypsa_answers_its_starting_views_with_the_drawing_the_server_never_read
     _validate(response.json(), "StartingViewPage")
     items = response.json()["items"]
     assert [(item["name"], len(item["panels"])) for item in items] == [
-        ("Overview", 12),
-        ("Results", 17),
+        ("Overview", 10),
+        ("Results", 18),
     ]
     assert {key for item in items for key in item} == {"name", "display", "panels"}
     assert items == [view.model_dump(mode="json") for view in PyPSAFramework().starting_views.views]
@@ -926,7 +926,7 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
 
     # Assert
     assert checked.status_code == 200, checked.text
-    assert len(derived) == 46
+    assert len(derived) == 49
     refused = {
         sent["expression"]: [problem["message"] for problem in held["problems"]]
         for sent, held in zip(derived, checked.json()["derived_values"], strict=True)

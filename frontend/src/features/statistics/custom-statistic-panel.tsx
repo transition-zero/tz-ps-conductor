@@ -80,7 +80,6 @@ function fieldsOf(statistic: DerivedValue | undefined) {
 export function CustomStatisticPanel() {
 	const { t } = useLingui();
 	const target = useCustomStatisticPanel((state) => state.target);
-	const opener = useCustomStatisticPanel((state) => state.opener);
 	const close = useCustomStatisticPanel((state) => state.close);
 	const session = useCustomStatisticPanel((state) => state.session);
 	const pathname = useRouterState({
@@ -172,7 +171,7 @@ export function CustomStatisticPanel() {
 					setTimeout(() => {
 						const active = document.activeElement;
 						if (active === null || active === document.body)
-							addCustomStatisticButton(opener)?.focus();
+							addCustomStatisticButton()?.focus();
 					});
 				}}
 			>

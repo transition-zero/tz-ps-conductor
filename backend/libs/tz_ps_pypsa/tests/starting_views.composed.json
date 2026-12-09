@@ -1,13 +1,6 @@
 [
  {
-  "id": "default",
-  "needs_results": false,
   "name": "Overview",
-  "display": {
-   "v": 1,
-   "needs_results": false,
-   "layout": "default"
-  },
   "panels": [
    {
     "id": "total-capacity",
@@ -22,62 +15,14 @@
     "display": {
      "v": 1,
      "kind": "metric",
-     "cols": 3,
+     "cols": 6,
      "rows": 2,
-     "label": "Installed capacity",
+     "label": "Total system capacity",
      "trend": false,
      "formula": {
       "id": "calculated:total-capacity",
       "name": "Installed capacity",
       "unit": "MW"
-     }
-    }
-   },
-   {
-    "id": "total-storage-energy",
-    "query": {
-     "component_type": "StorageUnit",
-     "expression": "sum(StorageUnit.p_nom * StorageUnit.max_hours)",
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "metric",
-     "cols": 3,
-     "rows": 2,
-     "label": "Storage energy",
-     "trend": false,
-     "formula": {
-      "id": "calculated:total-storage-energy",
-      "name": "Storage energy",
-      "unit": "MWh"
-     }
-    }
-   },
-   {
-    "id": "total-line-capacity",
-    "query": {
-     "component_type": "Line",
-     "expression": "sum(Line.s_nom)",
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "metric",
-     "cols": 3,
-     "rows": 2,
-     "label": "Line capacity",
-     "trend": false,
-     "formula": {
-      "id": "calculated:total-line-capacity",
-      "name": "Line capacity",
-      "unit": "MVA"
      }
     }
    },
@@ -94,14 +39,47 @@
     "display": {
      "v": 1,
      "kind": "metric",
-     "cols": 3,
+     "cols": 6,
      "rows": 2,
-     "label": "Peak demand",
+     "label": "Peak load",
      "trend": false,
      "formula": {
       "id": "calculated:peak-demand",
       "name": "Peak demand",
       "unit": "MW"
+     }
+    }
+   },
+   {
+    "id": "demand",
+    "query": {
+     "component_type": "Load",
+     "expression": "Load.p_set",
+     "group_by": [
+      "time"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 10,
+     "preset": "demand",
+     "result": false,
+     "type": "area",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "time",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "attribute:Load.p_set",
+      "name": "p_set",
+      "unit": null
      }
     }
    },
@@ -117,7 +95,7 @@
      "filter": null,
      "limits": {
       "carrier": {
-       "count": 33
+       "count": 100
       }
      },
      "split_by_sign": false
@@ -125,7 +103,7 @@
     "display": {
      "v": 1,
      "kind": "chart",
-     "cols": 4,
+     "cols": 12,
      "rows": 8,
      "preset": "installed-capacity",
      "result": false,
@@ -155,7 +133,7 @@
      "filter": null,
      "limits": {
       "bus": {
-       "count": 67
+       "count": 100
       }
      },
      "split_by_sign": true
@@ -163,7 +141,7 @@
     "display": {
      "v": 1,
      "kind": "chart",
-     "cols": 8,
+     "cols": 12,
      "rows": 8,
      "preset": "capacity-by-bus",
      "result": false,
@@ -181,35 +159,150 @@
     }
    },
    {
-    "id": "demand-by-bus",
+    "id": "input-investment-cost",
     "query": {
-     "component_type": "Load",
-     "expression": "Load.p_set",
+     "component_type": "Generator",
+     "expression": "Generator.capital_cost * Generator.p_nom",
      "group_by": [
-      "time",
-      "bus"
+      "carrier"
      ],
      "aggregate": "sum",
      "filter": null,
-     "limits": {},
-     "split_by_sign": true
+     "limits": {
+      "carrier": {
+       "count": 50
+      }
+     },
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 6,
+     "rows": 8,
+     "preset": "input-investment-cost",
+     "result": false,
+     "type": "column",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "carrier",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "calculated:input-investment-cost",
+      "name": "Planned investment cost",
+      "unit": "currency"
+     }
+    }
+   },
+   {
+    "id": "marginal-cost",
+    "query": {
+     "component_type": "Generator",
+     "expression": "Generator.marginal_cost",
+     "group_by": [
+      "carrier"
+     ],
+     "aggregate": "mean",
+     "filter": null,
+     "limits": {
+      "carrier": {
+       "count": 50
+      }
+     },
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 6,
+     "rows": 8,
+     "preset": "marginal-cost",
+     "result": false,
+     "type": "column",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "carrier",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "attribute:Generator.marginal_cost",
+      "name": "marginal_cost",
+      "unit": null
+     }
+    }
+   },
+   {
+    "id": "line-capacity",
+    "query": {
+     "component_type": "Line",
+     "expression": "Line.s_nom",
+     "group_by": [
+      "component",
+      "type"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {
+      "component": {
+       "count": 100
+      }
+     },
+     "split_by_sign": false
     },
     "display": {
      "v": 1,
      "kind": "chart",
      "cols": 12,
      "rows": 8,
-     "preset": "demand-by-bus",
+     "preset": "line-capacity",
      "result": false,
-     "type": "stacked-area",
+     "type": "bar",
      "resolution": "as-modelled",
      "x_limit": "largest",
-     "x": "time",
-     "colour": "bus",
+     "x": "component",
+     "colour": "type",
      "facet": null,
      "formula": {
-      "id": "attribute:Load.p_set",
-      "name": "p_set",
+      "id": "attribute:Line.s_nom",
+      "name": "s_nom",
+      "unit": null
+     }
+    }
+   },
+   {
+    "id": "link-capacity",
+    "query": {
+     "component_type": "Link",
+     "expression": "Link.p_nom",
+     "group_by": [
+      "component"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {
+      "component": {
+       "count": 100
+      }
+     },
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 8,
+     "preset": "link-capacity",
+     "result": false,
+     "type": "bar",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "component",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "attribute:Link.p_nom",
+      "name": "p_nom",
       "unit": null
      }
     }
@@ -232,11 +325,11 @@
      "v": 1,
      "kind": "chart",
      "cols": 12,
-     "rows": 8,
+     "rows": 10,
      "preset": "availability",
      "result": false,
      "type": "line",
-     "resolution": "daily",
+     "resolution": "as-modelled",
      "x_limit": "largest",
      "x": "time",
      "colour": "carrier",
@@ -247,333 +340,71 @@
       "unit": null
      }
     }
-   },
-   {
-    "id": "generator-assumptions",
-    "query": {
-     "component_type": "Generator",
-     "expressions": [
-      "Generator.marginal_cost",
-      "Generator.capital_cost",
-      "Generator.efficiency"
-     ],
-     "group_by": [
-      "carrier"
-     ],
-     "aggregate": "mean",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "table",
-     "cols": 6,
-     "rows": 6,
-     "title": null,
-     "columns": [
-      {
-       "id": "calculated:marginal-cost",
-       "name": "Marginal cost",
-       "unit": null
-      },
-      {
-       "id": "calculated:capital-cost",
-       "name": "Capital cost",
-       "unit": null
-      },
-      {
-       "id": "calculated:efficiency",
-       "name": "Efficiency",
-       "unit": null
-      }
-     ],
-     "sort": null,
-     "total": false
-    }
-   },
-   {
-    "id": "storage-by-carrier",
-    "query": {
-     "component_type": "StorageUnit",
-     "expressions": [
-      "StorageUnit.p_nom",
-      "StorageUnit.p_nom * StorageUnit.max_hours"
-     ],
-     "group_by": [
-      "carrier"
-     ],
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "table",
-     "cols": 6,
-     "rows": 6,
-     "title": null,
-     "columns": [
-      {
-       "id": "calculated:storage-power",
-       "name": "Power",
-       "unit": null
-      },
-      {
-       "id": "calculated:storage-energy",
-       "name": "Energy",
-       "unit": "MWh"
-      }
-     ],
-     "sort": {
-      "column": 1,
-      "descending": true
-     },
-     "total": true
-    }
-   },
-   {
-    "id": "line-capacity",
-    "query": {
-     "component_type": "Line",
-     "expression": "Line.s_nom",
-     "group_by": [
-      "component"
-     ],
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {
-      "component": {
-       "count": 50
-      }
-     },
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "chart",
-     "cols": 6,
-     "rows": 8,
-     "preset": "line-capacity",
-     "result": false,
-     "type": "bar",
-     "resolution": "as-modelled",
-     "x_limit": "largest",
-     "x": "component",
-     "colour": null,
-     "facet": null,
-     "formula": {
-      "id": "attribute:Line.s_nom",
-      "name": "s_nom",
-      "unit": null
-     }
-    }
-   },
-   {
-    "id": "link-capacity",
-    "query": {
-     "component_type": "Link",
-     "expression": "Link.p_nom",
-     "group_by": [
-      "component"
-     ],
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {
-      "component": {
-       "count": 50
-      }
-     },
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "chart",
-     "cols": 6,
-     "rows": 8,
-     "preset": "link-capacity",
-     "result": false,
-     "type": "bar",
-     "resolution": "as-modelled",
-     "x_limit": "largest",
-     "x": "component",
-     "colour": null,
-     "facet": null,
-     "formula": {
-      "id": "attribute:Link.p_nom",
-      "name": "p_nom",
-      "unit": null
-     }
-    }
    }
   ]
  },
  {
-  "id": "results",
-  "needs_results": true,
   "name": "Results",
-  "display": {
-   "v": 1,
-   "needs_results": true,
-   "layout": "results"
-  },
   "panels": [
+   {
+    "id": "total-optimal-capacity",
+    "query": {
+     "component_type": "Generator",
+     "expression": "sum(Generator.p_nom_opt)",
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "metric",
+     "cols": 4,
+     "rows": 2,
+     "label": "Total system capacity",
+     "trend": false,
+     "formula": {
+      "id": "calculated:total-optimal-capacity",
+      "name": "Optimal capacity",
+      "unit": "MW"
+     }
+    }
+   },
+   {
+    "id": "peak-demand",
+    "query": {
+     "component_type": "Load",
+     "expression": "max(sum(Load.p_set, over=components))",
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "metric",
+     "cols": 4,
+     "rows": 2,
+     "label": "Peak load",
+     "trend": false,
+     "formula": {
+      "id": "calculated:peak-demand",
+      "name": "Peak demand",
+      "unit": "MW"
+     }
+    }
+   },
    {
     "id": "objective",
     "query": null,
     "display": {
      "v": 1,
      "kind": "metric",
-     "cols": 3,
-     "rows": 3,
+     "cols": 4,
+     "rows": 2,
      "label": "Objective",
      "trend": false,
      "fact": "objective"
-    }
-   },
-   {
-    "id": "co2",
-    "query": {
-     "component_type": "Generator",
-     "expression": "where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)",
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "metric",
-     "cols": 3,
-     "rows": 3,
-     "label": "CO₂",
-     "trend": true,
-     "formula": {
-      "id": "calculated:total-emissions",
-      "name": "CO₂",
-      "unit": "t"
-     }
-    }
-   },
-   {
-    "id": "total-curtailment",
-    "query": {
-     "component_type": "Generator",
-     "expression": "where(max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time), curtailment(Generator))",
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "metric",
-     "cols": 3,
-     "rows": 3,
-     "label": "Total curtailment",
-     "trend": true,
-     "formula": {
-      "id": "calculated:total-curtailment",
-      "name": "Total curtailment",
-      "unit": "MWh"
-     }
-    }
-   },
-   {
-    "id": "peak-line-loading",
-    "query": {
-     "component_type": "Line",
-     "expression": "100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "metric",
-     "cols": 3,
-     "rows": 3,
-     "label": "Peak line loading",
-     "trend": false,
-     "formula": {
-      "id": "calculated:peak-line-loading",
-      "name": "Peak line loading",
-      "unit": "%"
-     }
-    }
-   },
-   {
-    "id": "generation-by-bus",
-    "query": {
-     "component_type": "Generator",
-     "expression": "Generator.p",
-     "group_by": [
-      "time",
-      "carrier",
-      "bus"
-     ],
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {
-      "bus": {
-       "count": 12
-      }
-     },
-     "split_by_sign": true
-    },
-    "display": {
-     "v": 1,
-     "kind": "chart",
-     "cols": 12,
-     "rows": 14,
-     "preset": "generation-by-bus",
-     "result": true,
-     "type": "stacked-area",
-     "resolution": "as-modelled",
-     "x_limit": "largest",
-     "x": "time",
-     "colour": "carrier",
-     "facet": "bus",
-     "formula": {
-      "id": "attribute:Generator.p",
-      "name": "p",
-      "unit": null
-     }
-    }
-   },
-   {
-    "id": "demand-by-bus",
-    "query": {
-     "component_type": "Load",
-     "expression": "Load.p_set",
-     "group_by": [
-      "time",
-      "bus"
-     ],
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {},
-     "split_by_sign": true
-    },
-    "display": {
-     "v": 1,
-     "kind": "chart",
-     "cols": 6,
-     "rows": 9,
-     "preset": "demand-by-bus",
-     "result": false,
-     "type": "stacked-area",
-     "resolution": "as-modelled",
-     "x_limit": "largest",
-     "x": "time",
-     "colour": "bus",
-     "facet": null,
-     "formula": {
-      "id": "attribute:Load.p_set",
-      "name": "p_set",
-      "unit": null
-     }
     }
    },
    {
@@ -593,8 +424,8 @@
     "display": {
      "v": 1,
      "kind": "chart",
-     "cols": 6,
-     "rows": 9,
+     "cols": 12,
+     "rows": 10,
      "preset": "nodal-prices",
      "result": true,
      "type": "line",
@@ -611,6 +442,144 @@
     }
    },
    {
+    "id": "demand",
+    "query": {
+     "component_type": "Load",
+     "expression": "Load.p_set",
+     "group_by": [
+      "time"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 10,
+     "preset": "demand",
+     "result": false,
+     "type": "area",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "time",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "attribute:Load.p_set",
+      "name": "p_set",
+      "unit": null
+     }
+    }
+   },
+   {
+    "id": "dispatch",
+    "query": {
+     "component_type": "Generator",
+     "expression": "Generator.p",
+     "group_by": [
+      "time",
+      "carrier"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": true
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 10,
+     "preset": "dispatch",
+     "result": true,
+     "type": "stacked-area",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "time",
+     "colour": "carrier",
+     "facet": null,
+     "formula": {
+      "id": "attribute:Generator.p",
+      "name": "p",
+      "unit": null
+     }
+    }
+   },
+   {
+    "id": "storage-dispatch",
+    "query": {
+     "component_type": "StorageUnit",
+     "expression": "StorageUnit.p",
+     "group_by": [
+      "time",
+      "carrier"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": true
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 10,
+     "preset": "storage-dispatch",
+     "result": true,
+     "type": "stacked-area",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "time",
+     "colour": "carrier",
+     "facet": null,
+     "formula": {
+      "id": "attribute:StorageUnit.p",
+      "name": "p",
+      "unit": null
+     }
+    }
+   },
+   {
+    "id": "generation-share",
+    "query": {
+     "component_type": "Generator",
+     "expression": "supply(Generator)",
+     "group_by": [
+      "carrier"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {
+      "carrier": {
+       "count": 100
+      }
+     },
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 8,
+     "preset": "generation-share",
+     "result": true,
+     "type": "treemap",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "carrier",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "measure:supply(Generator)",
+      "name": "supply",
+      "unit": null
+     }
+    }
+   },
+   {
     "id": "installed-capacity",
     "query": {
      "component_type": "Generator",
@@ -622,7 +591,7 @@
      "filter": null,
      "limits": {
       "carrier": {
-       "count": 50
+       "count": 100
       }
      },
      "split_by_sign": false
@@ -630,8 +599,8 @@
     "display": {
      "v": 1,
      "kind": "chart",
-     "cols": 6,
-     "rows": 7,
+     "cols": 12,
+     "rows": 8,
      "preset": "installed-capacity",
      "result": false,
      "type": "column",
@@ -648,10 +617,48 @@
     }
    },
    {
-    "id": "investment-cost",
+    "id": "capacity-by-bus",
     "query": {
      "component_type": "Generator",
-     "expression": "capex(Generator)",
+     "expression": "Generator.p_nom",
+     "group_by": [
+      "bus",
+      "carrier"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {
+      "bus": {
+       "count": 100
+      }
+     },
+     "split_by_sign": true
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 8,
+     "preset": "capacity-by-bus",
+     "result": false,
+     "type": "stacked-column",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "bus",
+     "colour": "carrier",
+     "facet": null,
+     "formula": {
+      "id": "attribute:Generator.p_nom",
+      "name": "p_nom",
+      "unit": null
+     }
+    }
+   },
+   {
+    "id": "input-investment-cost",
+    "query": {
+     "component_type": "Generator",
+     "expression": "Generator.capital_cost * Generator.p_nom",
      "group_by": [
       "carrier"
      ],
@@ -668,8 +675,45 @@
      "v": 1,
      "kind": "chart",
      "cols": 6,
-     "rows": 7,
-     "preset": "investment-cost",
+     "rows": 8,
+     "preset": "input-investment-cost",
+     "result": false,
+     "type": "column",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "carrier",
+     "colour": null,
+     "facet": null,
+     "formula": {
+      "id": "calculated:input-investment-cost",
+      "name": "Planned investment cost",
+      "unit": "currency"
+     }
+    }
+   },
+   {
+    "id": "curtailment",
+    "query": {
+     "component_type": "Generator",
+     "expression": "curtailment(Generator)",
+     "group_by": [
+      "carrier"
+     ],
+     "aggregate": "sum",
+     "filter": null,
+     "limits": {
+      "carrier": {
+       "count": 50
+      }
+     },
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 6,
+     "rows": 8,
+     "preset": "curtailment",
      "result": true,
      "type": "column",
      "resolution": "as-modelled",
@@ -678,50 +722,9 @@
      "colour": null,
      "facet": null,
      "formula": {
-      "id": "measure:capex(Generator)",
-      "name": "capex",
+      "id": "measure:curtailment(Generator)",
+      "name": "curtailment",
       "unit": null
-     }
-    }
-   },
-   {
-    "id": "capture-price",
-    "query": {
-     "component_type": "Generator",
-     "expression": "where(max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time), where(sum(Generator.p_max_pu * Generator.p_nom_opt, over=time) > 0, sum(Generator.bus.marginal_price * Generator.p_max_pu * Generator.p_nom_opt, over=time) / sum(Generator.p_max_pu * Generator.p_nom_opt, over=time)))",
-     "group_by": [
-      "bus",
-      "carrier"
-     ],
-     "aggregate": "mean",
-     "filter": null,
-     "limits": {
-      "bus": {
-       "count": 67
-      },
-      "carrier": {
-       "count": 12
-      }
-     },
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "chart",
-     "cols": 8,
-     "rows": 8,
-     "preset": "capture-price",
-     "result": true,
-     "type": "column",
-     "resolution": "as-modelled",
-     "x_limit": "largest",
-     "x": "bus",
-     "colour": null,
-     "facet": "carrier",
-     "formula": {
-      "id": "calculated:capture-price",
-      "name": "Capture price",
-      "unit": "currency/MWh"
      }
     }
    },
@@ -738,28 +741,65 @@
      "filter": null,
      "limits": {
       "bus": {
-       "count": 33
+       "count": 100
+      },
+      "carrier": {
+       "count": 12
       }
      },
-     "split_by_sign": true
+     "split_by_sign": false
     },
     "display": {
      "v": 1,
      "kind": "chart",
-     "cols": 4,
+     "cols": 12,
      "rows": 8,
      "preset": "curtailment-by-bus",
      "result": true,
-     "type": "stacked-column",
+     "type": "column",
      "resolution": "as-modelled",
      "x_limit": "largest",
      "x": "bus",
-     "colour": "carrier",
-     "facet": null,
+     "colour": null,
+     "facet": "carrier",
      "formula": {
       "id": "calculated:curtailment-by-bus",
       "name": "Curtailed power",
       "unit": "MW"
+     }
+    }
+   },
+   {
+    "id": "availability",
+    "query": {
+     "component_type": "Generator",
+     "expression": "Generator.p_max_pu",
+     "group_by": [
+      "time",
+      "carrier"
+     ],
+     "aggregate": "mean",
+     "filter": null,
+     "limits": {},
+     "split_by_sign": false
+    },
+    "display": {
+     "v": 1,
+     "kind": "chart",
+     "cols": 12,
+     "rows": 10,
+     "preset": "availability",
+     "result": false,
+     "type": "line",
+     "resolution": "as-modelled",
+     "x_limit": "largest",
+     "x": "time",
+     "colour": "carrier",
+     "facet": null,
+     "formula": {
+      "id": "attribute:Generator.p_max_pu",
+      "name": "p_max_pu",
+      "unit": null
      }
     }
    },
@@ -784,7 +824,7 @@
      "v": 1,
      "kind": "chart",
      "cols": 6,
-     "rows": 9,
+     "rows": 8,
      "preset": "line-energy-flow",
      "result": true,
      "type": "bar",
@@ -801,10 +841,10 @@
     }
    },
    {
-    "id": "link-energy-flow",
+    "id": "line-loading",
     "query": {
-     "component_type": "Link",
-     "expression": "sum(Link.p0, over=time)",
+     "component_type": "Line",
+     "expression": "where(Line.s_nom_opt > 0, max(abs(Line.p0), over=time) / Line.s_nom_opt)",
      "group_by": [
       "component"
      ],
@@ -821,8 +861,8 @@
      "v": 1,
      "kind": "chart",
      "cols": 6,
-     "rows": 9,
-     "preset": "link-energy-flow",
+     "rows": 8,
+     "preset": "line-loading",
      "result": true,
      "type": "bar",
      "resolution": "as-modelled",
@@ -831,9 +871,9 @@
      "colour": null,
      "facet": null,
      "formula": {
-      "id": "calculated:link-energy-flow",
-      "name": "Energy flow",
-      "unit": "MWh"
+      "id": "calculated:line-loading",
+      "name": "Line loading",
+      "unit": null
      }
     }
    },
@@ -855,7 +895,7 @@
      "v": 1,
      "kind": "chart",
      "cols": 12,
-     "rows": 9,
+     "rows": 10,
      "preset": "line-flows",
      "result": true,
      "type": "line",
@@ -872,18 +912,18 @@
     }
    },
    {
-    "id": "price-spread-by-bus",
+    "id": "link-energy-flow",
     "query": {
-     "component_type": "Bus",
-     "expression": "max(Bus.marginal_price, over=time) - min(Bus.marginal_price, over=time)",
+     "component_type": "Link",
+     "expression": "sum(Link.p0, over=time)",
      "group_by": [
       "component"
      ],
-     "aggregate": "mean",
+     "aggregate": "sum",
      "filter": null,
      "limits": {
       "component": {
-       "count": 67
+       "count": 100
       }
      },
      "split_by_sign": false
@@ -891,110 +931,21 @@
     "display": {
      "v": 1,
      "kind": "chart",
-     "cols": 8,
+     "cols": 12,
      "rows": 8,
-     "preset": "price-spread-by-bus",
+     "preset": "link-energy-flow",
      "result": true,
-     "type": "column",
+     "type": "bar",
      "resolution": "as-modelled",
      "x_limit": "largest",
      "x": "component",
      "colour": null,
      "facet": null,
      "formula": {
-      "id": "calculated:price-spread-by-bus",
-      "name": "Price spread",
-      "unit": "currency/MWh"
+      "id": "calculated:link-energy-flow",
+      "name": "Energy flow",
+      "unit": "MWh"
      }
-    }
-   },
-   {
-    "id": "generation-share",
-    "query": {
-     "component_type": "Generator",
-     "expression": "supply(Generator)",
-     "group_by": [
-      "carrier"
-     ],
-     "aggregate": "sum",
-     "filter": null,
-     "limits": {
-      "carrier": {
-       "count": 33
-      }
-     },
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "chart",
-     "cols": 4,
-     "rows": 8,
-     "preset": "generation-share",
-     "result": true,
-     "type": "pie",
-     "resolution": "as-modelled",
-     "x_limit": "largest",
-     "x": "carrier",
-     "colour": null,
-     "facet": null,
-     "formula": {
-      "id": "measure:supply(Generator)",
-      "name": "supply",
-      "unit": null
-     }
-    }
-   },
-   {
-    "id": "generation-by-carrier",
-    "query": {
-     "component_type": "Generator",
-     "expressions": [
-      "installed_capacity(Generator)",
-      "optimal_capacity(Generator)",
-      "supply(Generator)",
-      "where(max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time), curtailment(Generator))"
-     ],
-     "group_by": [
-      "carrier"
-     ],
-     "filter": null,
-     "limits": {},
-     "split_by_sign": false
-    },
-    "display": {
-     "v": 1,
-     "kind": "table",
-     "cols": 12,
-     "rows": 7,
-     "title": null,
-     "columns": [
-      {
-       "id": "calculated:installed-capacity",
-       "name": "Installed capacity",
-       "unit": null
-      },
-      {
-       "id": "calculated:optimal-capacity",
-       "name": "Optimal capacity",
-       "unit": null
-      },
-      {
-       "id": "calculated:supply",
-       "name": "Supply",
-       "unit": null
-      },
-      {
-       "id": "calculated:curtailment",
-       "name": "Curtailment",
-       "unit": null
-      }
-     ],
-     "sort": {
-      "column": 2,
-      "descending": true
-     },
-     "total": true
     }
    }
   ]

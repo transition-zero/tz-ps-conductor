@@ -45,6 +45,7 @@ from tz_ps_models import (
     RunAttempt,
     SeriesIdentity,
     SeriesSupport,
+    ValueKind,
     ValueType,
     VersionId,
 )
@@ -320,6 +321,100 @@ class TestWritingASolvedNetwork:
 
         assert not store.exists(ObjectKey("workflow-run/run-7/solve/topology.json"))
         assert not store.exists(ObjectKey("workflow-run/run-7/solve/series.parquet"))
+
+
+def _solved_with_a_changed_input(store: InMemoryObjectStore) -> NetworkHandover:
+    """Dispatch as a series, and ``p_max_pu`` fixed to a constant in place of the parent's
+    series."""
+    changed = Parameter(attribute="p_max_pu", values=(0.7,), value_kind=ValueKind.CONSTANT)
+    return write_solved_handover(
+        _handover(store, "handover/job-1/1/output"),
+        metadata={OBJECTIVE: 1500.0},
+        timesteps=TIMESTEPS,
+        statics=[
+            {
+                "component_type": "generator",
+                "component_name": "gas",
+                **changed.model_dump(mode="json"),
+            }
+        ],
+        series={_GAS_P: (30.0, 40.0)},
+    )
+
+
+class TestWritingASolvedNetworkThatTakesItsChangedInputs:
+    def test_the_target_holds_the_changed_input_beside_the_solved_series(
+        self,
+        parent: NetworkHandover,
+        target: NetworkHandover,
+        store: InMemoryObjectStore,
+        writer: SolvedNetworkWriter,
+    ) -> None:
+        # Act
+        writer.write_solved_network(
+            parent, _solved_with_a_changed_input(store), target, takes_changed_inputs=True
+        )
+
+        # Assert
+        gas = read_topology(target)["components"][0]
+        assert (gas["p_max_pu"], _read_rows(target)) == (0.7, {_GAS_P: [30.0, 40.0]})
+
+    def test_the_target_reports_the_solve_s_status_and_metadata(
+        self,
+        parent: NetworkHandover,
+        target: NetworkHandover,
+        store: InMemoryObjectStore,
+        writer: SolvedNetworkWriter,
+    ) -> None:
+        # Act
+        writer.write_solved_network(
+            parent, _solved_with_a_changed_input(store), target, takes_changed_inputs=True
+        )
+
+        # Assert
+        document = read_topology(target)
+        assert (document["status"], document["metadata"]) == ("succeeded", {OBJECTIVE: 1500.0})
+
+    def test_an_output_constant_of_a_solve_naming_no_framework_is_kept(
+        self,
+        parent: NetworkHandover,
+        target: NetworkHandover,
+        store: InMemoryObjectStore,
+        writer: SolvedNetworkWriter,
+    ) -> None:
+        # Arrange
+        dispatch = Parameter(attribute="p", values=(5.0,), value_kind=ValueKind.CONSTANT)
+        solved = write_solved_handover(
+            _handover(store, "handover/job-1/1/output"),
+            metadata={OBJECTIVE: 1500.0},
+            timesteps=TIMESTEPS,
+            statics=[
+                {
+                    "component_type": "generator",
+                    "component_name": "gas",
+                    **dispatch.model_dump(mode="json"),
+                }
+            ],
+        )
+
+        # Act
+        writer.write_solved_network(parent, solved, target, takes_changed_inputs=True)
+
+        # Assert
+        assert _list_parameters(target)["p"]["values"] == [5.0]
+
+    def test_without_the_flag_the_target_keeps_the_parent_s_input(
+        self,
+        parent: NetworkHandover,
+        target: NetworkHandover,
+        store: InMemoryObjectStore,
+        writer: SolvedNetworkWriter,
+    ) -> None:
+        # Act
+        writer.write_solved_network(parent, _solved_with_a_changed_input(store), target)
+
+        # Assert
+        assert _read_rows(target) == {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.1, 0.2]}
 
 
 class TestWritingANetworkWithoutResults:

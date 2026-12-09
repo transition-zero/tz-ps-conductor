@@ -54,7 +54,9 @@ def test_a_failed_run_names_the_workflow_the_run_and_the_open_issue() -> None:
     text = _alert(needs, "success", [_CLOSED, _OPEN])
 
     # Assert
-    assert text == f":x: *Nightly release* failed: <{_RUN_URL}|run> · <{_OPEN['url']}|#12>"
+    assert text == (
+        f":x: *Nightly release* failed: <{_RUN_URL}|run> · <{_OPEN['url']}|#12> · failed: job1"
+    )
 
 
 def test_a_failed_run_posts_even_after_a_failure_and_without_an_issue() -> None:
@@ -65,7 +67,28 @@ def test_a_failed_run_posts_even_after_a_failure_and_without_an_issue() -> None:
     text = _alert(needs, "failure", [_CLOSED])
 
     # Assert
-    assert text == f":x: *Nightly release* failed: <{_RUN_URL}|run>"
+    assert text == f":x: *Nightly release* failed: <{_RUN_URL}|run> · failed: job0"
+
+
+def test_a_failed_run_names_each_failing_job_in_order_and_no_passing_one() -> None:
+    # Arrange
+    needs = json.dumps(
+        {
+            "frontend": {"result": "success"},
+            "frontend-sdk": {"result": "failure"},
+            "build": {"result": "skipped"},
+            "e2e": {"result": "failure"},
+        }
+    )
+
+    # Act
+    text = _alert(needs, "success")
+
+    # Assert
+    assert text is not None
+    assert text.endswith(" · failed: e2e, frontend-sdk")
+    assert "frontend," not in text
+    assert "build" not in text
 
 
 def test_a_pass_after_a_failure_is_a_recovery_naming_the_issue_just_closed() -> None:

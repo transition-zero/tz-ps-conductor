@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Final, Protocol
 
 MAX_PARTS_PER_FIRING: Final = 100
 """How many parts a runner runs for one firing of a schedule; the schedule's next firing
 takes what is left. A job that paces itself over a firing closes its own window at this
 count, because no part of that firing answers False."""
+
+
+class JobSize(StrEnum):
+    """How much memory a part of the job needs, which decides the queue a runner puts it
+    on. SOLVE_SIZED names a job that starts a process as large as a solve. IN_PROCESS names
+    a job that does its work on a thread of the process it runs in."""
+
+    SOLVE_SIZED = "solve-sized"
+    IN_PROCESS = "in-process"
 
 
 @dataclass(frozen=True)
@@ -16,6 +26,7 @@ class ScheduledJob:
     """Six fields, seconds first: ``"0 */5 * * * *"`` runs at the start of every fifth minute."""
     is_due_at_start: bool = False
     """True runs the job once when the process starts, as well as on its cron."""
+    size: JobSize = JobSize.SOLVE_SIZED
 
 
 class ScheduledJobs(Protocol):

@@ -53,6 +53,13 @@ _BARE_QUERY = ValueQuery(
 """The query ``_BARE_BODY`` asks for, built as ``build_answer_key``'s own tests build one,
 so a digest the route works out from another canonical form finds no stored answer."""
 
+_NO_RUN_VALUES = ""
+"""What ``read_run_values_revision`` answers for every version in this module: only a solve
+or a measures write gives a version run values."""
+
+_MOVED_RUN_VALUES = "measures/run-1"
+"""The revision a version's run values would move to once a measures write gave it some."""
+
 _SAVED_PANELS = (
     pytest.param(
         PanelQuery(
@@ -196,7 +203,7 @@ def test_the_route_stores_its_answer_under_the_digest_of_the_query_it_was_sent(
     answered = api_client.post(_QUERY_PATH, json=_BARE_BODY)
 
     assert answered.status_code == 200, answered.text
-    held = _find_stored_answer(_BARE_QUERY, answered.json()["version_id"])
+    held = _find_stored_answer(_BARE_QUERY, answered.json()["version_id"], _NO_RUN_VALUES)
     assert held is not None, "the version holds no answer under the query's digest"
     assert parse_stored_grouped_values(held) is not None
 
@@ -212,7 +219,9 @@ def test_the_route_stores_its_answer_under_the_digest_of_the_panel_a_client_save
     answered = api_client.post(_QUERY_PATH, json=_build_sent_body(panel))
 
     assert answered.status_code == 200, answered.text
-    held = _find_stored_answer(build_value_query(panel), answered.json()["version_id"])
+    held = _find_stored_answer(
+        build_value_query(panel), answered.json()["version_id"], _NO_RUN_VALUES
+    )
     assert held is not None, "the route filed its answer under another digest"
 
 
@@ -255,7 +264,7 @@ def test_the_limit_and_not_the_answer_size_keeps_an_answer_out_of_the_store(
     answered = api_client.post(_QUERY_PATH, json=_BARE_BODY)
 
     assert answered.status_code == 200, answered.text
-    assert _find_stored_answer(_BARE_QUERY, answered.json()["version_id"]) is None
+    assert _find_stored_answer(_BARE_QUERY, answered.json()["version_id"], _NO_RUN_VALUES) is None
 
 
 _WIND_ONLY = [{"key": "carrier", "operator": "in", "values": ["wind"]}]
@@ -290,12 +299,49 @@ def _build_sent_body(panel: PanelQuery) -> dict[str, Any]:
     return panel.model_dump(mode="json", exclude={"component_type"})
 
 
-def _find_stored_answer(query: ValueQuery, version_id: str) -> str | None:
+def _find_stored_answer(query: ValueQuery, version_id: str, run_values_revision: str) -> str | None:
     key = NetworkKey(project=PROJECT, name=NETWORK)
     networks = get_warehouse().networks
     record = networks.get_record(key, version_id=VersionId(version_id))
     return networks.find_query_answer(
-        key, build_answer_key(record, query), version_id=VersionId(version_id)
+        key,
+        build_answer_key(record, query, run_values_revision),
+        version_id=VersionId(version_id),
+    )
+
+
+def _move_the_run_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Puts the one effect a measures write has on a read in place: the version keeps its
+    id, and the revision of its run values moves. The write itself needs a solve."""
+    networks = get_warehouse().networks
+    monkeypatch.setattr(
+        networks, "read_run_values_revision", lambda *arguments, **named: _MOVED_RUN_VALUES
+    )
+
+
+def test_an_answer_of_the_run_values_as_they_were_is_not_read_back(
+    api_client: TestClient, formula_reads: list[PlannedValues], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A measures write moves a version's run values and keeps its id, and it drops the
+    version's answers in a second step. A stop between the two steps leaves those answers
+    readable, so the key an answer is held under must name the values it came from."""
+    # Arrange
+    _create_a_network_with_series(api_client)
+    first = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+    assert first.status_code == 200, first.text
+    version_id = first.json()["version_id"]
+    assert _find_stored_answer(_BARE_QUERY, version_id, _NO_RUN_VALUES) is not None
+    formula_reads.clear()
+    _move_the_run_values(monkeypatch)
+
+    # Act
+    second = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    # Assert
+    assert second.status_code == 200, second.text
+    assert formula_reads, "the request answered from the values as they were"
+    assert _find_stored_answer(_BARE_QUERY, version_id, _NO_RUN_VALUES) is not None, (
+        "nothing holds the earlier answer, so the read above proves nothing about the key"
     )
 
 

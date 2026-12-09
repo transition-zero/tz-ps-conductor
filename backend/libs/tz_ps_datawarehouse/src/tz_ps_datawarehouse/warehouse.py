@@ -73,6 +73,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import UnresolvedReference
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -232,6 +233,11 @@ class SolveResult:
     authored_by: RunAttempt
     handover: NetworkHandover | None = None
     """The solve's output, or None for a solve that produced no results."""
+
+    takes_changed_inputs: bool = False
+    """The version also takes every input the handover holds, as an ``InputsChange`` does,
+    beneath its outputs. A solve that fixed its own optima writes only the inputs it
+    changed. Otherwise the version takes only the outputs."""
 
 
 @dataclass(frozen=True)
@@ -654,7 +660,9 @@ class NetworkWarehouse(Protocol):
         an object store, and the version is the parent carrying that handover's outputs
         with the parent's own outputs dropped, so a version can never report the previous
         solve's numbers as this one's; none of those numbers becomes a Python object,
-        because an implementer copies parquet to parquet. A ``SolveResult`` with no
+        because an implementer copies parquet to parquet. A ``SolveResult`` that
+        ``takes_changed_inputs`` also writes each input its handover holds, as an
+        ``InputsChange`` below does, beneath those outputs. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
         solve that produced no results reaches the network. An ``InputsChange`` is a run's
         version too, written under the same rules as a ``SolveResult``: the parent with
@@ -1101,6 +1109,22 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        """The snapshot weightings one stored version holds, as ``normalise_snapshot_weightings``
+        wrote them: a weighting that is 1 at every snapshot is not in the answer.
+
+        An implementer must build no ``NetworkModel`` and read no component: a backend that
+        stores a document reads one key of it, and a backend that stores the weightings in a
+        column reads that column. A caller that wants every name the framework declares
+        fills the rest in itself, as ``build_full_snapshot_weightings`` does.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1142,8 +1166,11 @@ class NetworkWarehouse(Protocol):
 
         Every answer ``write_query_answers`` stored on the version goes, because a formula
         that reads a measure answers one thing before the measure is there and another
-        after. An implementer drops the answers before it writes the values, so a stop
-        between the two leaves no answer of the values as they were.
+        after. The drop frees room under the cap on how many answers a version keeps, and no
+        reader depends on it: ``build_answer_key`` digests the run values revision, so an
+        answer of the values as they were is held under a key no later reader builds. An
+        implementer still writes the values before it drops the answers, so a stop between
+        the two leaves only answers that nothing reads.
 
         Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
         NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
@@ -1195,9 +1222,10 @@ class NetworkWarehouse(Protocol):
 
         ``expected_run_values`` is what ``read_run_values_revision`` answered before the
         read the answers came from started. The write stores nothing, and raises nothing,
-        where the run values have moved since, so a read that overlapped
-        ``update_run_values`` cannot store an answer of the values as they were. A caller
-        whose answer reads no values of the version passes None and takes no guard.
+        where the run values have moved since. The guard saves a pointless write and no
+        more: a digest built on the older values is one no reader of the moved values
+        builds. A caller whose answer reads no values of the version passes None and takes
+        no guard.
 
         The version keeps its id and everything else it holds. A write that changes the
         version's values drops every answer stored on it, which is ``update_run_values``
@@ -1513,6 +1541,10 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
     ) -> list[ComponentKey]: ...
+
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

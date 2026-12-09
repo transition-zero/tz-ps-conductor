@@ -41,7 +41,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_ports import ScheduledJob, ScheduledJobs
+from tz_ps_ports import JobSize, ScheduledJob, ScheduledJobs
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
 
@@ -618,10 +618,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner() -> Runner:
+def _slow_build_runner(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner()
+    return build_runner(submits_the_jobs_due_at_start=submits_the_jobs_due_at_start)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -728,6 +728,22 @@ class TestFindScheduledJobs:
 
         # Assert
         assert crons == dict.fromkeys(conductor_jobs, _EVERY_FIFTH_MINUTE)
+
+    def test_only_the_jobs_the_read_budget_bounds_leave_the_solve_sized_queue(self) -> None:
+        """A job on the in-process queue runs beside a measures part, so its memory adds to
+        that part's. The two tidy-up jobs run under the read budget, which bounds what they
+        add; every other job keeps the one solve-sized slot."""
+        # Arrange
+        start_root_lock()
+
+        # Act
+        sizes = {job.name: job.size for job in _list_composed_scheduled_jobs()}
+
+        # Assert
+        assert sizes[QUERY_ANSWERS_JOB] is JobSize.IN_PROCESS
+        assert sizes[SERIES_AGGREGATES_JOB] is JobSize.IN_PROCESS
+        assert sizes[MEASURES_JOB.name] is JobSize.SOLVE_SIZED
+        assert sizes[FIGURES_JOB.name] is JobSize.SOLVE_SIZED
 
     @pytest.mark.inspects_code
     def test_no_job_name_of_another_warehouse_backend_clashes_with_a_conductor_job(

@@ -33,6 +33,7 @@ from tz_ps_ports import (
     MAX_PARTS_PER_FIRING,
     ExportSteps,
     ImportSteps,
+    JobSize,
     Published,
     ScheduledJob,
     ScheduledJobs,
@@ -71,6 +72,9 @@ SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
 # On the scheduled jobs' queue, which runs one part at a time across every process, so the
 # one solve-sized process the memory limits leave beside the solves is never two.
 EXPORT_QUEUE_NAME = SCHEDULED_JOB_QUEUE_NAME
+# The queue for a job that does its work on a thread of this process, so such a job never
+# waits behind a solve-sized job for the one solve-sized slot.
+IN_PROCESS_JOB_QUEUE_NAME = "tz-ps-in-process-job"
 # Each part is a workflow of its own, so the queue frees between parts. A job that paces
 # itself reads the same count from tz_ps_ports.
 MAX_PARTS_PER_SCHEDULED_RUN = MAX_PARTS_PER_FIRING
@@ -178,6 +182,9 @@ class DurableRuntime:
     """The providers whose jobs run on a schedule. An empty tuple means a runtime that runs
     no scheduled job, which then takes none from their queue. Read at launch only: a later
     start that rebinds the runtime changes neither."""
+    submits_the_jobs_due_at_start: bool = True
+    """False saves each schedule and submits none of its firings, so a caller that waits on
+    one firing submits its own and gets the work rather than a firing that found it done."""
 
 
 _lock = threading.Lock()
@@ -187,6 +194,10 @@ _runtime: DurableRuntime | None = None
 _take_over_loop: TakeOverLoop | None = None
 # Held because DBOS.destroy() drops the instance, and the stop asks it what still runs here.
 _dbos: DBOS | None = None
+
+# The queue of each job this process holds, by name, because a part after the first reaches
+# the runner with the name alone.
+_queue_of_job: dict[str, str] = {}
 
 _ENDED_STATUSES: Final = frozenset(
     {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
@@ -269,7 +280,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         pool.submit(_register_queues, runtime.config, executor_id).result()
-        pool.submit(_save_schedules, runtime.scheduled_jobs).result()
+        pool.submit(
+            _save_schedules, runtime.scheduled_jobs, runtime.submits_the_jobs_due_at_start
+        ).result()
     _take_over_loop = TakeOverLoop(
         _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
     )
@@ -281,6 +294,8 @@ def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str
     queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, build_run_queue_name(executor_id)]
     if runtime.scheduled_jobs or runtime.exports is not None:
         queues.append(SCHEDULED_JOB_QUEUE_NAME)
+    if runtime.scheduled_jobs:
+        queues.append(IN_PROCESS_JOB_QUEUE_NAME)
     return queues
 
 
@@ -418,14 +433,18 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
     )
     # One run at a time across every process, so a long run never overlaps the next.
     DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
+    DBOS.register_queue(IN_PROCESS_JOB_QUEUE_NAME, global_concurrency=1)
 
 
-def _save_schedules(providers: tuple[ScheduledJobs, ...]) -> None:
+def _save_schedules(providers: tuple[ScheduledJobs, ...], submits_due_at_start: bool) -> None:
+    global _queue_of_job
+    jobs = [job for provider in providers for job in provider.list_scheduled_jobs()]
+    _queue_of_job = {job.name: _build_queue_name_of(job.size) for job in jobs}
     if not providers:
         return
-    jobs = [job for provider in providers for job in provider.list_scheduled_jobs()]
     DBOS.apply_schedules([_build_schedule_of(job) for job in jobs])
-    _submit_the_jobs_due_at_start(jobs)
+    if submits_due_at_start:
+        _submit_the_jobs_due_at_start(jobs)
 
 
 def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
@@ -434,8 +453,14 @@ def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
         "workflow_fn": run_scheduled_job,
         "schedule": job.cron,
         "context": job.name,
-        "queue_name": SCHEDULED_JOB_QUEUE_NAME,
+        "queue_name": _build_queue_name_of(job.size),
     }
+
+
+def _build_queue_name_of(size: JobSize) -> str:
+    if size is JobSize.IN_PROCESS:
+        return IN_PROCESS_JOB_QUEUE_NAME
+    return SCHEDULED_JOB_QUEUE_NAME
 
 
 def _submit_the_jobs_due_at_start(jobs: list[ScheduledJob]) -> None:
@@ -774,7 +799,7 @@ def _holds_scheduled_jobs() -> bool:
 def _submit_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: int) -> None:
     submit_root_workflow(
         _build_scheduled_part_workflow_id(job_name, scheduled_at, part),
-        SCHEDULED_JOB_QUEUE_NAME,
+        _queue_of_job.get(job_name, SCHEDULED_JOB_QUEUE_NAME),
         run_next_part_of_scheduled_job,
         job_name,
         scheduled_at,
