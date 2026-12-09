@@ -352,7 +352,7 @@ export function VersionHistoryRow({
 			{/* The {" "} between parts draw nothing in a flex box, but without them the
 			    accessibility audit reads "v1" and the title as one word, which the
 			    button's aria-label then fails to contain. */}
-			<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
+			<span className="min-w-8.5 shrink-0 text-sm text-muted-foreground tabular-nums">
 				{number}
 			</span>{" "}
 			<span className="flex min-w-0 flex-1 flex-col">
@@ -364,7 +364,7 @@ export function VersionHistoryRow({
 				)}
 			</span>{" "}
 			{mode.action !== undefined && <span aria-hidden className={actionSlot} />}
-			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
+			<span className="w-13 shrink-0 text-end text-sm text-muted-foreground tabular-nums">
 				{date}
 			</span>
 		</>
