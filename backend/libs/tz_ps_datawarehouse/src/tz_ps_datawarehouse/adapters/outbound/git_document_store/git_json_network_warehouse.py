@@ -1920,8 +1920,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if mirrored is None:
             return None
         selected = select(mirrored.document)
-        stored_aggregates = StoredAggregates.read(
-            selected, mirrored.files.aggregates, aggregates, self._limits
+        stored_aggregates = self._read_the_stored_aggregates(
+            mirrored, commit_sha, selected, aggregates
         )
         return find_the_mirrors_answer(
             mirrored.files,
@@ -1929,6 +1929,27 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 selected, stored, aggregates, self._limits, stored_aggregates
             ),
         )
+
+    def _read_the_stored_aggregates(
+        self,
+        mirrored: MirroredSeries,
+        commit_sha: str,
+        selected: dict[str, Any],
+        aggregates: Sequence[SeriesAggregate],
+    ) -> StoredAggregates:
+        # The mirror gains no aggregates file after a publish, so the job's file reaches a
+        # current version's read only from git.
+        if mirrored.files.aggregates.is_file():
+            return StoredAggregates.read(
+                selected, mirrored.files.aggregates, aggregates, self._limits
+            )
+        with TemporaryDirectory() as scratch:
+            return StoredAggregates.read(
+                selected,
+                _git.find_aggregates(self._root, commit_sha, Path(scratch), reader=self._reader),
+                aggregates,
+                self._limits,
+            )
 
     def _read_the_committed_aggregates(
         self,
