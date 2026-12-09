@@ -144,6 +144,7 @@ The token of the GlobalConstraint type is `global_constraints` too, so that type
 A group whose rows do not fit the byte cap returns its `total` and no rows.
 With one `group`, the summary returns one page of that group, from `offset`.
 `name_prefix` narrows the component groups, and `total` counts the rows that match before the page.
+`name_prefix` with `constraint` is refused, as `group` is.
 
 A component group reads `Project.get_network_no_series` with a `ComponentSelection`, and the output constants of that page only.
 `Project.read_single_value_outputs` drops each constant that is not finite, so the summary does not use it.
@@ -182,6 +183,9 @@ A declared weighting with no stored array is all ones, and the response says tha
 `read_constraint_cells` reads a custom constraint that holds a row for each cell.
 For a constraint with one row, it is refused, and the refusal names the summary.
 A constraint that the version does not hold is refused, and the refusal names the constraints it holds.
+The name is checked before any run value is read, so a warehouse that keeps no run values gives the same refusal.
+A GlobalConstraint counts as held, so its refusal names the summary.
+A `component_type` or `component_names` that matches no row of a constraint with rows is refused, and the refusal names the filter.
 A GlobalConstraint holds one row, so the summary returns all of it.
 It reads `Project.read_run_values` once for each field in `fields`, with:
 

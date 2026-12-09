@@ -94,6 +94,15 @@ class ConstraintNotFoundError(McpError):
         )
 
 
+class ConstraintRowsNotFoundError(McpError):
+    def __init__(self, name: str, component_type: str | None, names: Sequence[str] | None) -> None:
+        named = f" named {', '.join(names)}" if names else ""
+        super().__init__(
+            f"constraint {name!r} holds no row of {component_type}{named}; "
+            "get_results_summary lists its rows under top_rows"
+        )
+
+
 class NotAnOutputError(McpError):
     def __init__(self, declared: ComponentType, attribute: str) -> None:
         outputs = sorted(

@@ -35,8 +35,7 @@ class SolveMeasurements:
     ``tz_ps_models`` names."""
     objective_constant: float = 0.0
     has_duals: bool = True
-    """False for a problem with integer variables. HiGHS reports a dual of 0 for every row of
-    one, and PyPSA assigns those to the network as it assigns a linear problem's duals."""
+    """False for a problem with integer variables."""
 
 
 _NO_DUALS = "The problem holds integer variables, and such a problem has no duals."

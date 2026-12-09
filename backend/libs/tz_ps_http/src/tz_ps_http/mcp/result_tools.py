@@ -27,6 +27,7 @@ from tz_ps_models import (
     RunValueTable,
     ValueKind,
     VersionId,
+    list_global_constraint_names,
 )
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.framework import get_framework_or_fallback
@@ -37,6 +38,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.mcp.errors import (
     ConstraintHasNoCellsError,
     ConstraintNotFoundError,
+    ConstraintRowsNotFoundError,
     McpError,
     NotAnOutputError,
     ResponseTooLargeError,
@@ -154,9 +156,9 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         such constraint and pages every row of it from ``offset``, the row with the most
         cells that bind first; read a row's cells with read_constraint_cells. A
         constraint that binds can hold a dual of 0. A value that is null is absent, not
-        zero. ``dual_detail`` says why the solve reports no dual, and is null when it
-        reports them; each dual is then null, and no output series that holds a dual is
-        listed. ``series_lengths`` names each output series, to read with
+        zero. ``dual_detail`` is null when the solve reports its duals. When it says
+        why the solve reports none, each dual is null and no output series that holds
+        a dual is listed. ``series_lengths`` names each output series, to read with
         read_output_series.
         """
         with raise_refusals_as_tool_errors():
@@ -178,6 +180,11 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                     raise McpError(
                         f"constraint pages the rows of one of the {CUSTOM_CONSTRAINTS}; send "
                         "no group with it"
+                    )
+                if name_prefix:
+                    raise McpError(
+                        f"constraint pages every row of one of the {CUSTOM_CONSTRAINTS}; send "
+                        "no name_prefix with it"
                     )
                 page = _build_constraint_rows_page(
                     owner, network, record, constraint, offset, limit
@@ -318,14 +325,20 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
             filters = _build_row_filters(record, component_type, component_names)
+            _validate_constraint_is_held(record, name)
 
-            def read_values(kind: RunValueKind, *, is_over_time: bool) -> RunValueTable:
+            def read_values(
+                kind: RunValueKind,
+                *,
+                is_over_time: bool,
+                row_filters: Mapping[str, frozenset[str]] = filters,
+            ) -> RunValueTable:
                 return owner.read_run_values(
                     network,
                     RunValuesQuery(
                         kind=kind,
                         names=frozenset({name}),
-                        filters=filters,
+                        filters=row_filters,
                         group_by=_list_row_keys(record.framework_name),
                         is_over_time=is_over_time,
                     ),
@@ -335,7 +348,11 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             identities = read_values(RunValueKind.BINDING, is_over_time=False)
             row_count = len(identities.groups)
             if row_count == 0:
-                _validate_constraint_is_held(record, name)
+                if (
+                    filters
+                    and read_values(RunValueKind.BINDING, is_over_time=False, row_filters={}).groups
+                ):
+                    raise ConstraintRowsNotFoundError(name, component_type, component_names)
                 raise ConstraintHasNoCellsError(name)
             if row_count > MAX_NAMED_ROWS:
                 raise TooManyConstraintRowsError(name, row_count, MAX_NAMED_ROWS)
@@ -407,8 +424,8 @@ def _list_declared_types(record: NetworkRecord) -> list[ComponentType]:
 
 
 def _list_component_groups(record: NetworkRecord) -> dict[str, ComponentType]:
-    """Each group of components by its token. A type whose token is the name of a group
-    of constraints is left out: that group answers each constraint's result."""
+    """A type whose token is the name of a group of constraints is left out: that group
+    answers each constraint's result."""
     return {
         declared.url_token: declared
         for declared in _list_declared_types(record)
@@ -626,6 +643,7 @@ def _list_rows_by_binding_count(groups: Sequence[RunValueGroup]) -> list[dict[st
 def _build_constraint_rows_page(
     owner: Project, network: str, record: NetworkRecord, name: str, offset: int, count: int
 ) -> SummaryGroup:
+    _validate_constraint_is_held(record, name)
     table = owner.read_run_values(
         network,
         RunValuesQuery(
@@ -637,7 +655,6 @@ def _build_constraint_rows_page(
         version_id=record.version.version_id,
     )
     if not table.groups:
-        _validate_constraint_is_held(record, name)
         raise ConstraintHasNoCellsError(name)
     held = _list_rows_by_binding_count(table.groups)
     rows = held[offset : offset + count]
@@ -652,7 +669,12 @@ def _build_constraint_rows_page(
 
 
 def _validate_constraint_is_held(record: NetworkRecord, name: str) -> None:
-    held = [constraint.name for constraint in record.constraints]
+    held = list(
+        dict.fromkeys(
+            [constraint.name for constraint in record.constraints]
+            + list_global_constraint_names(record.metadata)
+        )
+    )
     if name not in held:
         raise ConstraintNotFoundError(name, held)
 

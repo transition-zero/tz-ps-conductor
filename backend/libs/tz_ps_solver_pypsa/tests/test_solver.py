@@ -321,7 +321,6 @@ def test_solve_stores_an_objective_constant_of_nothing_by_default() -> None:
 
 
 def _committable_network() -> NetworkModel:
-    """A problem with integer variables, which has no duals."""
     model = _single_bus_network(generator_capacity=2000)
     generator = model.find_component(_GENERATOR)
     assert generator is not None

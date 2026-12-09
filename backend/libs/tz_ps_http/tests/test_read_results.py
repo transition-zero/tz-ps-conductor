@@ -690,6 +690,61 @@ def test_a_constraint_the_version_does_not_hold_is_refused_naming_the_ones_it_ho
     assert "holds no constraint 'nobody'; it holds gas_cap, each_p" in _text(result)
 
 
+def test_a_constraint_the_version_does_not_hold_is_refused_before_a_run_value_is_read(
+    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse_read(*_: object, **__: object) -> None:
+        raise AssertionError("read the run values before the name was checked")
+
+    monkeypatch.setattr(Project, "read_run_values", refuse_read)
+
+    # Act
+    cells = _read_cells(call_tool, solved, name="nobody")
+    rows = call_tool("get_results_summary", {**_NETWORK, "constraint": "nobody"})
+
+    # Assert
+    assert "holds no constraint 'nobody'" in _text(cells)
+    assert "holds no constraint 'nobody'" in _text(rows)
+
+
+def test_a_global_constraint_s_cells_are_refused_naming_the_summary(
+    call_tool: CallTool, solve_network: Callable[..., str], letter_case_network: Network
+) -> None:
+    # Arrange
+    solved = solve_network(letter_case_network)
+
+    # Act
+    cells = _read_cells(call_tool, solved, name="co2_cap")
+    rows = call_tool("get_results_summary", {**_NETWORK, "constraint": "co2_cap"})
+
+    # Assert
+    assert "constraint 'co2_cap' holds no row for each cell" in _text(cells)
+    assert "constraint 'co2_cap' holds no row for each cell" in _text(rows)
+
+
+def test_a_filter_that_matches_no_row_is_refused_naming_the_filter(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = _read_cells(call_tool, solved, component_type="Generator", component_names=["nobody"])
+
+    # Assert
+    assert result.is_error
+    assert "constraint 'each_p' holds no row of Generator named nobody" in _text(result)
+
+
+def test_a_name_prefix_with_a_constraint_is_refused(call_tool: CallTool, solved: str) -> None:
+    # Act
+    result = call_tool(
+        "get_results_summary", {**_NETWORK, "constraint": "each_p", "name_prefix": "sa_"}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "send no name_prefix with it" in _text(result)
+
+
 def test_a_row_that_varies_over_time_answers_no_dual_in_its_totals(
     call_tool: CallTool, solved: str
 ) -> None:
