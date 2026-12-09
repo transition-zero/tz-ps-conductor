@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { TrayRowAction } from "@/components/tray-row";
 import {
 	CANT_CHECK_AFTER,
 	KEEP_FINISHED_MS,
@@ -19,7 +20,7 @@ import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useEndingNotices } from "@/features/runs/use-ending-notices";
 import { activityRunsQueryOptions, isInFlight } from "@/features/runs/utils";
 import { Button } from "@/ui/button";
-import { CircleCheckIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
+import { InfoIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -125,9 +126,9 @@ export function ActivityTray() {
 		return () => clearTimeout(timer);
 	}, [nextExpiry]);
 
-	const inProgress = rows.filter((row) => row.finished_at === undefined);
-	const finished = rows.filter((row) => row.finished_at !== undefined);
-	const running = inProgress.length + (sending ? unsent : 0);
+	const running =
+		rows.filter((row) => RANK[row.status] < RANK.failed).length +
+		(sending ? unsent : 0);
 	const failed = rows.filter((row) => row.status === "failed").length;
 	const runningCount = i18n.number(running);
 	const failedCount = i18n.number(failed);
@@ -158,44 +159,53 @@ export function ActivityTray() {
 			>
 				<ListChecksIcon strokeWidth={1.75} />
 				{running > 0 ? (
-					<span className="absolute -end-1.25 -top-0.75 h-4 min-w-4 rounded-full bg-primary px-1 text-center text-2xs leading-4 font-semibold text-primary-foreground tabular-nums ring-2 ring-card">
+					<span className="absolute -end-1 -top-1 h-4 min-w-4 rounded-full bg-brand px-1 text-center text-2xs leading-4 font-semibold text-brand-foreground tabular-nums ring-2 ring-card">
 						{running > 99 ? t`99+` : runningCount}
 					</span>
 				) : (
 					failed > 0 && (
 						<span
 							data-testid="activity-failed-dot"
-							className="absolute end-1.25 top-1.25 size-2 rounded-full bg-destructive ring-2 ring-card"
+							className="absolute end-0.75 top-0.75 size-2 rounded-full bg-destructive ring-2 ring-card"
 						/>
 					)
 				)}
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
+				sideOffset={6}
 				// A long list scrolls under the button; it does not slide up over the top bar.
 				collisionAvoidance={{ side: "none" }}
 				aria-label={t`Activity`}
-				className="w-96 gap-0"
+				// The search palette's surface. 560px is the design's tallest tray.
+				className="w-95 gap-0 rounded-2xl border-0 bg-card p-0 text-card-foreground shadow-menu"
+				style={{ maxHeight: "min(560px, var(--available-height))" }}
 			>
-				<div className="flex items-baseline gap-2 px-2.5 pt-1.5 pb-2">
-					<span className="font-semibold">{t`Activity`}</span>
-					{counts.length > 0 && (
-						<span className="text-xs text-muted-foreground">
-							{`· ${counts.join(" · ")}`}
-						</span>
+				<div className="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2">
+					<div className="flex min-w-0 items-baseline gap-2">
+						<span className="text-base font-semibold">{t`Activity`}</span>
+						{counts.length > 0 && (
+							<span className="truncate text-xs text-muted-foreground">
+								{`· ${counts.join(" · ")}`}
+							</span>
+						)}
+					</div>
+					{(rows.length > 0 || sending) && (
+						<TrayRowAction className="ms-auto" onClick={clearFinished}>
+							{t`Clear finished`}
+						</TrayRowAction>
 					)}
 				</div>
 				{cantCheck && (
-					<p className="mb-1 flex items-center gap-2 rounded-md bg-warning/10 px-2.5 py-2 text-xs text-warning-text">
-						<TriangleAlertIcon className="size-3.5 shrink-0" />
+					<p className="mx-1.5 flex items-center gap-3 px-3 py-2 text-xs text-foreground-secondary">
+						<TriangleAlertIcon className="size-4 shrink-0 text-warning-text" />
 						{t`Can't check on solves. Trying again.`}
 					</p>
 				)}
 				{rows.length === 0 && !sending ? (
-					<div className="flex flex-col items-center gap-1 px-8 pt-6 pb-8 text-center">
-						<CircleCheckIcon className="mb-2 size-6 text-foreground-faint" />
-						<span className="font-medium">{t`Nothing running`}</span>
-						<span className="max-w-65 text-xs text-muted-foreground">
+					<div className="flex flex-col px-4 pt-1 pb-5 text-xs text-muted-foreground">
+						<span>{t`Nothing running`}</span>
+						<span>
 							{t`Imports, exports and solves show here while they run, whichever network you are in.`}
 						</span>
 					</div>
@@ -203,69 +213,24 @@ export function ActivityTray() {
 					<>
 						<ScrollArea className="flex min-h-0 flex-col">
 							{/* ScrollArea's content is min-width fit-content; containment keeps a long name from widening it. */}
-							<div className="contain-inline-size">
-								{(sending || inProgress.length > 0) && (
-									<ActivityTrayGroup label={t`In progress`}>
-										{sending && (
-											<li>
-												<UploadingRow />
-											</li>
-										)}
-										{inProgress.map(({ id, row }) => (
-											<li key={id}>{row}</li>
-										))}
-									</ActivityTrayGroup>
+							<ul className="flex flex-col gap-0.5 px-1.5 pb-1.5 contain-inline-size">
+								{sending && (
+									<li>
+										<UploadingRow />
+									</li>
 								)}
-								{finished.length > 0 && (
-									<ActivityTrayGroup
-										label={t`Finished`}
-										hint={t`Cleared after 24 hours`}
-									>
-										{finished.map(({ id, row }) => (
-											<li key={id}>{row}</li>
-										))}
-									</ActivityTrayGroup>
-								)}
-							</div>
+								{rows.map(({ id, row }) => (
+									<li key={id}>{row}</li>
+								))}
+							</ul>
 						</ScrollArea>
-						<div className="-mx-1 mt-1 flex items-center gap-2 border-t px-3.5 pt-1.5 pb-0.5">
-							<span className="text-xs text-muted-foreground">
-								{t`Keeps running if you close this window.`}
-							</span>
-							{finished.length > 0 && (
-								<Button
-									variant="ghost"
-									size="xs"
-									className="ms-auto"
-									onClick={clearFinished}
-								>
-									{t`Clear finished`}
-								</Button>
-							)}
-						</div>
+						<p className="flex shrink-0 items-start gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
+							<InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+							{t`Imports and solves carry on if you close this window. Finished ones clear after 24 hours.`}
+						</p>
 					</>
 				)}
 			</PopoverContent>
 		</Popover>
-	);
-}
-
-export function ActivityTrayGroup({
-	label,
-	hint,
-	children,
-}: {
-	label: string;
-	hint?: string;
-	children: React.ReactNode;
-}) {
-	return (
-		<section className="not-first:mt-1.5">
-			<div className="flex items-baseline justify-between gap-2 px-2.5 pt-1 pb-0.5 text-xs">
-				<span className="font-medium text-muted-foreground">{label}</span>
-				{hint && <span className="text-foreground-faint">{hint}</span>}
-			</div>
-			<ul>{children}</ul>
-		</section>
 	);
 }

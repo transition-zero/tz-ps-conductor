@@ -1,81 +1,97 @@
 import { useLingui } from "@lingui/react/macro";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
 
-export type TrayTone =
-	| "queued"
-	| "running"
-	| "succeeded"
-	| "failed"
-	| "cancelled"
-	| "lost";
-
-const DOT: Record<TrayTone, string> = {
-	queued: "bg-warning/70 motion-safe:animate-pulse",
-	running: "bg-warning motion-safe:animate-pulse",
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	cancelled: "bg-foreground-faint",
-	lost: "bg-warning",
-};
-
 export function TrayRow({
-	tone,
+	icon,
 	title,
 	note,
-	when,
 	children,
 	action,
 	onDismiss,
+	failed = false,
 }: {
-	tone: TrayTone;
+	icon: React.ReactNode;
 	title: string;
 	note?: string;
-	when?: string;
 	children: React.ReactNode;
 	action?: React.ReactNode;
 	onDismiss?: () => void;
+	failed?: boolean;
 }) {
 	const { t } = useLingui();
 	return (
-		<div className="group/tray-row flex gap-3 rounded-md px-2.5 py-2 hover:bg-muted/60">
-			{/* h-5 is the title's line box, so the dot sits on its centre. */}
-			<span className="flex h-5 shrink-0 items-center">
-				<span aria-hidden className={cn("size-2 rounded-full", DOT[tone])} />
-			</span>
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted-foreground">
-				<div className="flex items-baseline gap-2">
-					<span
-						className="truncate text-sm font-medium text-foreground"
-						title={title}
-					>
-						{title}
-					</span>
-					{note && <span className="truncate">{note}</span>}
-					{when && (
-						<span className="ms-auto shrink-0 tabular-nums">{when}</span>
-					)}
+		<div
+			className={cn(
+				"flex items-center gap-1 rounded-xl pe-2",
+				failed && "bg-destructive/6",
+			)}
+		>
+			<div className="flex min-w-0 flex-1 gap-3 py-3 ps-3.5 pe-2">
+				{/* pt-0.75 sets the icon on the title's centre. */}
+				<span className="flex shrink-0 self-start pt-0.75 [&_svg]:size-4">
+					{icon}
+				</span>
+				<div className="flex min-w-0 flex-1 flex-col text-xs leading-4.5 text-muted-foreground">
+					<div className="flex items-baseline gap-2">
+						<span
+							className="max-w-full shrink-0 truncate text-sm leading-5 font-medium text-foreground"
+							title={title}
+						>
+							{title}
+						</span>
+						{note && <span className="truncate">{note}</span>}
+					</div>
+					{children}
 				</div>
-				{children}
 			</div>
 			{(action || onDismiss) && (
-				<div className="flex shrink-0 items-center gap-0.5 self-center">
+				<div className="flex shrink-0 items-center gap-0.5">
 					{action}
 					{onDismiss && (
 						<Button
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t`Dismiss`}
 							title={t`Dismiss`}
-							className="text-muted-foreground opacity-0 group-hover/tray-row:opacity-100 focus-visible:opacity-100"
+							className="text-muted-foreground hover:text-foreground"
 							onClick={onDismiss}
 						>
-							<XIcon />
+							<XIcon className="size-3.5" />
 						</Button>
 					)}
 				</div>
 			)}
 		</div>
+	);
+}
+
+/** The classes of a row's quiet action, for a link that cannot be a `TrayRowAction`. */
+export const trayRowActionClassName = cn(
+	buttonVariants({ variant: "ghost", size: "sm" }),
+	"px-2 font-medium text-foreground-secondary hover:text-foreground",
+);
+
+export function TrayRowAction({
+	className,
+	...props
+}: React.ComponentProps<typeof Button>) {
+	return (
+		<Button
+			variant="ghost"
+			size="sm"
+			className={cn(trayRowActionClassName, className)}
+			{...props}
+		/>
+	);
+}
+
+export function TrayRowSpinner() {
+	return (
+		<span
+			aria-hidden
+			className="m-px inline-block size-3.5 animate-spin rounded-full border-2 border-brand border-e-transparent"
+		/>
 	);
 }

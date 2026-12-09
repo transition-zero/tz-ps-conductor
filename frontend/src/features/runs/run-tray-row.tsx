@@ -2,14 +2,22 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { Elapsed, useDuration } from "@/components/elapsed";
-import { TrayRow } from "@/components/tray-row";
+import {
+	TrayRow,
+	TrayRowSpinner,
+	trayRowActionClassName,
+} from "@/components/tray-row";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useFailureWords } from "@/features/runs/use-failure-words";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { isInFlight, isPartlyConverged } from "@/features/runs/utils";
 import { useRelativeTime } from "@/lib/relative-time";
-import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/ui/button";
+import {
+	CircleAlertIcon,
+	CircleCheckIcon,
+	CircleDashedIcon,
+	CircleSlashIcon,
+} from "@/ui/icons";
 
 export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 	const { t } = useLingui();
@@ -30,8 +38,7 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 			to="/projects/$project/networks/$name/solve"
 			params={{ project: network.project, name: network.name }}
 			search={{ run: run.id }}
-			// Without cn the base's transparent border outranks the outline's.
-			className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+			className={trayRowActionClassName}
 			onClick={(event) => {
 				// A modified click opens the run elsewhere and leaves this page as it is.
 				if (
@@ -53,13 +60,19 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 	if (isInFlight(run))
 		return (
 			<TrayRow
-				tone={run.status === "queued" ? "queued" : "running"}
+				icon={
+					run.status === "queued" ? (
+						<CircleDashedIcon className="text-muted-foreground" />
+					) : (
+						<TrayRowSpinner />
+					)
+				}
 				title={name ? t`Solving ${name}` : t`Workflow run`}
 				action={view}
 			>
-				<span className="tabular-nums">
+				<span className="truncate tabular-nums">
 					{labels[run.status]} · <Elapsed since={began} />
-					{project && ` · ${t`in ${project}`}`}
+					{project && <> · {t`in ${project}`}</>}
 				</span>
 			</TrayRow>
 		);
@@ -68,15 +81,15 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 		const { title, meaning } = failures[run.failure_reason ?? "unknown"];
 		return (
 			<TrayRow
-				tone="failed"
+				failed
+				icon={<CircleAlertIcon className="text-destructive" />}
 				title={name ? t`Couldn't solve ${name}` : t`Workflow run`}
-				when={when}
 				action={view}
 				onDismiss={dismiss}
 			>
-				<span className="truncate" title={meaning}>
-					<span className="text-destructive">{title}</span>
-					{project && ` · ${t`in ${project}`}`}
+				<span className="text-destructive">{t`${title}. ${meaning}`}</span>
+				<span className="truncate">
+					{project ? t`in ${project} · ${when}` : when}
 				</span>
 			</TrayRow>
 		);
@@ -88,14 +101,13 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 		);
 		return (
 			<TrayRow
-				tone="succeeded"
+				icon={<CircleCheckIcon className="text-success" />}
 				title={name ? t`Solved ${name}` : t`Workflow run`}
-				when={when}
 				action={view}
 				onDismiss={dismiss}
 			>
-				<span className="tabular-nums">
-					{run.finished_at ? t`Took ${took}` : labels.succeeded}
+				<span className="truncate tabular-nums">
+					{run.finished_at ? t`Took ${took} · ${when}` : when}
 					{isPartlyConverged(run) && (
 						<>
 							{" · "}
@@ -109,12 +121,11 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 
 	return (
 		<TrayRow
-			tone="cancelled"
+			icon={<CircleSlashIcon className="text-muted-foreground" />}
 			title={name ?? t`Workflow run`}
-			when={when}
 			onDismiss={dismiss}
 		>
-			<span>{labels.cancelled}</span>
+			<span className="truncate">{labels.cancelled}</span>
 		</TrayRow>
 	);
 }

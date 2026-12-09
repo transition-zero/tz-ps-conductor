@@ -7,7 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { Elapsed } from "@/components/elapsed";
-import { TrayRow } from "@/components/tray-row";
+import { TrayRow, TrayRowAction, TrayRowSpinner } from "@/components/tray-row";
 import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { ImportFailureNotice } from "@/features/networks/import-failure-notice";
 import { ImportMessageList } from "@/features/networks/import-message-list";
@@ -25,6 +25,13 @@ import { isFinished, queuePosition } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
+import {
+	CircleAlertIcon,
+	CircleCheckIcon,
+	CircleDashedIcon,
+	CircleSlashIcon,
+	TriangleAlertIcon,
+} from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
 export function ImportTrayRow({ entry }: { entry: TrayEntry }) {
@@ -48,21 +55,21 @@ export function UploadingRow() {
 
 	return (
 		<TrayRow
-			tone="running"
+			icon={<TrayRowSpinner />}
 			title={t`Uploading ${at} of ${total}`}
 			note={rows.find((row) => row.status === "uploading")?.file.name}
 			action={
-				<Button
-					variant="ghost"
-					size="sm"
+				<TrayRowAction
 					disabled={stopping}
 					onClick={() => useImportQueue.getState().stop()}
 				>
 					{stopping ? t`Stopping after this file` : t`Stop`}
-				</Button>
+				</TrayRowAction>
 			}
 		>
-			<span>{t`Keep this tab open until every file is uploaded.`}</span>
+			<span className="truncate">
+				{t`Keep this tab open until every file is uploaded.`}
+			</span>
 		</TrayRow>
 	);
 }
@@ -105,21 +112,25 @@ function RunningRow({ entry }: { entry: TrayEntry }) {
 	const project = entry.project;
 	return (
 		<TrayRow
-			tone={entry.status === "queued" ? "queued" : "running"}
+			icon={
+				entry.status === "queued" ? (
+					<CircleDashedIcon className="text-muted-foreground" />
+				) : (
+					<TrayRowSpinner />
+				)
+			}
 			title={entry.name}
 			note={entry.file_name}
 			action={
-				<Button
-					variant="ghost"
-					size="sm"
+				<TrayRowAction
 					disabled={cancel.isPending}
 					onClick={() => void cancelImport()}
 				>
 					{t`Cancel`}
-				</Button>
+				</TrayRowAction>
 			}
 		>
-			<span className="tabular-nums">
+			<span className="truncate tabular-nums">
 				{step(entry)} ·{" "}
 				<Elapsed since={entry.started_at ?? entry.submitted_at} /> ·{" "}
 				{t`into ${project}`}
@@ -140,17 +151,17 @@ function LostRow({ entry }: { entry: TrayEntry }) {
 				: t`Last seen reading the file, ${ago}`;
 	return (
 		<TrayRow
-			tone="lost"
+			icon={<TriangleAlertIcon className="text-warning-text" />}
 			title={entry.name}
 			note={entry.file_name}
 			action={
-				<Button variant="ghost" size="sm" onClick={() => forget(entry.id)}>
+				<TrayRowAction onClick={() => forget(entry.id)}>
 					{t`Stop following`}
-				</Button>
+				</TrayRowAction>
 			}
 		>
 			<span className="text-warning-text">{t`Can't check on this import. Trying again.`}</span>
-			<span>{lastSeen}</span>
+			<span className="truncate">{lastSeen}</span>
 		</TrayRow>
 	);
 }
@@ -190,7 +201,6 @@ function FailedRowReason({ entry }: { entry: TrayEntry }) {
 
 function FailedRow({ entry }: { entry: TrayEntry }) {
 	const { t } = useLingui();
-	const ago = useRelativeTime();
 	const forget = useImportTray((state) => state.forget);
 	const failureAction = useImportFailureAction();
 	const names = useQuery({
@@ -205,23 +215,21 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 	const name = entry.name;
 	return (
 		<TrayRow
-			tone="failed"
+			failed
+			icon={<CircleAlertIcon className="text-destructive" />}
 			title={t`Couldn't import ${name}`}
 			note={entry.file_name}
-			when={entry.finished_at ? ago(entry.finished_at) : undefined}
-			action={
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={names.isFetching || action.disabled}
-					onClick={action.onClick}
-				>
-					{action.label}
-				</Button>
-			}
 			onDismiss={() => forget(entry.id)}
 		>
 			<FailedRowReason entry={entry} />
+			<Button
+				variant="outline"
+				className="mt-2.5 self-start bg-card"
+				disabled={names.isFetching || action.disabled}
+				onClick={action.onClick}
+			>
+				{action.label}
+			</Button>
 		</TrayRow>
 	);
 }
@@ -235,18 +243,19 @@ function SucceededRow({ entry }: { entry: TrayEntry }) {
 	const name = entry.name;
 	return (
 		<TrayRow
-			tone="succeeded"
+			icon={<CircleCheckIcon className="text-success" />}
 			title={t`Imported ${name}`}
-			when={entry.finished_at ? ago(entry.finished_at) : undefined}
 			action={
-				<Button variant="ghost" size="sm" onClick={() => void open(entry)}>
-					{t`Open`}
-				</Button>
+				<TrayRowAction
+					onClick={() => void open(entry)}
+				>{t`Open`}</TrayRowAction>
 			}
 			onDismiss={() => forget(entry.id)}
 		>
-			<span className="truncate" title={summary}>
-				{summary}
+			<span className="truncate">
+				{[summary, entry.finished_at ? ago(entry.finished_at) : undefined]
+					.filter(Boolean)
+					.join(" · ")}
 			</span>
 		</TrayRow>
 	);
@@ -257,12 +266,12 @@ function CancelledRow({ entry }: { entry: TrayEntry }) {
 	const forget = useImportTray((state) => state.forget);
 	return (
 		<TrayRow
-			tone="cancelled"
+			icon={<CircleSlashIcon className="text-muted-foreground" />}
 			title={entry.name}
 			note={entry.file_name}
 			onDismiss={() => forget(entry.id)}
 		>
-			<span>{t`Cancelled`}</span>
+			<span className="truncate">{t`Cancelled`}</span>
 		</TrayRow>
 	);
 }

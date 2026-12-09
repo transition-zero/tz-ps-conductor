@@ -1970,6 +1970,7 @@ msgstr "{title}, {text}"
 msgid "{title}: {facetTitle}"
 msgstr "{title}: {facetTitle}"
 
+#: src/features/runs/run-tray-row.tsx
 #: src/features/runs/use-ending-notices.ts
 msgid "{title}. {meaning}"
 msgstr "{title}. {meaning}"
@@ -3265,10 +3266,6 @@ msgstr "Clear the filter"
 #: src/features/series/series-panel.tsx
 msgid "Clear to the static value"
 msgstr "Clear to the static value"
-
-#: src/features/shell/activity-tray.tsx
-msgid "Cleared after 24 hours"
-msgstr "Cleared after 24 hours"
 
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
@@ -5002,13 +4999,13 @@ msgstr "Export CSV"
 msgid "Export CSV for {name}"
 msgstr "Export CSV for {name}"
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Exported"
+msgstr "Exported"
+
 #: src/features/networks/export-trackers.tsx
 msgid "Exported {file}"
 msgstr "Exported {file}"
-
-#: src/features/networks/export-tray-row.tsx
-msgid "Exported {name}"
-msgstr "Exported {name}"
 
 #: src/features/networks/export-tray-row.tsx
 msgid "Exporting"
@@ -5163,7 +5160,6 @@ msgstr "Find a name…"
 msgid "Finer than the timesteps"
 msgstr "Finer than the timesteps"
 
-#: src/features/shell/activity-tray.tsx
 #: src/features/solve/run-timeline.tsx
 msgid "Finished"
 msgstr "Finished"
@@ -5586,6 +5582,10 @@ msgid "Imports"
 msgstr "Imports"
 
 #: src/features/shell/activity-tray.tsx
+msgid "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
+msgstr "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
+
+#: src/features/shell/activity-tray.tsx
 msgid "Imports, exports and solves show here while they run, whichever network you are in."
 msgstr "Imports, exports and solves show here while they run, whichever network you are in."
 
@@ -5597,8 +5597,11 @@ msgstr "in {project}"
 msgid "In {project}"
 msgstr "In {project}"
 
+#: src/features/runs/run-tray-row.tsx
+msgid "in {project} · {when}"
+msgstr "in {project} · {when}"
+
 #: src/features/networks/import-network-panel.tsx
-#: src/features/shell/activity-tray.tsx
 msgid "In progress"
 msgstr "In progress"
 
@@ -5783,10 +5786,6 @@ msgstr "Keep the old name of {entryName}"
 #: src/features/networks/import-tray-row.tsx
 msgid "Keep this tab open until every file is uploaded."
 msgstr "Keep this tab open until every file is uploaded."
-
-#: src/features/shell/activity-tray.tsx
-msgid "Keeps running if you close this window."
-msgstr "Keeps running if you close this window."
 
 #. placeholder {0}: describeWeighting(weightings[each] ?? [])
 #: src/features/networks/edit-weightings-dialog.tsx
@@ -10104,10 +10103,13 @@ msgstr "Too many values"
 msgid "Too much data"
 msgstr "Too much data"
 
-#: src/features/runs/run-tray-row.tsx
 #: src/features/runs/use-ending-notices.ts
 msgid "Took {took}"
 msgstr "Took {took}"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "Took {took} · {when}"
+msgstr "Took {took} · {when}"
 
 #: src/features/runs/use-ending-notices.ts
 msgid "Took {took} · objective {objective}"
@@ -10515,8 +10517,8 @@ msgid "Version {0}"
 msgstr "Version {0}"
 
 #: src/features/networks/export-tray-row.tsx
-msgid "Version {number}"
-msgstr "Version {number}"
+msgid "version {number}"
+msgstr "version {number}"
 
 #: src/features/series/series-page.tsx
 msgid "Version {numberText}"

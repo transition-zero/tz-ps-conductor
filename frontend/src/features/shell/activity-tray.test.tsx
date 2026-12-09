@@ -188,8 +188,7 @@ test("a solved run shows how long it took, and View dismisses it", async () => {
 
 	// Assert
 	expect(tray.getByText("Solved base-2030")).toBeVisible();
-	expect(tray.getByText("Took 3m 0s")).toBeVisible();
-	expect(tray.getByText("12m ago")).toBeVisible();
+	expect(tray.getByText("Took 3m 0s · 12m ago")).toBeVisible();
 	expect(tray.queryByText("partly converged")).toBeNull();
 	expect(tray.getByRole("button", { name: "Dismiss" })).toBeVisible();
 
@@ -258,13 +257,12 @@ test("a failed solve says why, where and when, and can be viewed or dismissed", 
 	// Assert
 	expect(tray.getByText("· 1 failed")).toBeVisible();
 	expect(tray.getByText("Couldn't solve base-2030")).toBeVisible();
-	expect(tray.getByText("Infeasible")).toBeVisible();
 	expect(
-		tray.getByTitle(
-			"The solver found no dispatch that meets every constraint.",
+		tray.getByText(
+			"Infeasible. The solver found no dispatch that meets every constraint.",
 		),
-	).toHaveTextContent("Infeasible · in North Sea");
-	expect(tray.getByText("6m ago")).toBeVisible();
+	).toBeVisible();
+	expect(tray.getByText("in North Sea · 6m ago")).toBeVisible();
 	expect(tray.getByRole("link", { name: "View" })).toBeVisible();
 	expect(tray.getByRole("button", { name: "Dismiss" })).toBeVisible();
 });
