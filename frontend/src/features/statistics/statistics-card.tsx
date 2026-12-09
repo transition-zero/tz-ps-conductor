@@ -5,7 +5,10 @@ import { OverviewListSection } from "@/features/networks/overview-list";
 import { statisticsLink } from "@/features/shell/tab-links";
 import { BuiltInTotals } from "@/features/statistics/built-in-totals";
 import { CustomStatisticsSummary } from "@/features/statistics/custom-statistics-summary";
-import { isNotSolved } from "@/features/statistics/derived-values";
+import {
+	holdsResults,
+	isNotSolved,
+} from "@/features/statistics/derived-values";
 import {
 	TOTALS,
 	useNetworkMeasures,
@@ -30,10 +33,14 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	const { project, name } = network;
 	const earlier = version !== undefined;
 	const link = statisticsLink(project, name, version ?? null);
-	const { measures } = useNetworkMeasures(network, earlier, TOTALS);
+	const { runMeasures, measures } = useNetworkMeasures(network, TOTALS);
 	// The server refuses a version that holds no results, so the read that draws the
-	// rows is the one answer to whether there are any.
-	const noResults = isNotSolved(measures.error);
+	// rows is the one answer to whether there are any. A server that keeps no measures
+	// never makes that read, and the version's own status answers instead.
+	const noResults =
+		runMeasures?.is_available === false
+			? !holdsResults(network)
+			: isNotSolved(measures.error);
 	return (
 		<Card aria-label={t`Statistics`}>
 			<CardHeader>

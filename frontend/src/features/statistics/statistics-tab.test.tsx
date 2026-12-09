@@ -358,8 +358,11 @@ test("Statistics sits between Components and Visualisation, and opens grouped by
 			["wind", "2,443", "5,500"],
 		]),
 	);
+	// The version the page shows, named even on the current page: with no version the
+	// server answers the newest version that succeeded, which is another version once an
+	// edit cleared this one's results.
 	expect(reads[0]).toEqual({
-		version: null,
+		version: "v7",
 		query: { group_by: ["carrier"], filters: {} },
 	});
 	expect(grouped()).toBe("Carrier");

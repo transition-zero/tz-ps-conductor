@@ -45,7 +45,7 @@ export function BuiltInTotals({
 		capabilities,
 		runMeasures,
 		measures: totals,
-	} = useNetworkMeasures(network, earlier, TOTALS);
+	} = useNetworkMeasures(network, TOTALS);
 	const run = useQuery({
 		...getGetRunQueryOptions(runId ?? ""),
 		// A version a file brought in holds results and names no run, so there is no

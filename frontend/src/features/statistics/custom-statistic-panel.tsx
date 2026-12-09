@@ -9,8 +9,8 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	calculateNetworkDerivedValues,
+	getCalculateNetworkDerivedValuesMutationKey,
 	getGetNetworkQueryKey,
-	getQueryNetworkMeasuresMutationKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
@@ -795,22 +795,29 @@ function CustomStatisticPreview({
 	const solveNumber = versions.data?.items.find(
 		(each) => each.version_id === solve.data?.output_version_id,
 	)?.version_number;
+	// The run as well as the version: a warehouse that keeps no versions gives a new
+	// solve the version it already had, so the version alone would show the old value.
+	const results = runId ?? version;
 	const [previewed, setPreviewed] = useState<{
 		expression: string;
 		version: string | undefined;
+		results: string | undefined;
 	}>();
 	const isPreviewed =
-		previewed?.expression === expression && previewed.version === version;
+		previewed?.expression === expression &&
+		previewed.version === version &&
+		previewed.results === results;
 	// A failed read leaves the value to Preview.
 	const sized = saved.data !== undefined || saved.isError;
 	const live = saved.data?.is_live === true;
 	const asked = checked && sized && (live || isPreviewed);
 	const calculation = useQuery({
 		queryKey: [
-			`${getQueryNetworkMeasuresMutationKey()[0]}/derived-values:calculate`,
+			...getCalculateNetworkDerivedValuesMutationKey(),
 			project,
 			networkName,
 			version,
+			{ results },
 			expression,
 		],
 		queryFn: ({ signal }) =>
@@ -909,7 +916,7 @@ function CustomStatisticPreview({
 							}
 							onClick={() => {
 								if (isPreviewed) void calculation.refetch();
-								else setPreviewed({ expression, version });
+								else setPreviewed({ expression, version, results });
 							}}
 						>
 							{t`Preview`}

@@ -717,9 +717,11 @@ test("a version that holds no results lists its statistics, with their units, an
 		within(section()).getAllByText("Solve the network to see its value."),
 	).toHaveLength(1);
 	// The server decides whether the version holds results, so each read asks it and is
-	// refused: the values, and the measures the table draws.
+	// refused: the values, and the measures the table draws. Each names the version the
+	// page shows, so an edit that cleared this version's results cannot answer from an
+	// earlier solve.
 	expect(reads.derived).toHaveLength(1);
-	expect(reads.measures).toEqual(["current", "current"]);
+	expect(reads.measures).toEqual(["v7", "v7"]);
 });
 
 test("an earlier version that holds no results says so once", async () => {
@@ -1006,11 +1008,11 @@ test("a cached answer that still holds a pending value is read again when its ve
 	run.computing = [];
 	queryClient.setQueryData(
 		measuresQueryOptions(
-			{ project: "gb", name: "zonal", results: "run-1" },
+			{ project: "gb", name: "zonal", version: "v7", results: "run-1" },
 			{ group_by: ["component_type"], filters: {} },
 		).queryKey,
 		{
-			version_id: "v3",
+			version_id: "v7",
 			timesteps: [],
 			group_by: ["component_type"],
 			measures: [],
@@ -1021,7 +1023,11 @@ test("a cached answer that still holds a pending value is read again when its ve
 	await act(async () =>
 		router.history.push(`${NETWORK}/versions/v3/statistics`),
 	);
-	await within(await found("Wind share")).findByText("42.5");
+	// The article is replaced once its value arrives, so the text is read from a fresh one.
+	await found("Wind share");
+	await waitFor(() =>
+		expect(statistic("Wind share")).toHaveTextContent("42.5"),
+	);
 	const before = reads.derived.length;
 
 	// Act

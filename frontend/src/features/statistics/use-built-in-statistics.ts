@@ -7,7 +7,10 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
-import { isNotSolved } from "@/features/statistics/derived-values";
+import {
+	holdsResults,
+	isNotSolved,
+} from "@/features/statistics/derived-values";
 import {
 	BY_COMPONENT_TYPE,
 	grouping,
@@ -67,9 +70,17 @@ export function useBuiltInStatistics(
 ): BuiltInStatistics {
 	const { t, i18n } = useLingui();
 	const results = network.results_run_id ?? network.version_id;
+	// The shown version, never none: with no version the server answers the newest one
+	// that succeeded, which is another version once an edit cleared this one's results.
+	const shownVersion = version ?? network.version_id ?? undefined;
 	const target = useMemo(
-		() => ({ project: network.project, name: network.name, version, results }),
-		[network.project, network.name, version, results],
+		() => ({
+			project: network.project,
+			name: network.name,
+			version: shownVersion,
+			results,
+		}),
+		[network.project, network.name, shownVersion, results],
 	);
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const runMeasures = capabilities.data?.run_measures;
@@ -102,8 +113,12 @@ export function useBuiltInStatistics(
 					retry: () => void capabilities.refetch(),
 				}
 			: { stage: "loading" };
+	// An unsolved version has no statistics to keep, so it says so rather than naming a
+	// server that keeps no measures.
 	if (!runMeasures.is_available)
-		return { stage: "unavailable", detail: runMeasures.detail };
+		return holdsResults(network)
+			? { stage: "unavailable", detail: runMeasures.detail }
+			: { stage: "unsolved" };
 	if (measureKeys === undefined || shown === undefined)
 		return vocabulary.error
 			? {

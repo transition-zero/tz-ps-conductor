@@ -241,6 +241,7 @@ _TIMESTEPS_OVER_THE_MEMORY_LIMIT = 40
 check of the whole frame at once can hold under the limit above."""
 
 
+@pytest.mark.memory
 def test_a_frame_of_more_values_than_the_memory_limit_holds_is_read(tmp_path: Path) -> None:
     """DuckDB holds one batch of the frame, so the limit bounds the read of any frame.
 

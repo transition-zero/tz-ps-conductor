@@ -222,6 +222,42 @@ class TestAResultSeries:
 
         assert model.status is NetworkStatus.SUCCEEDED
 
+    def test_a_result_frame_of_text_alone_is_no_solve(self) -> None:
+        """A frame this reader cannot place is no evidence of a solve. Counted by its index
+        alone, it would mark the network solved and give every other component the
+        registry's defaults as its results."""
+        model = import_pypsa_network(
+            _network(
+                [
+                    _generators(
+                        {"solar": {"bus": "z1"}}, {"p": _frame({"solar": ["on", "off", "on"]})}
+                    )
+                ]
+            )
+        )
+
+        assert model.status is NetworkStatus.NOT_RUN
+
+    def test_a_result_frame_naming_no_component_of_the_file_is_no_solve(self) -> None:
+        """Every value of the frame belongs to a component the file does not hold, so the
+        reader attaches none of them."""
+        model = import_pypsa_network(
+            _network(
+                [_generators({"solar": {"bus": "z1"}}, {"p": _frame({"gone": [1.0, 2.0, 3.0]})})]
+            )
+        )
+
+        assert model.status is NetworkStatus.NOT_RUN
+
+    def test_a_solve_whose_every_result_is_the_registry_default_reads_as_unsolved(self) -> None:
+        """A gap this import leaves, recorded so a reader does not take it for a fault.
+        PyPSA writes no column for a result that equals its default in every row, so a
+        solve whose answers are all zero holds nothing to tell it from an unsolved file.
+        The design's "What this leaves undone" names it."""
+        model = import_pypsa_network(_network([_generators({"solar": {"bus": "z1"}})]))
+
+        assert model.status is NetworkStatus.NOT_RUN
+
     def test_a_result_for_a_component_the_file_does_not_hold_is_left_out(self) -> None:
         model = import_pypsa_network(
             _network(

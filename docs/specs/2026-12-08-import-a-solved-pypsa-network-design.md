@@ -17,13 +17,15 @@ In scope:
 - The PyPSA reader keeps the results that the file holds.
 - The imported version reports that it succeeded, and carries the objective.
 - A result the reader cannot place is left out and reported.
+- The reads that show a version's numbers stop asking for a run, because an imported
+  version has none. Decision 10 states them.
 
 Out of scope:
 
 - Calliope. Its reader keeps answering inputs alone.
 - Any change to how a stored version keeps its results.
-- Any new user interface. The pages that show results read the version, and they already
-  read a version that an import wrote.
+- Any new screen. The pages that show results keep their layout; what moves is the version
+  and the run they read, which decision 10 states.
 
 ## Words used here
 
@@ -162,8 +164,13 @@ column answers nothing.
 
 The reader decides that the file holds a result when either of these is true:
 
-- A single-number result column holds a value that differs from the registry default.
-- A per-hour result frame holds a populated column.
+- A single-number result column holds a value that differs from the registry default, and
+  the registry does not put that column in the `electrical` group. PyPSA fills the
+  per-unit impedances of that group from the inputs whenever it prepares a network, so a
+  consistency check alone would otherwise read as a solve.
+- A per-hour result frame holds a value this reader could attach: a number, on the file's
+  own timesteps, for a component the file holds. A frame of text, or one naming only
+  components that are not there, attaches nothing, so it says nothing about a solve.
 
 The objective is not the test. A power flow writes results and no objective, so a test on
 the objective alone would read such a file as unsolved.
@@ -220,11 +227,39 @@ a live PyPSA network. It gains the two numbers, read from the file's own
 
 Nothing. The model already keeps a result entry while the status is not `not_run`.
 
+### `tz_ps_http`
+
+- `POST …/results/derived-values:calculate` and `POST …/results/measures:query` answer a
+  version, not a run, and refuse a version that carries no results with 409
+  `network-not-solved`. Decision 10 states why.
+
+### `tz_ps_conductor`
+
+- `measures_backfill.py` builds a retry token once for the process, and every read of a
+  measure's status takes the same one, so a restart tries each recorded failure once more.
+  Without it a measure the job could not work out stayed failed until the version changed.
+
+### `frontend`
+
+- The Statistics tab, the Statistics card and the custom statistics read the version they
+  show, rather than the newest run. Decision 10 states it.
+
 ### Every other package
 
 Nothing. The measures job of issue 3157 walks every version whose status is `succeeded`,
 and it asks the status, not the author, so it gives an imported version its measures as it
 gives a solved one.
+
+## Decision 10. Which version answers a statistic: **Decided**
+
+A measure and a derived value belong to a version, not to a run: an imported version holds
+results and no run. So every read that shows a number takes the version the page shows,
+and `version_id` is part of its query key. With no version named, the server answers the
+newest version that succeeded. A version that carries no results is refused with 409
+`network-not-solved`, which the page reads as "no solve yet".
+
+The retry token above belongs to the same decision: a status read and the job must answer
+the same thing, so both take the process's one token.
 
 ## Test plan
 
@@ -247,5 +282,10 @@ gives a solved one.
 ## What this leaves undone
 
 - Calliope. A solved Calliope file still imports as inputs alone.
+- A solve whose every result equals the registry default imports as `not_run`. PyPSA
+  writes no column for a result that is the default in every row, so such a file holds
+  nothing to tell it from an unsolved one. A solve of a network with no demand is the case
+  that reaches it. `test_a_solve_whose_every_result_is_the_registry_default_reads_as_unsolved`
+  records the behaviour.
 - A page that tells the user that the results came from a file, rather than from a solve
   here. The version records its author, so a page can say so when a design asks for it.

@@ -88,7 +88,7 @@ def import_results(
     """
     groups = tuple(_iterate_result_groups(network_components))
     # Decided before a value is read: a file nobody solved must cost no parameter.
-    if not any(_holds_a_solved_value(group, timesteps) for group in groups):
+    if not any(_holds_a_solved_value(base_model, group, timesteps) for group in groups):
         return
     for group in groups:
         _set_group_results(base_model, group, timesteps)
@@ -160,16 +160,40 @@ def _set_series_results(base_model: NetworkModel, group: _ResultGroup, timesteps
             _set_result(base_model, value)
 
 
-def _holds_a_solved_value(group: _ResultGroup, timesteps: Any) -> bool:
+def _holds_a_solved_value(base_model: NetworkModel, group: _ResultGroup, timesteps: Any) -> bool:
     """Whether the file holds a value under this type that no unsolved file would hold.
 
-    A result series is such a value whatever it holds, because PyPSA keeps no column at all
-    for a result nobody worked out. A result frame indexed by other timesteps is not: no
-    reading could place it, so it is not evidence of a solve.
+    PyPSA keeps no result column at all for a result nobody worked out, so a series is such
+    a value. Only a value this reader could attach counts: a number, on the file's own
+    timesteps, for a component the file holds. A frame of text, one indexed by other
+    timesteps, or one naming only components that are not there attaches nothing, so it
+    says nothing about a solve.
     """
-    return _holds_a_non_default_constant(group) or any(
-        frame.index.equals(timesteps) for _, frame in _iterate_result_frames(group)
+    return _holds_a_non_default_constant(group) or _holds_an_attachable_series(
+        base_model, group, timesteps
     )
+
+
+def _holds_an_attachable_series(
+    base_model: NetworkModel, group: _ResultGroup, timesteps: Any
+) -> bool:
+    return any(
+        _is_an_attachable_column(base_model, group, frame, component_name)
+        for _, frame in _iterate_result_frames(group)
+        if frame.index.equals(timesteps)
+        for component_name in frame.columns
+    )
+
+
+def _is_an_attachable_column(
+    base_model: NetworkModel, group: _ResultGroup, frame: pd.DataFrame, component_name: Any
+) -> bool:
+    if _has_no_name(component_name):
+        return False
+    if base_model.find_component(_build_key(group, component_name)) is None:
+        return False
+    column = frame[component_name]
+    return bool(pd.api.types.is_numeric_dtype(column.dtype)) and not bool(column.isna().all())
 
 
 def _holds_a_non_default_constant(group: _ResultGroup) -> bool:

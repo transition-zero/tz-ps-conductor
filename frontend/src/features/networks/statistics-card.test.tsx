@@ -669,9 +669,10 @@ test.each(FRAMEWORKS)(
 		expect(body.queryByRole("button")).toBeNull();
 		// The server refuses a version that holds no results, so the card's own read is
 		// what tells it there are none. The card draws its sections until that refusal
-		// arrives, so the custom statistics read once and draw nothing.
+		// arrives, so the custom statistics read once and draw nothing. Each read names
+		// the version the card shows.
 		expect(reads.map(({ query }) => query)).toContainEqual({ group_by: [] });
-		expect(reads.every(({ version }) => version === null)).toBe(true);
+		expect(reads.every(({ version }) => version === "v7")).toBe(true);
 	},
 );
 

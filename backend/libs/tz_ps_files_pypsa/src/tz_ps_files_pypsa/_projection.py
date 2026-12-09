@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from numbers import Real
 from typing import Any, NamedTuple
 
 import pandas as pd
@@ -89,8 +90,10 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
 
 
 def _read_number(dataset: xr.Dataset, attribute: str) -> float | None:
+    """``numbers.Real``, not ``float``: a NetCDF attribute comes back as a numpy scalar of
+    whatever width the file holds, and only ``float64`` subclasses ``float``."""
     held = dataset.attrs.get(attribute)
-    if not isinstance(held, (int, float)) or isinstance(held, bool) or pd.isna(held):
+    if not isinstance(held, Real) or isinstance(held, bool) or pd.isna(held):
         return None
     return float(held)
 

@@ -31,8 +31,9 @@ const hasFailed = ({ data, error, errorUpdateCount }: ProbeState) =>
  * the version's measures are still being worked out. The version read does not report
  * that, so a read of the version's measures does.
  *
- * `shownVersion` is the earlier version the page shows. The current page names none, so
- * the server answers for the version that holds the results.
+ * `shownVersion` is the earlier version the page shows. The current page names none and
+ * the network's own version answers instead, so no read falls back to the newest version
+ * that succeeded.
  *
  * The values wait on its first answer. They are polled while it says computing or has
  * failed, and a refused read means none is computing. A measure still being worked out
@@ -52,7 +53,10 @@ export function useDerivedValueResults(
 		() => ({
 			project,
 			name,
-			version: shownVersion,
+			// The shown version, never none: with no version the server answers the newest
+			// one that succeeded, which is another version once an edit cleared this
+			// one's results.
+			version: shownVersion ?? version ?? undefined,
 			results: runId ?? version,
 		}),
 		[project, name, shownVersion, runId, version],
