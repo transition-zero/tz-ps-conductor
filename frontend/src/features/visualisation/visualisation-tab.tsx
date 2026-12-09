@@ -1790,7 +1790,18 @@ function VisualisationTabChart({
 				card: props.settings,
 				title,
 				handle: grip,
-				menu: <ChartCardMenu title={title} {...actions} />,
+				menu: (
+					<ChartCardMenu
+						title={title}
+						{...actions}
+						onReset={
+							canReset(props.settings, presets) &&
+							(props.current || props.settings.filter.conditions.length === 0)
+								? props.onReset
+								: undefined
+						}
+					/>
+				),
 				onEdit: props.onEdit,
 			}}
 		>

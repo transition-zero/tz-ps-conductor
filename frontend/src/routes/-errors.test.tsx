@@ -75,16 +75,32 @@ test("a throw in the shell itself fills the window and offers Reload", async () 
 	await waitFor(() => expect(reload).toHaveBeenCalledOnce());
 });
 
-test("a code file that fails to load asks for a reload in place of the app", async () => {
+test("a code file that fails to load asks for a reload in place of the app, and a module that throws does not", async () => {
 	// Arrange
 	broken.page = false;
 	broken.shell = false;
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("Networks drawn");
+	const preloadError = (payload: Error) =>
+		Object.assign(new Event("vite:preloadError"), { payload });
 
 	// Act
 	act(() => {
-		window.dispatchEvent(new Event("vite:preloadError"));
+		window.dispatchEvent(preloadError(new TypeError("x is not a function")));
+	});
+
+	// Assert
+	expect(screen.getByText("Networks drawn")).toBeVisible();
+
+	// Act
+	act(() => {
+		window.dispatchEvent(
+			preloadError(
+				new TypeError(
+					"Failed to fetch dynamically imported module: /assets/map.js",
+				),
+			),
+		);
 	});
 
 	// Assert

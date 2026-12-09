@@ -4,7 +4,13 @@ import { useSyncExternalStore } from "react";
 // effect would.
 let failed = false;
 const listeners = new Set<() => void>();
-window.addEventListener("vite:preloadError", () => {
+// Vite also reports a module that loaded and then threw; that is a bug, not a missing
+// file, and belongs to the boundaries.
+const MISSING =
+	/dynamically imported module|Importing a module script failed|Unable to preload CSS/;
+window.addEventListener("vite:preloadError", (event) => {
+	if (!MISSING.test(String((event as Event & { payload?: unknown }).payload)))
+		return;
 	failed = true;
 	for (const listener of listeners) listener();
 });

@@ -162,6 +162,7 @@ export function CardFrame({
 								hint={t`The other cards are fine. Try it again, change its settings, or remove it.`}
 								error={error}
 								onRetry={reset}
+								className="min-h-0 flex-1 justify-center-safe overflow-auto"
 							>
 								{broken.onEdit && (
 									<Button
