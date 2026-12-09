@@ -332,6 +332,30 @@ def test_a_firing_that_runs_every_part_it_may_leaves_the_next_firing_a_window(
     assert len(_list_filled(runner, imported_version)) == 2
 
 
+def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    imported_version: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The window would otherwise stay open, and the next firing would find it spent and
+    answer False, losing its five minutes. The second job answers the sibling job's shape."""
+    # Arrange
+    monkeypatch.setattr(measures_backfill, "FIRING_SECONDS", 0.0)
+
+    def fail(self: MeasuresBackfill) -> object:
+        raise RuntimeError("the walk failed")
+
+    monkeypatch.setattr(MeasuresBackfill, "find_next_version_missing_measures", fail)
+    with pytest.raises(RuntimeError):
+        backfill.run_scheduled_job(MEASURES_JOB.name)
+    monkeypatch.undo()
+    monkeypatch.setattr(measures_backfill, "FIRING_SECONDS", 0.0)
+
+    # Act, Assert
+    assert backfill.run_scheduled_job(MEASURES_JOB.name) is True
+
+
 def test_a_part_of_an_unknown_name_is_refused(backfill: MeasuresBackfill) -> None:
     with pytest.raises(UnknownScheduledJobError):
         backfill.run_scheduled_job("no-such-job")

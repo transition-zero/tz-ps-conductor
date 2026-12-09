@@ -1081,11 +1081,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId,
         expected_run_values: str | None = None,
     ) -> None:
-        if not answers:
-            return
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
+            # Resolved before the mapping is read, because an unknown network or version is
+            # an error whatever the mapping holds.
             found = await _get_version_at(connection, key, network, version_id)
+            if not answers:
+                return
             await _write_query_answer_rows(connection, found, answers)
         logger.info(
             "stored %d query answer(s) on version %s of network %r (project %r)",
