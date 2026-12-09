@@ -230,7 +230,9 @@ export function withResults(
 		}
 		return drawn.symbols.features.filter(
 			({ geometry, properties: { glyph, name } }) =>
-				glyph !== "arrow" || replaced.get(name) !== JSON.stringify(geometry),
+				glyph !== "arrow" ||
+				!replaced.has(name) ||
+				replaced.get(name) !== JSON.stringify(geometry),
 		);
 	};
 	return {

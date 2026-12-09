@@ -362,6 +362,7 @@ export const MapLayers = memo(function MapLayers({
 						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
+				{/* Each result layer stays a direct child of the Source it reads, not in a fragment or outside it, or it can be added above the buses. */}
 				{results && (
 					<Layer
 						id={LAYER["result-casings"]}
