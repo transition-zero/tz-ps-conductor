@@ -57,6 +57,7 @@ export interface CardFrameProps {
 	/** Where a card hands the grid its `onFit`, for the bottom edge it does not draw. */
 	fits: Map<string, () => void>;
 	id: string;
+	arranging: boolean;
 	children: () => ReactNode;
 }
 
@@ -66,6 +67,7 @@ export function CardFrame({
 	onFit,
 	fits,
 	id,
+	arranging,
 	children,
 }: CardFrameProps) {
 	const { t, i18n } = useLingui();
@@ -129,13 +131,15 @@ export function CardFrame({
 			>
 				{content}
 			</div>
-			<div
-				aria-hidden
-				className={cn(
-					"pointer-events-none absolute inset-0 rounded-lg ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
-					sizing && "opacity-100",
-				)}
-			/>
+			{arranging && (
+				<div
+					aria-hidden
+					className={cn(
+						"pointer-events-none absolute inset-0 rounded-lg ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
+						sizing && "opacity-100",
+					)}
+				/>
+			)}
 			{sizing && (
 				<div
 					role="status"

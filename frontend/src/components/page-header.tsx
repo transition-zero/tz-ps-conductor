@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { useScrolledPast } from "@/hooks/use-scrolled-past";
 import { cn } from "@/lib/utils";
 
-export function PageHeader({ children }: { children: ReactNode }) {
+export function PageHeader({
+	className,
+	children,
+}: {
+	className?: string;
+	children: ReactNode;
+}) {
 	const scrolledPast = useScrolledPast();
 	return (
 		<header
@@ -10,6 +16,7 @@ export function PageHeader({ children }: { children: ReactNode }) {
 			className={cn(
 				"group/page-header sticky top-(--shell-height) z-20 border-b bg-background transition-all duration-200 motion-reduce:transition-none",
 				scrolledPast ? "mb-11 py-2 shadow-sm" : "mb-6 border-transparent pt-8",
+				className,
 			)}
 		>
 			<div className="mx-auto flex max-w-310 flex-wrap items-center gap-x-4 gap-y-3 px-4">

@@ -7,7 +7,7 @@ The design of epic #2996. Its decisions are recorded on the epic.
 The Visualisation tab becomes a set of dashboards a network keeps on the server, each a grid of cards the user arranges.
 
 - **A network has several named dashboards,** shown as tabs along the bottom of the Visualisation tab. Each is saved on the server, so it survives a browser change and is the same for everyone who opens the network.
-- **Cards sit in a twelve-column grid.** A card is 1/4, 1/3, 1/2, 2/3, 3/4 or full width and a whole number of rows tall. It is moved by dragging and resized by dragging its sides or corners, and it snaps to the grid.
+- **Cards sit in a twelve-column grid.** A card is 1/4, 1/3, 1/2, 2/3, 3/4 or full width and a whole number of rows tall. Once Edit layout is on, it is moved by dragging and resized by dragging its sides or corners, and it snaps to the grid.
 - **There are four kinds of card:** chart (as today), table (several formulas side by side over one grouping), metric (one number) and Markdown (rich text the user writes in place, saved as Markdown).
 - **A metric reads a run fact where one exists,** such as Objective, and a formula otherwise. A run fact is read from the solve and costs nothing to show on a large model.
 - **A page filter applies to every card at once:** a time window and conditions on attributes most component types hold, joined to each card's own filter.
@@ -46,7 +46,7 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 - **The kind is "Markdown" everywhere:** the Add card item, with the line "Headings, lists, tables and links", "New Markdown" in the editor's top bar, and the stored `display.kind: "markdown"`. The panel stores `display.markdown`, the editor's Markdown, at most 10,000 characters; `query` is null. A panel whose `markdown` is not a string, or one of the earlier `text` kind, reads as a card this build cannot draw.
 - **The editor has no settings panel.** The card is shown alone, at the width it takes on the dashboard, and the user types into it. A toolbar along its top holds, in groups: Undo and Redo; Heading ▾ (Paragraph, Heading 1 to 3), List ▾ (Bulleted, Numbered, Task), Quote and Code block; Bold, Italic, Strikethrough, Code and Link; Insert a table (3 by 3 with a header row) and Insert a divider. Each is an icon button with a tooltip naming it and its shortcut, pressed while its format is at the cursor; Link opens a URL field.
 - **Markdown shortcuts work as they are typed,** and pasted Markdown becomes rich text. An empty last line shows "Type # and a space for a heading, or - and a space for a list". The only text under the card is its count, "574 of 10,000 characters", aligned with the card's left edge; typing past the limit is refused. Add is disabled while the card is empty.
-- **On the dashboard the card is drawn read-only from the same extensions,** white with the card border and radius, its grip and ⋯ at the top right on hover and focus. The editor's code loads only when a dashboard has a Markdown card. The card is sized like any other card, in whole rows, and its text scrolls when it is taller than the card; it starts at 1/2 width by 7 rows and can be as small as 1/4 by 1 row. Text is styled as `prose prose-sm prose-stone`, headings semibold at 24, 18 and 16 px; a code block or table wider than the card scrolls sideways.
+- **On the dashboard the card is drawn read-only from the same extensions,** white with the card border and radius, its ⋯ (and its grip in Edit layout) at the top right on hover and focus. The editor's code loads only when a dashboard has a Markdown card. The card is sized like any other card, in whole rows, and its text scrolls when it is taller than the card; it starts at 1/2 width by 7 rows and can be as small as 1/4 by 1 row. Text is styled as `prose prose-sm prose-stone`, headings semibold at 24, 18 and 16 px; a code block or table wider than the card scrolls sideways.
 - **Its menu offers Edit in place of Customise,** and no Full view.
 - **Links open in a new tab** with `rel="noreferrer"`, and only `http:`, `https:` and `mailto:` become links. HTML in pasted or stored Markdown never runs, and no image is drawn.
 - **The card's name is the text of its first heading,** else of its first non-blank line, without its Markdown and cut to 80 characters with an ellipsis. It is the card's accessible name and its name in menus and the editor's top bar.
@@ -102,6 +102,7 @@ The server names the resource for the data it holds: a dashboard is a **view** a
 | Several formulas answer over one grouping in one request | API scenario on `values:query` |
 | The contract and the backend agree | The conformance feature |
 | A card dragged to a new size snaps and is saved | Frontend test on the grid |
+| A card has no grip or resize handles until Edit layout is on | Frontend test on the grid |
 | Customise opens the editor at its own address and Back returns to the dashboard | Frontend route test |
 | A new card is written only on Add | Frontend test on the editor |
 | A Markdown card stores what is typed as Markdown and draws it read-only, running no HTML | Frontend tests on the Markdown card |
