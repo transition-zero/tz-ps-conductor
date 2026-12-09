@@ -1132,7 +1132,7 @@ test("the version menu opens inside Full view, and Esc closes only the menu", as
 
 	// Act
 	await userEvent.click(
-		await within(view).findByRole("button", { name: "v1, open versions" }),
+		await within(view).findByRole("button", { name: "V1, open versions" }),
 	);
 	await within(view).findByRole("menu");
 	await userEvent.keyboard("{Escape}");

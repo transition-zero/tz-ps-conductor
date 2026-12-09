@@ -686,7 +686,7 @@ export function VersionBadge({
 	const plain = count === 0 && !stale;
 	const chip =
 		quiet && plain
-			? t`v${shown}`
+			? t`V${shown}`
 			: title !== undefined
 				? t`V${shown} · ${title}`
 				: stale

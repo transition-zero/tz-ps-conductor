@@ -10632,10 +10632,6 @@ msgid "v{number}"
 msgstr "v{number}"
 
 #: src/features/shell/crumbs.tsx
-msgid "v{shown}"
-msgstr "v{shown}"
-
-#: src/features/shell/crumbs.tsx
 msgid "V{shown}"
 msgstr "V{shown}"
 
