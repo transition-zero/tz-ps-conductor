@@ -1626,6 +1626,7 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
+	const hidesRows = narrowed && shownRows < liveRows;
 	const shownColumnCount = countShown(visible);
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
@@ -1679,6 +1680,7 @@ export function ComponentsPageCard({
 								type={type}
 								declared={typeItems ?? []}
 								counts={shownCounts}
+								{...(hidesRows && { shown: shownRows })}
 								quickFilter={quickFilter}
 								onQuickFilterChange={setQuickFilter}
 								listCovered={full}

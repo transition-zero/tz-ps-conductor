@@ -775,3 +775,63 @@ describe("filterOf", () => {
 		expect(built).toEqual(filter);
 	});
 });
+
+describe("the title count", () => {
+	const titleCount = () =>
+		screen
+			.getByRole("heading", { level: 1, name: "Generators" })
+			.textContent?.replace("Generators", "");
+
+	test("is the type's total while nothing is hidden, a filter that hides no row included", async () => {
+		// Act
+		await open(withFilter({ carrier: { not: ["gone"] } }));
+
+		// Assert
+		await shows(...ALL);
+		expect(titleCount()).toBe("5");
+	});
+
+	test.each([
+		["a column filter", withFilter({ carrier: { not: ["wind"] } }), "3 of 5"],
+		[
+			"a column filter that lists what it keeps",
+			withFilter({ carrier: { keep: ["wind"] } }),
+			"2 of 5",
+		],
+		["Only", `${PAGE}?only=Z1%20coal`, "1 of 5"],
+		[
+			"a column filter and Only",
+			withFilter(
+				{ carrier: { not: ["wind"] } },
+				"&only=Z1%20coal&only=Z1%20wind",
+			),
+			"1 of 5",
+		],
+	])("counts the rows %s leaves of the total", async (_, path, count) => {
+		// Act
+		await open(path);
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe(count));
+	});
+
+	test("counts the rows the search leaves, and the total again once it is cleared", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["coal"] } }));
+		await waitFor(() => expect(titleCount()).toBe("4 of 5"));
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+
+		// Act
+		await userEvent.type(search, "Z2");
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe("2 of 5"));
+
+		// Act
+		await removeFilter("carrier");
+		await userEvent.clear(search);
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe("5"));
+	});
+});
