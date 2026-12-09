@@ -32,7 +32,12 @@ export interface ColumnChecklistSource {
 	entriesOf: (colId: string) => FilterEntry[];
 	shown: number;
 	total: number;
-	onTick: (colId: string, ids: readonly string[], on: boolean) => void;
+	onTick: (
+		colId: string,
+		ids: readonly string[],
+		on: boolean,
+		listed: readonly string[],
+	) => void;
 	onClear: (colId: string) => void;
 }
 
@@ -112,7 +117,9 @@ function Checklist({
 			total={source.total}
 			ticked={ticksOf(filter)}
 			filtered={filter !== undefined}
-			onTick={(ids, on) => source.onTick(colId, ids, on)}
+			onTick={(ids, on) =>
+				source.onTick(colId, ids, on, [...listed.current.keys()])
+			}
 			onClear={() => source.onClear(colId)}
 		/>
 	);

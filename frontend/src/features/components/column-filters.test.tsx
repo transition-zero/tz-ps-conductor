@@ -831,6 +831,69 @@ describe("the URL", () => {
 		await shows("Z2 wind", "Z2 solar");
 	});
 
+	test("a value no row holds, ticked, stays ticked through an untick of another value", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ bus: { not: ["Z1", "gone"] } }));
+		const popover = await openFilter("bus");
+		await toggle(popover, /^gone/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { not: ["Z1"] } }),
+		);
+
+		// Act
+		await toggle(popover, /^Z2/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { not: ["Z1", "Z2"] } }),
+		);
+		await shows("Z3 none");
+		expect(popover.getByRole("checkbox", { name: /^gone/ })).toBeChecked();
+	});
+
+	test("a value no row holds, unticked, stays unticked through ticks on other values", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { not: ["gone"] } }));
+		const popover = await openFilter("carrier");
+		await toggle(popover, /^coal/);
+		await toggle(popover, /^solar/);
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				carrier: { keep: ["wind"], keepKind: ["empty"] },
+			}),
+		);
+
+		// Act
+		await toggle(popover, /^coal/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				carrier: { not: ["gone", "solar"] },
+			}),
+		);
+		expect(popover.getByRole("checkbox", { name: /^gone/ })).not.toBeChecked();
+	});
+
+	test("Every match on a list of what is kept ticks the matches and keeps the rest", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { keep: ["wind"] } }));
+		const popover = await openFilter("carrier");
+		await userEvent.type(
+			popover.getByRole("searchbox", { name: "Search carrier values" }),
+			"o",
+		);
+
+		// Act
+		await toggle(popover, /^Every match for "o"/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { notKind: ["empty"] } }),
+		);
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+	});
+
 	test("weighs every row of the column, also those another column's filter hides", async () => {
 		// Arrange
 		const { router } = await open(withFilter({ bus: { not: ["Z1", "Z2"] } }));

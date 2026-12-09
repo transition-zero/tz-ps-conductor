@@ -177,6 +177,27 @@ const listedIds = (filter: ColumnFilter) => {
 	];
 };
 
+const listing = (
+	listed: readonly FilterCell[],
+	kept: boolean,
+): ColumnFilter => {
+	const values = listed.flatMap((cell) =>
+		cell.kind === "value" ? [cell.value] : [],
+	);
+	const kinds = listed.flatMap((cell) =>
+		cell.kind === "value" ? [] : [cell.kind],
+	);
+	if (!kept)
+		return {
+			...(values.length > 0 && { not: values }),
+			...(kinds.length > 0 && { notKind: kinds }),
+		};
+	return {
+		...((values.length > 0 || kinds.length === 0) && { keep: values }),
+		...(kinds.length > 0 && { keepKind: kinds }),
+	};
+};
+
 /**
  * The filter that hides `hidden` of a column's `cells`, as whichever lists fewer: what it
  * hides or, when shorter, what it keeps. Empty when it hides nothing.
@@ -190,39 +211,35 @@ export function filterOf(
 		...new Set(cells.map(entryId).filter((id) => !hiddenIds.has(id))),
 	].map(cellOf);
 	const hides = hiddenIds.size <= kept.length;
-	const listed = hides ? [...hiddenIds].map(cellOf) : kept;
-	const values = listed.flatMap((cell) =>
-		cell.kind === "value" ? [cell.value] : [],
-	);
-	const kinds = listed.flatMap((cell) =>
-		cell.kind === "value" ? [] : [cell.kind],
-	);
-	if (hides)
-		return {
-			...(values.length > 0 && { not: values }),
-			...(kinds.length > 0 && { notKind: kinds }),
-		};
-	return {
-		...((values.length > 0 || kinds.length === 0) && { keep: values }),
-		...(kinds.length > 0 && { keepKind: kinds }),
-	};
+	return listing(hides ? [...hiddenIds].map(cellOf) : kept, !hides);
 }
 
 /**
- * The filter once the entries `ids` are ticked or unticked, written by `filterOf` over
- * `cells`, those of every row of the column; undefined hides nothing.
+ * The filter once the entries `ids` are ticked or unticked; undefined hides nothing.
+ * `listed`, the entries of every row of the column, are weighed with the filter's own by
+ * `filterOf`. Without them, as while the column is unread and each row reads Empty, the
+ * filter's own list is edited in place.
  */
 export function withTicks(
 	filter: ColumnFilter | undefined,
-	cells: readonly FilterCell[],
 	ids: readonly string[],
 	on: boolean,
+	listed?: readonly string[],
 ): ColumnFilter | undefined {
-	const all = [
-		...cells,
-		...listedIds(filter ?? {}).map(cellOf),
-		...ids.map(cellOf),
-	];
+	const kept = filter !== undefined && keepsList(filter);
+	if (listed === undefined) {
+		const own = new Set(listedIds(filter ?? {}));
+		for (const id of ids) {
+			if (on === kept) own.add(id);
+			else own.delete(id);
+		}
+		return !kept && own.size === 0
+			? undefined
+			: listing([...own].map(cellOf), kept);
+	}
+	const all = [...new Set([...listed, ...listedIds(filter ?? {}), ...ids])].map(
+		cellOf,
+	);
 	const keeps = filter === undefined ? () => true : filterKeeps(filter);
 	const hidden = new Map(
 		all.flatMap((cell) =>

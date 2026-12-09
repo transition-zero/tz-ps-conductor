@@ -1001,6 +1001,46 @@ test("with no solve the binding column is still drawn, and a filter on it keeps 
 	expect(router.history.location.href).toBe(path);
 });
 
+test.each([
+	[undefined, false, { notKind: ["empty"] }],
+	[{ not: ["false"] }, false, { not: ["false"], notKind: ["empty"] }],
+	[{ keep: ["true"] }, true, { keep: ["true"], keepKind: ["empty"] }],
+])(
+	"with no solve, a tick on Empty in binding from %o edits only that filter's own list",
+	async (filter, on, written) => {
+		// Arrange
+		arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+		const { router } = await renderWithRouter({
+			initialLocation:
+				filter === undefined
+					? PAGE
+					: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": filter }))}`,
+		});
+		await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+		await userEvent.click(
+			screen.getByRole("button", { name: /^Filter binding/ }),
+		);
+		const popover = within(
+			await screen.findByRole("dialog", { name: "Filter binding" }),
+		);
+		const empty = popover.getByRole("checkbox", { name: /^Empty/ });
+		expect(empty).toHaveAttribute("aria-checked", String(!on));
+
+		// Act
+		await userEvent.click(empty);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				JSON.parse(
+					new URLSearchParams(router.history.location.search).get("filter") ??
+						"null",
+				),
+			).toEqual({ "result:binding": written }),
+		);
+	},
+);
+
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange
 	const hours = (values: number[]): CellValues => ({

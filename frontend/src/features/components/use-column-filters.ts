@@ -175,15 +175,20 @@ export function useColumnFilters({
 					others.every(([, keys]) => !keys.has(row.key)),
 			);
 		},
-		tick: (colId: string, ids: readonly string[], on: boolean) =>
+		/** `listed` holds the ids the open checklist lists, every row's among them. */
+		tick: (
+			colId: string,
+			ids: readonly string[],
+			on: boolean,
+			listed: readonly string[],
+		) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
-				const column = columns.get(colId);
 				const filter = withTicks(
 					columnFilterOf(all, colId),
-					column === undefined ? [] : rows.map(column.cell),
 					ids,
 					on,
+					columns.get(colId)?.unread ? undefined : listed,
 				);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
