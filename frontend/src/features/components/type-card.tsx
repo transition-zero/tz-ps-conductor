@@ -16,8 +16,18 @@ import { useTypeList } from "@/features/components/use-type-list";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import { PanelLeftCloseIcon, PanelLeftIcon, SearchIcon } from "@/ui/icons";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import {
+	PanelLeftCloseIcon,
+	PanelLeftIcon,
+	SearchIcon,
+	XIcon,
+} from "@/ui/icons";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -137,7 +147,19 @@ export function TypeCardHeader({
 				}}
 				placeholder={t`Filter rows`}
 				aria-label={t`Filter rows`}
+				className="[&::-webkit-search-cancel-button]:hidden"
 			/>
+			{quickFilter !== "" && (
+				<InputGroupAddon align="inline-end">
+					<InputGroupButton
+						size="icon-xs"
+						aria-label={t`Clear filter`}
+						onClick={() => onQuickFilterChange("")}
+					>
+						<XIcon />
+					</InputGroupButton>
+				</InputGroupAddon>
+			)}
 		</InputGroup>
 	);
 	return (
@@ -150,7 +172,7 @@ export function TypeCardHeader({
 			<div className="group/filters -ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1 has-data-[slot=column-filters]:basis-auto">
 				<div
 					className={cn(
-						"flex items-center gap-3 self-stretch max-lg:hidden",
+						"-my-2 flex items-center gap-3 self-stretch max-lg:hidden",
 						listCovered && "hidden",
 					)}
 				>
@@ -182,7 +204,6 @@ export function TypeCardHeader({
 						declared={declared}
 						counts={counts}
 						{...(shown !== undefined && { shown })}
-						listCovered={listCovered}
 					/>
 				</h1>
 				{filter(

@@ -109,11 +109,14 @@ export const noRowsGridTheme = gridTheme.withParams({
 	autoHeightMinBodyHeight: 240,
 });
 
-// The dense look of a spreadsheet: column lines, the header on the page's own colour,
-// and a filter button that shows on hover, focus or while it filters. Beside a column's
-// help it takes no room until the header is hovered or holds focus. Shown or filtering,
+// The dense look of a spreadsheet: column lines, column names on the page's own colour
+// under a group row on the card's, and a filter button that shows on hover, focus or
+// while it filters. Beside a column's help it takes no room until the header is hovered
+// or holds focus. Shown or filtering,
 // it sits after the badge and before the help, so the help stays at the edge of a column
-// that neither filters nor sorts and does not move under the pointer.
+// that neither filters nor sorts and does not move under the pointer. A clicked cell
+// hides its focus outline but keeps its column line. The tick box column's empty value
+// and header slots would push its box off centre.
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
@@ -121,13 +124,32 @@ const sheetOverrides = createPart({
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: 0; margin: 0; overflow: hidden; }
 :is(.ag-header-cell:hover, .ag-header-cell:focus-within) .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
 .ag-header-cell:not(:hover):not(:focus-within):not(:has([data-popup-open])) .column-header-filter:not(:has([data-filtered])) { width: 0; margin-inline-start: 0; overflow: hidden; opacity: 0; }
+.ag-header-group-cell { background-color: var(--card); }
+.ag-header-cell .ag-header-cell-text { letter-spacing: normal; }
 .ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
-.ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
+.ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }
+.ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible):not([data-revealed] *) { border-right: var(--ag-column-border); }
+:is(.ag-cell, .ag-header-cell)[col-id="ag-Grid-SelectionColumn"] { padding-inline: 0; justify-content: center; }
+.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-wrapper { justify-content: center; }
+.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-selection-checkbox { margin-inline: 0; }
+:is(.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-value, .ag-header-cell[col-id="ag-Grid-SelectionColumn"] .ag-header-cell-comp-wrapper) { display: none; }`,
 });
 
-export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
+// Shown while DataGrid marks its root scrolled sideways: a shadow on the pinned
+// columns' edge once columns pass under them. Black in both themes, as the design
+// draws it. The pinned cells clip what overflows them, so the edge is each row's
+// ::before, held sticky beside them; AG Grid fills the row's ::after.
+const scrollEdges = createPart({
+	feature: "scrollEdges",
+	css: `.ag-has-left-pinned-cols :is(.ag-row:not(.ag-full-width-row), .ag-header-row-column)::before { content: ""; position: sticky; left: calc(var(--ag-internal-pinned-left-sticky-offset, 0px) + var(--ag-internal-pinned-left-width, 0px)); z-index: 2; flex: 0 0 10px; align-self: stretch; margin-right: -10px; pointer-events: none; background: linear-gradient(to right, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)); opacity: 0; transition: opacity 0.2s ease; }
+.ag-has-left-pinned-cols:is([data-scrolled-x] *) :is(.ag-row:not(.ag-full-width-row), .ag-header-row-column)::before { opacity: 1; }`,
+});
+
+const sheetBase = gridTheme.withPart(scrollEdges);
+
+export const sheetGridTheme = sheetBase.withPart(sheetOverrides).withParams({
 	fontSize: 13,
-	headerFontSize: 12.5,
+	headerFontSize: 14,
 	headerBackgroundColor: "var(--background)",
 	selectedRowBackgroundColor: "transparent",
 	rowHeight: 34,

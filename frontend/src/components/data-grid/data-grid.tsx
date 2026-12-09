@@ -1196,6 +1196,9 @@ export function DataGrid<TRow>({
 					fillColumns(api);
 					fitToRows(api);
 				}}
+				onBodyScroll={({ left }) => {
+					root.current?.toggleAttribute("data-scrolled-x", left > 0);
+				}}
 				columnDefs={columnDefs}
 				context={editorContext}
 				defaultColDef={defaultColumn}

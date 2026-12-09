@@ -3327,6 +3327,7 @@ msgid "Clear all"
 msgstr "Clear all"
 
 #: src/components/column-filter.tsx
+#: src/features/components/type-card.tsx
 #: src/features/map/map-filter-chip.tsx
 msgid "Clear filter"
 msgstr "Clear filter"
