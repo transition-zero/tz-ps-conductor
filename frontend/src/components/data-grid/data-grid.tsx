@@ -1049,7 +1049,10 @@ export function DataGrid<TRow>({
 				// outside both would match on its old text.
 				cacheQuickFilter
 				{...rowFilters}
-				onCellEditingStopped={({ api }) => dropEdited(api)}
+				onCellEditingStopped={({ api }) => {
+					dropEdited(api);
+					markFocusedCell(api);
+				}}
 				onModelUpdated={({ api }) => {
 					focusEditedCell(api);
 					fitToRows(api);
@@ -1328,6 +1331,27 @@ function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
 
 // Inside a quoted CSS attribute value.
 const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
+
+// `focusEditedCell` moves the grid's focus without its mark, which the cell is given
+// once the editor closes onto it.
+function markFocusedCell<TRow>(api: GridApi<TRow>) {
+	const focused = api.getFocusedCell();
+	const cell =
+		document.activeElement instanceof Element
+			? document.activeElement.closest(".ag-cell")
+			: null;
+	if (
+		focused === null ||
+		cell === null ||
+		cell.classList.contains("ag-cell-focus") ||
+		isEditing(api) ||
+		cell.getAttribute("col-id") !== focused.column.getColId() ||
+		cell.closest("[row-index]")?.getAttribute("row-index") !==
+			String(focused.rowIndex)
+	)
+		return;
+	api.setFocusedCell(focused.rowIndex, focused.column, focused.rowPinned);
+}
 
 function isEditing<TRow>(api: GridApi<TRow>, node?: IRowNode<TRow>) {
 	return api

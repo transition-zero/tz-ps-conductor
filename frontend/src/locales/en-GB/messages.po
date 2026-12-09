@@ -2152,8 +2152,8 @@ msgid "+{0} more"
 msgstr "+{0} more"
 
 #: src/components/column-filter.tsx
-msgid "+{folded}"
-msgstr "+{folded}"
+msgid "+{shownFolded}"
+msgstr "+{shownFolded}"
 
 #: src/features/visualisation/chart-filters.tsx
 msgid "<0>{keeps}</0> of {of} {typeNoun}"

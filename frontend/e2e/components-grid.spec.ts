@@ -893,3 +893,63 @@ test("a row above an open switch that goes leaves the switch focused, and Space 
 		/ of generator 03$/,
 	);
 });
+
+test("an editor whose row rows returned above push out of view hides, and a key brings its cell back", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 60);
+	const name = (index: number) => `generator ${String(index).padStart(2, "0")}`;
+	const firstHalf = Array.from({ length: 30 }, (_, index) => name(index + 1));
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify({ name: { not: firstHalf } }))}`,
+	);
+	const cell = page.locator(`.ag-row[row-id="${name(33)}"] [col-id="p_nom"]`);
+	await cell.dblclick();
+	const editor = page.locator(".ag-popup-editor");
+	const input = page.getByRole("textbox", { name: / of generator 33$/ });
+	await input.fill("77");
+	await expect(editor).toHaveCSS("opacity", "1");
+
+	// Act
+	await filterInPlace(page, { name: { not: [name(60)] } });
+
+	// Assert
+	await expect(page.locator(`.ag-row[row-id="${name(1)}"]`)).toBeVisible();
+	await expect(editor).toHaveCSS("opacity", "0");
+	await expect(input).toBeFocused();
+
+	// Act
+	await page.keyboard.press("End");
+
+	// Assert
+	await expect(editor).toHaveCSS("opacity", "1");
+	await expect(cell).toBeInViewport();
+	await expect(input).toHaveValue("77");
+});
+
+test("with the +N list open, a click in the row filter keeps focus there as it is typed in", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify(FIVE_FILTERS))}`,
+	);
+	await moreOf(page).click();
+	const all = page.getByRole("list", { name: "All column filters" });
+	await expect(all).toBeVisible();
+	const search = page.getByRole("searchbox", { name: "Filter rows" });
+
+	// Act
+	await search.click();
+	await page.keyboard.type("gen");
+
+	// Assert
+	await expect(all).toBeHidden();
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue("gen");
+});

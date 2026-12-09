@@ -1555,11 +1555,10 @@ describe("a row above an open editor", () => {
 
 			// Assert
 			await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
-			await waitFor(() =>
-				expect(
-					screen.getByTestId(gridTestId.cell(SECOND.id, "capacity")),
-				).toHaveFocus(),
-			);
+			const cell = screen.getByTestId(gridTestId.cell(SECOND.id, "capacity"));
+			await waitFor(() => expect(cell).toHaveFocus());
+			await waitFor(() => expect(cell).toHaveClass("ag-cell-focus"));
+			expect(document.querySelectorAll(".ag-cell-focus")).toHaveLength(1);
 		},
 	);
 

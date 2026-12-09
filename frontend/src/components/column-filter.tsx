@@ -259,7 +259,7 @@ export function ColumnFilterChips({
 	// The last chip has gone, and focus with it.
 	onEmptied: () => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
 	const [open, setOpen] = useState(false);
 	const [fold, setFold] = useState({ level: 0, chips });
@@ -270,6 +270,8 @@ export function ColumnFilterChips({
 	const room = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
 	const more = useRef<HTMLButtonElement>(null);
+	// The list closed on a press or a focus elsewhere, which keeps the focus it took.
+	const pressedAway = useRef(false);
 	// Read before the chips fold, as a focused control that folds away drops its focus.
 	const focused = useRef(false);
 	if (content.current?.contains(document.activeElement)) focused.current = true;
@@ -286,7 +288,11 @@ export function ColumnFilterChips({
 			setFold({ ...fold, level: fold.level + 1 });
 			return;
 		}
-		if (focused.current && document.activeElement === document.body)
+		if (
+			focused.current &&
+			!pressedAway.current &&
+			document.activeElement === document.body
+		)
 			lastControl()?.focus();
 		focused.current = false;
 	});
@@ -318,6 +324,7 @@ export function ColumnFilterChips({
 		open ? Math.min(at.inline, chips.length - 1) : at.inline,
 	);
 	const folded = chips.length - inline.length;
+	const shownFolded = i18n.number(folded);
 	const remove = (key: string) => (button: HTMLElement) => {
 		const chip = button.closest("li");
 		const next = chip?.nextElementSibling ?? chip?.previousElementSibling;
@@ -374,7 +381,20 @@ export function ColumnFilterChips({
 					</ul>
 				)}
 				{folded > 0 && (
-					<Popover open={open} onOpenChange={setOpen}>
+					<Popover
+						open={open}
+						onOpenChange={(next, { reason, event }) => {
+							const to =
+								event instanceof FocusEvent ? event.relatedTarget : null;
+							pressedAway.current =
+								!next &&
+								(reason === "outside-press" ||
+									(reason === "focus-out" &&
+										to instanceof Node &&
+										content.current?.contains(to) === false));
+							setOpen(next);
+						}}
+					>
 						<PopoverTrigger
 							ref={more}
 							render={
@@ -389,14 +409,16 @@ export function ColumnFilterChips({
 								/>
 							}
 						>
-							{t`+${folded}`}
+							{t`+${shownFolded}`}
 						</PopoverTrigger>
 						<PopoverContent
 							container={container}
 							align="start"
 							aria-label={t`All column filters`}
 							// The layout effect is already bringing focus back as the chips fold.
-							finalFocus={() => !focused.current && lastControl()}
+							finalFocus={() =>
+								!pressedAway.current && !focused.current && lastControl()
+							}
 							className="gap-0 p-0"
 						>
 							<ScrollArea className="flex max-h-72 min-h-0 flex-col">

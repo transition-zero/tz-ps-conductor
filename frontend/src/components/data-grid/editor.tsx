@@ -252,6 +252,8 @@ function useHiddenOutOfView<TRow>(
 		root?.addEventListener("scroll", place, scrolled);
 		api.addEventListener("bodyScroll", place);
 		api.addEventListener("gridSizeChanged", place);
+		// Rows that come or go above it move its cell without a scroll.
+		api.addEventListener("modelUpdated", place);
 		window.addEventListener("keydown", reveal, true);
 		window.addEventListener("pointerdown", afterPress, true);
 		return () => {
@@ -259,6 +261,7 @@ function useHiddenOutOfView<TRow>(
 			root?.removeEventListener("scroll", place, scrolled);
 			api.removeEventListener("bodyScroll", place);
 			api.removeEventListener("gridSizeChanged", place);
+			api.removeEventListener("modelUpdated", place);
 			window.removeEventListener("keydown", reveal, true);
 			window.removeEventListener("pointerdown", afterPress, true);
 		};
