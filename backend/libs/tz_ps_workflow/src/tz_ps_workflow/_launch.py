@@ -41,7 +41,6 @@ from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_s
 from tz_ps_workflow._run_starts import RunStart, load_run_start
 from tz_ps_workflow._run_values import (
     build_continued_run_values,
-    build_inherited_values_as_stored,
     build_run_from_values,
     build_run_values,
     build_stored_run_values,
@@ -118,10 +117,9 @@ def run_workflow_from(
     solve_params = (
         request.solve_params if arguments.solve_params is None else arguments.solve_params
     )
-    earlier_values = _build_earlier_values(graph, record)
     held = _find_run_already_held(idempotency_key)
     if held is not None and idempotency_key is not None:
-        retried = _build_retry_arguments(record, project, solve_params, arguments, earlier_values)
+        retried = _build_retry_arguments(record, project, solve_params, arguments)
         _validate_retry_matches(held, graph, retried, idempotency_key)
         return _build_handle(store, held)
     _validate_same_workflow(record, graph, arguments)
@@ -140,7 +138,7 @@ def run_workflow_from(
         workflow_version_id=arguments.workflow_version_id,
         up_to=arguments.up_to,
         start=start,
-        earlier_values=earlier_values,
+        earlier_values=_build_earlier_values(graph, record),
     )
     return run_workflow(graph, run_arguments, idempotency_key=idempotency_key)
 
@@ -150,7 +148,6 @@ def _build_retry_arguments(
     project: str,
     solve_params: SolveParamsByFramework,
     arguments: RunFromArguments,
-    earlier_values: Mapping[str, JsonValue],
 ) -> RunArguments:
     """The request as the caller asked for it, for the comparison against the run a key
     already holds. The start key goes in as the caller gave it, because the check that the
@@ -162,7 +159,6 @@ def _build_retry_arguments(
         workflow_version_id=arguments.workflow_version_id,
         up_to=arguments.up_to,
         start=RunStart(read_start_key(arguments.step_key), record.run_id),
-        earlier_values=earlier_values,
     )
 
 
@@ -344,6 +340,7 @@ def run_workflow(
         up_to_step_key=up_to_step_key,
         from_run_id=arguments.start.from_run_id,
         from_step_key=arguments.start.step_key,
+        given_variable_names=tuple(arguments.values.keys()),
     )
     recorded = store.create(
         run_id, request, executor_id=executor.executor_id, idempotency_key=idempotency_key
@@ -478,47 +475,21 @@ def _validate_retry_matches(
     arguments: RunArguments,
     idempotency_key: str,
 ) -> None:
-    """A key answers its first run only for the same request. The comparison leaves out what
-    resolution decides: the version a ``NetworkRef`` with none pins, and the stop key against
-    the graph, because a save between a start and its retry is not a change the caller
-    made."""
-    first = _find_first_graph(held, graph, arguments)
-    comparison = _ValueComparison(first, _build_rename_timeline(), held.created_at)
+    """A key answers its first run only for the same request. The comparison reads the values
+    the two requests gave, and not the values the runs hold: a value that the first start took
+    from the earlier run is the same value for both, because that run has ended. It leaves out
+    what resolution decides: the version a ``NetworkRef`` with none pins, and the stop key
+    against the graph, because a save between a start and its retry is not a change the
+    caller made."""
+    comparison = _ValueComparison(graph, _build_rename_timeline(), held.created_at)
     stored_values = held.request.values
     differs = any(
         not comparison.is_same(name, stored_values[name], value)
-        for name, value in _build_asked_values(first, arguments).items()
+        for name, value in arguments.values.items()
         if name in stored_values
     )
     if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
         raise IdempotencyConflictError(idempotency_key)
-
-
-def _find_first_graph(
-    held: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunArguments
-) -> WorkflowGraph:
-    """The graph the first start ran: it read each inherited value and wrote the value that
-    the comparison reads. A save after that start gives a variable another type, which is not
-    a change the caller made. A start that inherits nothing reads no stored code."""
-    if not arguments.earlier_values:
-        return graph
-    return load_stored_run(held, get_object_store()).graph
-
-
-def _build_asked_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
-    """Every value the request asks for, the earlier run's included: a retry that leaves out
-    what the first start gave asks to inherit another value, not for the same one. An
-    inherited value is read as the first start stored it, which converted it to this
-    version's type."""
-    inherited = build_inherited_values_as_stored(
-        graph,
-        {
-            name: value
-            for name, value in arguments.earlier_values.items()
-            if name not in arguments.values
-        },
-    )
-    return {**inherited, **arguments.values}
 
 
 @dataclass(frozen=True)
@@ -577,11 +548,14 @@ def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
     """The stored version is left out, as the pinned version of a ``NetworkRef`` is: a run
     of a stored workflow takes the version that is current when it starts, so a save between
     a start and its retry would otherwise refuse the retry for a change the caller did not
-    make."""
+    make. The variables the request gave a value for are part of it, because a name the first
+    start left out took the earlier run's value and a name a retry gives takes the caller's,
+    and a run the store held before it recorded them names none, so a retry of it is refused."""
     request = held.request
     return (
         request.project,
         request.workflow_name,
+        request.given_variable_names,
         {name: dict(params) for name, params in request.solve_params.items()},
         request.up_to_step_key,
         request.from_run_id,
@@ -593,6 +567,7 @@ def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tupl
     return (
         arguments.project,
         graph.name,
+        tuple(sorted(arguments.values.keys())),
         {
             name: dict(params)
             for name, params in build_run_solve_params(arguments.solve_params).items()

@@ -1177,10 +1177,10 @@ class WorkflowRun(BaseModel):
     finished_at: datetime | None
 
 
-# The route expands `values` as keywords beside these three and the workflow the call is
-# bound to, so a value of any of these names would collide and raise TypeError before any
-# validation could answer for it.
-_RUN_KEYWORDS: Final = frozenset({"self", "solve_params", "idempotency_key", "up_to"})
+# The route expands `values` as keywords beside these three, so a value of any of these
+# names would collide and raise TypeError before any validation could answer for it. The
+# call takes the workflow positionally, so a value named `self` collides with nothing.
+_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key", "up_to"})
 
 
 def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -1195,7 +1195,7 @@ class WorkflowRunCreate(BaseModel):
     body leaves out takes the workflow's own default, or, where the body names an earlier run,
     the value that run gave it. ``up_to`` names the step, the pass or the loop the run stops
     after. ``from_run_id`` with ``from_step_key`` start the run from a step of an earlier run,
-    reusing what that run recorded before it (#1436 decision 7).
+    reusing what that run recorded before it.
 
     A body that leaves ``solve_params`` out reuses the earlier run's, and one that gives an
     empty object clears them, so the two cannot share a default."""

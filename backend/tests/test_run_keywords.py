@@ -31,10 +31,14 @@ def _read_keywords(call: Callable[..., Any]) -> set[str]:
 
 
 def _read_bound_name(call: Callable[..., Any]) -> set[str]:
-    """The call binds its first parameter to the workflow, so a keyword of that name
-    collides with it exactly as a keyword-only parameter's name does."""
+    """A first parameter that a caller can pass by name collides with a keyword of that name
+    exactly as a keyword-only parameter's name does. A run call takes the workflow
+    positionally, so it reserves nothing, and this guard fails for a call that drops the
+    positional-only marker."""
     first = next(iter(inspect.signature(call).parameters.values()), None)
-    return set() if first is None else {first.name}
+    if first is None or first.kind is inspect.Parameter.POSITIONAL_ONLY:
+        return set()
+    return {first.name}
 
 
 @pytest.mark.inspects_code

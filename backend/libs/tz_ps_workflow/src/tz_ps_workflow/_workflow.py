@@ -34,6 +34,7 @@ class Workflow(WorkflowBuilder):
 
     def run(
         self,
+        /,
         *,
         project: str,
         solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
@@ -74,9 +75,12 @@ class Workflow(WorkflowBuilder):
         pass or loop ends the run after that reused row.
 
         Before anything runs, it raises ``EarlierRunNotEndedError`` for an ``earlier`` that has
-        not ended, ``StepKeyNotFoundError`` for a key that names no step, loop or pass, and
+        not ended, ``StepKeyNotFoundError`` for a key that names no step, loop or pass,
         ``EarlierOutputNotFoundError`` for an output that the start needs and ``earlier`` does
-        not hold. A loop fails when it starts for a pass number beyond its passes, and with
+        not hold, and ``EarlierRunOfAnotherWorkflowError`` for a run of a workflow of another
+        name. A builder stores no version, so its name is all there is to compare, and a run
+        under another name recorded its outputs from other code. A loop fails when it starts
+        for a pass number beyond its passes, and with
         ``LoopItemChangedError`` when a reused pass, or the pass that holds the start, now has
         another item."""
         arguments = RunFromArguments(step_key, values, solve_params, up_to)

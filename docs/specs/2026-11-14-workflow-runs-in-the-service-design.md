@@ -74,9 +74,10 @@ Out of scope, and the milestone that adds it:
   holds, which over HTTP is the current version; a modeller restores an earlier version
   first (milestone 4);
 - the body fields `up_to`, `from_run_id` and `from_step_key`, and the problem types 422
-  `step-key-not-found`, 422 `earlier-run-of-another-workflow`, 409 `earlier-run-not-ended`
-  and 422 `earlier-output-not-found`: milestone 2 (#1847), which owns the Python API behind
-  them. Decision 11 settles their names and their place now;
+  `step-key-not-found`, 422 `earlier-run-of-another-workflow`, 409 `earlier-run-not-ended`,
+  422 `earlier-output-not-found` and 422 `earlier-run-not-stored`: milestone 2 (#1847),
+  which owns the Python API behind them. Decision 11 settles their names and their place
+  now;
 - a restart in year 5 of the ten-year workflow, and the results of the ten-year workflow in
   the service: milestone 2. Its epic proves them through this milestone's route;
 - the results of the grid price sweep in the service: milestone 3;
@@ -675,6 +676,7 @@ is renamed:
 | 422 `earlier-run-of-another-workflow` | a problem type |
 | 409 `earlier-run-not-ended` | a problem type, from `EarlierRunNotEndedError` |
 | 422 `earlier-output-not-found` | a problem type, from `EarlierOutputNotFoundError` |
+| 422 `earlier-run-not-stored` | a problem type, from `EarlierRunNotStoredError` |
 
 The stored record takes its own three names, and `up_to` is the one that differs from the
 wire. A field named `up_to` on the record would read as a step key on a model whose other

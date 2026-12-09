@@ -559,6 +559,25 @@ def test_a_keyed_retry_that_leaves_out_a_value_the_first_start_gave_is_a_differe
         stored.run_from(earlier, "save", idempotency_key="value-1")
 
 
+def test_a_keyed_retry_that_gives_a_value_the_first_start_inherited_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A variable the body leaves out keeps the earlier run's value, and a network the body
+    names takes the current version, so a retry that names what the first start inherited
+    asks to run another version."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    assert earlier.values["base"] != base.model_copy(
+        update={"version_id": _read_current_version(base)}
+    )
+    get_finished_run(stored.run_from(earlier, "save", idempotency_key="given-1"))
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run_from(earlier, "save", base=base, idempotency_key="given-1")
+
+
 def test_a_keyed_retry_that_names_a_stop_this_version_lost_answers_the_first_run(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
