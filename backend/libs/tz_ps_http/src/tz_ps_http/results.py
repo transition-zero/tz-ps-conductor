@@ -6,19 +6,15 @@ constant as its one number.
 from __future__ import annotations
 
 import logging
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from tz_ps_models import (
-    OBJECTIVE,
-    OBJECTIVE_CONSTANT,
     ComponentKey,
     NetworkStatus,
     Parameter,
     RunResult,
-    UnknownAttributeError,
 )
 from tz_ps_models.parameter import ValueKind
 
@@ -48,23 +44,10 @@ class OutputSeries:
 def find_objective(result: RunResult, subject: str) -> float | None:
     """The objective the run produced plus the objective constant beside it. None for a
     method that reports no objective, such as a power flow."""
-    try:
-        total = _calculate_objective_total(result)
-    except UnknownAttributeError:
-        return None
-    if not math.isfinite(total):
+    total = result.find_total_objective()
+    if isinstance(total, str):
         raise UnreportableObjectiveError(subject, "no number can hold")
     return total
-
-
-def _calculate_objective_total(result: RunResult) -> float:
-    """A run that produced no objective constant kept the fixed part inside its
-    objective."""
-    objective = result.attribute(OBJECTIVE)
-    try:
-        return objective + result.attribute(OBJECTIVE_CONSTANT)
-    except UnknownAttributeError:
-        return objective
 
 
 def build_constraint_results(result: RunResult) -> list[ConstraintResult]:

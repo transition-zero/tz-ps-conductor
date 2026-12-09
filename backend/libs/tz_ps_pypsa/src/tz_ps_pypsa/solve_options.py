@@ -230,7 +230,8 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "extendable component already holds apart from the objective, as the "
             "objective constant. With the option off, the metadata holds that cost "
             "inside the objective and an objective constant of 0. The objective a run "
-            "reports is the whole cost either way.",
+            "reports is the whole cost either way, but the solver's own log lines leave "
+            "the cost out while the option is on.",
             default=True,
         ),
         _build_flag(

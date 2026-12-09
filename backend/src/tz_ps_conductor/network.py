@@ -74,7 +74,7 @@ from tz_ps_models import (
     UnresolvedReference,
     VersionId,
     VersionInfo,
-    calculate_total_objective,
+    find_total_objective,
     get_series_fields,
     list_dependents,
     list_referrers,
@@ -543,7 +543,7 @@ class Network:
                     remedy="This network has never been saved, so nothing has solved it.",
                 )
             raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
-        total = calculate_total_objective(self._model.metadata)
+        total = find_total_objective(self._model.metadata)
         return math.nan if total is None else float(total)
 
     def calculate_derived_value(self, expression: str) -> Cells:

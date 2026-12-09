@@ -118,7 +118,7 @@ const METHODS = [
 			...IN_HIGHS,
 		}),
 		option("include_objective_constant", "boolean", {
-			label: "Include objective constant",
+			label: "Store the cost of existing capacity apart",
 			default: false,
 		}),
 	]),
@@ -568,7 +568,7 @@ test("the solver control and the option group read the names the server sends", 
 						...named,
 					}),
 					option("include_objective_constant", "boolean", {
-						label: "Include objective constant",
+						label: "Store the cost of existing capacity apart",
 						default: false,
 					}),
 				]),
@@ -598,7 +598,9 @@ test("Advanced holds every option but the solver's choices, HiGHS's first with i
 	const threads = dialog.getByRole("textbox", { name: "Threads" });
 	const add = dialog.getByRole("button", { name: "Add option" });
 	const constant = () =>
-		dialog.queryByRole("switch", { name: "Include objective constant" });
+		dialog.queryByRole("switch", {
+			name: "Store the cost of existing capacity apart",
+		});
 	expect(highs).toHaveAttribute("aria-pressed", "true");
 	expect(
 		threads.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,

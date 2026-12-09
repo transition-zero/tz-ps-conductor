@@ -25,8 +25,8 @@ from tz_ps_models.types import ExtendedFloat
 from tz_ps_models.values import normalise_extended_float
 
 OBJECTIVE = "objective"
-"""A reader that publishes one objective number publishes ``calculate_total_objective``, not
-this key: a solver can hold the fixed part of the cost apart, under ``OBJECTIVE_CONSTANT``."""
+"""A reader that publishes one objective number publishes ``find_total_objective``, not this
+key: a solver can hold the fixed part of the cost apart, under ``OBJECTIVE_CONSTANT``."""
 OBJECTIVE_CONSTANT = "objective_constant"
 """What to add to ``OBJECTIVE`` for the total, where the solver holds part of it apart. Zero
 or no key means ``OBJECTIVE`` is the total."""
@@ -36,7 +36,7 @@ RESULTS_RUN_ID = "run_id"
 every path that clears results clears the metadata, and this with it."""
 
 
-def calculate_total_objective(metadata: Mapping[str, object]) -> ExtendedFloat | None:
+def find_total_objective(metadata: Mapping[str, object]) -> ExtendedFloat | None:
     """The whole cost the solve reached: the stored objective plus the stored objective
     constant. None where the metadata holds no objective. A sum no number can hold comes
     back as its sentinel, so a constant that is not finite is never read as zero."""
@@ -217,3 +217,6 @@ class RunResult(BaseModel):
             if held.name == name:
                 return held.value
         raise UnknownAttributeError(f"this run produced no {name!r}")
+
+    def find_total_objective(self) -> ExtendedFloat | None:
+        return find_total_objective({held.name: held.value for held in self.attributes})

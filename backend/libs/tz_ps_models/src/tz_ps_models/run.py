@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.job import Job
 from tz_ps_models.object_key import ObjectKey
-from tz_ps_models.run_result import SOLVE_TIME, calculate_total_objective
+from tz_ps_models.run_result import SOLVE_TIME, find_total_objective
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.types import ExtendedFloat, StorableText
 from tz_ps_models.values import MetadataValue
@@ -111,14 +111,13 @@ class RunMeasurements(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     objective: ExtendedFloat | None = None
-    """The stored objective plus the stored objective constant, so the whole cost."""
 
     solve_seconds: float | None = None
 
     @classmethod
     def build_from_metadata(cls, metadata: Mapping[str, MetadataValue]) -> RunMeasurements:
         return cls(
-            objective=calculate_total_objective(metadata),
+            objective=find_total_objective(metadata),
             solve_seconds=_as_seconds(metadata.get(SOLVE_TIME)),
         )
 

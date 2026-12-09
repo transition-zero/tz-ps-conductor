@@ -92,7 +92,7 @@ const PYPSA_METHODS = [
 		}),
 		option(
 			"include_objective_constant",
-			"Include objective constant",
+			"Store the cost of existing capacity apart",
 			"boolean",
 			PYPSA,
 			{
@@ -467,7 +467,9 @@ test("the server's refusal of an option opens Advanced on that option's group", 
 		"true",
 	);
 	expect(
-		panel.getByRole("switch", { name: "Include objective constant" }),
+		panel.getByRole("switch", {
+			name: "Store the cost of existing capacity apart",
+		}),
 	).toBeVisible();
 });
 
