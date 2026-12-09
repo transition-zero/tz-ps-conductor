@@ -92,6 +92,7 @@ _SOLVE_OPTIONS = SolveOptions(
         _build_fix_option("fix_unnamed"),
         _build_fix_option("fix_blank"),
         _build_fix_option("fix_broken"),
+        _build_fix_option("fix_nul"),
         _build_fix_option("fix_padded"),
         SolveOption(
             name="record_unticked",
@@ -119,11 +120,13 @@ _FIXED_BY_OPTION: dict[str, MetadataValue] = {
     "fix_unnamed": "",
     "fix_blank": "   ",
     "fix_broken": "capacities\nand more",
+    "fix_nul": "capa\x00cities",
     "fix_padded": " dispatch\n",
 }
 """What the solver records it fixed for each option ticked, by default or by name;
 ``fix_nothing`` changed nothing, so it records nothing, and ``fix_flagged``,
-``fix_unnamed``, ``fix_blank`` and ``fix_broken`` record no noun a title can carry."""
+``fix_unnamed``, ``fix_blank``, ``fix_broken`` and ``fix_nul`` record no noun a title
+can carry."""
 
 _METHODS = (
     RunMethod(
@@ -488,6 +491,7 @@ def test_a_solve_writes_only_its_results_unless_its_solver_recorded_a_fix_of_a_f
         ({"fix_capacities": True, "fix_flagged": True}, "Solve run of v1, capacities fixed"),
         ({"fix_unnamed": True}, "Solve run of v1"),
         ({"fix_broken": True}, "Solve run of v1"),
+        ({"fix_nul": True}, "Solve run of v1"),
         ({"fix_padded": True}, "Solve run of v1, dispatch fixed"),
         (
             {"fix_capacities": True, "record_unticked": True},
@@ -503,6 +507,7 @@ def test_a_solve_writes_only_its_results_unless_its_solver_recorded_a_fix_of_a_f
         "a-record-that-is-not-text",
         "an-empty-record",
         "a-record-across-two-lines",
+        "a-record-holding-a-nul",
         "a-record-with-spaces-around-it",
         "a-record-of-an-unticked-fix",
     ],
