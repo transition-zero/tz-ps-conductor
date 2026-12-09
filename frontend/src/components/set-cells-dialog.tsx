@@ -327,20 +327,27 @@ function ChoicesControl({
 	// input takes it to clear the pick. Neither reaches the dialog, so the dialog is
 	// closed here instead, by the Escape the menu does not need.
 	const isOpen = useRef(false);
+	// What is typed stays as typed: shown as a label, a value that is also the start of
+	// a label would turn into that label at the first keystroke.
+	const [query, setQuery] = useState<string>();
 	return (
 		<Combobox<string>
 			items={items}
 			value={items.includes(text) ? text : null}
-			inputValue={shown(text)}
+			inputValue={query ?? shown(text)}
 			itemToStringLabel={shown}
 			onOpenChange={(open) => {
 				isOpen.current = open;
 			}}
 			onInputValueChange={(typed, { reason }) => {
-				if (TYPED.has(reason)) onText(byLabel.get(typed) ?? typed);
+				if (!TYPED.has(reason)) return;
+				setQuery(typed);
+				onText(byLabel.get(typed) ?? typed);
 			}}
 			onValueChange={(picked, { reason }) => {
-				if (reason !== "escape-key" && picked !== null) onText(picked);
+				if (reason === "escape-key" || picked === null) return;
+				setQuery(undefined);
+				onText(picked);
 			}}
 		>
 			<ComboboxInput

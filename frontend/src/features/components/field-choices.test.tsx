@@ -30,6 +30,13 @@ const KINDS: SolveOptionChoice[] = [
 	{ value: "operational_limit", label: null },
 ];
 
+// The same values as KINDS under other labels, so a control shared with it would show
+// the wrong ones.
+const PURPOSES: SolveOptionChoice[] = [
+	{ value: "primary_energy", label: "Fuel" },
+	{ value: "operational_limit", label: "Cap" },
+];
+
 const FIELDS: FieldDescription[] = [
 	field("type", {
 		value_type: "string",
@@ -40,10 +47,16 @@ const FIELDS: FieldDescription[] = [
 	field("sense", {
 		value_type: "string",
 		default: "==",
-		rank: 2,
+		rank: 3,
 		allowed: SENSES,
 	}),
-	field("constant", { default: 0, rank: 3 }),
+	field("constant", { default: 0, rank: 4 }),
+	field("purpose", {
+		value_type: "string",
+		default: "primary_energy",
+		rank: 2,
+		allowed: PURPOSES,
+	}),
 ];
 
 const CONSTRAINTS = [
@@ -99,7 +112,7 @@ test("a cell of a field with allowed values lists them in the declared order, ea
 	expect(await optionTexts()).toEqual([
 		"Primary energy",
 		"operational_limit",
-		"Reset to default (primary_energy)",
+		"Reset to default (Primary energy)",
 	]);
 });
 
@@ -404,6 +417,50 @@ test("Set selected cells over a labelled list shows and finds a choice by its la
 			{ name: "Gas limit", patch: { type: "primary_energy" } },
 		],
 	});
+});
+
+test("Set selected cells keeps a typed value as typed when it is also the start of a label", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openGrid();
+	await user.click(cellOf("CO2 limit", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: cellOf("Gas limit", "type"),
+	});
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	const box = dialog.getByRole("combobox", { name: "Type" });
+
+	// Act
+	await user.type(box, "primary_energy");
+
+	// Assert
+	expect((box as HTMLInputElement).value).toBe("primary_energy");
+});
+
+test("Set selected cells is off over two columns with the same values under other labels", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openGrid();
+	await user.click(cellOf("CO2 limit", "type"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: cellOf("CO2 limit", "purpose"),
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Set selected cells…" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
 
 test("Set selected cells refuses a value a field does not allow", async () => {

@@ -1038,6 +1038,8 @@ export function shownDefault(
 ): string | undefined {
 	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
+	const choice = field.allowed_values?.find((each) => each.value === fallback);
+	if (choice !== undefined) return choiceLabel(choice);
 	return shownValue(
 		i18n,
 		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,

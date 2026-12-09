@@ -54,7 +54,7 @@
  */
 
 /**
- * One value a client may choose, for a solve option or for a field that allows only some values.
+ * One value a client may choose, for a solve option or for a field that allows only some values. A field reuses the solve option's type on purpose, so a client draws both with one control.
  */
 export interface SolveOptionChoice {
   /** What the client sends to choose it: what a run's `solve_params` holds for an option, or a component body holds for a field. */

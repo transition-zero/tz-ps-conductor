@@ -108,7 +108,9 @@ function choicesColumn(
 }
 
 const allowedKey = (field: FieldDescription) =>
-	field.allowed_values?.map((each) => each.value).join("\n");
+	field.allowed_values
+		?.map((each) => JSON.stringify([each.value, each.label]))
+		.join("\n");
 
 function allowedColumn(
 	fields: readonly FieldDescription[],

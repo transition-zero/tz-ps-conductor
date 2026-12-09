@@ -3657,7 +3657,8 @@ components:
       required: [value]
       description: >-
         One value a client may choose, for a solve option or for a field that
-        allows only some values.
+        allows only some values. A field reuses the solve option's type on
+        purpose, so a client draws both with one control.
       properties:
         value:
           type: string
