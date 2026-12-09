@@ -1,9 +1,16 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, expect, test } from "vitest";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateDraft,
+} from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { cellOf, checkboxOf, findCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -15,6 +22,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -42,18 +50,26 @@ const CREATED = {
 	body: { bus: "Z1", carrier: "tidal", p_nom: 5 },
 };
 
-beforeEach(() => {
-	localStorage.clear();
+const SAVED_Z1 = generator("Z1 gas", {
+	bus: "Z1",
+	carrier: "gas",
+	p_nom: 1600,
+});
+const Z2 = generator("Z2 wind", { bus: "Z2", carrier: "wind", p_nom: 900 });
+
+const TIMESTEPS = ["2019-01-07 00:00", "2019-01-07 01:00"];
+
+const serve = (generators: ComponentBody[], series = {}) =>
 	arrange({
 		fields: { generators: FIELDS },
-		rows: {
-			generators: [
-				generator("Z1 gas", { bus: "Z1", carrier: "gas", p_nom: 1600 }),
-				generator("Z2 wind", { bus: "Z2", carrier: "wind", p_nom: 900 }),
-			],
-		},
-		timesteps: ["2019-01-07 00:00", "2019-01-07 01:00"],
+		rows: { generators },
+		series,
+		timesteps: TIMESTEPS,
 	});
+
+beforeEach(() => {
+	localStorage.clear();
+	serve([SAVED_Z1, Z2]);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [CREATED],
@@ -62,10 +78,41 @@ beforeEach(() => {
 });
 
 async function open() {
-	await renderWithRouter({
+	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await findCellOf("Z2 wind", "name");
+	return rendered;
+}
+
+// Another session saves a Z1 gas after the page has read the rows without one. It holds
+// a series, so a Series panel that took it up would stay open.
+async function savedArrives(queryClient: QueryClient) {
+	serve([SAVED_Z1, Z2], { generators: { p_max_pu: { "Z1 gas": 2 } } });
+	server.use(
+		getGetNetworkSeriesMockHandler(() => ({
+			version_id: "v7",
+			timesteps: TIMESTEPS,
+			series: { generators: { p_max_pu: { "Z1 gas": [0.5, 0.5] } } },
+		})),
+	);
+	await act(async () => queryClient.invalidateQueries());
+	await shows(...SHADOWED);
+}
+
+async function discard() {
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Discard changes",
+		}),
+	);
+}
+
+async function settles() {
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
 }
 
 async function stored() {
@@ -239,4 +286,93 @@ test("a tick on the create stays off the saved row a discard shows again", async
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	});
 	expect(checkboxOf("Z1 gas")).not.toBeChecked();
+});
+
+test("a tick on the create stays off a saved row of its name a re-read brings, when the draft is discarded", async () => {
+	// Arrange
+	serve([Z2]);
+	const { queryClient } = await open();
+	await shows(...SHADOWED);
+	await userEvent.click(checkboxOf("Z1 gas"));
+	await savedArrives(queryClient);
+	await waitFor(() => expect(checkboxOf("Z1 gas")).toBeChecked());
+
+	// Act
+	await discard();
+
+	// Assert
+	await shows("Z1 gas", "Z2 wind");
+	await settles();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
+});
+
+// A delete from this page clears every tick, so the create goes by a write from elsewhere,
+// as another tab's delete or Undo makes.
+test("a tick on the create stays off a saved row of its name a re-read brings, when another write takes the create out", async () => {
+	// Arrange
+	serve([Z2]);
+	const { queryClient } = await open();
+	await shows(...SHADOWED);
+	await userEvent.click(checkboxOf("Z1 gas"));
+	await savedArrives(queryClient);
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.filter((entry) => entry.op !== "create"),
+		}));
+	});
+
+	// Assert
+	await shows("Z1 gas", "Z2 wind");
+	await settles();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
+});
+
+test("a Series panel open on the create closes when the draft is discarded, though a re-read brought a saved row of its name", async () => {
+	// Arrange
+	serve([Z2]);
+	const { queryClient } = await open();
+	await shows(...SHADOWED);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	await screen.findByRole("region", { name: "Z1 gas" });
+	await savedArrives(queryClient);
+
+	// Act
+	await discard();
+
+	// Assert
+	await shows("Z1 gas", "Z2 wind");
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
+	);
+});
+
+test("a Series panel open on the create closes when another write takes the create out, though a re-read brought a saved row of its name", async () => {
+	// Arrange
+	serve([Z2]);
+	const { queryClient } = await open();
+	await shows(...SHADOWED);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	await screen.findByRole("region", { name: "Z1 gas" });
+	await savedArrives(queryClient);
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.filter((entry) => entry.op !== "create"),
+		}));
+	});
+
+	// Assert
+	await shows("Z1 gas", "Z2 wind");
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
+	);
 });

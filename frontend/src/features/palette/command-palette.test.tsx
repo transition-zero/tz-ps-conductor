@@ -2512,6 +2512,34 @@ test("in a network, the search finds the names the draft gives, not the saved on
 	);
 });
 
+test("in a network, a stale draft's create sharing a saved name is one result", async () => {
+	// Arrange
+	arrangeComponents();
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI North", id: "n", body: {} },
+		],
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "NI North");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI NorthBuses"]),
+	);
+});
+
 test("in a network with no lines, a line the draft creates is found", async () => {
 	// Arrange
 	arrangeComponents();

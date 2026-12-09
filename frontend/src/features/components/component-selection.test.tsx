@@ -19,6 +19,7 @@ import {
 	draftKey,
 	readDraftRecord,
 } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, GRID, NETWORK, PYPSA, type } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
@@ -113,6 +114,17 @@ async function refreshTo(
 	await act(async () => {
 		void queryClient.invalidateQueries();
 	});
+}
+
+// A save is in flight from before its re-read lands until after the draft clears.
+const saveStarts = () =>
+	act(() => useSaveVersion.getState().setSaving(draftKey("gb", "zonal")));
+
+async function clearAsSaved() {
+	const key = draftKey("gb", "zonal");
+	const saved = readDraftRecord("gb", "zonal");
+	if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	useSaveVersion.getState().settleSave(key, "v7");
 }
 
 function deleted(name: string) {
@@ -1160,11 +1172,11 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
+	saveStarts();
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 	await act(async () => delay(300));
 	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+		await clearAsSaved();
 	});
 
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
@@ -1196,9 +1208,9 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
+	saveStarts();
 	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+		await clearAsSaved();
 	});
 	await act(async () => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
@@ -1230,14 +1242,14 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
+	saveStarts();
 	await refreshTo(queryClient, [
 		generator("Z1 hydro", 1600),
 		...GENERATORS.slice(1),
 	]);
 	await act(async () => delay(300));
 	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+		await clearAsSaved();
 	});
 	await waitFor(() =>
 		expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
@@ -1269,9 +1281,9 @@ test("Clear selection during the refetch gap leaves the created row unticked whe
 	await tick("Z4 hydro");
 	await tick("Z1 gas");
 	await waitFor(() => expect(bar().getByText("2 selected")).toBeVisible());
+	saveStarts();
 	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+		await clearAsSaved();
 	});
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
@@ -1306,9 +1318,9 @@ test("a tick on a created row with no id waits for the refetch when the draft cl
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
+	saveStarts();
 	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+		await clearAsSaved();
 	});
 	await act(async () => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
