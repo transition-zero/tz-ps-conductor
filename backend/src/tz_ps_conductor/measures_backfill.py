@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, NamedTuple
+from uuid import uuid4
 
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
@@ -54,6 +55,13 @@ FIRING_SECONDS: Final = 120.0
 limit alone lets a firing hold the queue's one slot for far longer than its cron interval."""
 
 
+def build_measures_retry_token() -> str:
+    """A recorded failure carries the token of the process that recorded it, so a token the
+    composition root builds at start makes every earlier failure stop matching. Two tokens
+    are compared for equality alone, never ordered."""
+    return uuid4().hex
+
+
 class UnavailableMeasureReason(StrEnum):
     """Why a version holds no values of a measure it lacks and no backfill is still to
     add. A client matches on the value, so a member's value never changes."""
@@ -72,32 +80,44 @@ def read_measure_status(
     version: VersionId,
     solvers: SolverRegistry,
     *,
+    retry_token: str,
     framework: str | None = None,
 ) -> MeasureStatus:
     """Both lists from one read, so a measure is in at most one of them. ``framework`` is
-    the version's, where the caller has read it already."""
-    unheld = _read_unheld_measures(networks, key, version, solvers, framework)
+    the version's, where the caller has read it already. ``retry_token`` is the process's
+    own, from the composition root, so this read answers what the job answers."""
+    unheld = _read_unheld_measures(networks, key, version, solvers, retry_token, framework)
     return MeasureStatus(unheld.list_missing(), unheld.list_failed())
 
 
 def list_missing_measures(
-    networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
+    networks: NetworkWarehouse,
+    key: NetworkKey,
+    version: VersionId,
+    solvers: SolverRegistry,
+    *,
+    retry_token: str,
 ) -> list[str]:
     """The measures the version's framework declares that the version does not hold, but
     for those ``list_failed_measures`` answers. None on a warehouse that keeps no run
     values, or for a framework whose solver cannot work them out here, such as Calliope in
     an app that ships without it: no backfill could add them, so they are never reported
     as still being computed."""
-    return _read_unheld_measures(networks, key, version, solvers).list_missing()
+    return _read_unheld_measures(networks, key, version, solvers, retry_token).list_missing()
 
 
 def list_failed_measures(
-    networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
+    networks: NetworkWarehouse,
+    key: NetworkKey,
+    version: VersionId,
+    solvers: SolverRegistry,
+    *,
+    retry_token: str,
 ) -> list[MeasureFailure]:
     """The measures the version does not hold that a backfill could not work out under the
     current retry key. None where ``list_missing_measures`` answers none for want of a
     solver that can work them out."""
-    return _read_unheld_measures(networks, key, version, solvers).list_failed()
+    return _read_unheld_measures(networks, key, version, solvers, retry_token).list_failed()
 
 
 class _UnheldMeasures(NamedTuple):
@@ -117,6 +137,7 @@ def _read_unheld_measures(
     key: NetworkKey,
     version: VersionId,
     solvers: SolverRegistry,
+    retry_token: str,
     framework: str | None = None,
 ) -> _UnheldMeasures:
     if not networks.keeps_run_values:
@@ -127,7 +148,7 @@ def _read_unheld_measures(
     if writer is None:
         return _UnheldMeasures([], {}, "")
     declared = get_framework_or_fallback(framework).measures
-    retry_key = _build_retry_key(writer, declared)
+    retry_key = _build_retry_key(writer, declared, retry_token)
     held = {
         held.name
         for held in networks.list_run_value_names(key, version_id=version)
@@ -152,12 +173,14 @@ def _find_measures_writer(solvers: SolverRegistry, framework: str) -> MeasuresWr
     return None
 
 
-def _build_retry_key(writer: MeasuresWriter, declared: tuple[Measure, ...]) -> str:
+def _build_retry_key(
+    writer: MeasuresWriter, declared: tuple[Measure, ...], retry_token: str
+) -> str:
     encoded = json.dumps(
         [measure.serialize() for measure in declared], sort_keys=True, separators=(",", ":")
     )
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-    return f"{writer.measures_revision}:sha256:{digest}"
+    return f"{writer.measures_revision}:{retry_token}:sha256:{digest}"
 
 
 @dataclass(frozen=True)
@@ -203,12 +226,17 @@ class MeasuresBackfill:
     """``tz_ps_ports.ScheduledJobs`` over the versions ``warehouse`` holds."""
 
     def __init__(
-        self, warehouse: Warehouse, solvers: SolverRegistry, handovers: HandoverSpace
+        self,
+        warehouse: Warehouse,
+        solvers: SolverRegistry,
+        handovers: HandoverSpace,
+        retry_token: str,
     ) -> None:
         self._networks = warehouse.networks
         self._projects = warehouse.projects
         self._solvers = solvers
         self._handovers = handovers
+        self._retry_token = retry_token
         self._firing_ends_at: float | None = None
         self._firing_parts = 0
         self._attempted: set[MissingMeasures] = set()
@@ -314,7 +342,9 @@ class MeasuresBackfill:
                 yield found
 
     def _write_measures_of_version(self, key: NetworkKey, version: VersionId) -> tuple[str, ...]:
-        unheld = _read_unheld_measures(self._networks, key, version, self._solvers)
+        unheld = _read_unheld_measures(
+            self._networks, key, version, self._solvers, self._retry_token
+        )
         missing = unheld.list_missing()
         if not missing:
             return ()
@@ -370,7 +400,11 @@ class MeasuresBackfill:
 
     def _is_missing_in(self, key: NetworkKey, version: VersionId) -> bool:
         try:
-            return bool(list_missing_measures(self._networks, key, version, self._solvers))
+            return bool(
+                list_missing_measures(
+                    self._networks, key, version, self._solvers, retry_token=self._retry_token
+                )
+            )
         except VersionNotFoundError:
             # A read a save interrupted says nothing about what the version holds.
             return True

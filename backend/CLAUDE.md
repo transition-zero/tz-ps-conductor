@@ -281,6 +281,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
   lifespan and `seed` take it; a notebook does not.
+- **The measures retry token is held in the process, never stored.**
+  `get_measures_retry_token()` builds one for the process, and the measures job and every
+  read of a measure's status take that one, so a restart tries each recorded measure
+  failure once more. A reader that builds its own answers a state the job does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both
@@ -766,7 +770,9 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   bound instead: the warehouse narrows the staged object to both before the query runs. A
   read that names no series and no window is bounded by nothing. An aggregate that spills, such
   as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a whole
-  object.
+  object. **A `count(DISTINCT ...)` spills only while its groups are few:** one distinct
+  value for each row holds the whole object and fails, which is why `read_wide_frames`
+  checks a frame's grid by the slot the read leaves empty.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.

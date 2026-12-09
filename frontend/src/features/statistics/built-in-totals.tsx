@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { LinkOptions } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
@@ -17,11 +16,14 @@ import { ReadFailed } from "@/features/networks/read-failed";
 import { formatObjective, isInFlight } from "@/features/runs/utils";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import {
+	TOTALS,
+	useNetworkMeasures,
+} from "@/features/statistics/use-network-measures";
+import {
 	cardMeasures,
 	cardUnit,
 	isResultsExpired,
 	measureLabel,
-	measuresQueryOptions,
 } from "@/features/statistics/utils";
 import { problemOf } from "@/lib/errors";
 import { summaryNumber } from "@/lib/format-number";
@@ -30,20 +32,25 @@ import { Skeleton } from "@/ui/skeleton";
 
 export function BuiltInTotals({
 	network,
-	runId,
 	link,
 	earlier,
 }: {
 	network: Network;
-	runId: string;
 	link: LinkOptions;
 	earlier: boolean;
 }) {
 	const { t, i18n } = useLingui();
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const runMeasures = capabilities.data?.run_measures;
+	const runId = network.results_run_id ?? undefined;
+	const {
+		capabilities,
+		runMeasures,
+		measures: totals,
+	} = useNetworkMeasures(network, TOTALS);
 	const run = useQuery({
-		...getGetRunQueryOptions(runId),
+		...getGetRunQueryOptions(runId ?? ""),
+		// A version a file brought in holds results and names no run, so there is no
+		// objective to read and no row to draw.
+		enabled: runId !== undefined,
 		// A record cached while the solve ran predates the objective it reached.
 		refetchOnMount: ({ state }) => (isInFlight(state.data) ? "always" : true),
 	});
@@ -60,10 +67,6 @@ export function BuiltInTotals({
 		retryFocused.current = false;
 		objectiveLink.current?.focus();
 	}, [runFailed]);
-	const totals = useQuery({
-		...measuresQueryOptions(runId, { group_by: [] }),
-		enabled: runMeasures?.is_available === true,
-	});
 	const described = useQuery(
 		getGetFrameworkMeasuresQueryOptions(network.framework),
 	);
@@ -192,13 +195,15 @@ export function BuiltInTotals({
 	return (
 		<div className="flex flex-col gap-2">
 			<OverviewList label={t({ message: "Built-in", context: "statistics" })}>
-				<OverviewListRow
-					link={link}
-					linkRef={objectiveLink}
-					name={t`Objective`}
-					value={objectiveValue}
-					help={objectiveAside}
-				/>
+				{runId !== undefined && (
+					<OverviewListRow
+						link={link}
+						linkRef={objectiveLink}
+						name={t`Objective`}
+						value={objectiveValue}
+						help={objectiveAside}
+					/>
+				)}
 				{shown.map(({ name, unit, rows }) => {
 					const label = measureLabel(i18n, name);
 					const total = rows[0]?.total;

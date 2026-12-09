@@ -4,13 +4,14 @@ import type {
 	DerivedValueResult,
 	DerivedValueResults,
 	MeasureQuery,
+	NetworkMeasures,
 	NetworkVersion,
-	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkConstraintVocabularyMockHandler,
@@ -20,7 +21,6 @@ import { getGetRunQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunMockHandler,
 	getGetRunResponseMock,
-	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -162,10 +162,10 @@ function answer(
 	run: Fake,
 	query: MeasureQuery,
 	{ computing = [] as string[] } = {},
-): RunMeasures {
+): NetworkMeasures {
 	const keys = query.group_by ?? [];
 	return {
-		run_id: "run-1",
+		version_id: "v1",
 		timesteps: [],
 		group_by: keys,
 		measures: Object.keys(run.units).map((name) => {
@@ -401,7 +401,7 @@ interface SetUp {
 	solved?: boolean;
 	statistics?: DerivedValueResult[] | (() => DerivedValueResult[]);
 	live?: Live;
-	respond?: (query: MeasureQuery) => RunMeasures | Response;
+	respond?: (query: MeasureQuery) => NetworkMeasures | Response;
 }
 
 function setUp({
@@ -422,12 +422,17 @@ function setUp({
 		versions: [version(6), version(7)],
 	});
 	measureKeys(calliope ? ["nodes", "techs"] : ["carrier", "bus"]);
-	const reads: { run: string; query: MeasureQuery }[] = [];
+	const reads: { version: string | null; query: MeasureQuery }[] = [];
 	const derivedReads = { count: 0 };
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			reads.push({ run: String(params.id), query });
+			reads.push({
+				version: new URL(request.url).searchParams.get("version"),
+				query,
+			});
+			// The server refuses a read of a version that holds no results.
+			if (!solved) throw notSolved();
 			if (live.failing)
 				throw problem(
 					500,
@@ -441,6 +446,7 @@ function setUp({
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async () => {
 			derivedReads.count += 1;
+			if (!solved) throw notSolved();
 			if (live.derivedFailing)
 				throw problem(500, "/problems/internal", "The results did not answer.");
 			await live.derivedHold;
@@ -500,6 +506,9 @@ function setUp({
 	return { network, reads, live, derivedReads };
 }
 
+const notSolved = () =>
+	problem(409, "/problems/network-not-solved", "The network is not solved.");
+
 const problem = (status: number, type: string, detail: string) =>
 	HttpResponse.json(
 		{ type, title: "Refused", status, detail },
@@ -512,6 +521,16 @@ function atEarlierVersion(
 	calliope = false,
 	statistics: DerivedValueResult[] = [],
 ) {
+	// A version the mock gives no run holds no results, so the server refuses its reads.
+	if (run === null)
+		server.use(
+			getQueryNetworkMeasuresMockHandler(() => {
+				throw notSolved();
+			}),
+			getGetNetworkDerivedValueResultsMockHandler(() => {
+				throw notSolved();
+			}),
+		);
 	const current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -624,10 +643,10 @@ test("the Statistics card sits between the Network and Constraints cards", async
 });
 
 test.each(FRAMEWORKS)(
-	"%s: a version no solve has written says No solve yet. and nothing else, and reads no statistics",
+	"%s: a version no solve has written says No solve yet. and nothing else, and learns it from the server",
 	async (_, calliope) => {
 		// Arrange
-		const { reads, derivedReads } = setUp({
+		const { reads } = setUp({
 			calliope,
 			solved: false,
 			statistics: [WIND_SHARE, FAILING],
@@ -648,8 +667,12 @@ test.each(FRAMEWORKS)(
 			`${NETWORK}/statistics`,
 		);
 		expect(body.queryByRole("button")).toBeNull();
-		expect(reads).toEqual([]);
-		expect(derivedReads.count).toBe(0);
+		// The server refuses a version that holds no results, so the card's own read is
+		// what tells it there are none. The card draws its sections until that refusal
+		// arrives, so the custom statistics read once and draw nothing. Each read names
+		// the version the card shows.
+		expect(reads.map(({ query }) => query)).toContainEqual({ group_by: [] });
+		expect(reads.every(({ version }) => version === "v7")).toBe(true);
 	},
 );
 
@@ -663,7 +686,7 @@ test("an earlier version no solve wrote says so, and nothing else", async () => 
 
 	// Assert
 	const body = within(await card());
-	const empty = await body.findByText("No solve wrote this version's results.");
+	const empty = await body.findByText("This version holds no results.");
 	expect(empty).toHaveClass("text-sm", "text-muted-foreground");
 	expect(body.queryByRole("list")).toBeNull();
 	expect(body.queryByText(/Solve the network/)).toBeNull();
@@ -1036,7 +1059,7 @@ test.each(FRAMEWORKS)(
 		// Arrange
 		setUp({ calliope });
 		server.use(
-			getQueryRunMeasuresMockHandler(async () => {
+			getQueryNetworkMeasuresMockHandler(async () => {
 				await delay("infinite");
 				return answer(PYPSA_RUN, {});
 			}),
@@ -1257,7 +1280,7 @@ test.each(FRAMEWORKS)(
 		await waitFor(async () =>
 			expect((await builtInText())[0]).toBe("Objective512.3"),
 		);
-		expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
+		expect(reads.map(({ version }) => version)).toEqual(["v6"]);
 		const body = within(await card());
 		expect(body.queryByText(/read only/)).toBeNull();
 		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
@@ -1657,7 +1680,7 @@ test("an earlier version whose custom statistics were never worked out says no s
 
 	// Assert
 	const body = within(await card());
-	const empty = await body.findByText("No solve wrote this version's results.");
+	const empty = await body.findByText("This version holds no results.");
 	expect(empty).toBeVisible();
 	expect(empty).toHaveClass("text-sm", "text-muted-foreground");
 	expect(body.queryByText("Solve the network to see its value.")).toBeNull();
@@ -1694,13 +1717,12 @@ test("moving between versions shows each version's own figures and custom statis
 						derived_values: version.statistics.map(listed),
 					};
 		}),
-		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			if (params.id === "run-4") await held;
-			const fake = Object.values(own).find(
-				({ run }) => run === params.id,
-			)?.fake;
-			return answer(fake ?? PYPSA_RUN, query);
+			const asked = new URL(request.url).searchParams.get("version");
+			const shown = asked === null ? undefined : own[asked];
+			if (shown?.run === "run-4") await held;
+			return answer(shown?.fake ?? PYPSA_RUN, query);
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");

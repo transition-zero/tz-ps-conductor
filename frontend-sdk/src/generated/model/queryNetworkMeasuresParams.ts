@@ -52,17 +52,8 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ComparedMeasureDimensionsItem } from './comparedMeasureDimensionsItem.ts';
-import type { ComparedMeasureRow } from './comparedMeasureRow.ts';
 
-export interface ComparedMeasure {
-  name: string;
-  /** One per run: the unit its values are in, as `MeasureValues.unit` says for that run's framework. */
-  units: string[];
-  /** The dimensions of the first run that provides the measure. Where another run's framework gives it other dimensions, each cell holds its total alone. */
-  dimensions: ComparedMeasureDimensionsItem[];
-  /** The runs whose framework does not provide the measure, so that each of their cells is a gap. */
-  absent_from: string[];
-  /** One per group any run holds, sorted by the group's values, null first. */
-  rows: ComparedMeasureRow[];
-}
+export type QueryNetworkMeasuresParams = {
+  /** Read this version rather than the one holding the latest results. */
+  version?: string;
+};

@@ -52,26 +52,17 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ComparedDerivedValue } from './comparedDerivedValue.ts';
-import type { ComparedMeasure } from './comparedMeasure.ts';
-import type { ComparedRun } from './comparedRun.ts';
+import type { MeasureValues } from './measureValues.ts';
+import type { UnavailableMeasure } from './unavailableMeasure.ts';
 
-/**
- * Runs side by side. Measures match by name and group, and derived values
- * by name, ignoring case, from each run's network's current list. A value one run lacks
- * is a gap: null in that run's place. A comparison never totals anything
- * itself. A measure's value per timestep is answered only when every run
- * is on the same time axis and every run that provides the measure gives
- * it the same dimensions. Across different axes a derived value over time
- * is not compared.
- */
-export interface RunComparison {
-  /** In the order the query names them; every list below is indexed alike. */
-  runs: ComparedRun[];
-  /** The time axis every run shares, which each value per timestep is aligned to. Null when the runs are on different axes, and then no value per timestep is answered. */
-  timesteps: string[] | null;
+export interface NetworkMeasures {
+  version_id: string;
+  /** The labels a row's `values` are indexed by. */
+  timesteps: string[];
   group_by: string[];
-  measures: ComparedMeasure[];
-  /** Each name any run's network lists, in the order the runs first list them. */
-  derived_values: ComparedDerivedValue[];
+  measures: MeasureValues[];
+  /** The measures the version's framework declares that the version does not hold yet. The measures job works them out; until then each answers no rows. */
+  measures_computing: string[];
+  /** The measures the version does not hold that the measures job could not work out. Each answers no rows, and the job does not try it again until the server restarts, or a release changes how measures are worked out. */
+  measures_unavailable: UnavailableMeasure[];
 }

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
 import duckdb
 import pytest
 from tz_ps_models import SERIES_COLUMNS, FailureReason, ObjectKey
-from tz_ps_ports import NetworkHandover, SolveError
+from tz_ps_ports import NetworkHandover, SolveError, SolveLimits
 from tz_ps_solver_support import RaggedSeriesError, open_connection, read_wide_frames
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -229,3 +230,37 @@ def test_a_frame_of_more_rows_takes_no_more_statements() -> None:
     large = _count_statements_of_a_read(_GENERATED_FRAME_NAMES, _TIMESTEPS_OVER_THREE_BATCHES)
 
     assert (small, large) == (5, 5)
+
+
+_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024
+
+_NAMES_OVER_THE_MEMORY_LIMIT = 100_000
+
+_TIMESTEPS_OVER_THE_MEMORY_LIMIT = 40
+"""One hundred thousand components over these timesteps is four million values, which no
+check of the whole frame at once can hold under the limit above."""
+
+
+@pytest.mark.memory
+def test_a_frame_of_more_values_than_the_memory_limit_holds_is_read(tmp_path: Path) -> None:
+    """DuckDB holds one batch of the frame, so the limit bounds the read of any frame.
+
+    A check of the grid that groups or counts the whole frame at once holds a row for each
+    value and does not spill, so it fails here however sound the numbers are.
+    """
+    handover = _write_a_generated_frame(
+        _NAMES_OVER_THE_MEMORY_LIMIT, _TIMESTEPS_OVER_THE_MEMORY_LIMIT
+    )
+    limits = SolveLimits(memory_limit_bytes=_MEMORY_LIMIT_BYTES, spill_directory=tmp_path / "spill")
+    labels = [f"h{index}" for index in range(_TIMESTEPS_OVER_THE_MEMORY_LIMIT)]
+
+    with open_connection(handover, limits) as connection:
+        frames = list(read_wide_frames(connection, labels))
+
+    assert frames[0].frame.shape == (
+        _TIMESTEPS_OVER_THE_MEMORY_LIMIT,
+        _NAMES_OVER_THE_MEMORY_LIMIT,
+    )
+    assert frames[0].frame["gen_7"].iloc[3] == pytest.approx(
+        7 * _TIMESTEPS_OVER_THE_MEMORY_LIMIT + 3
+    )

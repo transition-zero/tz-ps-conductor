@@ -6,7 +6,7 @@ export const SEEDED_AT = 0;
 
 // The server's default `http_server.max_import_bytes`. The server counts the bytes
 // only as they arrive, so an over-size file would otherwise be sent in full first.
-export const MAX_IMPORT_BYTES = 2 ** 30;
+export const MAX_IMPORT_BYTES = 2 ** 32;
 
 type GlyphPath = { d: string; paint: string };
 

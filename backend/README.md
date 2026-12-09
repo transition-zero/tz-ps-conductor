@@ -410,7 +410,7 @@ A network file is imported the same way, as a job:
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
 
-`http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
+`http_server.max_import_bytes` (default 4 GiB) is the largest file the import takes; a
 larger one is refused with 413. See
 [Import a network file](#import-a-network-file).
 
@@ -607,9 +607,9 @@ the import ends, whether it succeeded or failed, unless the server stops between
 recording the outcome and deleting the file, which leaves the file in `imports/`.
 
 The server refuses a file larger than `http_server.max_import_bytes`, with 413
-`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
-the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
-not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+`file-too-large`. The default is 4 GiB (4294967296 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 8589934592}}`. The app does
+not send a file larger than 4 GiB, whatever the server's limit is, so a larger file goes
 through the API only.
 
 The same import through the API, with the container above and its `Demo` project:

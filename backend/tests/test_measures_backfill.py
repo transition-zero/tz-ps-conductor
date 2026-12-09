@@ -36,6 +36,7 @@ from tests.support.waits import wait_until
 from tz_ps_conductor import measures_backfill
 from tz_ps_conductor.dependencies import (
     get_config,
+    get_measures_retry_token,
     get_object_store,
     get_runner,
     get_series_staging_space,
@@ -44,6 +45,7 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.measures_backfill import (
     MEASURES_JOB,
     MeasuresBackfill,
+    build_measures_retry_token,
     list_failed_measures,
     list_missing_measures,
 )
@@ -112,12 +114,16 @@ def runner() -> Runner:
     return get_runner()
 
 
-@pytest.fixture
-def backfill(runner: Runner) -> MeasuresBackfill:
+def _build_backfill(runner: Runner, retry_token: str) -> MeasuresBackfill:
     handovers = HandoverSpace(
         get_object_store(), build_solved_network_writer(get_config(StorageConfig))
     )
-    return MeasuresBackfill(get_warehouse(), runner.solvers, handovers)
+    return MeasuresBackfill(get_warehouse(), runner.solvers, handovers, retry_token)
+
+
+@pytest.fixture
+def backfill(runner: Runner) -> MeasuresBackfill:
+    return _build_backfill(runner, get_measures_retry_token())
 
 
 def _run_the_job(backfill: MeasuresBackfill) -> None:
@@ -614,7 +620,9 @@ def test_a_version_whose_measures_could_not_be_worked_out_records_why_for_each(
 ) -> None:
     key, version = runner.get_authored_version(failed_run)
 
-    failed = list_failed_measures(runner.networks, key, version, runner.solvers)
+    failed = list_failed_measures(
+        runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+    )
 
     assert [(failure.measure, failure.reason) for failure in failed] == [
         (measure, FAILURE) for measure in sorted(EVERY_MEASURE)
@@ -629,7 +637,12 @@ def test_a_version_whose_failure_is_recorded_is_not_found_again(
     found = _find_network_missing_measures(backfill)
 
     assert found is None
-    assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
+    assert (
+        list_missing_measures(
+            runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+        )
+        == []
+    )
 
 
 def test_a_new_measures_revision_of_the_solver_retries_a_recorded_failure(
@@ -646,7 +659,12 @@ def test_a_new_measures_revision_of_the_solver_retries_a_recorded_failure(
     # Assert
     assert found == "old"
     assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
-    assert list_failed_measures(runner.networks, key, version, runner.solvers) == []
+    assert (
+        list_failed_measures(
+            runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+        )
+        == []
+    )
 
 
 def test_a_change_to_the_declared_measures_retries_a_recorded_failure(
@@ -658,11 +676,74 @@ def test_a_change_to_the_declared_measures_retries_a_recorded_failure(
 
     # Act
     found = _find_network_missing_measures(backfill)
-    failed = list_failed_measures(runner.networks, key, version, runner.solvers)
+    failed = list_failed_measures(
+        runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+    )
 
     # Assert
     assert found == "old"
     assert failed == []
+
+
+def test_a_failure_recorded_before_a_restart_is_retried(runner: Runner, failed_run: str) -> None:
+    """A restart builds a retry token of its own, which no recorded failure carries."""
+    # Arrange
+    key, version = runner.get_authored_version(failed_run)
+    restarted_token = build_measures_retry_token()
+    restarted = _build_backfill(runner, restarted_token)
+
+    # Act
+    found = _find_network_missing_measures(restarted)
+
+    # Assert
+    assert found == "old"
+    assert (
+        list_failed_measures(
+            runner.networks, key, version, runner.solvers, retry_token=restarted_token
+        )
+        == []
+    )
+    assert list_missing_measures(
+        runner.networks, key, version, runner.solvers, retry_token=restarted_token
+    ) == list(EVERY_MEASURE)
+
+
+def test_the_failure_a_retry_after_a_restart_records_is_not_retried_again(
+    runner: Runner, failed_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One restart buys one attempt: the retry records its failure under the restarted
+    process's own token, so the next part of that process leaves the version out."""
+    # Arrange
+    key, version = runner.get_authored_version(failed_run)
+    restarted_token = build_measures_retry_token()
+    restarted = _build_backfill(runner, restarted_token)
+
+    # Act
+    _fail_backfill(restarted, monkeypatch)
+
+    # Assert
+    assert _find_network_missing_measures(restarted) is None
+    failed = list_failed_measures(
+        runner.networks, key, version, runner.solvers, retry_token=restarted_token
+    )
+    assert [failure.measure for failure in failed] == sorted(EVERY_MEASURE)
+
+
+def test_a_restart_works_out_no_measure_the_version_already_holds(
+    runner: Runner, backfill: MeasuresBackfill, old_run: str
+) -> None:
+    """The token reaches the recorded failures alone, so a restart adds no part for a
+    version whose measures a backfill wrote."""
+    # Arrange
+    _run_the_job(backfill)
+    restarted = _build_backfill(runner, build_measures_retry_token())
+
+    # Act
+    found = _find_network_missing_measures(restarted)
+
+    # Assert
+    assert found is None
+    assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
 
 
 def test_a_failure_recorded_under_the_application_version_is_retried_once(
@@ -697,7 +778,12 @@ def test_a_solver_giving_no_measures_revision_leaves_every_version_out(
 
     # Assert
     assert found is None
-    assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
+    assert (
+        list_missing_measures(
+            runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+        )
+        == []
+    )
 
 
 CALLIOPE_MEASURES = ("optimal_capacity", "supply", "withdrawal", "capex", "opex")
@@ -747,7 +833,13 @@ def test_a_framework_whose_solver_is_installed_misses_each_measure_it_declares(
     assert stored.version_id is not None
 
     # Act
-    missing = list_missing_measures(runner.networks, key, stored.version_id, runner.solvers)
+    missing = list_missing_measures(
+        runner.networks,
+        key,
+        stored.version_id,
+        runner.solvers,
+        retry_token=get_measures_retry_token(),
+    )
 
     # Assert
     assert set(missing) == set(CALLIOPE_MEASURES)
@@ -767,7 +859,13 @@ def test_a_framework_whose_solver_is_not_installed_misses_no_measure(
     monkeypatch.setattr(runner.solvers, "get_solver", get_solver)
 
     # Act
-    missing = list_missing_measures(runner.networks, key, stored.version_id, runner.solvers)
+    missing = list_missing_measures(
+        runner.networks,
+        key,
+        stored.version_id,
+        runner.solvers,
+        retry_token=get_measures_retry_token(),
+    )
 
     # Assert
     assert missing == []

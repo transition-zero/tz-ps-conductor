@@ -80,7 +80,7 @@ from tz_ps_conductor.figures_backfill import FiguresBackfill
 from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
-from tz_ps_conductor.measures_backfill import MeasuresBackfill
+from tz_ps_conductor.measures_backfill import MeasuresBackfill, build_measures_retry_token
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
@@ -119,6 +119,7 @@ _parsed_networks: ParsedNetworks | None = None
 _planned_reads: PlannedReads[PlannedRead] | None = None
 _read_limits: ReadLimits | None = None
 _read_budget: ReadBudget | None = None
+_measures_retry_token: str | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 _workflow_engine: WorkflowRuns | None = None
@@ -384,6 +385,16 @@ def build_read_budget(limits: ReadLimits) -> ReadBudget:
     return ReadBudget(limits.budget_bytes)
 
 
+def get_measures_retry_token() -> str:
+    """The measures job and every read of a measure's status take this one token, because a
+    read that built its own would answer a state the job does not."""
+    global _measures_retry_token
+    with _lock:
+        if _measures_retry_token is None:
+            _measures_retry_token = build_measures_retry_token()
+        return _measures_retry_token
+
+
 def get_series_staging_space() -> SeriesStagingSpace:
     return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
@@ -437,6 +448,7 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
     global _parsed_networks, _planned_reads, _read_limits, _read_budget
+    global _measures_retry_token
     global _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
@@ -455,6 +467,7 @@ def clear_dependencies() -> None:
                 _planned_reads = None
                 _read_limits = None
                 _read_budget = None
+                _measures_retry_token = None
                 _workflow_engine = None
                 _workflow_engine_discovered = False
 
@@ -575,7 +588,7 @@ def _build_tidy_up_jobs(
     from tz_ps_conductor.tidy_up_jobs import TidyUpJobs
 
     return (
-        MeasuresBackfill(get_warehouse(), solvers, handover),
+        MeasuresBackfill(get_warehouse(), solvers, handover, get_measures_retry_token()),
         FiguresBackfill(get_warehouse(), get_series_staging_space()),
         TidyUpJobs(_build_project_factory(), get_read_budget(), _build_tidy_up_pace()),
     )

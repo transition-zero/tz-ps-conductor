@@ -52,25 +52,8 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { RunComparisonQueryFilters } from './runComparisonQueryFilters.ts';
 
-/**
- * The runs to compare, and how to read their measures, as `MeasureQuery`
- * reads one run's.
- */
-export interface RunComparisonQuery {
-  /**
-     * The runs to compare, from any versions, networks and projects, in the order the answer lists them.
-     * @minItems 2
-     * @maxItems 10
-     */
-  runs: string[];
-  /** The measures to read, each one at least one run's framework declares. Empty reads every measure any of the runs' frameworks provides. */
-  measures?: string[];
-  /** The keys each row is grouped by, in order; empty for one row a measure. */
-  group_by?: string[];
-  /** Keeps the components holding one of the values listed under every key. */
-  filters?: RunComparisonQueryFilters;
-  /** Whether a measure that varies over time answers each group's values per timestep beside its total, which it does only when the runs share a time axis. */
-  over_time?: boolean;
-}
+export type CalculateNetworkDerivedValuesParams = {
+  /** Read this version rather than the one holding the latest results. */
+  version?: string;
+};

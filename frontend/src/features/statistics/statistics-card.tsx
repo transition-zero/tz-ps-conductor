@@ -6,6 +6,14 @@ import { statisticsLink } from "@/features/shell/tab-links";
 import { BuiltInTotals } from "@/features/statistics/built-in-totals";
 import { CustomStatisticsSummary } from "@/features/statistics/custom-statistics-summary";
 import {
+	holdsResults,
+	isNotSolved,
+} from "@/features/statistics/derived-values";
+import {
+	TOTALS,
+	useNetworkMeasures,
+} from "@/features/statistics/use-network-measures";
+import {
 	Card,
 	CardAction,
 	CardContent,
@@ -24,8 +32,15 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	const { t } = useLingui();
 	const { project, name } = network;
 	const earlier = version !== undefined;
-	const runId = network.results_run_id;
 	const link = statisticsLink(project, name, version ?? null);
+	const { runMeasures, measures } = useNetworkMeasures(network, TOTALS);
+	// The server refuses a version that holds no results, so the read that draws the
+	// rows is the one answer to whether there are any. A server that keeps no measures
+	// never makes that read, and the version's own status answers instead.
+	const noResults =
+		runMeasures?.is_available === false
+			? !holdsResults(network)
+			: isNotSolved(measures.error);
 	return (
 		<Card aria-label={t`Statistics`}>
 			<CardHeader>
@@ -41,23 +56,16 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 				</CardAction>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-4 p-4">
-				{runId == null ? (
+				{noResults ? (
 					<p className="text-sm text-muted-foreground">
-						{earlier
-							? t`No solve wrote this version's results.`
-							: t`No solve yet.`}
+						{earlier ? t`This version holds no results.` : t`No solve yet.`}
 					</p>
 				) : (
 					<>
 						<OverviewListSection
 							label={t({ message: "Built-in", context: "statistics" })}
 						>
-							<BuiltInTotals
-								network={network}
-								runId={runId}
-								link={link}
-								earlier={earlier}
-							/>
+							<BuiltInTotals network={network} link={link} earlier={earlier} />
 						</OverviewListSection>
 						{(network.derived_values ?? []).length > 0 && (
 							<OverviewListSection

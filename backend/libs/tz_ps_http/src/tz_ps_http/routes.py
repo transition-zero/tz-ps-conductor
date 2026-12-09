@@ -190,6 +190,7 @@ from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
     get_export_executor,
+    get_measures_retry_token,
     get_object_store,
     get_parsed_networks,
     get_planned_reads,
@@ -227,7 +228,6 @@ from tz_ps_conductor.version_comparison import (
     WeightingSummary,
 )
 from tz_ps_http import schemas
-from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
     get_held_component,
     list_numbers_json_cannot_carry,
@@ -263,6 +263,7 @@ from tz_ps_http.framework_bodies import (
 )
 from tz_ps_http.grouped_values_json import serialize_grouped_values
 from tz_ps_http.measures import (
+    build_network_measures,
     build_run_measures,
     build_run_values_query,
     build_unavailable_measures,
@@ -415,6 +416,7 @@ NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_depe
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
 TakeoverSeconds = Annotated[float, Depends(read_takeover_seconds)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
+MeasuresRetryTokenDep = Annotated[str, Depends(get_measures_retry_token)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
@@ -3823,11 +3825,132 @@ def get_network_derived_value_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
+    runner: RunnerDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
-    results = projects.get(project).calculate_derived_values(name, version_id=version)
-    return build_derived_value_results(results, live_limits=live_limits)
+    return _calculate_network_derived_values(
+        project, name, version, projects, runner, live_limits, retry_token
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/results/derived-values:calculate",
+    operation_id="calculate_network_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
+    tags=["networks"],
+    description=(
+        "The derived values sent, worked out from the results of the version as "
+        "`GET …/results/derived-values` works out the version's own, and saved nowhere. "
+        "A derived value that cannot be worked out answers its problem in place of a "
+        "value, as `…/derived-values:check` words it. `is_live` says whether the network "
+        "is small enough to work out on each pause in typing."
+    ),
+)
+def calculate_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    projects: ProjectsDep,
+    runner: RunnerDep,
+    live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
+    version: VersionQuery = None,
+) -> schemas.DerivedValueResults:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    return _calculate_network_derived_values(
+        project, name, version, projects, runner, live_limits, retry_token, sent
+    )
+
+
+def _calculate_network_derived_values(
+    project: str,
+    name: str,
+    version: VersionId | None,
+    projects: ProjectFactory,
+    runner: Runner,
+    live_limits: LiveEvaluationLimits,
+    retry_token: str,
+    derived_values: Sequence[DerivedValue] | None = None,
+) -> schemas.DerivedValueResults:
+    holder = projects.get(project)
+    record = _read_solved_record(holder, name, version)
+    held = record.version.version_id
+    # The status is read first, so a measure the job adds while the values are worked out
+    # is still reported as being computed.
+    status = read_measure_status(
+        runner.networks,
+        record.key,
+        held,
+        runner.solvers,
+        retry_token=retry_token,
+        framework=record.framework_name,
+    )
+    results = holder.calculate_derived_values(name, version_id=held, derived_values=derived_values)
+    return build_derived_value_results(
+        results,
+        status.computing,
+        build_unavailable_measures(status.failed),
+        live_limits=live_limits,
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/results/measures:query",
+    operation_id="query_network_measures",
+    response_model=schemas.NetworkMeasures,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["networks"],
+    description=(
+        "Sums the measures the version holds per component into the groups the body "
+        "names, keeping the components its filters match, and answers each measure with "
+        "its unit. With no `version`, the version `GET …/results` answers. A version "
+        "holding none of a measure answers it with no rows, and a measure the measures "
+        "job is still to work out is named in `measures_computing`, or in "
+        "`measures_unavailable`, with why, when the job could not work it out. The "
+        "version a file import wrote is read as one a solve wrote."
+    ),
+)
+def query_network_measures(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.MeasureQuery,
+    projects: ProjectsDep,
+    runner: RunnerDep,
+    retry_token: MeasuresRetryTokenDep,
+    version: VersionQuery = None,
+) -> schemas.NetworkMeasures:
+    holder = projects.get(project)
+    record = _read_solved_record(holder, name, version)
+    framework = get_framework_or_fallback(record.framework_name)
+    validate_declared_measures(body.measures, [framework])
+    held = record.version.version_id
+    status = read_measure_status(
+        runner.networks,
+        record.key,
+        held,
+        runner.solvers,
+        retry_token=retry_token,
+        framework=record.framework_name,
+    )
+    table = holder.read_run_values(name, build_run_values_query(body), version_id=held)
+    return build_network_measures(
+        held, body, table, framework, status.computing, build_unavailable_measures(status.failed)
+    )
+
+
+def _read_solved_record(holder: Project, name: str, version: VersionId | None) -> NetworkRecord:
+    """The record of the version to read results from, refusing one that holds none."""
+    record = (
+        holder.get_results_record(name)
+        if version is None
+        else holder.get_network_record(name, version_id=version)
+    )
+    if record.version.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, record.version.status.value)
+    return record
 
 
 @router.get(
@@ -4889,11 +5012,14 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     ),
 )
 def query_run_measures(
-    run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
+    run_id: RunIdSegment,
+    body: schemas.MeasureQuery,
+    runner: RunnerDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.RunMeasures:
     authored = _read_authored_network(run_id, runner)
     validate_declared_measures(body.measures, [authored.framework])
-    return _read_run_measures(run_id, body, runner, authored)
+    return _read_run_measures(run_id, body, runner, authored, retry_token)
 
 
 class _AuthoredNetwork(NamedTuple):
@@ -4914,7 +5040,11 @@ def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner, authored: _AuthoredNetwork
+    run_id: str,
+    body: schemas.MeasureQuery,
+    runner: Runner,
+    authored: _AuthoredNetwork,
+    retry_token: str,
 ) -> schemas.RunMeasures:
     """Each measure ``body`` names that the run's framework declares, or each it declares
     where the body names none."""
@@ -4924,6 +5054,7 @@ def _read_run_measures(
             authored.key,
             authored.version,
             runner.solvers,
+            retry_token=retry_token,
             framework=authored.framework_name,
         )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
@@ -4956,8 +5087,9 @@ def get_run_derived_values(
     runner: RunnerDep,
     projects: ProjectsDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.DerivedValueResults:
-    return _calculate_run_derived_values(run_id, runner, projects, live_limits)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, retry_token)
 
 
 @router.post(
@@ -4980,9 +5112,10 @@ def calculate_run_derived_values(
     runner: RunnerDep,
     projects: ProjectsDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.DerivedValueResults:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    return _calculate_run_derived_values(run_id, runner, projects, live_limits, sent)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, retry_token, sent)
 
 
 def _calculate_run_derived_values(
@@ -4990,6 +5123,7 @@ def _calculate_run_derived_values(
     runner: Runner,
     projects: ProjectFactory,
     live_limits: LiveEvaluationLimits,
+    retry_token: str,
     derived_values: Sequence[DerivedValue] | None = None,
 ) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
@@ -5000,7 +5134,9 @@ def _calculate_run_derived_values(
         else derived_values
     )
     try:
-        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        status = read_measure_status(
+            runner.networks, key, version, runner.solvers, retry_token=retry_token
+        )
         results = holder.calculate_derived_values(key.name, version_id=version, derived_values=held)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
@@ -5010,46 +5146,6 @@ def _calculate_run_derived_values(
         build_unavailable_measures(status.failed),
         live_limits=live_limits,
     )
-
-
-@router.post(
-    "/runs:compare",
-    operation_id="compare_runs",
-    response_model=schemas.RunComparison,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
-    tags=["runs"],
-    description=(
-        "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
-        "network's current derived values as `GET /runs/{id}/derived-values` does, then "
-        "lines them up by name, derived values ignoring case. A value one run lacks is a "
-        "gap. A measure takes the dimensions of the first run that provides it, and its "
-        "value per timestep is answered only when every run is on the same time axis and "
-        "every run that provides it gives it the same dimensions; across different axes a "
-        "derived value over time is not compared."
-    ),
-)
-def compare_runs(
-    body: schemas.RunComparisonQuery,
-    runner: RunnerDep,
-    projects: ProjectsDep,
-    live_limits: LiveEvaluationLimitsDep,
-) -> schemas.RunComparison:
-    # An unknown run answers 404 before a server that keeps no measures answers 501.
-    views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
-    authored = {run_id: _read_authored_network(run_id, runner) for run_id in body.runs}
-    validate_declared_measures(body.measures, [held.framework for held in authored.values()])
-    readings = []
-    for run_id in body.runs:
-        view = views[run_id]
-        readings.append(
-            RunReading(
-                run=_build_run_resource(view.run, view.latest_attempt),
-                framework=authored[run_id].framework_name,
-                measures=_read_run_measures(run_id, body, runner, authored[run_id]),
-                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
-            )
-        )
-    return build_run_comparison(body, readings)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {

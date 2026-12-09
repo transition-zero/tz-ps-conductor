@@ -300,16 +300,16 @@ test("a file that is not .nc is refused on the file card", async () => {
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
 
-test("a file over 1 GiB is refused on the file card", async () => {
+test("a file over 4 GiB is refused on the file card", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 
 	// Act
-	await chooseFile(dialog, ncFile("big.nc", 2 ** 30 + 1));
+	await chooseFile(dialog, ncFile("big.nc", 2 ** 32 + 1));
 
 	// Assert
 	expect(dialog.getByRole("alert")).toHaveTextContent(
-		"The file is larger than 1 GiB, the most the server takes.",
+		"The file is larger than 4 GiB, the most the server takes.",
 	);
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
@@ -1771,18 +1771,18 @@ test("two chosen files show the queue without Name or Description, each named fo
 	).toBeEnabled();
 });
 
-test("a file over 1 GiB in the queue is marked and disables Import until it is removed", async () => {
+test("a file over 4 GiB in the queue is marked and disables Import until it is removed", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 	await chooseFiles(dialog, [
 		ncFile("a.nc"),
 		ncFile("b.nc"),
-		ncFile("big.nc", 2 ** 30 + 1),
+		ncFile("big.nc", 2 ** 32 + 1),
 	]);
 
 	// Assert
 	expect(
-		rowOf(dialog, "big.nc").getByText(/Over 1 GiB, the most the server takes/),
+		rowOf(dialog, "big.nc").getByText(/Over 4 GiB, the most the server takes/),
 	).toBeVisible();
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"Remove big.nc to import the other 2 files.",

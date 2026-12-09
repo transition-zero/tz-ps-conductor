@@ -1619,9 +1619,12 @@ class DerivedValueResults(BaseModel):
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
     measures_computing: list[str]
-    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    """The measures the version's framework declares that the version does not hold yet.
+    The measures job adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
-    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    """The measures the version does not hold that the measures job could not work out,
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
     is_live: bool
     """Whether the version's components times its timesteps is within
     ``http_server.live_evaluation_max_values`` and its components within
@@ -1741,6 +1744,20 @@ class UnavailableMeasure(BaseModel):
     detail: str
 
 
+class NetworkMeasures(BaseModel):
+    version_id: str
+    timesteps: list[str]
+    group_by: list[str]
+    measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the version's framework declares that the version does not hold yet.
+    The measures job adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the version does not hold that the measures job could not work out,
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
+
+
 class RunMeasures(BaseModel):
     run_id: str
     timesteps: list[str]
@@ -1751,58 +1768,8 @@ class RunMeasures(BaseModel):
     measures backfill adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
     """The measures the run's version does not hold that the backfill could not work out,
-    and will not try again until the application changes how measures are worked out."""
-
-
-class RunComparisonQuery(MeasureQuery):
-    runs: Annotated[list[str], Field(min_length=2, max_length=10)]
-
-    @field_validator("runs")
-    @classmethod
-    def _validate_distinct_runs(cls, runs: list[str]) -> list[str]:
-        repeated = [run for run, count in Counter(runs).items() if count > 1]
-        if repeated:
-            raise ValueError(f"each run is compared once: {', '.join(map(repr, repeated))}")
-        return runs
-
-
-class ComparedRun(BaseModel):
-    run: Run
-    framework: str
-    version_id: str
-    measures_computing: list[str]
-    measures_unavailable: list[UnavailableMeasure]
-
-
-class ComparedMeasureCell(BaseModel):
-    total: float
-    values: list[float] | None
-
-
-class ComparedMeasureRow(BaseModel):
-    group: dict[str, str | None]
-    cells: list[ComparedMeasureCell | None]
-
-
-class ComparedMeasure(BaseModel):
-    name: str
-    units: list[str]
-    dimensions: list[str]
-    absent_from: list[str]
-    rows: list[ComparedMeasureRow]
-
-
-class ComparedDerivedValue(BaseModel):
-    name: str
-    results: list[DerivedValueResult | None]
-
-
-class RunComparison(BaseModel):
-    runs: list[ComparedRun]
-    timesteps: list[str] | None
-    group_by: list[str]
-    measures: list[ComparedMeasure]
-    derived_values: list[ComparedDerivedValue]
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
 
 
 class PreviewTable(BaseModel):
