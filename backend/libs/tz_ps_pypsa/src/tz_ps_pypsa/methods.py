@@ -2,15 +2,16 @@ from typing import Final
 
 from tz_ps_models import HAS_RESULTS, MethodWrites, RunMethod
 
-from tz_ps_pypsa.solve_options import PF_SOLVE_OPTIONS, PYPSA_SOLVE_OPTIONS
+from tz_ps_pypsa.solve_options import (
+    FIX_OPTIMAL_CAPACITIES,
+    FIX_OPTIMAL_DISPATCH,
+    PF_SOLVE_OPTIONS,
+    PYPSA_SOLVE_OPTIONS,
+)
 
 OPTIMIZE: Final = "optimize"
 
 PF: Final = "pf"
-
-FIX_OPTIMAL_CAPACITIES: Final = "fix_optimal_capacities"
-
-FIX_OPTIMAL_DISPATCH: Final = "fix_optimal_dispatch"
 
 PYPSA_METHODS: Final = (
     RunMethod(
@@ -43,6 +44,7 @@ PYPSA_METHODS: Final = (
         preconditions=(HAS_RESULTS,),
         writes=MethodWrites.INPUTS,
         has_objective=False,
+        is_offered=False,
     ),
     RunMethod(
         name=FIX_OPTIMAL_DISPATCH,
@@ -54,5 +56,6 @@ PYPSA_METHODS: Final = (
         preconditions=(HAS_RESULTS,),
         writes=MethodWrites.INPUTS,
         has_objective=False,
+        is_offered=False,
     ),
 )

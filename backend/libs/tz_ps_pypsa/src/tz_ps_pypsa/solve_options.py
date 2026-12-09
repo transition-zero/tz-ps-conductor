@@ -29,6 +29,8 @@ LIMITS_AS_BOUNDS = "limits_as_bounds"
 SPARSE_KIRCHHOFF = "sparse_kirchhoff"
 INCLUDE_OBJECTIVE_CONSTANT = "include_objective_constant"
 ASSIGN_ALL_DUALS = "assign_all_duals"
+FIX_OPTIMAL_CAPACITIES = "fix_optimal_capacities"
+FIX_OPTIMAL_DISPATCH = "fix_optimal_dispatch"
 
 PYPSA_KEYWORD_OPTIONS = (
     INCLUDE_OBJECTIVE_CONSTANT,
@@ -108,6 +110,7 @@ _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 HIGHS_GROUP_SLUG = "highs"
 _HIGHS_GROUP = SolveOptionGroup(slug=HIGHS_GROUP_SLUG, label=HIGHS_LABEL)
 _PYPSA_GROUP = SolveOptionGroup(slug="pypsa", label="PyPSA")
+_AFTER_SOLVE_GROUP = SolveOptionGroup(slug="after-solve", label="After the solve")
 
 
 def _build_highs_option(
@@ -134,6 +137,18 @@ def _build_flag(name: str, label: str, description: str, *, default: bool = Fals
         default=default,
         description=description,
         group=_PYPSA_GROUP,
+    )
+
+
+def _build_fix(name: str, label: str, description: str) -> SolveOption:
+    return SolveOption(
+        name=name,
+        label=label,
+        value_type=SolveOptionType.BOOLEAN,
+        default=False,
+        description=description,
+        group=_AFTER_SOLVE_GROUP,
+        writes_inputs=True,
     )
 
 
@@ -264,6 +279,18 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "Compute infeasibilities",
             "Whether an infeasible model's irreducible infeasible set is computed, for a "
             "solver that can.",
+        ),
+        _build_fix(
+            FIX_OPTIMAL_CAPACITIES,
+            "Fix optimal capacities",
+            "Whether each extendable capacity takes the optimum the solve found and stops "
+            "being extendable, on the version that holds the results.",
+        ),
+        _build_fix(
+            FIX_OPTIMAL_DISPATCH,
+            "Fix optimal dispatch",
+            "Whether each set-point takes the dispatch the solve found, on the version that "
+            "holds the results, ready for a power flow.",
         ),
     )
 )

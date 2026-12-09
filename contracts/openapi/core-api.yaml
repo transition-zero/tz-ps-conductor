@@ -3607,7 +3607,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type, group]
+      required: [name, value_type, group, writes_inputs]
       properties:
         name:
           type: string
@@ -3649,6 +3649,15 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+        writes_inputs:
+          type: boolean
+          description: >-
+            Whether choosing the option changes inputs once the solve succeeds, so the
+            version the run writes holds them beside its results. The version holds them
+            only for a fix the solve applied; one that changed nothing holds none. The
+            version names each fix it holds in its metadata under
+            `fix_applied:<option name>`, whose value is what was fixed as a single-line
+            plural noun, such as `capacities`; a fix that changed nothing writes no key.
 
     SolveOptionChoice:
       type: object
@@ -3694,7 +3703,7 @@ components:
 
     RunMethod:
       type: object
-      required: [name, label, preconditions, writes, has_objective, options]
+      required: [name, label, preconditions, writes, has_objective, is_offered, options]
       properties:
         name:
           type: string
@@ -3711,6 +3720,11 @@ components:
         has_objective:
           type: boolean
           description: Whether a run of the method reports an objective.
+        is_offered:
+          type: boolean
+          description: >-
+            Whether a client lists the method to choose from. A run may still name a
+            method that is not offered.
         options:
           type: array
           items: {$ref: '#/components/schemas/SolveOption'}
@@ -3741,7 +3755,7 @@ components:
 
     NetworkMethod:
       type: object
-      required: [name, is_available, reason, detail]
+      required: [name, is_available, reason, detail, warnings]
       properties:
         name:
           type: string
@@ -3761,6 +3775,31 @@ components:
           description: >-
             A sentence a client may show a user, chiefly as the remedy when the method
             cannot run. It may be reworded, so do not match on it.
+        warnings:
+          type: array
+          description: >-
+            What a run of the method on this version may not do as a user expects, though
+            it can run. Empty when there is nothing to warn of.
+          items: {$ref: '#/components/schemas/MethodWarning'}
+
+    MethodWarning:
+      type: object
+      required: [type, detail]
+      properties:
+        type:
+          $ref: '#/components/schemas/MethodWarningType'
+        detail:
+          type: string
+          description: >-
+            The warning as a sentence a page may show. It may be reworded; match on
+            `type`.
+
+    MethodWarningType:
+      type: string
+      description: >-
+        What a warning is about, a fixed slug to match on, which the network's framework
+        declares. `dispatch_fixed`, where declared: a component holds a set point, a number
+        or a series, which the method keeps, so the dispatch it finds is pinned there.
 
     MethodWrites:
       type: string
@@ -4210,9 +4249,12 @@ components:
         declares. `pf-not-converged`, where declared: some timesteps of a power flow did
         not converge. `detail` names the first few and counts the rest, and the version
         the run wrote names every one in its metadata under `pf_not_converged`.
-        `pf_max_error` beside it is the largest
-        error of a sub-network at a timestep where that sub-network converged, and is
-        absent when there is none or it is not a finite number.
+        `pf_max_error` beside it is the largest error of a sub-network at a timestep
+        where that sub-network converged, and is absent when there is none or it is not
+        a finite number. `capacities-not-fixed`, where declared: a run that chose to fix
+        its optimal capacities kept its results and fixed no capacity, for the reason
+        `detail` gives, which the version the run wrote holds in its metadata under
+        `capacities_not_fixed`.
 
     FailureReason:
       type: string

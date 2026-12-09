@@ -8,7 +8,7 @@ from enum import Enum, StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import NetworkModel, NetworkRef, find_total_objective
+from tz_ps_models import ComponentModel, NetworkModel, NetworkRef, find_total_objective
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
@@ -186,6 +186,26 @@ def append_solve_result(result: SolveResult, path: str) -> None:
     line["network"] = _build_network_summary(result.network.model)
     with Path(path).open("a", encoding="utf-8") as kept:
         kept.write(json.dumps(line) + "\n")
+
+
+@step(name="testing.append_component_values", version=1)
+def append_component_values(
+    result: SolveResult, path: str, component_type: str, name: str, attributes: list[str]
+) -> None:
+    """Appends one JSON line of each attribute's values, a constant as one value, as the
+    solved network holds them, or None where it holds none."""
+    component = result.network.find_component(component_type, name)
+    assert component is not None, f"no {component_type} {name!r}"
+    line = {attribute: _find_values(component, attribute) for attribute in attributes}
+    with Path(path).open("a", encoding="utf-8") as kept:
+        kept.write(json.dumps(line) + "\n")
+
+
+def _find_values(component: ComponentModel, attribute: str) -> list[float] | None:
+    if attribute in component.metadata:
+        return [float(component.metadata[attribute])]
+    held = component.find_parameter(attribute)
+    return None if held is None else [float(value) for value in held.values]
 
 
 def _build_network_summary(model: NetworkModel) -> dict[str, object]:

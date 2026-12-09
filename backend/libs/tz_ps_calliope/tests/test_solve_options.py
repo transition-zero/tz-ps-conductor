@@ -4,8 +4,12 @@ from tz_ps_calliope.solve_options import ACCEPTED_PARAMETERS
 from tz_ps_models import InvalidSolveParamsError, SolveOptionGroup
 
 
-def test_every_accepted_parameter_is_declared() -> None:
-    declared = {option.name for option in CalliopeFramework().solve_options.options}
+def test_every_accepted_parameter_is_declared_beside_the_fixes_after_the_solve() -> None:
+    declared = {
+        option.name
+        for option in CalliopeFramework().solve_options.options
+        if not option.writes_inputs
+    }
 
     assert set(ACCEPTED_PARAMETERS) == declared
 
@@ -39,11 +43,16 @@ def test_a_solver_choice_is_refused_naming_it(name: str) -> None:
         CalliopeFramework().solve_options.validate_params({name: "glpk"})
 
 
-def test_every_option_of_every_method_is_in_the_calliope_group() -> None:
+def test_every_option_of_every_method_is_in_the_calliope_group_but_the_fixes_after_it() -> None:
     # Act
     groups = {
-        option.group for method in CalliopeFramework().methods for option in method.options.options
+        (option.writes_inputs, option.group)
+        for method in CalliopeFramework().methods
+        for option in method.options.options
     }
 
     # Assert
-    assert groups == {SolveOptionGroup(slug="calliope", label="Calliope")}
+    assert groups == {
+        (False, SolveOptionGroup(slug="calliope", label="Calliope")),
+        (True, SolveOptionGroup(slug="after-solve", label="After the solve")),
+    }

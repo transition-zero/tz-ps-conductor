@@ -7,6 +7,7 @@ import { OptionRows } from "@/features/runs/option-rows";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
 import {
 	Field,
 	FieldContent,
@@ -25,6 +26,7 @@ export function SolveOptionField({
 	blocked,
 	disabled,
 	top = false,
+	tick = false,
 	onValueChange,
 	onBlur,
 }: {
@@ -36,6 +38,7 @@ export function SolveOptionField({
 	blocked: string | undefined;
 	disabled: boolean;
 	top?: boolean;
+	tick?: boolean;
 	onValueChange: (value: ChoiceValue) => void;
 	onBlur: () => void;
 }) {
@@ -62,6 +65,40 @@ export function SolveOptionField({
 		: blocked === undefined
 			? undefined
 			: noteId;
+	if (tick) {
+		return (
+			<div className="flex flex-col gap-1">
+				<Field
+					orientation="horizontal"
+					data-invalid={isInvalid}
+					data-disabled={disabled}
+					className="flex-wrap items-center gap-x-2 gap-y-0.5"
+				>
+					<Checkbox
+						id={id}
+						aria-labelledby={`${id}-label`}
+						checked={value === true}
+						onCheckedChange={(checked) => onValueChange(checked)}
+						onBlur={onBlur}
+						disabled={disabled}
+						aria-invalid={isInvalid}
+						aria-describedby={describedBy}
+					/>
+					<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
+						{label}
+					</FieldLabel>
+					<span className="ms-auto flex min-w-0 items-center gap-1">
+						<span className="break-all font-mono text-foreground-faint text-xs">
+							{option.name}
+						</span>
+						{help}
+					</span>
+				</Field>
+				{error}
+				{note}
+			</div>
+		);
+	}
 	const control = (
 		<OptionControl
 			id={id}
