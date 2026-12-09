@@ -48,6 +48,9 @@ import {
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
+// Between a link's parts, in place of a flex gap, so its underline runs unbroken.
+const SPACE = "\u00a0";
+
 function DraftReadout({ project, name }: { project: string; name: string }) {
 	const { t } = useLingui();
 	const word = t`Draft`;
@@ -58,11 +61,13 @@ function DraftReadout({ project, name }: { project: string; name: string }) {
 				to="/projects/$project/networks/$name"
 				params={{ project, name }}
 				aria-label={t`Open ${name} Draft`}
-				className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
+				className="flex min-w-0 items-center font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 			>
 				<span className="truncate font-normal">{name}</span>
-				<span className="flex shrink-0 items-center gap-1.5 font-semibold">
+				<span className="flex shrink-0 items-center font-semibold">
+					{SPACE}
 					<span aria-hidden className="size-1.5 rounded-full bg-draft-mark" />
+					{SPACE}
 					{word}
 				</span>
 			</Link>
@@ -122,10 +127,11 @@ function Readout({
 									}))}
 							aria-label={t`Open ${name} ${number}`}
 							aria-describedby={described}
-							className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
+							className="flex min-w-0 items-center font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 						>
 							<span className="truncate font-normal">{name}</span>
 							<span className="shrink-0 font-semibold tabular-nums">
+								{SPACE}
 								{number}
 							</span>
 						</Link>
