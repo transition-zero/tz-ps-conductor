@@ -2314,6 +2314,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
+        self._discard_the_query_answers_of(key, version_id)
         self._write_run_values_successor(
             key,
             version_id,
@@ -2424,6 +2425,22 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         held = _git.read_added_query_answers(self._root, commit_sha, reader=self._reader)
         return held.get(digest)
+
+    def _discard_the_query_answers_of(self, key: NetworkKey, version_id: VersionId) -> None:
+        commit_sha = self._get_commit_sha(key, version_id)
+        if (
+            _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
+            == _git.UNBORN
+        ):
+            return
+        self._write_after_any_pending_rename(
+            lambda: self._discard_query_answers_ref(key, commit_sha)
+        )
+
+    def _discard_query_answers_ref(self, key: NetworkKey, commit_sha: str) -> None:
+        with self._mirror.hold(key):
+            self._validate_the_version_takes_a_ref(key, commit_sha)
+            _git.discard_query_answers_ref(self._root, commit_sha, writer=self._reads.writer)
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId

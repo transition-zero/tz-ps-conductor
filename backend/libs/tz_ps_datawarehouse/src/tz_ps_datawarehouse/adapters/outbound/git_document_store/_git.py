@@ -1757,6 +1757,12 @@ def write_query_answers_ref(
     )
 
 
+def discard_query_answers_ref(
+    root: Path, commit_sha: str, *, writer: GitWriter | None = None
+) -> None:
+    delete_refs(root, [build_query_answers_ref(commit_sha)], writer=writer)
+
+
 def find_query_answers_ref_sha(
     root: Path, commit_sha: str, *, reader: GitReader | None = None
 ) -> str:

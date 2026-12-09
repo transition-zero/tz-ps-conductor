@@ -1133,6 +1133,11 @@ class NetworkWarehouse(Protocol):
         keeps its values, and ``run_values``' rows for it are dropped, so a repeated call
         changes nothing. ``list_run_value_names`` then lists each measure computed.
 
+        Every answer ``write_query_answers`` stored on the version goes, because a formula
+        that reads a measure answers one thing before the measure is there and another
+        after. An implementer drops the answers before it writes the values, so a stop
+        between the two leaves no answer of the values as they were.
+
         Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
         NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
         """
@@ -1160,7 +1165,9 @@ class NetworkWarehouse(Protocol):
         ``hash_value_query`` and its value the text ``serialize_grouped_values_for_storage``
         answers. A digest the version already holds takes the new text in place of the old.
 
-        The version keeps its id and everything else it holds.
+        The version keeps its id and everything else it holds. A write that changes the
+        version's values drops every answer stored on it, which is ``update_run_values``
+        alone: a figure, a measure failure and a rename change no value a formula reads.
 
         Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
         """

@@ -1463,6 +1463,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
+        self._discard_the_query_answers_of(key, version_id)
         self._write_run_values_successor(
             key,
             version_id,
@@ -1511,6 +1512,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
             return read_query_answers(payload, _read_version_id_in(payload, path), path).get(digest)
+
+    def _discard_the_query_answers_of(self, key: NetworkKey, version_id: VersionId) -> None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            if payload.get(QUERY_ANSWERS_KEY) is None:
+                return
+            _write_payload_keeping_version(path, payload, {QUERY_ANSWERS_KEY: None})
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId

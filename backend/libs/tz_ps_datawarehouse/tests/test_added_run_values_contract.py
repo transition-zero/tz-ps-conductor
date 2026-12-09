@@ -92,6 +92,17 @@ def _added(
 
 OPEX_FAILED = MeasureFailure("opex", "SolveFailedError: out of memory", "12")
 
+ANSWER_DIGEST = "the-digest-of-a-chart-s-query"
+ANSWER_TEXT = '{"format": 1}'
+
+
+def _store_an_answer_on(stored: NetworkWarehouse, version_id: VersionId) -> None:
+    stored.write_query_answers(KEY, {ANSWER_DIGEST: ANSWER_TEXT}, version_id=version_id)
+
+
+def _find_the_answer_on(stored: NetworkWarehouse, version_id: VersionId) -> str | None:
+    return stored.find_query_answer(KEY, ANSWER_DIGEST, version_id=version_id)
+
 
 def _read_totals(stored: NetworkWarehouse, version_id: VersionId) -> dict[str, float]:
     table = stored.read_run_values(KEY, RunValuesQuery(), version_id=version_id)
@@ -160,6 +171,36 @@ class TestABackendThatKeepsThem:
         stored.update_run_values(KEY, _added(build_solved_handover), version_id=info.version_id)
 
         assert stored.get_record(KEY).version.version_id == info.version_id
+
+    def test_the_query_answers_stored_on_the_version_go(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        """A formula that reads a measure answers one thing before the measure is there and
+        another after, so a chart would show the earlier numbers for ever."""
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+        _store_an_answer_on(stored, info.version_id)
+
+        # Act
+        stored.update_run_values(KEY, _added(build_solved_handover), version_id=info.version_id)
+
+        # Assert
+        assert _find_the_answer_on(stored, info.version_id) is None
+
+    def test_a_recorded_failure_keeps_the_query_answers_stored_on_the_version(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        """A failure records that a measure could not be added, so it changes no value a
+        formula reads."""
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+        _store_an_answer_on(stored, info.version_id)
+
+        # Act
+        stored.record_measure_failures(KEY, [OPEX_FAILED], version_id=info.version_id)
+
+        # Assert
+        assert _find_the_answer_on(stored, info.version_id) == ANSWER_TEXT
 
     def test_a_version_whose_solve_handed_over_none_gains_them(
         self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
