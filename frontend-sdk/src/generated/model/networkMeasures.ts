@@ -63,6 +63,6 @@ export interface NetworkMeasures {
   measures: MeasureValues[];
   /** The measures the version's framework declares that the version does not hold yet. The measures job works them out; until then each answers no rows. */
   measures_computing: string[];
-  /** The measures the version does not hold that the measures job could not work out. Each answers no rows, and the job does not try it again until a release changes how measures are worked out. */
+  /** The measures the version does not hold that the measures job could not work out. Each answers no rows, and the job does not try it again until the server restarts, or a release changes how measures are worked out. */
   measures_unavailable: UnavailableMeasure[];
 }
