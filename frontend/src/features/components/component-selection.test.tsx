@@ -21,6 +21,7 @@ import {
 } from "@/features/drafts/store";
 import { arrange, field, GRID, NETWORK, PYPSA, type } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -66,21 +67,19 @@ beforeEach(() => {
 
 async function open(at = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: at });
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	return rendered;
 }
 
-const cell = (row: string, column: string) =>
-	screen.getByTestId(gridTestId.cell(row, column));
+const cell = (row: string, column: string) => cellOf(row, column);
 
 // AG Grid either drops a filtered-out row from the DOM or keeps it hidden.
 const expectGoneOrHidden = (row: string, column: string) => {
-	const shown = screen.queryByTestId(gridTestId.cell(row, column));
+	const shown = queryCellOf(row, column);
 	if (shown) expect(shown).not.toBeVisible();
 };
 
-const tick = async (row: string) =>
-	userEvent.click(screen.getByTestId(gridTestId.selectionColumnCheckbox(row)));
+const tick = async (row: string) => userEvent.click(checkboxOf(row));
 
 const bar = () => within(screen.getByRole("toolbar", { name: "Selected" }));
 
@@ -100,21 +99,29 @@ async function rightClick(row: string, column: string) {
 async function refreshTo(
 	queryClient: Awaited<ReturnType<typeof open>>["queryClient"],
 	items: ComponentBody[],
+	version = "v7",
 ) {
 	server.use(
 		getListComponentsMockHandler({
-			version_id: "v7",
+			version_id: version,
 			items,
 			total: items.length,
 			limit: null,
 			offset: 0,
 		}),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v7", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({ version_id: version, series: {} }),
 	);
 	await act(async () => {
 		void queryClient.invalidateQueries();
 	});
 }
+
+// As a save clears the draft, here or in another tab.
+const draftClears = () =>
+	act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
 
 function deleted(name: string) {
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
@@ -313,7 +320,7 @@ test("the tick box is a pinned column of its own, apart from the name cell", asy
 	await open();
 
 	// Act
-	const box = screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas"));
+	const box = checkboxOf("Z1 gas");
 
 	// Assert
 	expect(box.closest(".ag-cell")?.getAttribute("col-id")).toBe(
@@ -392,9 +399,7 @@ test("Clear selection unticks every row and puts the bar away", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
 	);
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
-	).not.toBeChecked();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
 });
 
 test("Clear selection hands focus to the grid, so range keys still reach it", async () => {
@@ -441,9 +446,7 @@ test("Clear selection also unticks the rows a filter hides", async () => {
 	// Assert
 	await waitFor(() => expect(cell("Z1 gas", "name")).toBeVisible());
 	expect(noBar()).toBeNull();
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
-	).not.toBeChecked();
+	expect(checkboxOf("Z1 gas")).not.toBeChecked();
 });
 
 test("the header box ticks every row", async () => {
@@ -479,9 +482,7 @@ test("an edit keeps the ticks", async () => {
 
 	// Assert
 	expect(bar().getByText("2 selected")).toBeVisible();
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z2 wind")),
-	).toBeChecked();
+	expect(checkboxOf("Z2 wind")).toBeChecked();
 });
 
 test("a filter counts only the ticked rows it shows, and clearing it brings the rest back", async () => {
@@ -526,9 +527,7 @@ test("a sort keeps the ticks", async () => {
 
 	// Assert
 	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z2 wind")),
-	).toBeChecked();
+	expect(checkboxOf("Z2 wind")).toBeChecked();
 	expect(bar().getByText("1 selected")).toBeVisible();
 });
 
@@ -556,10 +555,8 @@ test("a refresh to a new version keeps the grid, its ticks and the bar while its
 	});
 
 	// Assert
-	expect(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).toBeVisible();
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
-	).toBeChecked();
+	expect(cellOf("Z1 gas", "name")).toBeVisible();
+	expect(checkboxOf("Z1 gas")).toBeChecked();
 	expect(bar().getByText("1 selected")).toBeVisible();
 });
 
@@ -821,9 +818,7 @@ describe("the menu's Delete", () => {
 			GENERATORS.filter((each) => each.name !== "Z1 gas"),
 		);
 		await waitFor(() => {
-			expect(
-				screen.queryByTestId(gridTestId.cell("Z1 gas", "name")),
-			).toBeNull();
+			expect(queryCellOf("Z1 gas", "name")).toBeNull();
 			expect(cell("Z2 wind", "name")).toBeVisible();
 		});
 		await user.click(cell("Z2 wind", "p_nom"));
@@ -874,7 +869,7 @@ describe("the menu's Delete", () => {
 			const rendered = await renderWithRouter({
 				initialLocation: `${NETWORK}/components/widgets`,
 			});
-			await screen.findByTestId(gridTestId.cell("W1", "name"));
+			await findCellOf("W1", "name");
 			return rendered;
 		}
 
@@ -939,7 +934,7 @@ describe("the menu's Delete", () => {
 		const rendered = await renderWithRouter({
 			initialLocation: `${NETWORK}/components/widgets`,
 		});
-		await screen.findByTestId(gridTestId.cell("W1", "name"));
+		await findCellOf("W1", "name");
 		server.use(
 			getListFrameworkComponentTypesMockHandler(async () => {
 				await delay("infinite");
@@ -1088,8 +1083,7 @@ describe("the grid", () => {
 		expect(shownTicked).toHaveBeenCalledTimes(calls);
 	});
 
-	const checkbox = (name: string) =>
-		screen.getByTestId(gridTestId.selectionColumnCheckbox(name));
+	const checkbox = (name: string) => checkboxOf(name);
 
 	test("ticks a row the grid is first given", async () => {
 		// Act
@@ -1169,26 +1163,19 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 		series: {},
 	});
 	const { queryClient } = await open();
-	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await findCellOf("Z4 hydro", "name");
 	await tick("Z4 hydro");
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
-	await act(async () => delay(300));
-	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
-	});
-
+	await draftClears();
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
 	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z4 hydro")),
-	).toBeChecked();
+	expect(checkboxOf("Z4 hydro")).toBeChecked();
 });
 
 test("a tick on a row the draft created waits for the refetch when the draft clears first", async () => {
@@ -1207,28 +1194,23 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 		series: {},
 	});
 	const { queryClient } = await open();
-	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await findCellOf("Z4 hydro", "name");
 	await tick("Z4 hydro");
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
-	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
-	});
+	await draftClears();
 	await act(async () => delay(300));
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
 	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z4 hydro")),
-	).toBeChecked();
+	expect(checkboxOf("Z4 hydro")).toBeChecked();
 });
 
-test("a tick on a saved row stays on it once the save of its rename lands", async () => {
+test("a tick on a saved row stays on it when another tab's save of its rename is read before the draft clears", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -1248,15 +1230,13 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
-	await refreshTo(queryClient, [
-		generator("Z1 hydro", 1600),
-		...GENERATORS.slice(1),
-	]);
+	await refreshTo(
+		queryClient,
+		[generator("Z1 hydro", 1600), ...GENERATORS.slice(1)],
+		"v8",
+	);
 	await act(async () => delay(300));
-	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
-	});
+	await draftClears();
 	await waitFor(() =>
 		expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
 	);
@@ -1264,9 +1244,7 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
-	expect(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 hydro")),
-	).toBeChecked();
+	expect(checkboxOf("Z1 hydro")).toBeChecked();
 });
 
 test("Clear selection during the refetch gap leaves the created row unticked when the rows land", async () => {
@@ -1285,19 +1263,16 @@ test("Clear selection during the refetch gap leaves the created row unticked whe
 		series: {},
 	});
 	const { queryClient } = await open();
-	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await findCellOf("Z4 hydro", "name");
 	await tick("Z4 hydro");
 	await tick("Z1 gas");
 	await waitFor(() => expect(bar().getByText("2 selected")).toBeVisible());
-	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
-	});
+	await draftClears();
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
 	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 	await act(async () => delay(1000));
 
@@ -1321,17 +1296,14 @@ test("a tick on a created row with no id waits for the refetch when the draft cl
 		series: {},
 	});
 	const { queryClient } = await open();
-	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await findCellOf("Z4 hydro", "name");
 	await tick("Z4 hydro");
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 	// Act
-	await act(async () => {
-		const saved = readDraftRecord("gb", "zonal");
-		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
-	});
+	await draftClears();
 	await act(async () => delay(300));
-	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)], "v8");
 
 	// Assert
 	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
@@ -1356,18 +1328,14 @@ describe("Space", () => {
 		// Assert
 		expect(prevented).toBe(true);
 		expect(noBar()).toBeNull();
-		expect(
-			screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
-		).not.toBeChecked();
+		expect(checkboxOf("Z1 gas")).not.toBeChecked();
 	});
 
 	test("on the tick cell ticks the row", async () => {
 		// Arrange
 		const user = userEvent.setup();
 		await open();
-		const box = screen.getByTestId(
-			gridTestId.selectionColumnCheckbox("Z1 gas"),
-		);
+		const box = checkboxOf("Z1 gas");
 		await user.click(box.closest(".ag-cell") as HTMLElement);
 		expect(noBar()).toBeNull();
 
@@ -1396,9 +1364,7 @@ describe("Space", () => {
 		});
 		const user = userEvent.setup();
 		await open();
-		const box = screen.getByTestId(
-			gridTestId.selectionColumnCheckbox("Z1 gas"),
-		);
+		const box = checkboxOf("Z1 gas");
 		await user.click(box.closest(".ag-cell") as HTMLElement);
 		await user.keyboard("{Control>}a{/Control}");
 

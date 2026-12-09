@@ -903,10 +903,10 @@ test("Undo brings back a draft emptied by deleting the one constraint it added",
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await screen.findByTestId(gridTestId.cell("c:c1", "name"));
 	await userEvent.pointer({
 		keys: "[MouseRight]",
-		target: cell("c1", "name"),
+		target: cell("c:c1", "name"),
 	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", {
@@ -928,12 +928,12 @@ test("a draft-only constraint deleted while its form is open keeps the form and 
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "expression"));
-	const form = await openPanelOn("coal_out", "c1");
+	await screen.findByTestId(gridTestId.cell("c:c1", "expression"));
+	const form = await openPanelOn("coal_out", "c:c1");
 	await userEvent.type(within(form).getByLabelText("description"), "No coal");
 	await userEvent.pointer({
 		keys: "[MouseRight]",
-		target: cell("c1", "name"),
+		target: cell("c:c1", "name"),
 	});
 
 	// Act
@@ -963,24 +963,24 @@ test("a tick on an added row follows it through a rename", async () => {
 	const user = userEvent.setup();
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await screen.findByTestId(gridTestId.cell("c:c1", "name"));
 	await user.click(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("c1")),
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("c:c1")),
 	);
 
 	// Act
-	await user.dblClick(cell("c1", "name"));
+	await user.dblClick(cell("c:c1", "name"));
 	const name = await screen.findByRole("textbox", { name: "Name" });
 	await user.clear(name);
 	await user.type(name, "coal_zero{Enter}");
 
 	// Assert
 	await waitFor(() =>
-		expect(cell("c1", "name")).toHaveTextContent("coal_zero"),
+		expect(cell("c:c1", "name")).toHaveTextContent("coal_zero"),
 	);
 	await waitFor(() =>
 		expect(
-			screen.getByTestId(gridTestId.selectionColumnCheckbox("c1")),
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("c:c1")),
 		).toBeChecked(),
 	);
 	expect(
@@ -1479,7 +1479,7 @@ test("a stale draft's add whose name the current version now holds is its own ro
 	await typeExpression("sum(Generator.p) >= 1");
 
 	// Assert
-	expect(cell("c9", "name")).toHaveTextContent("gas_cap");
+	expect(cell("c:c9", "name")).toHaveTextContent("gas_cap");
 	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
 	const sent = await waitFor(() => {
 		const found = checks.find((each) =>
@@ -1724,7 +1724,7 @@ test("a paste on an added row another tab renamed, before this tab hears of it, 
 	storeDraft([], [COAL]);
 	await open();
 	await user.click(
-		await screen.findByTestId(gridTestId.cell("c1", "description")),
+		await screen.findByTestId(gridTestId.cell("c:c1", "description")),
 	);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -1754,7 +1754,7 @@ test("a paste on an added row that another tab replaced with an add of its name 
 	storeDraft([], [COAL]);
 	await open();
 	await user.click(
-		await screen.findByTestId(gridTestId.cell("c1", "description")),
+		await screen.findByTestId(gridTestId.cell("c:c1", "description")),
 	);
 	const theirs = {
 		...COAL,
@@ -1808,10 +1808,10 @@ test("Cancel on a Duplicate of an added row puts focus back in the grid", async 
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await screen.findByTestId(gridTestId.cell("c:c1", "name"));
 	await userEvent.pointer({
 		keys: "[MouseRight]",
-		target: cell("c1", "name"),
+		target: cell("c:c1", "name"),
 	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Duplicate…" }),

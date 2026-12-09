@@ -36,8 +36,14 @@ import {
 	componentSeriesQueryOptions,
 	gridFields,
 	referenceFields,
+	savedRowId,
+	tickId,
 } from "@/features/components/utils";
-import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import {
+	type DraftRow,
+	overlayRows,
+	withoutShadowed,
+} from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -195,12 +201,20 @@ export function MapTable({
 			? state.reveal.name
 			: null,
 	);
+	// The map names a row; the grid knows an added one by its create's id.
+	const gridIdOf = useRef((name: string) => name);
 	const registerGrid = useCallback(
 		(grid: DataGridHandle | null) => {
-			useMapTable.setState({ grid, shows: at });
+			const named = grid && {
+				...grid,
+				selectRow: (id: string | null) =>
+					grid.selectRow(id === null ? null : gridIdOf.current(id)),
+				scrollToRow: (id: string) => grid.scrollToRow(gridIdOf.current(id)),
+			};
+			useMapTable.setState({ grid: named, shows: at });
 			return () =>
 				useMapTable.setState((state) =>
-					state.grid === grid ? { grid: null, shows: null } : {},
+					state.grid === named ? { grid: null, shows: null } : {},
 				);
 		},
 		[at],
@@ -256,12 +270,14 @@ export function MapTable({
 		() =>
 			description.data === undefined
 				? []
-				: overlayRows(
-						draft,
-						type,
-						description.data.component_type,
-						items ?? NO_ROWS,
-						references,
+				: withoutShadowed(
+						overlayRows(
+							draft,
+							type,
+							description.data.component_type,
+							items ?? NO_ROWS,
+							references,
+						),
 					),
 		[draft, items, type, description.data, references],
 	);
@@ -415,6 +431,18 @@ export function MapTable({
 				? overlaid
 				: overlaid.filter((each) => holdsRow(members, each)),
 		[overlaid, filter, members],
+	);
+	const idOf = useCallback(
+		(name: string) => {
+			const row = listed.find((each) => each.key === name);
+			return row === undefined ? savedRowId(name) : tickId(row);
+		},
+		[listed],
+	);
+	gridIdOf.current = idOf;
+	const focusCell = useMemo(
+		() => addedFocus && { ...addedFocus, rowId: idOf(addedFocus.rowId) },
+		[addedFocus, idOf],
 	);
 	// A re-read keeps the rows it read; a version gone since is the page's to find.
 	if (
@@ -585,11 +613,11 @@ export function MapTable({
 									editing={editing}
 									rowMenuItems={rowMenuItems}
 									noun={noun}
-									selectOnArrival={picked}
-									focusCell={addedFocus}
+									selectOnArrival={picked === null ? null : idOf(picked)}
+									focusCell={focusCell}
 									onFocusCellUsed={clearAddedFocus}
 									foot={addsRows ? <AddRow onAdd={addRow} /> : undefined}
-									scrollTo={reveal}
+									scrollTo={reveal === null ? null : idOf(reveal)}
 									onScrolledTo={clearReveal}
 									compact
 									rowClasses={ROW_CLASSES}

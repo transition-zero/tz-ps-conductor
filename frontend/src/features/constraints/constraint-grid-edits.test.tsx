@@ -1335,7 +1335,7 @@ describe("the server check", () => {
 		await within(cell("wind_share", "expression")).findByText(
 			"Error: No attribute p_nmo.",
 		);
-		expect(marksOf("c9")).toEqual([]);
+		expect(marksOf("c:c9")).toEqual([]);
 	});
 
 	describe("as the list changes", () => {

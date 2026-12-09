@@ -33,6 +33,7 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { i18n } from "@/i18n";
 import { PYPSA } from "@/test/components";
+import { findCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
@@ -1788,8 +1789,7 @@ describe("the draft", () => {
 			series: {},
 		});
 
-	const cell = (name: string, column: string) =>
-		screen.findByTestId(gridTestId.cell(name, column));
+	const cell = findCellOf;
 
 	test("the Split table shows a drafted value, marked as changed", async () => {
 		// Arrange
@@ -2210,6 +2210,64 @@ describe("the draft", () => {
 			await panel.findByText("Added in the draft; edit it in Components"),
 		).toBeVisible();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	const CREATED_G9 = {
+		op: "create",
+		type: "generators",
+		name: "G9",
+		id: "c9",
+		body: { bus: "North", p_nom: 50 },
+	};
+
+	test("a link to a row the draft adds selects that row", async () => {
+		// Arrange
+		seed([CREATED_G9]);
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG9`);
+
+		// Assert
+		expect(await row("Generators", /^G9/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+	});
+
+	test("a link to a row the draft adds below the table's rows scrolls to it", async () => {
+		// Arrange
+		seed(
+			Array.from({ length: 20 }, (_, at) => ({
+				...CREATED_G9,
+				name: `G${10 + at}`,
+				id: `c${10 + at}`,
+			})),
+		);
+		const scrolled = watchScroll();
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG29`);
+
+		// Assert
+		expect(await row("Generators", /^G29/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+	});
+
+	test("a click on the name of a row the draft adds selects that row", async () => {
+		// Arrange
+		seed([CREATED_G9]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const added = await row("Generators", /^G9/);
+
+		// Act
+		await userEvent.click(within(added).getByRole("button", { name: "G9" }));
+
+		// Assert
+		await waitFor(() => expect(added).toHaveAttribute("aria-selected", "true"));
 	});
 
 	test("a bus filter shows the rows at that bus with their draft values, added rows among them", async () => {

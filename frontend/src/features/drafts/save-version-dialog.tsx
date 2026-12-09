@@ -39,10 +39,10 @@ import {
 	componentTypeQueryOptions,
 	deletedMessage,
 	deletedReferenceIn,
+	draftId,
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
-	tickId,
 } from "@/features/components/utils";
 import {
 	constraintRows,
@@ -970,7 +970,7 @@ function SaveVersionDialogBody({
 			batch.constraints = constraintsAfter(parts.constraints, held);
 			sentConstraints = constraintRows(parts.constraints, held)
 				.filter((row) => row.status !== "deleted")
-				.map((row) => ({ key: tickId(row), name: String(row.body.name) }));
+				.map((row) => ({ key: draftId(row), name: String(row.body.name) }));
 		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
