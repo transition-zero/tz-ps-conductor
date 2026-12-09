@@ -28,6 +28,9 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import (
     All,
     Branch,
+    BranchBody,
+    BranchStart,
+    BranchValue,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -51,10 +54,11 @@ from tz_ps_workflow.graph import (
     get_annotations,
     remove_metadata,
 )
-from tz_ps_workflow.steps import Add, Scale, Set
+from tz_ps_workflow.steps import Add, ComponentResult, Objective, Scale, Set
 
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import (
+    WorkflowBranchesNode,
     WorkflowConditionNode,
     WorkflowFinishedWhenNode,
     WorkflowForEachNode,
@@ -64,6 +68,8 @@ from tz_ps_http.workflow_forms import (
     WorkflowStepNode,
     WorkflowVariable,
 )
+
+_Block = Workflow | Branch | LoopBody | BranchBody
 
 _CHANGES: Final[Mapping[str, type[Add | Scale | Set]]] = {
     "$set": Set,
@@ -171,7 +177,7 @@ def _add_network_variable(
 
 
 def _replay_block(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
@@ -181,7 +187,7 @@ def _replay_block(
 
 
 def _replay_node(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowNode,
     catalog: _StepCatalog,
     place: str,
@@ -197,12 +203,14 @@ def _replay_node(
             _replay_finished_when(block, node, catalog, place)
         case WorkflowForEachNode():
             _replay_for_each(block, node, catalog, place)
+        case WorkflowBranchesNode():
+            _replay_branches(block, node, catalog, place)
         case _:
             assert_never(node)
 
 
 def _replay_step(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowStepNode,
     catalog: _StepCatalog,
     place: str,
@@ -226,7 +234,7 @@ def _replay_step(
 
 
 def _build_the_unnamed_input(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowStepNode,
     annotations: _AnnotatedParameters,
     keywords: Mapping[str, Any],
@@ -289,7 +297,7 @@ def _build_annotated_parameters(
 
 
 def _replay_condition(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
     place: str,
@@ -304,7 +312,7 @@ def _replay_condition(
 
 
 def _replay_loop(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
     place: str,
@@ -321,7 +329,7 @@ def _replay_loop(
 
 
 def _replay_for_each(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowForEachNode,
     catalog: _StepCatalog,
     place: str,
@@ -337,8 +345,35 @@ def _replay_for_each(
     )
 
 
+def _replay_branches(
+    block: _Block,
+    node: WorkflowBranchesNode,
+    catalog: _StepCatalog,
+    place: str,
+) -> None:
+    over = {
+        name: tuple(
+            _build_value(value, Any, f"{place}.over.{name}.{index}", catalog)
+            for index, value in enumerate(values)
+        )
+        for name, values in node.over.items()
+    }
+    max_parallel = _build_value(node.max_parallel, Any, f"{place}.max_parallel", catalog)
+    start = (
+        None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start", catalog)
+    )
+    body = BranchBody()
+    _replay_block(body, node.body, catalog, f"{place}.body")
+    _run_builder_call(
+        lambda: block.add_branches(
+            node.id, over=over, body=body, max_parallel=max_parallel, start=start
+        ),
+        place,
+    )
+
+
 def _replay_finished_when(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
     place: str,
@@ -596,6 +631,14 @@ def _build_marked_value(
             return LoopItem()
         case "$pass_number":
             return PassNumber()
+        case "$branch_start":
+            return BranchStart()
+        case "$branch_value":
+            return BranchValue(_read_text(given["$branch_value"], place))
+        case "$objective":
+            return Objective()
+        case "$component_result":
+            return _build_component_result(given["$component_result"], place)
         case "$previous":
             held = _build_value(given["$previous"], None, place, catalog)
             return _build_part(lambda: Previous(held), place)
@@ -618,6 +661,22 @@ def _build_marked_value(
             return _build_part(lambda: Not(held), place)
         case _:
             raise InvalidWorkflowError(place, f"this server does not know the marker {marker!r}")
+
+
+def _build_component_result(given: JsonValue, place: str) -> ComponentResult:
+    if not isinstance(given, Mapping):
+        raise InvalidWorkflowError(place, "a component result holds an object")
+    fields = ("component_type", "name", "attribute")
+    if set(given) != set(fields):
+        raise InvalidWorkflowError(
+            place, "a component result holds a component type, a name and an attribute"
+        )
+    built = _build_part(
+        lambda: ComponentResult(**{field: _read_text(given[field], place) for field in fields}),
+        place,
+    )
+    assert isinstance(built, ComponentResult)
+    return built
 
 
 def _build_part(build: Callable[[], Any], place: str) -> Any:
