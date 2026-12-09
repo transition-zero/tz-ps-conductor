@@ -29,9 +29,11 @@ export function HomePage() {
 				<PageHeaderTitle>{t`Home`}</PageHeaderTitle>
 				<PageHeaderActions>
 					<NewNetworkButton
+						size="lg"
 						canCopy={networks !== undefined && networks.total > 0}
 					/>
 					<Button
+						size="lg"
 						variant="outline"
 						className="bg-card"
 						onClick={() => useNewProject.setState({ open: true })}
