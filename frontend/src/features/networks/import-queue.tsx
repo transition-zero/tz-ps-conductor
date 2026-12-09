@@ -408,7 +408,7 @@ function ImportQueueRow({
 					disabled={locked}
 					onClick={() => useImportQueue.getState().remove(file)}
 				>
-					<XIcon className="size-3.5" />
+					<XIcon />
 				</Button>
 			)}
 		</li>

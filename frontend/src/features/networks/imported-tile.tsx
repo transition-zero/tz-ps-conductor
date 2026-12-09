@@ -90,7 +90,7 @@ export function ImportedTile({ network }: { network: Network }) {
 				onClick={dismiss}
 				className="-my-1 -me-1.5 text-muted-foreground"
 			>
-				<X strokeWidth={1.75} className="size-3.5" />
+				<X strokeWidth={1.75} />
 			</Button>
 		</div>
 	);
