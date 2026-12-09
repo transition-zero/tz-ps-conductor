@@ -256,7 +256,6 @@ export function NetworkMenu() {
 						framework={framework}
 						version={readOnly?.version_id}
 						drafted={drafted}
-						extension={false}
 					/>
 					{keepsHistory && (
 						<CompareVersionsItem
