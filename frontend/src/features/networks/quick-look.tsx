@@ -74,6 +74,7 @@ export function QuickLook({
 			swipeDirection="right"
 		>
 			<DrawerContent
+				className="w-120"
 				onClick={(event) => {
 					if (
 						event.button === 0 &&
