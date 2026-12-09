@@ -44,6 +44,7 @@ import { ArrowRight, ChevronRight } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const SHOWN = 5;
+const SUB_HEADING = "ps-3 text-sm font-semibold text-foreground";
 
 function text(value: unknown) {
 	return typeof value === "string" && value !== "" ? value : null;
@@ -354,6 +355,7 @@ export function ConstraintsCard({
 						{customBody !== null && (
 							<OverviewListSection
 								label={t({ message: "Custom", context: "constraints" })}
+								headingClassName={SUB_HEADING}
 							>
 								{customBody}
 							</OverviewListSection>
@@ -363,6 +365,7 @@ export function ConstraintsCard({
 							: globalBody !== null && (
 									<OverviewListSection
 										label={t({ message: "Global", context: "constraints" })}
+										headingClassName={SUB_HEADING}
 									>
 										{globalBody}
 									</OverviewListSection>
