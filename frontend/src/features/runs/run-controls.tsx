@@ -80,7 +80,7 @@ export function RunControls({
 					<Button
 						ref={holdPill}
 						variant="ghost"
-						className="rounded-full aria-pressed:bg-accent aria-pressed:text-foreground"
+						className="aria-pressed:bg-accent aria-pressed:text-foreground"
 						aria-pressed={logsFor?.id === run.id}
 						title={
 							logsFor?.id === run.id
@@ -97,10 +97,7 @@ export function RunControls({
 						ref={holdPill}
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
-						className={buttonVariants({
-							variant: "ghost",
-							className: "rounded-full",
-						})}
+						className={buttonVariants({ variant: "ghost" })}
 					>
 						{run ? (
 							<>
