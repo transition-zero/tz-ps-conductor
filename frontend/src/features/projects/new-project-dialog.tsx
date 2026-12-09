@@ -8,6 +8,12 @@ import {
 	useCreateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
+import {
+	NO_PLACEHOLDER,
+	RESTING_INPUT,
+	RESTING_TEXTAREA,
+} from "@/features/forms/constants";
+import { FloatingField } from "@/features/forms/floating-field";
 import { nextNewName } from "@/features/forms/names";
 import { track } from "@/features/product-tips/track";
 import { useNewProject } from "@/features/projects/use-new-project";
@@ -22,7 +28,6 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
@@ -145,12 +150,29 @@ function NewProjectForm({
 			)}
 			<form.Field name="name">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor="new-project-name">{t`Name`}</Label>
+					<FloatingField
+						rests
+						htmlFor="new-project-name"
+						label={t`Name`}
+						invalid={taken}
+						below={
+							taken && (
+								<p
+									id="new-project-name-error"
+									role="alert"
+									className="text-xs text-destructive"
+								>
+									{t`A project of that name already exists.`}
+								</p>
+							)
+						}
+					>
 						<Input
 							id="new-project-name"
+							className={RESTING_INPUT}
 							required
 							value={field.state.value}
+							placeholder={NO_PLACEHOLDER}
 							aria-invalid={taken}
 							aria-describedby={taken ? "new-project-name-error" : undefined}
 							onBlur={field.handleBlur}
@@ -159,24 +181,20 @@ function NewProjectForm({
 								field.handleChange(event.target.value);
 							}}
 						/>
-						{taken && (
-							<p
-								id="new-project-name-error"
-								role="alert"
-								className="text-xs text-destructive"
-							>
-								{t`A project of that name already exists.`}
-							</p>
-						)}
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
 			<form.Field name="description">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor="new-project-description">{t`Description`}</Label>
+					<FloatingField
+						rests
+						htmlFor="new-project-description"
+						label={t`Description`}
+						invalid={false}
+					>
 						<Textarea
 							id="new-project-description"
+							className={RESTING_TEXTAREA}
 							rows={3}
 							value={field.state.value}
 							placeholder={t`What question this project answers.`}
@@ -193,7 +211,7 @@ function NewProjectForm({
 								}
 							}}
 						/>
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
 			<form.Subscribe

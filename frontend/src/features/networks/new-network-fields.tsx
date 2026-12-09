@@ -1,13 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { useStore } from "@tanstack/react-form";
 import { useEffect, useId, useRef, useState } from "react";
+import {
+	NO_PLACEHOLDER,
+	RESTING_INPUT,
+	RESTING_TEXTAREA,
+} from "@/features/forms/constants";
+import { FloatingField } from "@/features/forms/floating-field";
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
-import { Button } from "@/ui/button";
 import { FieldError } from "@/ui/field";
 import { InfoIcon, PlusIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 
 /** While its tab is active and the name is untouched, the name follows `suggestion`. */
@@ -17,12 +21,14 @@ export function NewNetworkFields({
 	suggestion,
 	autoFocus,
 	framework = true,
+	projectFirst = false,
 }: {
 	fields: NewNetworkFieldsState;
 	active: boolean;
 	suggestion?: string;
 	autoFocus?: boolean;
 	framework?: boolean;
+	projectFirst?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -54,73 +60,87 @@ export function NewNetworkFields({
 		nameInput.current?.select();
 	}, [autoFocus, nameIsSuggested, name]);
 
+	const descriptionLabel = (
+		<>
+			{t`Description`}{" "}
+			<span className="text-foreground-secondary">{t`(optional)`}</span>
+		</>
+	);
+	const where = (
+		<NetworkDestinationFields destination={destination} framework={framework} />
+	);
+
 	return (
 		<>
+			{projectFirst && where}
 			<form.Field name="name">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor={`${id}-name`}>{t`Name`}</Label>
+					<FloatingField
+						rests
+						htmlFor={`${id}-name`}
+						label={t`Name`}
+						invalid={nameError !== undefined}
+						below={
+							nameError !== undefined && (
+								<FieldError id={`${id}-name-error`} className="text-xs">
+									{nameError}
+								</FieldError>
+							)
+						}
+					>
 						<Input
 							id={`${id}-name`}
 							ref={nameInput}
+							className={RESTING_INPUT}
 							required
 							autoFocus={autoFocus}
 							value={field.state.value}
+							placeholder={NO_PLACEHOLDER}
 							aria-invalid={nameError !== undefined}
 							aria-describedby={nameError ? `${id}-name-error` : undefined}
 							onFocus={(event) => event.currentTarget.select()}
 							onBlur={field.handleBlur}
 							onChange={(event) => field.handleChange(event.target.value)}
 						/>
-						{nameError !== undefined && (
-							<FieldError id={`${id}-name-error`} className="text-xs">
-								{nameError}
-							</FieldError>
-						)}
-						{!descriptionOpen && (
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								className="w-fit text-foreground-secondary"
-								onClick={() => {
-									setDescriptionAdded(true);
-									setDescriptionOpen(true);
-								}}
-							>
-								<PlusIcon />
-								{t`Add description`}
-							</Button>
-						)}
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
-			{descriptionOpen && (
+			{descriptionOpen ? (
 				<form.Field name="description">
 					{(field) => (
-						<div className="grid gap-1.5">
-							<Label htmlFor={`${id}-description`}>
-								{t`Description`}{" "}
-								<span className="font-normal text-foreground-secondary">
-									{t`(optional)`}
-								</span>
-							</Label>
+						<FloatingField
+							rests
+							htmlFor={`${id}-description`}
+							label={descriptionLabel}
+							invalid={false}
+						>
 							<Textarea
 								id={`${id}-description`}
+								className={RESTING_TEXTAREA}
 								autoFocus={descriptionAdded}
-								rows={3}
+								rows={2}
 								value={field.state.value}
+								placeholder={NO_PLACEHOLDER}
 								onBlur={field.handleBlur}
 								onChange={(event) => field.handleChange(event.target.value)}
 							/>
-						</div>
+						</FloatingField>
 					)}
 				</form.Field>
+			) : (
+				<button
+					type="button"
+					className="-mt-0.5 flex w-fit items-center gap-1.5 text-sm text-foreground-secondary transition-colors hover:text-foreground"
+					onClick={() => {
+						setDescriptionAdded(true);
+						setDescriptionOpen(true);
+					}}
+				>
+					<PlusIcon className="size-3.5" />
+					{t`Add description`}
+				</button>
 			)}
-			<NetworkDestinationFields
-				destination={destination}
-				framework={framework}
-			/>
+			{!projectFirst && where}
 		</>
 	);
 }
