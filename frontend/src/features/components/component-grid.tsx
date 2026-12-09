@@ -1391,7 +1391,11 @@ function BoolCell({
 				onCheckedChange={() => {
 					if (clicks.current <= 1) onFlip();
 				}}
-				className={cn(fallback && "opacity-60", readOnly && "cursor-default")}
+				className={cn(
+					"border-foreground-faint",
+					fallback && "opacity-60",
+					readOnly && "cursor-default",
+				)}
 			/>
 		</span>
 	);
