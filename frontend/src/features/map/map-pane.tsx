@@ -124,6 +124,7 @@ export function MapPane({
 						<>
 							<ResizableHandle
 								withHandle
+								className="*:h-9 *:bg-border-strong"
 								aria-label={t`Resize table`}
 								title={t`Drag to resize · double-click to reset`}
 								disableDoubleClick
@@ -146,7 +147,51 @@ export function MapPane({
 						</>
 					)}
 				</ResizablePanelGroup>
-				{!split && table(false)}
+				{!split && (
+					<div className="relative flex shrink-0 flex-col">
+						<hr
+							aria-orientation="horizontal"
+							aria-label={t`Resize table`}
+							title={t`Drag to resize · double-click to reset`}
+							className="absolute inset-x-0 -top-2 z-10 m-0 flex h-4 cursor-row-resize touch-none items-center justify-center border-0 after:h-1 after:w-9 after:rounded-full after:bg-border-strong"
+							onDoubleClick={() =>
+								useMapLayout.setState({ height: TABLE_PX.default })
+							}
+							onPointerDown={(event) => {
+								event.preventDefault();
+								const from =
+									event.clientY +
+									(event.currentTarget.parentElement?.offsetHeight ?? 0);
+								const { pointerId } = event;
+								const move = (next: PointerEvent) => {
+									if (next.pointerId !== pointerId) return;
+									const px = from - next.clientY;
+									if (useMapLayout.getState().split)
+										tablePanel.current?.resize(px);
+									else if (px > TABLE_PX.min)
+										useMapLayout.setState({
+											split: true,
+											height: Math.round(px),
+										});
+								};
+								const end = (last: PointerEvent) => {
+									if (last.pointerId !== pointerId) return;
+									window.removeEventListener("pointermove", move);
+									window.removeEventListener("pointerup", end);
+									window.removeEventListener("pointercancel", end);
+									if (!useMapLayout.getState().split) return;
+									const settled = settleTable(from - last.clientY);
+									if (settled.split === false) section.current?.focus();
+									useMapLayout.setState(settled);
+								};
+								window.addEventListener("pointermove", move);
+								window.addEventListener("pointerup", end);
+								window.addEventListener("pointercancel", end);
+							}}
+						/>
+						{table(false)}
+					</div>
+				)}
 			</PopupContainer>
 		</section>
 	);

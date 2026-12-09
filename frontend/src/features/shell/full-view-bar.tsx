@@ -43,9 +43,24 @@ export function FullViewBar({
 					>
 						<img src={conductorIcon} alt="" className="size-5.5" />
 					</Link>
-					<ProjectCrumb project={project} inNetwork container={container} />
-					<NetworkCrumb project={project} name={name} container={container} />
-					<VersionBadge project={project} name={name} container={container} />
+					<ProjectCrumb
+						project={project}
+						inNetwork
+						quiet
+						container={container}
+					/>
+					<NetworkCrumb
+						project={project}
+						name={name}
+						quiet
+						container={container}
+					/>
+					<VersionBadge
+						project={project}
+						name={name}
+						quiet
+						container={container}
+					/>
 					<span
 						aria-hidden
 						className="shrink-0 text-xl font-extralight text-border-strong"
@@ -67,11 +82,12 @@ export function FullViewBar({
 								<ReaderBanner project={project} name={name} />
 							)
 						)}
-						<RunControls project={project} name={name} />
+						<RunControls project={project} name={name} quiet />
 					</div>
 				)}
 				<TooltipButton
 					variant="ghost"
+					size="lg"
 					label={t`Exit full view (Esc)`}
 					aria-label={undefined}
 					side="bottom"
