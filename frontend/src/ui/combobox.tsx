@@ -1,5 +1,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useLingui } from "@lingui/react/macro";
+import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,43 @@ import {
 	InputGroupInput,
 } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
+
+// The content's variant reaches its items and labels through this context.
+type Variant = "default" | "panel";
+const VariantContext = React.createContext<Variant>("default");
+
+const contentVariants = cva(
+	"group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden bg-popover text-popover-foreground duration-100 data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-start-2 data-[side=inline-start]:slide-in-from-end-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:h-8 *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+	{
+		variants: {
+			variant: {
+				default:
+					"rounded-lg shadow-md ring-1 ring-foreground/10 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/30",
+				panel:
+					"rounded-[12px] shadow-[0_0_0_1px_rgb(0_0_0/6%),0_4px_10px_rgb(0_0_0/6%),0_12px_32px_rgb(0_0_0/14%)] *:data-[slot=input-group]:m-1.5 *:data-[slot=input-group]:w-auto *:data-[slot=input-group]:border-0 *:data-[slot=input-group]:bg-accent *:data-[slot=input-group]:ring-0! **:data-[slot=input-group-control]:text-sm [&>[data-slot=input-group]~[data-slot=scroll-area]]:border-t",
+			},
+		},
+		defaultVariants: { variant: "default" },
+	},
+);
+
+const itemVariants = cva(
+	"relative flex w-full cursor-default items-center gap-2 rounded-md py-1 pe-8 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	{
+		variants: {
+			variant: { default: "ps-1.5", panel: "min-h-9 ps-2.5" },
+		},
+	},
+);
+
+const labelVariants = cva("", {
+	variants: {
+		variant: {
+			default: "px-2 py-1.5 text-xs text-muted-foreground",
+			panel: "px-3 pt-4 pb-1.5 text-sm font-semibold text-foreground-secondary",
+		},
+	},
+});
 
 const Combobox = ComboboxPrimitive.Root;
 
@@ -93,13 +131,16 @@ function ComboboxContent({
 	alignOffset = 0,
 	anchor,
 	container,
+	variant,
+	children,
 	...props
 }: ComboboxPrimitive.Popup.Props &
 	Pick<
 		ComboboxPrimitive.Positioner.Props,
 		"side" | "align" | "sideOffset" | "alignOffset" | "anchor"
 	> &
-	Pick<ComboboxPrimitive.Portal.Props, "container">) {
+	Pick<ComboboxPrimitive.Portal.Props, "container"> &
+	VariantProps<typeof contentVariants>) {
 	return (
 		<ComboboxPrimitive.Portal container={container}>
 			<ComboboxPrimitive.Positioner
@@ -113,12 +154,13 @@ function ComboboxContent({
 				<ComboboxPrimitive.Popup
 					data-slot="combobox-content"
 					data-chips={!!anchor}
-					className={cn(
-						"group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-[12px] bg-popover text-popover-foreground shadow-[0_0_0_1px_rgb(0_0_0/6%),0_4px_10px_rgb(0_0_0/6%),0_12px_32px_rgb(0_0_0/14%)] duration-100 data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-start-2 data-[side=inline-start]:slide-in-from-end-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1.5 *:data-[slot=input-group]:h-8 *:data-[slot=input-group]:w-auto *:data-[slot=input-group]:border-0 *:data-[slot=input-group]:bg-accent *:data-[slot=input-group]:shadow-none *:data-[slot=input-group]:ring-0! **:data-[slot=input-group-control]:text-sm [&>[data-slot=input-group]~[data-slot=scroll-area]]:border-t data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-						className,
-					)}
+					className={cn(contentVariants({ variant }), className)}
 					{...props}
-				/>
+				>
+					<VariantContext value={variant ?? "default"}>
+						{children}
+					</VariantContext>
+				</ComboboxPrimitive.Popup>
 			</ComboboxPrimitive.Positioner>
 		</ComboboxPrimitive.Portal>
 	);
@@ -145,7 +187,7 @@ function ComboboxItem({
 		<ComboboxPrimitive.Item
 			data-slot="combobox-item"
 			className={cn(
-				"relative flex min-h-9 w-full cursor-default items-center gap-2 rounded-md py-1 pe-8 ps-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+				itemVariants({ variant: React.use(VariantContext) }),
 				className,
 			)}
 			{...props}
@@ -180,7 +222,7 @@ function ComboboxLabel({
 		<ComboboxPrimitive.GroupLabel
 			data-slot="combobox-label"
 			className={cn(
-				"px-3 pt-4 pb-1.5 text-sm font-semibold text-foreground-secondary",
+				labelVariants({ variant: React.use(VariantContext) }),
 				className,
 			)}
 			{...props}
