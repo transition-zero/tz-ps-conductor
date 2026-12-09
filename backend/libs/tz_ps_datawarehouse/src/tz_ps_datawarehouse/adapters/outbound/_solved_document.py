@@ -71,6 +71,17 @@ def build_solved_document(parent: Mapping[str, Any], solved: Mapping[str, Any]) 
     return document
 
 
+def build_solved_document_with_changed_inputs(
+    parent: Mapping[str, Any], solved: Mapping[str, Any]
+) -> dict[str, Any]:
+    """As ``build_solved_document``, onto the parent carrying each input the solve changed.
+    Inputs and outputs alike are told apart by the parent's framework, which a solved
+    document need not name. A series in the solve's parquet takes the parent's place whether
+    it is an input or an output, so the plain ``ParquetSeriesReader`` reads it."""
+    framed = {**solved, _FRAMEWORK_NAME: parent[_FRAMEWORK_NAME]}
+    return build_solved_document(build_document_with_changed_inputs(parent, framed), framed)
+
+
 def build_document_with_changed_inputs(
     parent: Mapping[str, Any], solved: Mapping[str, Any]
 ) -> dict[str, Any]:

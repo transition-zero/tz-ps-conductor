@@ -2,8 +2,8 @@
 
 Python backend for Conductor. Managed with **uv** and built
 with **hatchling**. Requires Python >=3.13,<3.15. `.python-version` keeps a local
-environment on 3.13, the floor the shipped builds and pull requests use; the nightly also
-tests 3.14.
+environment on 3.13, the floor the shipped builds and pull requests use; the nightly and a
+release also test 3.14.
 
 ## Layout (src layout)
 
@@ -79,6 +79,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-sbom VERSION=X.Y.Z` | Write the CycloneDX SBOM of the wheel `make release` built beside it, from `uv.lock` and the frontend's lock. |
+| `make release-metadata-check` | Check with twine that the metadata of the wheel and sdist `make release` built is what PyPI accepts. twine does not render a Markdown README. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
@@ -714,7 +715,9 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   single-row custom constraint's result under `build_constraint_binding_key` and
   `build_constraint_dual_key`. A constraint with a row per cell writes its result to the
   run values instead (`RunValueKind.DUAL` and `BINDING`), and no metadata key. The runner
-  reads them only from the version the run authored, never off the solve.
+  reads them only from the version the run authored, never off the solve. The one
+  exception is the applied-fixes record (`build_fix_applied_key`), which the runner reads
+  off the solve because it decides how that version is written.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.

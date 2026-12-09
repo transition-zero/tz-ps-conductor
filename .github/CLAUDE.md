@@ -40,28 +40,49 @@ what it does.
   and the newer Pythons run nightly, and gate the nightly release (owner, 2026-10-26). A
   PR from this repository labelled `windows` or `macos` adds that leg, beside the Linux
   one. Every backend test job a pull request can run is defined once, in
-  `backend-tests.yml`, which `backend.yml` and `nightly-release.yml` call; no workflow
-  names a Python version, which comes from `versions`. Only a real nightly from `main`
-  touches the `nightly-tests` issue, never a dry run. The last bullet of this list holds
-  the one exception to the single definition, a nightly leg no pull request may run.
+  `backend-tests.yml`, which `backend.yml`, `nightly-release.yml` and `release.yml` call;
+  no workflow names a Python version, which comes from `versions`. Only a real nightly
+  from `main` touches the `nightly-tests` issue, never a dry run. The bullet on the tests
+  that read a storage root the last published release filled holds the one exception to
+  the single definition, a leg no pull request may run.
 - **A PR runs the PostgreSQL scenarios, the Calliope tests and each drift check only when
   it changes what they test** (owner, 2026-12-02). `backend/ci_scripts/ci_areas.py` holds
   the paths, and a `postgresql` or `calliope` label opts a PR in. A push to main runs
   everything, only the newest push runs, and a failure opens the `main-tests` issue and
-  posts to Slack. The nightly runs every drift check before it releases.
+  posts to Slack. The nightly and a release run every drift check before they build.
 - **The Calliope tests run in their own shard, on the Linux floor leg alone** (owner,
   2026-10-26). Every other job installs no Calliope and deselects them with
   `-m "not calliope"`; `backend/tests/test_shards.py` checks that the shards together
   run each test once.
-- **The `memory` tests run nightly and the `mutation_kit` tests weekly, never on a PR**
-  (owner, 2026-11-05). A test that bounds what an operation holds in memory takes the
-  `memory` mark; only a caller of `backend-tests.yml` that passes `memory: true` runs them.
+- **The `memory` tests run nightly, and before a release, and the `mutation_kit` tests
+  weekly, never on a PR** (owner, 2026-11-05). A test that bounds what an operation holds
+  in memory takes the `memory` mark; only a caller of `backend-tests.yml` that passes
+  `memory: true` runs them.
 - **The tests that read a storage root the last published release filled run nightly, in a
-  leg the nightly release does not wait on** (owner, 2026-12-03). They are the one backend
-  test job outside `backend-tests.yml`: they install a published release's wheel, which
-  costs minutes and reaches the network, so no pull request may run them, and their own
-  workflow `backend-reads-the-last-release-data.yml` cannot be turned on by a caller of the
-  shared one. Filling the root runs the release's own code, so `build` leaves this leg out
-  of its `needs` and a night that cannot fill a root still releases; the tracking issue and
-  the Slack alert report the leg either way. `backend/tests/test_shards.py` fails when a
-  second workflow calls it, or when `build` waits on it.
+  leg the nightly release does not wait on, and before a release, which waits on them**
+  (owner, 2026-12-03 and 2026-12-08). They are the one backend test job outside
+  `backend-tests.yml`: they install a published release's wheel, which costs minutes and
+  reaches the network, so no pull request may run them, and their own workflow
+  `backend-reads-the-last-release-data.yml` cannot be turned on by a caller of the shared
+  one. Filling the root runs the release's own code, so the nightly's `build` leaves this
+  leg out of its `needs` and a night that cannot fill a root still releases; the tracking
+  issue and the Slack alert report the leg either way. `backend/tests/test_shards.py`
+  fails when a third workflow calls it, or when the nightly's `build` waits on it.
+- **No run of `release.yml` publishes a release or a pre-release unless every test leg
+  passed on that commit, in that run** (owner, 2026-12-08). Its `build` needs the drift
+  checks, the nightly's backend legs, the leg above and the frontend suites
+  (`frontend.yml`, `frontend-sdk.yml`, `e2e.yml`), and no input skips them; a dry run
+  runs the same legs. Checks on `main` do not stand in for them: they are path-filtered,
+  a newer push cancels them, and on `main` Windows, macOS and the newer Pythons run only
+  in the nightly. The nightly's `build` needs the same legs, the frontend suites
+  included, but for the leg above, and its macOS leg also waits on the self-hosted Mac
+  check, so a frontend break fails a night before it blocks a release.
+  `backend/tests/test_release_workflow.py` fails when the two `build` jobs need other
+  legs, a shared leg differs, or the nightly's tracking issue or Slack alert leaves a leg
+  out.
+- **A Python tool a workflow runs is pinned** (owner, 2026-12-09): a dependency of
+  `backend/pyproject.toml`'s `dev` group, run with `uv run` through a `make` target, as
+  `twine` is for `make -C backend release-metadata-check`, so `uv.lock` pins it; or, when
+  it must be on PATH, `uv tool install <name>==<version>`, as `desktop.yml` installs
+  `py-spy`. No workflow runs one with `uvx` or `uv run --with`, whose version nothing
+  holds.

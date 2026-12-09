@@ -1,12 +1,14 @@
 # Bound to tests/steps/stored_workflows.py and run by tests/test_features.py.
 #
-# The proving workflow of milestone 1, saved through the HTTP API. The step module builds
-# a copy of the workflow of docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible
-# .ipynb with the fluent API, so the code the API answers is compared against the text that
-# same workflow writes. Nothing ties the copy to the notebook: a change to the notebook's
-# builder cell leaves these scenarios passing against the copy.
+# The proving workflow of milestone 1, and the one of milestone 2, saved through the HTTP API.
+# The step module builds a copy of each with the fluent API: the workflow of
+# docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb, and the workflow of
+# docs/examples/workflow/solve_the_data_centre_one_year_at_a_time.ipynb. So the code the API
+# answers is compared against the text that same workflow writes. Nothing ties a copy to its
+# notebook: a change to the notebook's builder cell leaves these scenarios passing against
+# the copy.
 
-Feature: Keeping the proving workflow of milestone 1 in a project
+Feature: Keeping a proving workflow in a project
 
   Background:
     Given a running API against an empty warehouse
@@ -18,6 +20,14 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     And the stored code is the text the fluent API writes for "raise-gas"
     And the stored version is number 1
     And the stored title is "Raise gas by 20 MW"
+
+  Scenario: The stored ten-years workflow reads back as the Python code the fluent API makes
+    When the proving workflow of milestone 2 is saved as "ten-years" in project "Demo"
+    Then the API answers 201
+    When "ten-years" in project "Demo" is read
+    Then the API answers 200
+    And the stored code is the text the fluent API writes for "ten-years"
+    And the stored version is number 1
 
   Scenario: A save from an out-of-date copy is refused, and tells the modeller to reload
     Given the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"

@@ -243,7 +243,7 @@ function NetworkCardMap({
 				aria-label={t`Open the map`}
 				className="absolute inset-0 z-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 			/>
-			<span className="pointer-events-none absolute start-3 bottom-2.5 z-2 rounded-md bg-card/85 px-2 py-0.5 text-xs text-foreground-secondary tabular-nums backdrop-blur">
+			<span className="pointer-events-none absolute start-3 bottom-2.5 z-2 rounded-sm bg-card/85 px-2 py-0.5 text-xs text-foreground-secondary tabular-nums backdrop-blur">
 				{counts}
 			</span>
 		</div>

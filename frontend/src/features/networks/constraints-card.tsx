@@ -19,6 +19,11 @@ import {
 } from "@/features/constraints/constants";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { FieldHelp } from "@/features/forms/field-help";
+import {
+	OverviewList,
+	OverviewListMore,
+	OverviewListSection,
+} from "@/features/networks/overview-list";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	type FieldDefaults,
@@ -44,18 +49,6 @@ function text(value: unknown) {
 	return typeof value === "string" && value !== "" ? value : null;
 }
 
-function Section({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<div className="flex flex-col gap-1.5">
-			<h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
-			{children}
-		</div>
-	);
-}
-
-const LIST =
-	"flex flex-col divide-y overflow-hidden rounded-lg bg-background text-sm";
-
 function CustomRows({
 	constraints,
 	project,
@@ -75,10 +68,7 @@ function CustomRows({
 		CUSTOM_CONSTRAINTS,
 	);
 	return (
-		<ul
-			aria-label={t({ message: "Custom", context: "constraints" })}
-			className={LIST}
-		>
+		<OverviewList label={t({ message: "Custom", context: "constraints" })}>
 			{constraints.slice(0, SHOWN).map((constraint) => (
 				<li
 					key={constraint.name}
@@ -120,17 +110,11 @@ function CustomRows({
 				</li>
 			))}
 			{constraints.length > SHOWN && (
-				<li>
-					<Link
-						{...link}
-						className="flex items-center gap-1 px-3 py-2 font-medium text-foreground-secondary hover:text-foreground"
-					>
-						{t`${i18n.number(constraints.length - SHOWN)} more`}
-						<ArrowRight className="size-3.5" />
-					</Link>
-				</li>
+				<OverviewListMore link={link}>
+					{t`${i18n.number(constraints.length - SHOWN)} more`}
+				</OverviewListMore>
 			)}
-		</ul>
+		</OverviewList>
 	);
 }
 
@@ -196,10 +180,7 @@ function GlobalRows({
 }) {
 	const { t, i18n } = useLingui();
 	return (
-		<ul
-			aria-label={t({ message: "Global", context: "constraints" })}
-			className={LIST}
-		>
+		<OverviewList label={t({ message: "Global", context: "constraints" })}>
 			{items.map((constraint) => (
 				<GlobalRow
 					key={constraint.name}
@@ -209,17 +190,11 @@ function GlobalRows({
 				/>
 			))}
 			{total > SHOWN && (
-				<li>
-					<Link
-						{...link}
-						className="flex items-center gap-1 px-3 py-2 font-medium text-foreground-secondary hover:text-foreground"
-					>
-						{t`All ${i18n.number(total)}`}
-						<ArrowRight className="size-3.5" />
-					</Link>
-				</li>
+				<OverviewListMore link={link}>
+					{t`All ${i18n.number(total)}`}
+				</OverviewListMore>
 			)}
-		</ul>
+		</OverviewList>
 	);
 }
 
@@ -291,7 +266,7 @@ export function ConstraintsCard({
 		<div
 			role="status"
 			aria-label={label}
-			className="flex flex-col gap-3 rounded-lg bg-background px-3 py-3"
+			className="flex flex-col gap-3 rounded-inset bg-background px-3 py-3"
 		>
 			<Skeleton className="h-4 w-40 bg-foreground/8" />
 			<Skeleton className="h-4 w-56 bg-foreground/8" />
@@ -326,10 +301,6 @@ export function ConstraintsCard({
 				link={link}
 			/>
 		);
-	else
-		globalBody = (
-			<p className="text-sm text-muted-foreground">{t`No global constraints.`}</p>
-		);
 
 	let customBody: ReactNode = null;
 	if (customFailed)
@@ -348,12 +319,6 @@ export function ConstraintsCard({
 				name={name}
 				version={version}
 			/>
-		);
-	else if (takesCustom)
-		customBody = (
-			<p className="text-sm text-muted-foreground">
-				{t`No custom constraints.`}
-			</p>
 		);
 
 	return (
@@ -380,18 +345,20 @@ export function ConstraintsCard({
 				) : (
 					<>
 						{customBody !== null && (
-							<Section label={t({ message: "Custom", context: "constraints" })}>
+							<OverviewListSection
+								label={t({ message: "Custom", context: "constraints" })}
+							>
 								{customBody}
-							</Section>
+							</OverviewListSection>
 						)}
 						{declared === undefined && !failed
 							? skeleton(t`Loading global constraints`)
-							: (declared || failed) && (
-									<Section
+							: globalBody !== null && (
+									<OverviewListSection
 										label={t({ message: "Global", context: "constraints" })}
 									>
 										{globalBody}
-									</Section>
+									</OverviewListSection>
 								)}
 					</>
 				)}

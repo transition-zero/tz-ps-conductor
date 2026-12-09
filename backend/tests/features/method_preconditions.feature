@@ -25,6 +25,18 @@ Feature: A method that cannot run on a network's version is refused, with its re
     And network method "optimize" can run
     And network method "refine" cannot run, for reason "has_results"
 
+  Scenario: Optimise on a version holding a generator's set point warns, and can still run
+    When generator "must_run" with a p_set of 10 is added to "acme"/"baseline"
+    And the methods of network "baseline" of "acme" are read
+    Then the API answers 200
+    And network method "optimize" can run
+    And network method "optimize" warns "dispatch_fixed"
+    And network method "pf" carries no warning
+
+  Scenario: Optimise on a version whose only set point is a load's carries no warning
+    When the methods of network "baseline" of "acme" are read
+    Then network method "optimize" carries no warning
+
   Scenario: Once the network is solved, the method that needs results can run
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state

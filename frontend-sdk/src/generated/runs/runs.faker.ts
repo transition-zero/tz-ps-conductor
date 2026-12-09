@@ -79,7 +79,7 @@ import type {
 } from '../model';
 
 
-export const getListNetworkMethodsResponseMock = (overrideResponse: Partial<Extract<NetworkMethodPage, object>> = {}): NetworkMethodPage => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), detail: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
+export const getListNetworkMethodsResponseMock = (overrideResponse: Partial<Extract<NetworkMethodPage, object>> = {}): NetworkMethodPage => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), detail: faker.string.alpha({length: {min: 10, max: 20}}), warnings: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), detail: faker.string.alpha({length: {min: 10, max: 20}})}))})), ...overrideResponse})
 
 export const getCreateRunResponseRunNetworkMock = (overrideResponse: Partial<RunNetwork> = {}): RunNetwork => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
 

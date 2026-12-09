@@ -116,7 +116,7 @@ test("the details count every network and give the last-updated one's solve", as
 
 	// Assert
 	expect(info()).toHaveAttribute("aria-expanded", "true");
-	expect(details.getByText("Aurelia")).not.toHaveRole("button");
+	expect(details.getByRole("button", { name: "Aurelia" })).toBeVisible();
 	expect(fact(drawer, "Networks")).toHaveTextContent(/^Networks8$/);
 	await waitFor(() =>
 		expect(fact(drawer, "Last solve")).toHaveTextContent(
@@ -221,7 +221,7 @@ test("Escape closes the details and gives focus back to the ⓘ, and axe finds n
 	expect(info()).toHaveAttribute("aria-expanded", "false");
 });
 
-test("Rename… in the details closes them and opens the title's editor", async () => {
+test("Rename… in the details closes them and opens Rename project", async () => {
 	// Arrange
 	const { details } = await openDetails();
 	await userEvent.click(
@@ -239,9 +239,82 @@ test("Rename… in the details closes them and opens the title's editor", async 
 			screen.queryByRole("dialog", { name: "Project details" }),
 		).toBeNull(),
 	);
-	const input = screen.getByRole("textbox", { name: "Project name" });
+	const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+	const input = within(dialog).getByRole("textbox", { name: "Name" });
 	await waitFor(() => expect(input).toHaveFocus());
 	expect(input).toHaveValue("Aurelia");
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+});
+
+async function renameInDetails(
+	details: ReturnType<typeof within>,
+	name: string,
+) {
+	await userEvent.click(details.getByRole("button", { name: "Aurelia" }));
+	const input = details.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${name}{Enter}`);
+}
+
+test("the name in the details renames the project in place, and the page follows it with the details still open", async () => {
+	// Arrange
+	const { router, details } = await openDetails();
+
+	// Act
+	await renameInDetails(details, "Aurelia v2");
+
+	// Assert
+	await waitFor(() => expect(saved).toEqual([{ name: "Aurelia v2" }]));
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByRole("heading", {
+			level: 1,
+			name: "Aurelia v2",
+			hidden: true,
+		}),
+	).toBeInTheDocument();
+	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+});
+
+test("a name already taken keeps the details open on the typed name with the server's word", async () => {
+	// Arrange
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	const { router, details } = await openDetails();
+
+	// Act
+	await renameInDetails(details, "Taken");
+
+	// Assert
+	const input = await details.findByRole("textbox", { name: "Project name" });
+	await waitFor(() =>
+		expect(input).toHaveAccessibleDescription(
+			"A project of that name already exists.",
+		),
+	);
+	expect(input).toHaveValue("Taken");
+	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+});
+
+test("Escape in the details' name restores it, sends nothing and keeps the details open", async () => {
+	// Arrange
+	const { details } = await openDetails();
+	await userEvent.click(details.getByRole("button", { name: "Aurelia" }));
+
+	// Act
+	await userEvent.keyboard("Draft{Escape}");
+
+	// Assert
+	expect(details.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(details.getByRole("button", { name: "Aurelia" })).toHaveFocus();
+	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+	expect(saved).toEqual([]);
 });
 
 test("Delete project… in the details goes to the Projects overview", async () => {

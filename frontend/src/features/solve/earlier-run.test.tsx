@@ -46,6 +46,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			{
 				name: "solver",
@@ -57,6 +58,7 @@ const METHODS = [
 					{ value: "gurobi", label: "Gurobi" },
 				],
 				group: PYPSA,
+				writes_inputs: false,
 			},
 		],
 	},
@@ -134,6 +136,7 @@ beforeEach(() => {
 					name: "optimize",
 					is_available: true,
 					reason: null,
+					warnings: [],
 					detail: "This method can run on this version.",
 				},
 			],

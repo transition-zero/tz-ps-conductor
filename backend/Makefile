@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check member-lists member-lists-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-sbom release-smoke serve template-references template-references-check
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check member-lists member-lists-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-metadata-check release-sbom release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -140,6 +140,11 @@ release:
 	rm -rf build/release
 	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version '$(VERSION)'
 	uv build build/release
+
+# Checks that the metadata of the wheel and sdist `make release` built is what PyPI
+# accepts. twine does not render a Markdown README.
+release-metadata-check:
+	uv run twine check --strict build/release/dist/*
 
 # Writes the wheel's CycloneDX SBOM beside it, from uv.lock and the frontend's lock.
 release-sbom:

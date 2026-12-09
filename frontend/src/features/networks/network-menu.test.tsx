@@ -873,7 +873,7 @@ async function openRowMenu() {
 	return within(await screen.findByRole("menu"));
 }
 
-test("the row menu offers the export between Make a copy and Delete, with the file's extension", async () => {
+test("the row menu offers the export between Make a copy and Delete, without the file's extension", async () => {
 	// Arrange
 	exportsPypsa();
 
@@ -891,7 +891,7 @@ test("the row menu offers the export between Make a copy and Delete, with the fi
 		"Quick look",
 		"Rename…",
 		"Make a copy…",
-		"Export as PyPSA NetCDF.nc",
+		"Export as PyPSA NetCDF",
 		"—",
 		"Delete…",
 	]);

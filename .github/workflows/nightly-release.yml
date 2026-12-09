@@ -32,9 +32,10 @@ defaults:
 #
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 #
-# Nothing is built unless the backend's drift checks pass and its tests pass first on
-# every platform, with one leg left out: reading a storage root the last published release
-# filled runs its own code, so that leg reports and does not hold a night's release back.
+# Nothing is built unless the backend's drift checks pass, its tests pass first on every
+# platform, and the frontend, frontend SDK and end-to-end suites pass, as before a release.
+# One leg is left out: reading a storage root the last published release filled runs its
+# own code, so that leg reports and does not hold a night's release back.
 # The platform tests are: Linux on every Python requires-python admits, with the Calliope
 # tests on the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
 # run on GitHub's macos-15, and wait for the self-hosted Mac, which signs the app: a Mac
@@ -189,10 +190,28 @@ jobs:
     with:
       python: ${{ needs.versions.outputs.version }}
 
+  frontend:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend.yml
+
+  frontend-sdk:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend-sdk.yml
+
+  e2e:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+
   # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
   # offline Mac's included, stops the release here.
   build:
-    needs: [plan, drift, tests-linux, tests-windows, tests-macos]
+    needs: [plan, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e]
     if: ${{ needs.plan.outputs.skip != 'true' }}
     uses: ./.github/workflows/build-wheel.yml
     with:
@@ -334,7 +353,7 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data]
+    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -357,22 +376,27 @@ jobs:
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}
           DRIFT: ${{ needs.drift.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          FRONTEND_SDK: ${{ needs.frontend-sdk.result }}
+          E2E: ${{ needs.e2e.result }}
           READS_THE_LAST_RELEASE_DATA: ${{ needs.reads-the-last-release-data.result }}
           READS_THE_LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
         run: |
           gh label create "$LABEL" --force --color D93F0B \
-            --description "A failure of the nightly backend tests"
+            --description "A failure of the nightly tests"
           gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
           plan="$RUNNER_TEMP/plan"
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
             --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
-            --leg "Drift checks=$DRIFT" --leg "$READS_THE_LAST_RELEASE_DATA_LEG=$READS_THE_LAST_RELEASE_DATA" \
+            --leg "Drift checks=$DRIFT" --leg "Frontend=$FRONTEND" \
+            --leg "Frontend SDK=$FRONTEND_SDK" --leg "End-to-end=$E2E" \
+            --leg "$READS_THE_LAST_RELEASE_DATA_LEG=$READS_THE_LAST_RELEASE_DATA" \
             --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)
-              gh issue create --title "Nightly backend tests fail" --label "$LABEL" --body-file "$plan/body.md"
+              gh issue create --title "Nightly tests fail" --label "$LABEL" --body-file "$plan/body.md"
               ;;
             edit)
               gh issue edit "$number" --body-file "$plan/body.md"
@@ -385,7 +409,7 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data, build, desktop, publish, tracking-issue]
+    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data, build, desktop, publish, tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
