@@ -9,7 +9,6 @@ HiGHS's, and a run may turn it on. ``assign_all_duals`` is on unless a run turns
 
 from __future__ import annotations
 
-import importlib.metadata
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -29,13 +28,12 @@ from tz_ps_pypsa.solve_options import (
     THREADS,
     TIME_LIMIT,
 )
+from tz_ps_solver_support import highs_build
 
 if TYPE_CHECKING:
     import pypsa
 
 _QUADRATIC_COST = "marginal_cost_quadratic"
-
-_TZ_HIGHS_DISTRIBUTION = "tz-highspy"
 
 
 def build_optimize_arguments(
@@ -83,13 +81,10 @@ def build_solver_banner(arguments: Mapping[str, object]) -> str | None:
     import highspy
 
     banner = f"Solving with HiGHS {highspy.Highs().version()}"  # type: ignore[no-untyped-call]
-    # TZ-HiGHS keeps upstream's import name and version(), so only its distribution's
-    # metadata tells the two apart.
-    try:
-        tz_highs = importlib.metadata.version(_TZ_HIGHS_DISTRIBUTION)
-    except importlib.metadata.PackageNotFoundError:
+    tz_highs = highs_build.find_tz_highs_version()
+    if tz_highs is None:
         return banner
-    return f"{banner} (TZ-HiGHS {tz_highs.partition('+')[0]})"
+    return f"{banner} ({highs_build.TZ_HIGHS_LABEL} {tz_highs})"
 
 
 _HIGHS_NAMES = {

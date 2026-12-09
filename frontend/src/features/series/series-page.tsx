@@ -35,7 +35,11 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import {
+	type DraftRow,
+	overlayRows,
+	withoutShadowed,
+} from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { seriesPart } from "@/features/drafts/record";
 import {
@@ -367,12 +371,14 @@ export function SeriesPage({
 	// An output is of the saved components, so it shows none of the draft.
 	const draftRows = useMemo(
 		() =>
-			overlayRows(
-				output ? undefined : draft,
-				type,
-				componentType,
-				rows.data?.items ?? [],
-				references,
+			withoutShadowed(
+				overlayRows(
+					output ? undefined : draft,
+					type,
+					componentType,
+					rows.data?.items ?? [],
+					references,
+				),
 			).filter((row) => row.status !== "deleted"),
 		[output, draft, type, componentType, rows.data, references],
 	);

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -12,16 +13,17 @@ import pytest
 
 # Registers the framework whose figures these changes move.
 import tz_ps_pypsa  # noqa: F401
-from tz_ps_datawarehouse import ComponentsChange, PutComponent
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    DuckdbLimits,
+    PutComponent,
+    build_document_with_figures,
+    build_figure_metadata,
+)
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_of_a_components_change,
 )
-from tz_ps_expressions import (
-    build_document_with_figures,
-    build_figure_key,
-    build_figure_metadata,
-    version_values,
-)
+from tz_ps_expressions import build_figure_key, version_values
 from tz_ps_models import ComponentKey, ComponentModel, NetworkModel
 
 GENERATOR_FIGURE = build_figure_key("installed_generator_capacity_by_carrier")
@@ -39,7 +41,7 @@ def _build_component(**held: Any) -> ComponentModel:
     return ComponentModel(**body)
 
 
-def _build_parent() -> dict[str, Any]:
+def _build_parent(limits: DuckdbLimits) -> dict[str, Any]:
     """A stored document holding the answer to each of PyPSA's input figures."""
     model = NetworkModel(name="baseline", framework_name="pypsa")
     model.timesteps = ("t0", "t1")
@@ -58,6 +60,7 @@ def _build_parent() -> dict[str, Any]:
         read_series=None,
         read_run_values=None,
         fills_results=False,
+        limits=limits,
     )
 
 
@@ -71,11 +74,13 @@ def _build_put(**held: Any) -> ComponentsChange:
     return ComponentsChange(put_components=(PutComponent(_build_component(**held)),))
 
 
-def _calculate_figure_value(document: Mapping[str, Any], key: str) -> float | None:
+def _calculate_figure_value(
+    document: Mapping[str, Any], key: str, limits: DuckdbLimits
+) -> float | None:
     """What the figure step answers for the document the change built, which is the number
     a reader sees where the change carried nothing."""
     filled = build_figure_metadata(
-        document, read_series=None, read_run_values=None, fills_results=False
+        document, read_series=None, read_run_values=None, fills_results=False, limits=limits
     )
     value = json.loads(filled[key])["value"]
     return None if value is None else float(value)
@@ -88,8 +93,13 @@ def _read_figures(document: Mapping[str, Any]) -> dict[str, str]:
 
 
 @pytest.fixture
-def parent() -> dict[str, Any]:
-    return _build_parent()
+def limits(tmp_path: Path) -> DuckdbLimits:
+    return DuckdbLimits.build_default(tmp_path)
+
+
+@pytest.fixture
+def parent(limits: DuckdbLimits) -> dict[str, Any]:
+    return _build_parent(limits)
 
 
 def test_the_parent_answers_both_input_figures(parent: dict[str, Any]) -> None:
@@ -108,7 +118,7 @@ def test_a_change_to_a_type_no_figure_reads_keeps_both_answers(parent: dict[str,
 
 
 def test_a_change_to_another_attribute_of_a_type_a_figure_reads_drops_that_answer(
-    parent: dict[str, Any],
+    parent: dict[str, Any], limits: DuckdbLimits
 ) -> None:
     """PyPSA counts the components whose `active` is not False, so a figure over a
     generator's capacity follows an attribute its own expression never names."""
@@ -127,7 +137,7 @@ def test_a_change_to_another_attribute_of_a_type_a_figure_reads_drops_that_answe
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
-    assert _calculate_figure_value(built, GENERATOR_FIGURE) == 0.0
+    assert _calculate_figure_value(built, GENERATOR_FIGURE, limits) == 0.0
 
 
 def test_a_change_to_a_type_a_figure_reads_under_another_casing_drops_that_answer(
@@ -146,7 +156,7 @@ def test_a_change_to_a_type_a_figure_reads_under_another_casing_drops_that_answe
 
 
 def test_an_answer_the_parent_holds_no_number_for_is_not_carried(
-    parent: dict[str, Any],
+    parent: dict[str, Any], limits: DuckdbLimits
 ) -> None:
     """The parent refused the figure on the values it held. The child may hold what that
     version refused, so it works the figure out rather than keeping the refusal for ever.
@@ -163,7 +173,7 @@ def test_an_answer_the_parent_holds_no_number_for_is_not_carried(
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
-    assert _calculate_figure_value(built, GENERATOR_FIGURE) == 4.0
+    assert _calculate_figure_value(built, GENERATOR_FIGURE, limits) == 4.0
 
 
 def test_a_change_to_the_value_a_figure_sums_drops_that_answer(parent: dict[str, Any]) -> None:
@@ -243,7 +253,9 @@ def test_a_rename_inside_a_type_a_figure_reads_drops_that_answer(parent: dict[st
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
 
 
-def test_a_change_that_moves_no_figure_parses_no_document(parent: dict[str, Any]) -> None:
+def test_a_change_that_moves_no_figure_parses_no_document(
+    parent: dict[str, Any], limits: DuckdbLimits
+) -> None:
     """Both answers travel with the document, so the figure step has nothing outstanding
     and never builds the model a figure would read."""
     # Arrange
@@ -256,7 +268,7 @@ def test_a_change_that_moves_no_figure_parses_no_document(parent: dict[str, Any]
 
     with patch.object(version_values, "parse_network_without_series", refuse):
         outstanding = build_figure_metadata(
-            built, read_series=None, read_run_values=None, fills_results=False
+            built, read_series=None, read_run_values=None, fills_results=False, limits=limits
         )
 
     # Assert

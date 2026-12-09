@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
+from pydantic import JsonValue, TypeAdapter
 from tz_ps_datawarehouse import (
     InputsChange,
     NetworkNotFoundError,
@@ -23,13 +24,13 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import (
+    HAS_RESULTS,
     FailureReason,
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
     JobStatus,
     LogLine,
-    MethodPrecondition,
     MethodWrites,
     NetworkKey,
     NetworkRecord,
@@ -49,7 +50,6 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
     VersionInfo,
-    build_run_warnings,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.values import MetadataValue
@@ -74,6 +74,8 @@ from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
 
+_LISTED_WARNINGS = TypeAdapter(tuple[RunWarning, ...])
+
 
 def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | None:
     """The stored network that the run writes a new version of. None for a run that reads
@@ -86,6 +88,11 @@ def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | N
 class HandoverRun(NamedTuple):
     input: HandoverInput
     target: HandoverTarget
+
+
+class _SolvedMetadata(NamedTuple):
+    framework_name: str
+    metadata: Mapping[str, MetadataValue]
 
 
 def find_handover_run(input: RunInput, target: RunTarget) -> HandoverRun | None:
@@ -128,9 +135,10 @@ def is_writing_inputs(method: RunMethod | None) -> bool:
     return method is not None and method.writes is MethodWrites.INPUTS
 
 
-def _build_title(method: RunMethod | None, parent_number: int) -> str:
+def _build_title(method: RunMethod | None, parent_number: int, fixed: Sequence[str]) -> str:
     label = f"{method.label} run" if method is not None else "Run"
-    return f"{label} of v{parent_number}"
+    title = f"{label} of v{parent_number}"
+    return f"{title}, {' and '.join(fixed)} fixed" if fixed else title
 
 
 def _build_storage_failure(error: Exception) -> Outcome:
@@ -193,9 +201,10 @@ class _AuthoredVersion:
     key: NetworkKey
     parent_version_id: VersionId
     author: RunAttempt
-    title: str
+    method: RunMethod | None
+    params: Mapping[str, JsonValue]
+    parent_number: int
     description: str
-    is_writing_inputs: bool
 
     @classmethod
     def build_for_attempt(
@@ -211,10 +220,14 @@ class _AuthoredVersion:
             key=key,
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
-            title=_build_title(method, record.version.version_number),
+            method=method,
+            params=run.solve_params,
+            parent_number=record.version.version_number,
             description=f"Run {run.run_id}",
-            is_writing_inputs=is_writing_inputs(method),
         )
+
+    def build_title(self, fixed: Sequence[str] = ()) -> str:
+        return _build_title(self.method, self.parent_number, fixed)
 
 
 def _build_no_network_outcome(network: NetworkRef) -> Outcome:
@@ -462,14 +475,13 @@ class LocalSolveWorker:
         change before the solve, so ``has_results`` is checked again here; a kind the
         components answer is the framework solver's to check on its input."""
         method = get_framework_or_fallback(record.framework_name).find_method(run.method)
-        if method is None or MethodPrecondition.HAS_RESULTS not in method.preconditions:
+        needs_results = None if method is None else method.find_precondition(HAS_RESULTS.name)
+        if needs_results is None:
             return version_id
         with _report_a_storage_failure():
             results = self._find_results_version(key, record.version, version_id)
         if results is None:
-            raise SolveError(
-                FailureReason.INVALID, detail=MethodPrecondition.HAS_RESULTS.unmet_detail
-            )
+            raise SolveError(FailureReason.INVALID, detail=needs_results.unmet_detail)
         return results
 
     def _find_results_version(
@@ -558,15 +570,30 @@ class LocalSolveWorker:
                 handovers.input.keys, handovers.target.keys, as_network_status(attempt.outcome)
             )
             return
-        if is_writing_inputs(find_run_method(run, handovers.input.framework)):
+        method = find_run_method(run, handovers.input.framework)
+        if is_writing_inputs(method):
             self._handover.write_changed_inputs(
                 handovers.input.keys, attempt.handover, handovers.target.keys
             )
             return
+        fixed = self._list_applied_fixes(method, run.solve_params, attempt.handover)
         self._handover.write_results_run_id(attempt.handover, run.run_id)
         self._handover.write_solved_network(
-            handovers.input.keys, attempt.handover, handovers.target.keys
+            handovers.input.keys,
+            attempt.handover,
+            handovers.target.keys,
+            takes_changed_inputs=bool(fixed),
         )
+
+    def _list_applied_fixes(
+        self, method: RunMethod | None, params: Mapping[str, JsonValue], solved: HandoverKeys
+    ) -> list[str]:
+        """Read off the solve's own record, never its ``solve_params``: a ticked fix may
+        change nothing, and a failed solve writes no handover to record one in. The params
+        only spare the read of a solve that ticked no fix."""
+        if method is None or not method.is_fix_chosen(params):
+            return []
+        return method.list_applied_fixes(params, self._handover.read_metadata(solved))
 
     def _write_the_authored_version(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
@@ -619,28 +646,29 @@ class LocalSolveWorker:
             return self._networks.update(
                 asked.key,
                 SolveResult(asked.author),
-                asked.title,
+                asked.build_title(),
                 status=as_network_status(attempt.outcome),
                 description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
         handover = self._handover.build_handover_from_record(attempt.handover)
-        if asked.is_writing_inputs:
+        if is_writing_inputs(asked.method):
             return self._networks.update(
                 asked.key,
                 InputsChange(asked.author, handover),
-                asked.title,
+                asked.build_title(),
                 description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
+        fixed = self._list_applied_fixes(asked.method, asked.params, attempt.handover)
         self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
         # to read one from.
         return self._networks.update(
             asked.key,
-            SolveResult(asked.author, handover),
-            asked.title,
+            SolveResult(asked.author, handover, takes_changed_inputs=bool(fixed)),
+            asked.build_title(fixed),
             description=asked.description,
             parent_version_id=asked.parent_version_id,
         )
@@ -672,30 +700,42 @@ class LocalSolveWorker:
     ) -> tuple[RunMeasurements | None, tuple[RunWarning, ...]]:
         """Read off a version's record or a target's topology, never a model, so no output
         number becomes a Python float. A failed read or conversion costs the measurements
-        and the warnings, not the outcome."""
+        and the warnings, not the outcome, and a framework that raises, or lists a
+        warning the store cannot write, costs its warnings alone."""
         if not published.outcome.is_success:
             return None, ()
         try:
             run = self._lifecycle.get_run_of_job(job_id)
-            metadata = self._find_solved_metadata(run, published.output_version_id)
-            if metadata is None:
+            solved = self._find_solved_metadata(run, published.output_version_id)
+            if solved is None:
                 return None, ()
-            return RunMeasurements.build_from_metadata(metadata), build_run_warnings(metadata)
+            measurements = RunMeasurements.build_from_metadata(solved.metadata)
         except Exception:
             logger.exception("could not read what job %r measured", job_id)
             return None, ()
+        try:
+            framework = get_framework_or_fallback(solved.framework_name)
+            listed = _LISTED_WARNINGS.validate_python(framework.list_run_warnings(solved.metadata))
+            # A text with a lone surrogate passes validation, and the store cannot write it.
+            _LISTED_WARNINGS.dump_json(listed)
+            return measurements, listed
+        except Exception:
+            logger.exception("could not list the warnings of job %r", job_id)
+            return measurements, ()
 
     def _find_solved_metadata(
         self, run: Run, version_id: VersionId | None
-    ) -> Mapping[str, MetadataValue] | None:
+    ) -> _SolvedMetadata | None:
         handovers = find_handover_run(run.input, run.target)
         if handovers is not None:
-            return self._handover.read_metadata(handovers.target.keys)
+            metadata = self._handover.read_metadata(handovers.target.keys)
+            return _SolvedMetadata(handovers.input.framework, metadata)
         network = find_versioned_network(run.input, run.target)
         if network is None or version_id is None:
             return None
         key = read_current_key(self._projects, self._networks, run, network)
-        return self._networks.get_record(key, version_id=version_id).metadata
+        record = self._networks.get_record(key, version_id=version_id)
+        return _SolvedMetadata(record.framework_name, record.metadata)
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveError channel.

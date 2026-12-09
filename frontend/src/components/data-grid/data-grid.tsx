@@ -6,6 +6,7 @@ import type {
 	ColDef,
 	GetRowIdParams,
 	GridApi,
+	IOverlayParams,
 	IRowNode,
 	OverlayType,
 	ProcessCellForExportParams,
@@ -16,8 +17,10 @@ import type {
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import {
+	createContext,
 	type ReactNode,
 	type Ref,
+	use,
 	useCallback,
 	useContext,
 	useDeferredValue,
@@ -29,7 +32,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
+import {
+	cellControl,
+	isOpeningClick,
+	OWN_CLICK,
+} from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -44,6 +51,7 @@ import {
 	toColDefs,
 	withColumnIds,
 } from "@/components/data-grid/columns";
+import { focusEditedCell } from "@/components/data-grid/editor";
 import { guardFormula } from "@/components/data-grid/formula-guard";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import {
@@ -165,8 +173,15 @@ export interface DataGridProps<TRow> {
 	onShownChange?: (count: number, filtered: boolean) => void;
 	// Opens each column at its content's width, and Reset column widths fits them again.
 	fitContent?: boolean;
-	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
-	rowFilter?: (row: TRow) => boolean;
+	// Shows only the rows it keeps, as a filter does, so none kept reads as no match. A
+	// row whose cell is being edited stays, whatever filter leaves it out, until its
+	// editor closes. `null` keeps every row, for a grid that filters only some of the
+	// time: a grid mounted without either ends an open edit when a row filter first comes
+	// or the last one goes.
+	rowFilter?: ((row: TRow) => boolean) | null;
+	// The ids of the rows the quick filter keeps, whatever the other filters leave out, after
+	// each filter or change of rows; undefined while it is empty.
+	onQuickFiltered?: (rowIds: ReadonlySet<string> | undefined) => void;
 	// The column filters, by column id. Set, they replace those the grid holds.
 	filters?: DataGridFilters | null;
 	// The column filters as a whole, each time a person sets or clears one.
@@ -190,6 +205,8 @@ export interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
+	// Shown when filters leave none of the rows, in place of the grid's own message.
+	noMatch?: ReactNode;
 	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
 	// so the foot follows them rather than the bottom of the space, and with no rows and
 	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
@@ -251,6 +268,9 @@ export interface DataGridProps<TRow> {
 		range: CellRange | undefined,
 	) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
+	// The grid holds `focusCell`'s row but does not show it. The grid clears its own column
+	// filters; the page clears what else hides the row. It may be told more than once.
+	onFocusCellHidden?: (rowId: string) => void;
 	selectOnArrival?: string | null;
 	scrollTo?: string | null;
 	onScrolledTo?: () => void;
@@ -330,6 +350,15 @@ function applyFilters<TRow>(
 	api.setFilterModel(filters);
 }
 
+// How long a tap's click may follow its release.
+const TAP_CLICK_MS = 500;
+
+function rowOf(target: EventTarget | null) {
+	return target instanceof Element
+		? (target.closest(".ag-row[row-id]")?.getAttribute("row-id") ?? null)
+		: null;
+}
+
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -350,6 +379,7 @@ export function DataGrid<TRow>({
 	onShownChange,
 	fitContent = false,
 	rowFilter,
+	onQuickFiltered,
 	filters,
 	onFiltersChange,
 	rowClasses,
@@ -361,6 +391,7 @@ export function DataGrid<TRow>({
 	pinnedBottomRows,
 	onColumnOrderChange,
 	noRows,
+	noMatch,
 	foot,
 	clearOf,
 	onSelectionChange,
@@ -377,6 +408,7 @@ export function DataGrid<TRow>({
 	menuItems,
 	menu,
 	onFocusCellUsed,
+	onFocusCellHidden,
 	selectOnArrival,
 	scrollTo,
 	onScrolledTo,
@@ -585,6 +617,8 @@ export function DataGrid<TRow>({
 	const pendingFocus = useRef<FocusTarget>(undefined);
 	const focusUsed = useRef(onFocusCellUsed);
 	focusUsed.current = onFocusCellUsed;
+	const focusHidden = useRef(onFocusCellHidden);
+	focusHidden.current = onFocusCellHidden;
 	// A row the grid does not hold, once it has its rows, is not waited for: a later row
 	// of that name would otherwise take the focus.
 	const rowsRead = useRef(false);
@@ -592,6 +626,12 @@ export function DataGrid<TRow>({
 		const target = pendingFocus.current;
 		if (api === undefined || target === undefined) return;
 		const outcome = focusOn(api, target);
+		if (
+			outcome === "waiting" &&
+			pendingFocus.current === target &&
+			api.getRowNode(target.rowId)?.rowIndex == null
+		)
+			focusHidden.current?.(target.rowId);
 		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;
@@ -609,29 +649,105 @@ export function DataGrid<TRow>({
 		if (selected !== undefined) selectOnly(grid.current?.api, selected);
 	}, [selected]);
 
-	// New callbacks on every render would have the grid read the filter afresh each time.
-	const externalFilter = useMemo(
-		() =>
-			rowFilter && {
-				present: () => true,
-				passes: ({ data }: IRowNode<TRow>) =>
-					data !== undefined && rowFilter(data),
-			},
-		[rowFilter],
-	);
+	// The callbacks never change: the grid ends an open edit when they do. The grid reads
+	// whether the row filter is present only when told the filters changed, which also
+	// ends an edit, so a grid that takes one keeps it present while it keeps every row.
+	const latestFilter = useRef(rowFilter);
+	latestFilter.current = rowFilter;
+	const [takesRowFilter] = useState(() => rowFilter !== undefined);
+	const filteredInEdit = useRef(false);
+	const [rowFilters] = useState(() => ({
+		isExternalFilterPresent: () =>
+			takesRowFilter || latestFilter.current != null,
+		doesExternalFilterPass: ({ data }: IRowNode<TRow>) =>
+			data !== undefined && latestFilter.current?.(data) !== false,
+		alwaysPassFilter: (node: IRowNode<TRow>) => {
+			const api = grid.current?.api;
+			if (api === undefined || !isEditing(api, node)) return false;
+			// Only `rowFilter` can be asked here whether it keeps the row.
+			filteredInEdit.current =
+				(node.data !== undefined &&
+					latestFilter.current?.(node.data) === false) ||
+				api.isQuickFilterPresent() ||
+				api.isColumnFilterPresent();
+			return true;
+		},
+	}));
 	useEffect(() => {
 		const api = grid.current?.api;
 		if (api) applyFilters(api, filters);
 	}, [filters]);
-	// The grid asks for the row filter again only when told the filters changed.
+	const clearRange = range.clear;
+	// The grid asks for the row filter again only when told the filters changed, which
+	// ends an open edit, so while one is open it refreshes the rows itself.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
-		if (appliedFilter.current === rowFilter) return;
+		const was = appliedFilter.current;
+		if (was === rowFilter) return;
 		appliedFilter.current = rowFilter;
-		grid.current?.api?.onFilterChanged();
-	}, [rowFilter]);
+		const api = grid.current?.api;
+		if (
+			api === undefined ||
+			!isEditing(api) ||
+			(!takesRowFilter && (was == null) !== (rowFilter == null))
+		) {
+			api?.onFilterChanged();
+			return;
+		}
+		clearRange();
+		api.refreshClientSideRowModel("filter");
+	}, [rowFilter, clearRange, takesRowFilter]);
+	// Drops a row only its editor kept. The grid's focus is an index, so it is set again
+	// on its row, or on the row that takes the dropped one's place.
+	const dropEdited = (api: GridApi<TRow>) => {
+		if (!filteredInEdit.current) return;
+		filteredInEdit.current = false;
+		const focused = api.getFocusedCell();
+		const inGrid =
+			root.current
+				?.querySelector(".ag-root")
+				?.contains(document.activeElement) === true;
+		const node =
+			focused === null
+				? undefined
+				: api.getDisplayedRowAtIndex(focused.rowIndex);
+		api.refreshClientSideRowModel("filter");
+		const count = api.getDisplayedRowCount();
+		if (
+			focused === null ||
+			focused.rowPinned ||
+			!inGrid ||
+			count === 0 ||
+			isEditing(api)
+		)
+			return;
+		const to = node?.rowIndex ?? Math.min(focused.rowIndex, count - 1);
+		if (node?.rowIndex !== focused.rowIndex)
+			api.setFocusedCell(to, focused.column);
+	};
 
 	const root = useRef<HTMLDivElement | null>(null);
+	// A press on a cell's own control whose release lands elsewhere, such as when a
+	// refetch re-renders the cell mid-click, is clicked on the cell, not the control. The
+	// press waits for its click, which lands in the same row, until `end`.
+	const press = useRef<{ row: string | null; end: () => void } | null>(null);
+	useEffect(() => () => press.current?.end(), []);
+	// Marked as they arrive, as AG Grid can hand a click on after the press has ended.
+	const [fromOwnControl] = useState(() => new WeakSet<Event>());
+	// A click with no press, such as a screen reader's, has no `detail` and is never marked.
+	const markIfPressed = (event: {
+		nativeEvent: MouseEvent;
+		target: EventTarget;
+	}) => {
+		if (
+			press.current !== null &&
+			event.nativeEvent.detail > 0 &&
+			rowOf(event.target) === press.current.row
+		)
+			fromOwnControl.add(event.nativeEvent);
+	};
+	const isFromOwnControl = (event: Event | null | undefined) =>
+		event != null && fromOwnControl.has(event);
 	const attach = range.attach;
 	const attachRoot = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -820,14 +936,50 @@ export function DataGrid<TRow>({
 			onShownSelectionChange(shown);
 		});
 
+	const overlays = noMatch === undefined ? undefined : noMatchOverlay;
 	const area = (
 		<div
 			data-grid=""
 			data-grid-scope={scope}
 			ref={attachRoot}
-			onPointerDownCapture={() =>
-				root.current?.removeAttribute("data-revealed")
-			}
+			onPointerDownCapture={(event) => {
+				root.current?.removeAttribute("data-revealed");
+				press.current?.end();
+				if (
+					event.button !== 0 ||
+					!(event.target instanceof Element) ||
+					event.target.closest(OWN_CLICK) === null
+				)
+					return;
+				const owner = event.currentTarget.ownerDocument;
+				const { pointerId, pointerType } = event;
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const pressed = {
+					row: rowOf(event.target),
+					end: () => {
+						owner.removeEventListener("pointerup", release, true);
+						owner.removeEventListener("pointercancel", release, true);
+						clearTimeout(timer);
+						if (press.current === pressed) press.current = null;
+					},
+				};
+				// Only this pointer's release ends the press, after its click: a mouse's click
+				// runs in the release's own task, a tap's comes later. A click with no press
+				// after that, such as a screen reader's, is not marked.
+				const release = (up: PointerEvent) => {
+					if (up.pointerId !== pointerId) return;
+					if (up.type === "pointercancel") return pressed.end();
+					timer = setTimeout(
+						pressed.end,
+						pointerType === "mouse" ? 0 : TAP_CLICK_MS,
+					);
+				};
+				press.current = pressed;
+				owner.addEventListener("pointerup", release, true);
+				owner.addEventListener("pointercancel", release, true);
+			}}
+			onClickCapture={markIfPressed}
+			onDoubleClickCapture={markIfPressed}
 			onBlurCapture={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
 					event.currentTarget.removeAttribute("data-revealed");
@@ -861,7 +1013,7 @@ export function DataGrid<TRow>({
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
 				sizesToRows && "flex flex-col",
-				framed && "rounded-xl border border-border",
+				framed && "rounded-xl border border-transparent",
 				headerEndOnHover && HEADER_END_ON_HOVER_CLASS,
 				className,
 			)}
@@ -913,13 +1065,23 @@ export function DataGrid<TRow>({
 				// every row's when the columns change, so a column that reads a value from
 				// outside both would match on its old text.
 				cacheQuickFilter
-				isExternalFilterPresent={externalFilter?.present}
-				doesExternalFilterPass={externalFilter?.passes}
+				{...rowFilters}
+				onCellEditingStopped={({ api }) => {
+					dropEdited(api);
+					markFocusedCell(api);
+				}}
 				onModelUpdated={({ api }) => {
+					focusEditedCell(api);
 					fitToRows(api);
 					fitRoom();
 					range.shownChanged();
-					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
+					onShownChange?.(
+						shownCount(api, uncounted),
+						latestFilter.current != null ||
+							api.isQuickFilterPresent() ||
+							api.isColumnFilterPresent(),
+					);
+					onQuickFiltered?.(quickFiltered(api));
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
@@ -958,6 +1120,7 @@ export function DataGrid<TRow>({
 						: NO_OVERLAYS
 				}
 				noRowsOverlayComponentParams={{ children: noRows }}
+				overlayComponentSelector={overlays}
 				popupParent={popupParent()}
 				onGridReady={({ api }) => {
 					api.setGridAriaProperty("label", label);
@@ -1034,6 +1197,7 @@ export function DataGrid<TRow>({
 								: undefined;
 						if (
 							data !== undefined &&
+							!isFromOwnControl(event) &&
 							!(target instanceof Element && target.closest(OWN_CLICK)) &&
 							(colId == null || openerOf(colId) === undefined)
 						) {
@@ -1044,16 +1208,12 @@ export function DataGrid<TRow>({
 				onCellClicked={({ column, data, event }) => {
 					const leaf = leafOf(column.getColId());
 					const click = event as MouseEvent | null | undefined;
-					const target = click?.target;
 					if (
 						!leaf?.openOnClick ||
 						data == null ||
 						click == null ||
-						click.detail > 1 ||
-						click.shiftKey ||
-						click.ctrlKey ||
-						click.metaKey ||
-						(target instanceof Element && target.closest(OWN_CLICK))
+						isFromOwnControl(click) ||
+						!isOpeningClick(click)
 					)
 						return;
 					leaf.onOpen?.(data);
@@ -1062,6 +1222,7 @@ export function DataGrid<TRow>({
 					const target = event?.target;
 					if (
 						leafOf(column.getColId())?.openOnClick ||
+						isFromOwnControl(event) ||
 						data === undefined ||
 						data === null ||
 						(target instanceof Element && target.closest(OWN_CLICK))
@@ -1143,7 +1304,7 @@ export function DataGrid<TRow>({
 		</div>
 	);
 
-	return cellRange ? (
+	const drawn = cellRange ? (
 		<RangeMenu
 			area={area}
 			current={range.current}
@@ -1161,6 +1322,7 @@ export function DataGrid<TRow>({
 	) : (
 		area
 	);
+	return <NoMatchContext value={noMatch}>{drawn}</NoMatchContext>;
 }
 
 // The leftmost value column, whether or not it is pinned; the ticked row's tint.
@@ -1191,6 +1353,48 @@ function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
 
 // Inside a quoted CSS attribute value.
 const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
+
+// `focusEditedCell` moves the grid's focus without its mark, which the cell is given
+// once the editor closes onto it.
+function markFocusedCell<TRow>(api: GridApi<TRow>) {
+	const focused = api.getFocusedCell();
+	const cell =
+		document.activeElement instanceof Element
+			? document.activeElement.closest(".ag-cell")
+			: null;
+	if (
+		focused === null ||
+		cell === null ||
+		cell.classList.contains("ag-cell-focus") ||
+		isEditing(api) ||
+		cell.getAttribute("col-id") !== focused.column.getColId() ||
+		cell.closest("[row-index]")?.getAttribute("row-index") !==
+			String(focused.rowIndex)
+	)
+		return;
+	api.setFocusedCell(focused.rowIndex, focused.column, focused.rowPinned);
+}
+
+function isEditing<TRow>(api: GridApi<TRow>, node?: IRowNode<TRow>) {
+	return api
+		.getEditingCells()
+		.some(
+			({ state, rowIndex, rowPinned }) =>
+				state === "editing" &&
+				(node === undefined ||
+					(rowIndex === node.rowIndex && rowPinned === node.rowPinned)),
+		);
+}
+
+// A context, as the grid draws an overlay once and passes it no later change.
+const NoMatchContext = createContext<ReactNode>(undefined);
+
+function NoMatch() {
+	return use(NoMatchContext);
+}
+
+const noMatchOverlay = ({ overlayType }: IOverlayParams) =>
+	overlayType === "noMatchingRows" ? { component: NoMatch } : undefined;
 
 function NoRows({ children }: { children: ReactNode }) {
 	return children;
@@ -1228,6 +1432,22 @@ function selectOnly<TRow>(
 	if (unticks.length > 0) {
 		api.setNodesSelected({ nodes: unticks, newValue: false });
 	}
+}
+
+// Matches as AG Grid does over the text it cached for each row, as the quick filter
+// runs before every other filter and so on every row.
+function quickFiltered<TRow>(
+	api: GridApi<TRow>,
+): ReadonlySet<string> | undefined {
+	const text = api.getGridOption("quickFilterText");
+	if (!text) return undefined;
+	const parts = text.toUpperCase().split(" ");
+	const kept = new Set<string>();
+	api.forEachNode(({ id, quickFilterAggregateText: held }) => {
+		if (id !== undefined && parts.every((part) => held?.includes(part)))
+			kept.add(id);
+	});
+	return kept;
 }
 
 function shownCount<TRow>(

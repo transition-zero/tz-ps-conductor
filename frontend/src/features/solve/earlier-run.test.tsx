@@ -46,14 +46,19 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			{
 				name: "solver",
 				label: "Solver",
 				value_type: "string",
 				default: "highs",
-				allowed_values: ["highs", "gurobi"],
+				allowed_values: [
+					{ value: "highs", label: "HiGHS" },
+					{ value: "gurobi", label: "Gurobi" },
+				],
 				group: PYPSA,
+				writes_inputs: false,
 			},
 		],
 	},
@@ -131,6 +136,7 @@ beforeEach(() => {
 					name: "optimize",
 					is_available: true,
 					reason: null,
+					warnings: [],
 					detail: "This method can run on this version.",
 				},
 			],

@@ -3,6 +3,7 @@ import type { IpcMain, IpcMainInvokeEvent, MessageBoxOptions } from "electron";
 import type { OwnedSettings } from "./config-document.ts";
 import type { InstallProgress } from "./gurobi.ts";
 import type { Preferences } from "./preferences.ts";
+import type { ProductTips } from "./product-tips.ts";
 import type {
 	GurobiInstall,
 	SaveResult,
@@ -25,6 +26,8 @@ export interface WelcomeChoices {
 	readonly gurobi: "ready" | "available" | "unavailable";
 	readonly aiClients: boolean;
 	readonly aiClientsSaved: boolean;
+	/** Unset when the build has no Userpilot token. */
+	readonly usageData?: boolean;
 	/** Unset while the server is down. */
 	readonly mcpUrl?: string;
 	/** What `apply` would restart for, as its confirmation lists them. */
@@ -49,7 +52,7 @@ export interface DesktopWelcome {
 	onGurobiProgress(
 		listener: (progress: InstallProgress, licence?: string) => void,
 	): () => void;
-	set(choices: { aiClients?: boolean }): Promise<void>;
+	set(choices: { aiClients?: boolean; usageData?: boolean }): Promise<void>;
 	apply(): Promise<WelcomeApply>;
 	/** Marks the welcome shown, stops its download and drops what was staged. */
 	dismiss(): Promise<void>;
@@ -63,6 +66,7 @@ export interface WelcomeOptions {
 		"view" | "save" | "saveNow" | "saveWhenFinished" | "addGurobi"
 	>;
 	readonly preferences: Pick<Preferences, "welcomeShown">;
+	readonly productTips: Pick<ProductTips, "hasToken" | "isOn" | "choose">;
 	readonly home: string;
 	/** A native message box; resolves the index of the button pressed. */
 	ask(options: MessageBoxOptions): Promise<number>;
@@ -74,6 +78,7 @@ export interface WelcomeOptions {
 interface Staged {
 	folder?: string;
 	aiClients?: boolean;
+	usageData?: boolean;
 	gurobi?: { readonly folder: string; readonly licenceFile?: string };
 }
 
@@ -106,9 +111,15 @@ export class Welcome {
 		handle("add-gurobi", () => this.#addGurobi());
 		handle("cancel-gurobi", () => this.#cancelGurobi());
 		handle("set", (choices) => {
-			const { aiClients } = (choices ?? {}) as Record<string, unknown>;
+			const { aiClients, usageData } = (choices ?? {}) as Record<
+				string,
+				unknown
+			>;
 			if (typeof aiClients === "boolean") {
 				this.#staged.aiClients = aiClients;
+			}
+			if (typeof usageData === "boolean") {
+				this.#staged.usageData = usageData;
 			}
 		});
 		handle("apply", () => this.#apply());
@@ -148,6 +159,11 @@ export class Welcome {
 						: "available",
 			aiClients: this.#staged.aiClients ?? settings["mcp.enabled"],
 			aiClientsSaved: settings["mcp.enabled"],
+			...(this.#options.productTips.hasToken
+				? {
+						usageData: this.#staged.usageData ?? this.#options.productTips.isOn,
+					}
+				: {}),
 			...(view.mcpUrl === undefined ? {} : { mcpUrl: view.mcpUrl }),
 			changes: changes.labels,
 		};
@@ -227,7 +243,16 @@ export class Welcome {
 		const { controller, ask, preferences } = this.#options;
 		const { settings, labels } = this.#changes(await controller.view());
 		if (labels.length === 0) {
-			return { outcome: "cancelled" };
+			try {
+				preferences.welcomeShown = true;
+				this.#chooseUsageData();
+			} catch (error) {
+				try {
+					preferences.welcomeShown = false;
+				} catch {}
+				throw error;
+			}
+			return { outcome: "applied" };
 		}
 		const restart = await ask({
 			type: "question",
@@ -257,7 +282,7 @@ export class Welcome {
 			result.outcome === "waiting" ||
 			result.outcome === "stopped"
 		) {
-			this.#staged = {};
+			this.#chooseUsageData();
 		} else {
 			try {
 				preferences.welcomeShown = false;
@@ -272,6 +297,14 @@ export class Welcome {
 			});
 		}
 		return result;
+	}
+
+	#chooseUsageData(): void {
+		const { usageData } = this.#staged;
+		if (usageData !== undefined) {
+			this.#options.productTips.choose(usageData);
+		}
+		this.#staged = {};
 	}
 
 	/** `replaced` is whether "Applying settings…" has replaced the page. Only Apply when
@@ -329,7 +362,7 @@ export class Welcome {
 		}
 		if (aiClients !== undefined && aiClients !== settings["mcp.enabled"]) {
 			changed["mcp.enabled"] = aiClients;
-			labels.push(`AI clients: ${aiClients ? "on" : "off"}`);
+			labels.push(`AI agents: ${aiClients ? "on" : "off"}`);
 		}
 		return { settings: changed as Partial<OwnedSettings>, labels };
 	}

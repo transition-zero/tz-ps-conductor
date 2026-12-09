@@ -54,14 +54,6 @@
  */
 
 /**
- * What wrote the line. `conductor` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped.
+ * What a warning is about, a fixed slug to match on, which the network's framework declares. `dispatch_fixed`, where declared: a component holds a set point, a number or a series, which the method keeps, so the dispatch it finds is pinned there.
  */
-export type RunLogLineSource = typeof RunLogLineSource[keyof typeof RunLogLineSource];
-
-
-export const RunLogLineSource = {
-  solver: 'solver',
-  pypsa: 'pypsa',
-  linopy: 'linopy',
-  conductor: 'conductor',
-} as const;
+export type MethodWarningType = string;

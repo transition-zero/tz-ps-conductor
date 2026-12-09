@@ -157,6 +157,7 @@ const available = {
 const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
 	network_history: available,
 	run_measures: available,
+	workflow_runs: { is_available: true, reason: "configured", detail: "" },
 	mcp_server: available,
 	network_files: {
 		...available,
@@ -222,7 +223,7 @@ async function openDialog() {
 		}),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "New network" }),
@@ -390,7 +391,10 @@ test("an imported network's page opens while the read of that network is still i
 	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
 	expect(screen.getByText("As the import wrote it")).toBeVisible();
 	release();
-	expect(await screen.findByText("Saved since the import")).toBeVisible();
+	// The header redraw can replace the node findByText returned, so look it up afresh on each try.
+	await waitFor(() =>
+		expect(screen.getByText("Saved since the import")).toBeVisible(),
+	);
 });
 
 test("a failed read of the network an import opened replaces the page with the error", async () => {
@@ -2080,7 +2084,7 @@ test("Stop in the tray sends no further file, and the files not sent are listed 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 
 	// Assert
@@ -2430,7 +2434,7 @@ test("a list kept across a close goes back to its project, and counts the names 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),
@@ -2736,7 +2740,7 @@ test("a queue reopened mid-send closes the dialog when every file is accepted", 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),

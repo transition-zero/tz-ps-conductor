@@ -1203,7 +1203,7 @@ test("each menu item opens its tab, and the main button opens the tab used last"
 		}),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const first = within(
 		await screen.findByRole("dialog", { name: "New network" }),

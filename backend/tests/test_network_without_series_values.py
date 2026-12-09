@@ -12,7 +12,6 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-import duckdb
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import (
@@ -45,6 +44,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.errors import InvalidNetworkValuesError
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_testing.held_statements import set_duckdb_refusal_outside_held_statements
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
@@ -298,7 +298,6 @@ def test_an_edit_that_keeps_every_series_in_place_reads_none(
     # Act
     with monkeypatch.context() as refusing:
         for owner, name in (
-            (duckdb, "connect"),
             (StoredSeries, "read"),
             (StoredSeries, "write"),
             (_git, "extract_series"),
@@ -306,6 +305,7 @@ def test_an_edit_that_keeps_every_series_in_place_reads_none(
             (PostgresqlNetworkWarehouse, "get_version"),
         ):
             refusing.setattr(owner, name, _refuse)
+        set_duckdb_refusal_outside_held_statements(refusing, _refuse)
         _save(network)
 
     # Assert

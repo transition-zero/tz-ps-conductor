@@ -14,6 +14,7 @@ if TYPE_CHECKING:
         ProjectWarehouse,
         Warehouse,
     )
+    from tz_ps_models import Framework, FrameworkGuide
     from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
     from tz_ps_testing.announced_entry_point import AnnouncedEntryPoint
@@ -114,13 +115,13 @@ def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
 
 @pytest.fixture
 def registered_frameworks() -> None:
-    """``registry_without_discovery`` leaves both out until a test imports their packages."""
-    from tz_ps_calliope import CalliopeFramework
-    from tz_ps_models.framework import Framework
-    from tz_ps_pypsa import PyPSAFramework
+    """``registry_without_discovery`` leaves each out until a test imports its package."""
+    from importlib.metadata import entry_points
 
-    Framework.register(PyPSAFramework())
-    Framework.register(CalliopeFramework())
+    from tz_ps_models.framework import Framework
+
+    for entry_point in entry_points(group="tz_ps_conductor.frameworks"):
+        Framework.register(entry_point.load()())
 
 
 @pytest.fixture
@@ -279,3 +280,30 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
 
     yield _build_runner
     stop_durable_runtime()
+
+
+@pytest.fixture
+def register_stub_framework(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Framework]:
+    import tz_ps_models.framework as framework_registry
+    from tz_ps_testing.stub_framework import StubFramework
+
+    def _add(name: str, guide: FrameworkGuide | None = None) -> Framework:
+        stub = StubFramework(name, guide)
+        monkeypatch.setitem(framework_registry._frameworks, stub.normalised_name, stub)
+        return stub
+
+    return _add
+
+
+@pytest.fixture
+def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    import tz_ps_models.framework as framework_registry
+    from tz_ps_testing.stub_framework import StubFramework
+
+    def _remove(name: str) -> None:
+        normalised = StubFramework(name).normalised_name
+        monkeypatch.delitem(framework_registry._frameworks, normalised, raising=False)
+
+    return _remove

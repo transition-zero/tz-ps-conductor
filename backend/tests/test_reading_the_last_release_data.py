@@ -3,7 +3,10 @@
 ``scripts/seed-with-the-last-release.sh`` installs the last published release and fills a
 storage root through its Python API, once for each of the three warehouse kinds. The
 release writes a manifest of what it left behind, and this build opens that root and
-compares what it reads with that manifest.
+compares what it reads with that manifest. When the newest release is a pre-release and a
+full release exists, the newest full release fills a root of each kind as well, and a
+test id names which release it read: ``newest`` or ``full``. Otherwise the ``full`` tests
+skip.
 
 The tests skip unless ``--last-release-data`` is given, so every other CI job collects
 them and skips them.
@@ -57,11 +60,18 @@ def last_release_work(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp("last-release-data")
 
 
-@pytest.fixture(scope="session", params=list(WarehouseKind), ids=lambda kind: kind.value)
+@pytest.fixture(
+    scope="session",
+    params=[(release, kind) for release in ("newest", "full") for kind in WarehouseKind],
+    ids=lambda param: f"{param[0]}-{param[1].value}",
+)
 def seeded_root(request: pytest.FixtureRequest, last_release_work: Path) -> Iterator[_Seeded]:
-    """One root filled by the last release, kept for every test of this module: the
-    download, the install and the solve cost minutes, and no test here writes."""
-    kind: WarehouseKind = request.param
+    """One root filled by the release the test id names, kept for every test of this
+    module: the download, the install and the solve cost minutes, and no test here
+    writes."""
+    release: str
+    kind: WarehouseKind
+    release, kind = request.param
     database: Iterator[str] | None = None
     url = None
     if kind is WarehouseKind.POSTGRESQL:
@@ -70,7 +80,7 @@ def seeded_root(request: pytest.FixtureRequest, last_release_work: Path) -> Iter
         database = create_test_database(str(request.getfixturevalue("postgresql_server")))
         url = next(database)
     try:
-        yield _seed(last_release_work, kind, url)
+        yield _seed(last_release_work, release, kind, url)
     finally:
         if database is not None:
             next(database, None)
@@ -91,16 +101,21 @@ def opened_root(seeded_root: _Seeded, monkeypatch: pytest.MonkeyPatch) -> _Seede
     return seeded_root
 
 
-def _seed(work: Path, kind: WarehouseKind, database_url: str | None) -> _Seeded:
-    """A seeding that failed fails these tests, whichever side failed: the nightly runs
-    them in a leg of its own that the release does not wait on, so a night that proved
-    nothing says so rather than passing."""
-    command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value]
+def _seed(work: Path, release: str, kind: WarehouseKind, database_url: str | None) -> _Seeded:
+    """A seeding that failed fails these tests, whichever side failed. The nightly runs
+    them in a leg its release does not wait on, so a night that proved nothing says so
+    rather than passing, and release.yml waits on them, so it publishes nothing. Only a
+    ``full`` seeding with no second release to read skips, and the script says so with
+    a ``no-second-release`` file."""
+    command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value, "--release", release]
     if database_url is not None:
         command += ["--database-url", database_url]
     subprocess.run(command, check=True)
-    manifest = json.loads((work / kind.value / "seeded.json").read_text(encoding="utf-8"))
-    return _Seeded(manifest, database_url)
+    seeding = work / kind.value if release == "newest" else work / "full" / kind.value
+    manifest = seeding / "seeded.json"
+    if release == "full" and not manifest.exists() and (seeding / "no-second-release").exists():
+        pytest.skip("the newest release is a full release, or no full release is published")
+    return _Seeded(json.loads(manifest.read_text(encoding="utf-8")), database_url)
 
 
 def test_the_root_holds_the_projects_and_the_networks_the_last_release_wrote(

@@ -45,6 +45,7 @@ const CHART_TYPES = oneOf<ChartCard["type"]>([
 	"stacked-area",
 	"stacked-line",
 	"pie",
+	"treemap",
 ]);
 const RESOLUTIONS = oneOf<ChartCard["resolution"]>([
 	"as-modelled",
@@ -422,7 +423,8 @@ const column = (id: string, name: string, unit: string | null = null) => ({
 
 const PRESET_LOOKS: Record<string, PresetLook> = {
 	dispatch: { type: "stacked-area", result: true },
-	"generation-share": { type: "pie", result: true },
+	"storage-dispatch": { type: "stacked-area", result: true },
+	"generation-share": { type: "treemap", result: true },
 	"nodal-prices": { type: "line", result: true },
 	"state-of-charge": { type: "line", result: true },
 	curtailment: { type: "column", result: true },
@@ -444,8 +446,8 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 	"operating-cost": { type: "column", result: true },
 	"installed-capacity": { type: "column", result: false },
 	"capacity-by-bus": { type: "stacked-column", result: false },
-	demand: { type: "line", result: false },
-	availability: { type: "line", result: false, resolution: "daily" },
+	demand: { type: "area", result: false },
+	availability: { type: "line", result: false },
 	"line-capacity": { type: "bar", result: false },
 	"link-capacity": { type: "bar", result: false },
 	"storage-power": { type: "column", result: false },
@@ -460,6 +462,15 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 	},
 	"marginal-cost": { type: "column", result: false },
 	"capital-cost": { type: "column", result: false },
+	"input-investment-cost": {
+		type: "column",
+		result: false,
+		formula: {
+			id: "calculated:input-investment-cost",
+			name: "Planned investment cost",
+			unit: "currency",
+		},
+	},
 	co2: {
 		kind: "metric",
 		result: true,
@@ -489,6 +500,15 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 		formula: {
 			id: "calculated:total-capacity",
 			name: "Installed capacity",
+			unit: "MW",
+		},
+	},
+	"total-optimal-capacity": {
+		kind: "metric",
+		result: true,
+		formula: {
+			id: "calculated:total-optimal-capacity",
+			name: "Optimal capacity",
 			unit: "MW",
 		},
 	},
@@ -552,8 +572,9 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 		},
 	},
 	"curtailment-by-bus": {
-		type: "stacked-column",
+		type: "column",
 		result: true,
+		facetSecond: true,
 		formula: {
 			id: "calculated:curtailment-by-bus",
 			name: "Curtailed power",
@@ -677,7 +698,7 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 	return {
 		kind: "chart",
 		cols: 12,
-		rows: overTime ? 9 : 7,
+		rows: overTime ? 10 : 8,
 		preset: preset.id,
 		result: look?.result ?? false,
 		component_type: query.component_type ?? "",

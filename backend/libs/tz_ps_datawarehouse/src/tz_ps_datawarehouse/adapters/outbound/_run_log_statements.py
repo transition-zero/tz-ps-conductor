@@ -151,7 +151,7 @@ class RunLogStatements:
             "job_id": logged.job_id,
             "attempt": logged.attempt,
             "at": self._serialize_time(line.at),
-            "source": line.source.value,
+            "source": line.source,
             "text": line.text,
             "dropped": None,
         }

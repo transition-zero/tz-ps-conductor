@@ -41,7 +41,6 @@ from typing import Any
 from uuid import uuid4
 
 from tz_ps_expression_sql import AggregatePlan
-from tz_ps_expressions import build_document_with_figures, build_figure_metadata
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -129,6 +128,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
     build_solved_document,
+    build_solved_document_with_changed_inputs,
 )
 from tz_ps_datawarehouse.adapters.outbound._stored_project import (
     ProjectTally,
@@ -143,6 +143,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    VersionFiles,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
@@ -164,6 +165,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     discard_series_except,
     discard_views,
     list_network_record_paths,
+    list_series_directories,
     record_lock,
     record_lock_if_present,
     write_atomically,
@@ -180,7 +182,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     StoredAggregates,
+    holds_distinct_counts,
     read_selected_aggregates,
+    write_proven_aggregates,
     write_stored_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
@@ -214,6 +218,7 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.figure_metadata import build_document_with_figures, build_figure_metadata
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
@@ -392,6 +397,35 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 listed.old,
                 listed.new,
                 listed.project,
+            )
+
+    def write_missing_series_aggregates(self) -> None:
+        """Gives each record the aggregates file a save writes today, where an earlier
+        release wrote none or one without the distinct timestep count. Call with no lock
+        held."""
+        for path in list_network_record_paths(self._root):
+            try:
+                self._write_missing_series_aggregates_of(path)
+            except Exception:
+                # A start-up must not fail for a file no read needs.
+                logger.warning("the series aggregates of %s are not written", path, exc_info=True)
+
+    def _write_missing_series_aggregates_of(self, path: Path) -> None:
+        if all(
+            holds_distinct_counts(build_aggregates_path(path, directory.name), self._limits)
+            for directory in list_series_directories(path)
+            if StoredSeries(directory, self._limits).list_files()
+        ):
+            return
+        with record_lock_if_present(path) as found:
+            if not found:
+                return
+            payload = StoredNetwork.payload_in(path)
+            name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+            write_proven_aggregates(
+                self._build_stored_series(payload, path),
+                build_aggregates_path(path, name),
+                self._limits,
             )
 
     def is_a_rename_pending(self, key: NetworkKey) -> bool:
@@ -879,6 +913,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         parent = self._build_document(payload, path)
         content = new.content
         if isinstance(content, SolveResult) and content.handover is not None:
+            if content.takes_changed_inputs:
+                return build_solved_document_with_changed_inputs(
+                    parent, read_topology(content.handover)
+                )
             return build_solved_document(parent, read_topology(content.handover))
         if isinstance(content, InputsChange):
             return build_document_with_changed_inputs(parent, read_topology(content.handover))
@@ -1029,17 +1067,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
             name = find_run_values_name(payload)
-            answer = read_expression_aggregate(
-                plan,
-                self._build_document(payload, path),
+            files = VersionFiles(
                 self._build_stored_series(payload, path),
                 None if name is None else build_run_values_path(path, name),
-                self._limits,
+                build_aggregates_path(path, str(payload.get(SERIES_KEY, SERIES_DIRECTORY))),
+            )
+            answer = read_expression_aggregate(
+                plan, self._build_document(payload, path), files, self._limits
             )
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
-        return ExpressionAggregate(at_key, answer.value, answer.is_held)
+        return ExpressionAggregate(at_key, answer.cells)
 
     def write_output_series(
         self,
@@ -1135,6 +1174,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             read_series=series.read,
             read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
+            limits=self._limits,
             network=network,
         )
         if not figures:
@@ -1169,6 +1209,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                     copied, series.document, query, self._limits
                 ),
                 fills_results=fills_results,
+                limits=self._limits,
                 computed_measures=read_computed_measures(copied, self._limits),
                 network=network,
             )

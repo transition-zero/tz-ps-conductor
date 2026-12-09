@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
+import numpy as np
+import numpy.typing as npt
 from tz_ps_expression_sql import AggregatePlan
 from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
@@ -89,17 +91,80 @@ def as_finite_aggregate(value: float | None) -> float | None:
 
 
 @dataclass(frozen=True)
-class ExpressionAggregate:
-    """One formula worked out where the version keeps its values.
+class AggregateCell:
+    """One number a plan answered.
+
+    ``group`` and ``timestep`` are both None for a plan that states its own reduction,
+    which answers one number for the whole formula. A grouped plan names the group the
+    number belongs to, and the timestep where the formula varies over time.
 
     ``value`` is None where the formula held no cell, which a ``max`` of nothing does and a
     ``sum`` of nothing does not: a sum holds its answer whatever it summed, so it answers
     ``0.0``. ``is_held`` says which of the two happened.
     """
 
-    record: NetworkRecord
+    group: int | None
+    timestep: int | None
     value: float | None
     is_held: bool
+    cell_count: int = 0
+    """How many held cells ``value`` combines, which a caller that folds several of these
+    numbers into one divides a mean by. On the one number a plan with its own reduction
+    answers, it is how many held cells that reduction read, which no caller folds."""
+    negative: float | None = None
+    """The part of ``value`` its cells below zero make, where the plan splits by sign, and
+    None where it does not."""
+
+
+@dataclass(frozen=True)
+class AggregateCells:
+    """What a plan answered, as one packed array for each column rather than one object for
+    each row.
+
+    Nothing here makes a Python object of an answered number, so a read of 25 million of
+    them costs the arrays and no more. A caller scatters them into its own grid by index.
+
+    ``group`` is None for a plan that states its own reduction, which answers one number for
+    the whole formula, and ``timestep`` is None where the answer holds no time axis.
+    ``values`` is 0.0 wherever ``is_held`` is False, as a cell that holds nothing reads.
+    """
+
+    group: npt.NDArray[np.int64] | None
+    timestep: npt.NDArray[np.int64] | None
+    values: npt.NDArray[np.float64]
+    is_held: npt.NDArray[np.bool_]
+    counts: npt.NDArray[np.int64]
+    negative: npt.NDArray[np.float64] | None
+
+    def __len__(self) -> int:
+        return int(self.values.shape[0])
+
+    def read_one(self) -> AggregateCell:
+        """The one number a plan with its own reduction answered, as a cell. Raises
+        AssertionError where the answer holds any other count of rows."""
+        assert len(self) == 1, "a plan with its own reduction answers one number"
+        return AggregateCell(
+            None if self.group is None else int(self.group[0]),
+            None if self.timestep is None else int(self.timestep[0]),
+            float(self.values[0]) if bool(self.is_held[0]) else None,
+            bool(self.is_held[0]),
+            int(self.counts[0]),
+            None if self.negative is None else float(self.negative[0]),
+        )
+
+
+@dataclass(frozen=True)
+class ExpressionAggregate:
+    """One formula worked out where the version keeps its values.
+
+    A plan that states its own reduction answers exactly one cell. A grouped plan answers
+    one cell for each group that holds a number, and for each timestep where the formula
+    varies over time; a group that holds none is left out, and the caller reads it as a
+    gap.
+    """
+
+    record: NetworkRecord
+    cells: AggregateCells
 
 
 def _stop_nothing() -> None:
@@ -138,6 +203,11 @@ class SolveResult:
     authored_by: RunAttempt
     handover: NetworkHandover | None = None
     """The solve's output, or None for a solve that produced no results."""
+
+    takes_changed_inputs: bool = False
+    """The version also takes every input the handover holds, as an ``InputsChange`` does,
+    beneath its outputs. A solve that fixed its own optima writes only the inputs it
+    changed. Otherwise the version takes only the outputs."""
 
 
 @dataclass(frozen=True)
@@ -560,7 +630,9 @@ class NetworkWarehouse(Protocol):
         an object store, and the version is the parent carrying that handover's outputs
         with the parent's own outputs dropped, so a version can never report the previous
         solve's numbers as this one's; none of those numbers becomes a Python object,
-        because an implementer copies parquet to parquet. A ``SolveResult`` with no
+        because an implementer copies parquet to parquet. A ``SolveResult`` that
+        ``takes_changed_inputs`` also writes each input its handover holds, as an
+        ``InputsChange`` below does, beneath those outputs. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
         solve that produced no results reaches the network. An ``InputsChange`` is a run's
         version too, written under the same rules as a ``SolveResult``: the parent with
@@ -833,6 +905,13 @@ class NetworkWarehouse(Protocol):
         this call sees it. The read covers every series the version holds, inline or apart,
         and the measures a run wrote.
 
+        A plan that states its own reduction answers one cell. A grouped plan answers one
+        cell for each group of its own and each timestep, less the groups and timesteps it
+        holds no number at, which the caller reads as gaps. Its rows are bounded before the
+        read: the caller counts the groups, and the horizon bounds the timesteps, so an
+        implementer holds one row for each number the answer carries and none for each cell
+        it read.
+
         The answer must equal what ``tz_ps_expressions`` would work out from the same values,
         gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite
         is what holds the two together, to a relative tolerance and not bit for bit: the two
@@ -842,8 +921,8 @@ class NetworkWarehouse(Protocol):
         Two shapes of stored rows are refused rather than answered, because a statement
         reads each as cells where a read of the values would keep one of two rows: a
         measure's rows that repeat a timestep of one component and bus, and a series whose
-        rows hold one timestep twice. The engine's own read of a value query refuses
-        neither, so it answers a number for such a file.
+        rows hold one timestep twice. `read_staged_series` does not refuse the series, so
+        it answers a number for such a file.
 
         Raises NetworkNotFoundError if the network key does not exist,
         VersionNotFoundError if ``version_id`` names no version of this network,

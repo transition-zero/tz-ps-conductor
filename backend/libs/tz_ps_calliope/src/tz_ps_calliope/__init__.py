@@ -11,10 +11,12 @@ from tz_ps_models import (
     MethodPrecondition,
     NetworkModel,
     RunMethod,
+    RunWarning,
     SolveOptions,
 )
 from tz_ps_models.errors import Inconsistency, InvalidNetworkFileError
 from tz_ps_models.framework import Framework
+from tz_ps_models.values import MetadataValue
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.capacities import has_cyclic_storage, is_every_capacity_fixed
@@ -28,10 +30,11 @@ from tz_ps_calliope.constraints import (
 from tz_ps_calliope.derived_values import ValueLookup
 from tz_ps_calliope.import_network import import_read_model
 from tz_ps_calliope.measures import MEASURES, MONEY_UNIT
-from tz_ps_calliope.methods import CALLIOPE_METHODS
+from tz_ps_calliope.methods import CALLIOPE_METHODS, FIXED_CAPACITIES, NO_CYCLIC_STORAGE
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
+from tz_ps_calliope.run_warnings import build_run_warnings
 from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS
 
 
@@ -97,11 +100,14 @@ class CalliopeFramework(Framework):
         return _build_component_class(declared.name).model_validate(data)
 
     def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
-        if precondition is MethodPrecondition.FIXED_CAPACITIES:
+        if precondition.name == FIXED_CAPACITIES.name:
             return is_every_capacity_fixed(model)
-        if precondition is MethodPrecondition.NO_CYCLIC_STORAGE:
+        if precondition.name == NO_CYCLIC_STORAGE.name:
             return not has_cyclic_storage(model)
         return super().is_precondition_met(precondition, model)
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return build_run_warnings(metadata)
 
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         return list_network_problems(model)

@@ -17,6 +17,7 @@ import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -161,6 +162,11 @@ async function shown(row: string, values: (string | null)[]) {
 	await waitFor(() => expect(figures(row)).toEqual(values));
 }
 
+const findBanner = async () => {
+	const link = await screen.findByRole("link", { name: /^Open v\d+$/ });
+	return link.closest("[role=status]") as HTMLElement;
+};
+
 test("a solved version shows each constraint's value, slack, dual and binding beside its expression", async () => {
 	// Arrange
 	solved([WIND, BATTERY], SINGLE);
@@ -243,7 +249,7 @@ test("a version no solve wrote says which earlier version holds results, and ope
 		versions: [version("v6", 6, "succeeded"), version("v7", 7, "not_run")],
 	});
 	await open();
-	const banner = await screen.findByRole("status");
+	const banner = await findBanner();
 	expect(banner).toHaveTextContent(
 		"Results are for v6, the last version with results. v7 has not been solved.",
 	);
@@ -365,6 +371,7 @@ test("where storage keeps no run values a per-cell constraint missing from the r
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -627,9 +634,7 @@ test("a version that keeps a run's results but reads not solved shows none, as i
 	await open();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
-		"v7 has not been solved.",
-	);
+	expect(await findBanner()).toHaveTextContent("v7 has not been solved.");
 	await waitFor(() => expect(leafColumns()).toContain("result:value"));
 	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 	expect(reads).toEqual([]);
@@ -776,7 +781,7 @@ test("an earlier version no solve wrote says which version before it holds resul
 		],
 	});
 	await open(`${NETWORK}/versions/v8/components/custom_constraints`);
-	const banner = await screen.findByRole("status");
+	const banner = await findBanner();
 	expect(banner).toHaveTextContent(
 		"Results are for v7, the last version with results. v8 has not been solved.",
 	);
@@ -840,6 +845,317 @@ test("Binding sorts per-cell constraints by how many cells bind, and Value leave
 		expect(shownRows()).toEqual(["ten", "two", "four", "battery_ratio"]),
 	);
 });
+
+test.each([
+	["binding", ["Select all3", "3 of 61", "No1", "Yes1"]],
+	[
+		"expression",
+		[
+			"Select all3",
+			...[PER_ZONE, WIND, BATTERY].map(({ expression }) => `${expression}1`),
+		],
+	],
+])("the checklist of %s lists what its cells read", async (column, entries) => {
+	// Arrange
+	solved([WIND, BATTERY, PER_ZONE], [...SINGLE, CELLS]);
+	await open();
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: `Filter ${column}` }),
+	);
+
+	// Assert
+	const popover = within(
+		await screen.findByRole("dialog", { name: `Filter ${column}` }),
+	);
+	expect(
+		popover
+			.getAllByRole("checkbox")
+			.map((box) => box.closest("label")?.textContent)
+			.sort(),
+	).toEqual([...entries].sort());
+});
+
+test.each([
+	["true", ["battery_ratio", "gas_per_zone"], "3 of 6, No"],
+	["false", ["wind_share", "gas_per_zone"], "3 of 6, Yes"],
+	["3/6", ["wind_share", "battery_ratio"], "No, Yes"],
+])(
+	"the address's filter on binding hides %s once the results are read",
+	async (value, rows, chip) => {
+		// Arrange
+		solved([WIND, BATTERY, PER_ZONE], [...SINGLE, CELLS]);
+		const filter = { "result:binding": { not: [value] } };
+
+		// Act
+		await renderWithRouter({
+			initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
+		});
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(rows));
+		expect(screen.getByText(chip)).toBeVisible();
+	},
+);
+
+test.each([
+	["value", { max: 2000 }, ["battery_ratio"]],
+	["slack", { is: "zero" }, ["wind_share", "gas_per_zone"]],
+	["dual", { max: -40 }, ["gas_per_zone"]],
+])(
+	"the address's filter on %s keeps %o, a per-cell constraint by the least it shows",
+	async (figure, filter, rows) => {
+		// Arrange
+		solved([WIND, BATTERY, PER_ZONE], [...SINGLE, CELLS]);
+
+		// Act
+		await renderWithRouter({
+			initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`,
+		});
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(rows));
+	},
+);
+
+test.each([
+	[{ is: "empty" }, ["battery_ratio"]],
+	[{ is: "zero" }, ["wind_share"]],
+	[{ is: "not_zero" }, ["gas_total"]],
+	[{ min: -1e9 }, ["wind_share", "gas_total"]],
+])(
+	"the address's filter on value keeps %o, and a constraint that shows its cell count is neither a number nor Empty",
+	async (filter, rows) => {
+		// Arrange
+		solved(
+			[WIND, BATTERY, PER_ZONE, { ...WIND, name: "gas_total" }],
+			[
+				{ ...(SINGLE[0] as ConstraintResult), value: 0 },
+				CELLS,
+				{ ...(SINGLE[0] as ConstraintResult), name: "gas_total" },
+			],
+		);
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:value": filter }))}`;
+
+		// Act
+		const { router } = await renderWithRouter({ initialLocation: path });
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(rows));
+		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+])(
+	"the address's filter on %s hides nothing and survives a reveal until the results are read",
+	async (figure, filter) => {
+		// Arrange
+		solved([WIND, BATTERY], []);
+		let answer = () => {};
+		const held = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		server.use(
+			getGetNetworkResultsMockHandler(async () => {
+				await held;
+				return results(SINGLE.slice(0, 1));
+			}),
+		);
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+		const { router } = await renderWithRouter({ initialLocation: path });
+		await screen.findByRole("button", { name: `Remove the ${figure} filter` });
+
+		// Act
+		act(() =>
+			useSaveVersion.getState().goTo({
+				project: "gb",
+				name: "zonal",
+				type: "custom_constraints",
+				key: "wind_share",
+				field: "name",
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(cell("wind_share", "name")).toHaveFocus());
+		expect(router.history.location.href).toBe(path);
+		expect(shownRows()).toEqual(["wind_share", "battery_ratio"]);
+
+		// Act
+		answer();
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(["wind_share"]));
+		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+	["dual", { max: 0 }],
+])(
+	"the address's filter on %s stays and hides nothing when the results cannot be read",
+	async (figure, filter) => {
+		// Arrange
+		solved([WIND, BATTERY], SINGLE);
+		server.use(
+			getGetNetworkResultsMockHandler(() => {
+				throw HttpResponse.json(
+					{
+						type: "/problems/internal-error",
+						title: "Failed",
+						status: 500,
+						detail: "The store is down.",
+					},
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}),
+		);
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+
+		// Act
+		const { router } = await renderWithRouter({ initialLocation: path });
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Results could not be read. The store is down.",
+		);
+
+		// Act
+		// The grid filters its rows after the alert shows, and has done so once it sorts.
+		const header = screen.getByRole("columnheader", { name: /^name/i });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+
+		// Assert
+		expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
+		expect(
+			screen.getByRole("button", { name: `Remove the ${figure} filter` }),
+		).toBeVisible();
+		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+	["dual", { max: 0 }],
+])(
+	"with no solve the %s column is still drawn, and a filter on it keeps its chip but hides nothing",
+	async (figure, filter) => {
+		// Arrange
+		arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+
+		// Act
+		const { router } = await renderWithRouter({ initialLocation: path });
+
+		// Assert
+		await screen.findByRole("button", { name: `Remove the ${figure} filter` });
+		await waitFor(() => expect(leafColumns()).toContain(`result:${figure}`));
+		// The grid filters its rows once it has them, and has done so once it sorts.
+		const header = screen.getByRole("columnheader", { name: /^name/i });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+		expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
+		expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
+		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test("with no solve a number filter's popover counts every row and still sets the filter", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:value": { is: "zero" } }))}`,
+	});
+	await waitFor(() => expect(leafColumns()).toContain("result:value"));
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: /^Filter value\b/ }),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter value" }),
+	);
+
+	// Assert
+	expect(popover.getByText("2 of 2 rows")).toBeVisible();
+	expect(popover.queryByRole("checkbox")).toBeNull();
+	expect(popover.getByRole("button", { name: "Zero" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+
+	// Act
+	await userEvent.click(popover.getByRole("button", { name: "Unbounded" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(
+				new URLSearchParams(router.history.location.search).get("filter") ??
+					"null",
+			),
+		).toEqual({ "result:value": { is: "unbounded" } }),
+	);
+	expect(shownRows()).toEqual(["wind_share", "battery_ratio"]);
+});
+
+test.each([
+	[undefined, false, { notKind: ["empty"] }],
+	[{ not: ["false"] }, false, { not: ["false"], notKind: ["empty"] }],
+	[{ keep: ["true"] }, true, { keep: ["true"], keepKind: ["empty"] }],
+])(
+	"with no solve, a tick on Empty in binding from %o edits only that filter's own list",
+	async (filter, on, written) => {
+		// Arrange
+		arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+		const { router } = await renderWithRouter({
+			initialLocation:
+				filter === undefined
+					? PAGE
+					: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": filter }))}`,
+		});
+		await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+		await userEvent.click(
+			screen.getByRole("button", { name: /^Filter binding/ }),
+		);
+		const popover = within(
+			await screen.findByRole("dialog", { name: "Filter binding" }),
+		);
+		const empty = popover.getByRole("checkbox", { name: /^Empty/ });
+		expect(empty).toHaveAttribute("aria-checked", String(!on));
+
+		// Act
+		await userEvent.click(empty);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				JSON.parse(
+					new URLSearchParams(router.history.location.search).get("filter") ??
+						"null",
+				),
+			).toEqual({ "result:binding": written }),
+		);
+	},
+);
 
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange

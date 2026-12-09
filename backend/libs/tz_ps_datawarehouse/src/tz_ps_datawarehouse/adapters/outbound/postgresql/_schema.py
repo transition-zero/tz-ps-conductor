@@ -499,6 +499,7 @@ WORKFLOW_RUNS = Table(
     Column("run_id", Text, primary_key=True),
     Column("code_hash", Text, nullable=False),
     Column("values_json", Text, nullable=False),
+    Column("given_variable_names_json", Text, nullable=True),
     Column("steps_json", Text, nullable=False),
     Column("solve_params_json", Text, nullable=False),
     Column("status", Text, nullable=False),
@@ -511,6 +512,9 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    Column("up_to_step_key", Text, nullable=True),
+    Column("from_run_id", Text, nullable=True),
+    Column("from_step_key", Text, nullable=True),
     Column("workflow_version_id", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True),
     # The least-recently-used cache of step outputs: a read moves the use, and the sweep
@@ -560,8 +564,13 @@ WORKFLOW_STEPS = Table(
     Column("error_type", Text, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
+    Index("ix_workflow_steps_reused_from", "reused_from_run_id"),
 )
+
+Index("ix_workflow_runs_from_run", WORKFLOW_RUNS.c.from_run_id)
 
 EXECUTOR_HEARTBEATS = Table(
     "executor_heartbeats",

@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check member-lists member-lists-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -118,6 +118,13 @@ template-references:
 # in tests/test_compute_template_references.py; this target prints each difference.
 template-references-check:
 	uv run python -m ci_scripts.compute_template_references --check
+
+# Run after adding or removing a package under libs/.
+member-lists:
+	uv run --no-project python ci_scripts/generate_member_lists.py
+
+member-lists-check:
+	uv run --no-project python ci_scripts/generate_member_lists.py --check
 
 release-manifest:
 	uv run python ci_scripts/generate_release_manifest.py

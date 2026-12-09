@@ -165,6 +165,20 @@ export type SolveChoice = Record<string, ChoiceValue>;
 
 export type Control = "switch" | "select" | "text" | "number" | "rows";
 
+/** What the server names this value of the option, or the value itself when it names
+ * nothing.
+ *
+ * @example
+ * valueLabelOf(solverOption, "highs"); // "TZ-HiGHS"
+ */
+export function valueLabelOf(
+	option: SolveOption | undefined,
+	value: string,
+): string {
+	const choice = option?.allowed_values?.find((each) => each.value === value);
+	return choice?.label ?? value;
+}
+
 export function controlOf(option: SolveOption): Control {
 	switch (option.value_type) {
 		case "boolean":
@@ -181,23 +195,72 @@ export function controlOf(option: SolveOption): Control {
 
 const SHOWN_WHOLE = 6;
 
+const SOLVER_OPTIONS = ["solver", "backend"];
+
 // Drawn above Advanced by name: their groups are the framework's and HiGHS's, like the
 // options under it.
-const TOP_OPTIONS = ["solver", "algorithm", "backend"];
+const TOP_OPTIONS = [...SOLVER_OPTIONS, "algorithm"];
+
+/** The option naming the solver, which PyPSA calls `solver` and Calliope calls `backend`.
+ *
+ * @example
+ * findSolverOption(calliopeMethod.options)?.name; // "backend"
+ */
+export function findSolverOption(
+	options: readonly SolveOption[],
+): SolveOption | undefined {
+	return options.find((option) => SOLVER_OPTIONS.includes(option.name));
+}
+
+// Its booleans are drawn as tick boxes above Advanced, matched by the group's slug as
+// TOP_OPTIONS are by name.
+const AFTER_SOLVE_GROUP = "after-solve";
+
+const isAfter = (option: SolveOption) =>
+	option.group.slug === AFTER_SOLVE_GROUP && controlOf(option) === "switch";
 
 export function layOutOptions(options: readonly SolveOption[]) {
+	const after = options.filter(isAfter);
+	const others = options.filter((option) => !isAfter(option));
 	const isTop = (option: SolveOption) => TOP_OPTIONS.includes(option.name);
-	if (!options.some(isTop) && options.length <= SHOWN_WHOLE) {
-		return { top: [], rest: [...options], advanced: false };
+	if (!others.some(isTop) && others.length <= SHOWN_WHOLE) {
+		return { top: [], after, rest: others, advanced: false };
 	}
-	const rest = options.filter((option) => !isTop(option));
+	const rest = others.filter((option) => !isTop(option));
 	const isRows = (option: SolveOption) => controlOf(option) === "rows";
 	return {
-		top: options.filter(isTop),
+		top: others.filter(isTop),
+		after,
 		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
 		advanced: true,
 	};
 }
+
+/**
+ * The options ticked in `params` that change the inputs once the solve succeeds, in the
+ * method's order.
+ */
+export function chosenFixes(
+	method: RunMethod | undefined,
+	params: Record<string, unknown>,
+): SolveOption[] {
+	return (method?.options ?? []).filter(
+		(option) =>
+			option.writes_inputs && (params[option.name] ?? option.default) === true,
+	);
+}
+
+/** `params` less the options that change the inputs, which a run chooses afresh. */
+export const withoutFixes = (
+	options: readonly SolveOption[],
+	params: Record<string, unknown>,
+) =>
+	Object.fromEntries(
+		Object.entries(params).filter(
+			([name]) =>
+				!options.some((option) => option.name === name && option.writes_inputs),
+		),
+	);
 
 /**
  * The groups the options are listed under, in the order they first appear.
@@ -491,18 +554,22 @@ export function networkRunsQueryOptions(project: string, network: string) {
 
 // A run authors a new version holding its input and its results, so the version it
 // solved, and each run back along that chain, solved the same inputs. A run whose
-// method writes inputs ends the chain, since its version's inputs are its own.
+// method writes inputs, or that succeeded with an option ticked that does, ends the
+// chain, since its version's inputs are its own.
 function solvedInputs(
 	methods: readonly RunMethod[],
 	runs: readonly Run[],
 	version: string,
 	resultsRunId: string | null | undefined,
 ): Set<string> {
-	const writesInputs = new Set(
-		methods
-			.filter((method) => method.writes === "inputs")
-			.map((method) => method.name),
-	);
+	const writesInputs = (run: Run) => {
+		const method = methods.find((each) => each.name === run.method);
+		return (
+			method?.writes === "inputs" ||
+			(run.status === "succeeded" &&
+				chosenFixes(method, run.solve_params).length > 0)
+		);
+	};
 	const inputs = new Set([version]);
 	let grew = true;
 	while (grew) {
@@ -516,7 +583,7 @@ function solvedInputs(
 				input != null &&
 				!inputs.has(input) &&
 				authoredOne &&
-				!writesInputs.has(run.method)
+				!writesInputs(run)
 			) {
 				inputs.add(input);
 				grew = true;
