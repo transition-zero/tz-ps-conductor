@@ -569,6 +569,50 @@ test("an answer refused as too large is read once more, a step coarser", async (
 	expect(await screen.findByRole("button", { name: "Play" })).toBeVisible();
 });
 
+test("a new window refused as too large holds the last frame while the coarser read loads", async () => {
+	// Arrange
+	const card = map({ branches: { view: "power-flow" } });
+	const { rerender } = show(card, { offset: 0, length: 24 });
+	expect(await screen.findByText(/hourly, 24 steps/)).toBeVisible();
+	let release: (() => void) | undefined;
+	const daily = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			bodies.push(body);
+			if (body.group_by?.[0] === "time" && body.time?.offset === 48) {
+				if (!body.time.bucket_starts)
+					throw problem(422, "/problems/query-too-large", "Too many values.");
+				await daily;
+			}
+			return answer(body);
+		}),
+	);
+
+	// Act
+	rerender(
+		<PageFilterContext
+			value={{ conditions: [], window: { offset: 48, length: 72 } }}
+		>
+			<MapCard network={network} card={card} catalogue={catalogue()} />
+		</PageFilterContext>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent(LINE_LOADING).some(
+				(body) => body.time?.offset === 48 && body.time.bucket_starts,
+			),
+		).toBe(true),
+	);
+	expect(screen.getByText(/hourly, 24 steps/)).toBeVisible();
+	await act(async () => release?.());
+	expect(await screen.findByText(/daily means, 3 steps/)).toBeVisible();
+});
+
 test("a read the server refuses as too large asks for a shorter window, with its detail", async () => {
 	// Arrange
 	refuse = () =>

@@ -2530,6 +2530,34 @@ test("a Markdown card resizes like any other card: every handle, and its height 
 	expect(within(menu).getByRole("menuitem", { name: "Shorter" })).toBeVisible();
 });
 
+test("a dashboard of only Markdown reads no component type, so a failing description shows nothing", async () => {
+	// Arrange
+	const described: string[] = [];
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			described.push(String(params.type));
+			throw problem(503, "/problems/store-unavailable", "The store is down.");
+		}),
+	);
+	serve([
+		{
+			kind: "markdown",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			markdown: "# Context\n\nOne line.",
+		},
+	]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	await card("Context");
+
+	// Assert
+	expect(described).toEqual([]);
+	expect(screen.queryByText("The store is down.")).toBeNull();
+});
+
 test("a right-click on a text card opens its menu", async () => {
 	// Arrange
 	serve([

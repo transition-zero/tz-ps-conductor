@@ -629,9 +629,10 @@ function VisualisationTabCharts({
 		.filter(({ url_token }) => (counts[url_token] ?? 0) > 0)
 		.map(({ url_token }) => url_token);
 	const descriptions = useQueries({
-		queries: tokens.map((token) =>
-			getGetFrameworkComponentTypeQueryOptions(framework, token),
-		),
+		queries: tokens.map((token) => ({
+			...getGetFrameworkComponentTypeQueryOptions(framework, token),
+			enabled: active,
+		})),
 	});
 	const followed = [
 		...new Set(
@@ -647,9 +648,10 @@ function VisualisationTabCharts({
 			)?.url_token ?? [],
 	);
 	const referenced = useQueries({
-		queries: followed.map((token) =>
-			getGetFrameworkComponentTypeQueryOptions(framework, token),
-		),
+		queries: followed.map((token) => ({
+			...getGetFrameworkComponentTypeQueryOptions(framework, token),
+			enabled: active,
+		})),
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),

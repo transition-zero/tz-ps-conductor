@@ -174,13 +174,12 @@ export function useMapReads({
 			plays(index) && problemOf(query?.error)?.type === TOO_LARGE,
 	);
 	const next = RESOLUTIONS[at + 1];
-	if (
+	const retrying =
 		tooLarge &&
 		by === 0 &&
 		next !== undefined &&
-		bucketStarts(period, window, next) !== undefined
-	)
-		setCoarser({ shape, by: 1 });
+		bucketStarts(period, window, next) !== undefined;
+	if (retrying) setCoarser({ shape, by: 1 });
 
 	const statusOf = (layer: Layer): LayerStatus => {
 		const input = layers[layer];
@@ -285,10 +284,13 @@ export function useMapReads({
 			? held.status
 			: undefined;
 	};
-	const holding = LAYERS.some(
-		(layer) =>
-			loaded[layer].status === "loading" && heldFor(layer) !== undefined,
-	);
+	// A refusal about to be read coarser holds too: React drops this render's output.
+	const holding =
+		retrying ||
+		LAYERS.some(
+			(layer) =>
+				loaded[layer].status === "loading" && heldFor(layer) !== undefined,
+		);
 	const settled = (layer: Layer): LayerStatus => {
 		const held = heldFor(layer);
 		if (holding && held) return held;

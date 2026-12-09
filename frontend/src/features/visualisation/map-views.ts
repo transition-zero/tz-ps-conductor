@@ -197,14 +197,20 @@ export const viewPlays = (view: BranchView | BusView) =>
 export function meanPerStep(answers: readonly Answered[]): number[] {
 	const sums: number[] = [];
 	const counts: number[] = [];
+	let steps = 0;
 	for (const { values } of answers)
-		for (const series of values.values())
+		for (const series of values.values()) {
+			steps = Math.max(steps, series.length);
 			series.forEach((value, step) => {
 				if (value === null || !Number.isFinite(value)) return;
 				sums[step] = (sums[step] ?? 0) + value;
 				counts[step] = (counts[step] ?? 0) + 1;
 			});
-	return Array.from(sums, (sum, step) => (sum ?? 0) / (counts[step] || 1));
+		}
+	return Array.from(
+		{ length: steps },
+		(_, step) => (sums[step] ?? 0) / (counts[step] || 1),
+	);
 }
 
 const formulaPlays = (varies: boolean): Plays => (varies ? "check" : "no");

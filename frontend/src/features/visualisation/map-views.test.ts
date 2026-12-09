@@ -38,3 +38,18 @@ test("the timeline's mean skips an unlimited value", () => {
 	// Assert
 	expect(mean).toEqual([3, 6]);
 });
+
+test("the timeline's mean runs to the last step, empty steps included", async () => {
+	// Act
+	const mean = meanPerStep([
+		{
+			starts: [0, 1, 2, 3, 4, 5],
+			values: new Map([["a", [null, 5, null, 7, null, null]]]),
+			unit: null,
+			ignored: [],
+		},
+	]);
+
+	// Assert
+	expect(mean).toEqual([0, 5, 0, 7, 0, 0]);
+});
