@@ -2375,14 +2375,23 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
 
+    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+        commit_sha = self._get_commit_sha(key, version_id)
+        return _git.find_run_values_sha(self._root, commit_sha, reader=self._reader) or ""
+
     def write_query_answers(
-        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
     ) -> None:
         if not answers:
             return
         commit_sha = self._get_commit_sha(key, version_id)
         self._write_after_any_pending_rename(
-            lambda: self._write_query_answers_ref(key, commit_sha, answers)
+            lambda: self._write_query_answers_ref(key, commit_sha, answers, expected_run_values)
         )
         logger.info(
             "stored %d query answer(s) on version %s of network %r (project %r)",
@@ -2403,10 +2412,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
 
     def _write_query_answers_ref(
-        self, key: NetworkKey, commit_sha: str, answers: Mapping[str, str]
+        self,
+        key: NetworkKey,
+        commit_sha: str,
+        answers: Mapping[str, str],
+        expected_run_values: str | None,
     ) -> None:
         with self._mirror.hold(key):
             self._validate_the_version_takes_a_ref(key, commit_sha)
+            if self._has_the_run_values_moved(commit_sha, expected_run_values):
+                return
             expected = _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
             held = build_kept_answers(
                 _git.read_added_query_answers(self._root, commit_sha, reader=self._reader), answers
@@ -2418,6 +2433,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 expected=expected,
                 writer=self._reads.writer,
             )
+
+    def _has_the_run_values_moved(self, commit_sha: str, expected: str | None) -> bool:
+        if expected is None:
+            return False
+        held = _git.find_run_values_sha(self._root, commit_sha, reader=self._reader) or ""
+        return held != expected
 
     def find_query_answer(
         self, key: NetworkKey, digest: str, *, version_id: VersionId

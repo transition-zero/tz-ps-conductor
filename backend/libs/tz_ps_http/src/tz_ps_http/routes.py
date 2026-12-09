@@ -1159,7 +1159,7 @@ async def query_network_values(
     answered = await run_until_disconnected(
         request,
         lambda: read_budget.run_read(
-            planned.reservation_bytes, lambda: _answer_values_json(owner, planned)
+            planned.reservation_bytes, lambda: _read_values_json(owner, planned)
         ),
     )
     if answered is None:
@@ -1167,12 +1167,12 @@ async def query_network_values(
     return _build_values_response(*answered)
 
 
-def _answer_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+def _read_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
     """Under the bytes the read reserves, the stored answer as well as the worked out one:
     a stored answer holds up to ``MAX_STORED_ANSWER_NUMBERS`` numbers, and is parsed and
     serialised in this process."""
     stored = _find_stored_values_json(owner, planned)
-    return _read_values_json(owner, planned) if stored is None else stored
+    return _read_worked_out_values_json(owner, planned) if stored is None else stored
 
 
 def _find_stored_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str] | None:
@@ -1180,7 +1180,7 @@ def _find_stored_values_json(owner: Project, planned: PlannedValues) -> tuple[by
     return None if stored is None else (serialize_grouped_values(stored), stored.version_id)
 
 
-def _read_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+def _read_worked_out_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
     # Under the read's bytes, because the JSON holds every number again.
     grouped = owner.read_planned_values(planned)
     owner.write_stored_values(planned, grouped)

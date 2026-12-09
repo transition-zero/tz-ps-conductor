@@ -153,6 +153,41 @@ def test_an_answer_read_from_the_store_reserves_the_bytes_the_plan_asks_for(
     assert reserved_bytes == [planned_reads[0].reservation_bytes]
 
 
+def test_the_route_guards_its_write_on_the_run_values_its_answer_came_from(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A measures write drops a version's answers and then writes the values, so a request
+    that read the older values must not store its answer after that write."""
+    # Arrange
+    _create_a_network_with_series(api_client)
+    networks = get_warehouse().networks
+    guards: list[str | None] = []
+    write = networks.write_query_answers
+
+    def record(
+        key: NetworkKey,
+        answers: dict[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        guards.append(expected_run_values)
+        write(key, answers, version_id=version_id, expected_run_values=expected_run_values)
+
+    monkeypatch.setattr(networks, "write_query_answers", record)
+
+    # Act
+    answered = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    held = networks.read_run_values_revision(
+        NetworkKey(project=PROJECT, name=NETWORK),
+        version_id=VersionId(answered.json()["version_id"]),
+    )
+    assert guards == [held]
+
+
 def test_the_route_stores_its_answer_under_the_digest_of_the_query_it_was_sent(
     api_client: TestClient,
 ) -> None:

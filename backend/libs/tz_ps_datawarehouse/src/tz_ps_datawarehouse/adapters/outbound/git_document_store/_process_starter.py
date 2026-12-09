@@ -34,10 +34,6 @@ def _get_the_starter() -> ThreadPoolExecutor:
             starter = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_THREAD_NAME)
             # Started here, so the thread takes this thread's priority and not that of
             # whichever thread first asks for a git process.
-            starter.submit(_hold_the_thread).result()
+            starter.submit(bool).result()
             _starter = starter
         return _starter
-
-
-def _hold_the_thread() -> None:
-    return None

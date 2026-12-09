@@ -187,6 +187,46 @@ class TestABackendThatKeepsThem:
         # Assert
         assert _find_the_answer_on(stored, info.version_id) is None
 
+    def test_an_answer_of_the_values_the_measures_replaced_is_not_stored(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        """A request that read the values before the measures arrived must not store its
+        answer after them: nothing is left to drop that answer."""
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+        before = stored.read_run_values_revision(KEY, version_id=info.version_id)
+        stored.update_run_values(KEY, _added(build_solved_handover), version_id=info.version_id)
+
+        # Act
+        stored.write_query_answers(
+            KEY,
+            {ANSWER_DIGEST: ANSWER_TEXT},
+            version_id=info.version_id,
+            expected_run_values=before,
+        )
+
+        # Assert
+        assert _find_the_answer_on(stored, info.version_id) is None
+
+    def test_an_answer_of_the_values_the_version_holds_now_is_stored(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+        stored.update_run_values(KEY, _added(build_solved_handover), version_id=info.version_id)
+        held = stored.read_run_values_revision(KEY, version_id=info.version_id)
+
+        # Act
+        stored.write_query_answers(
+            KEY,
+            {ANSWER_DIGEST: ANSWER_TEXT},
+            version_id=info.version_id,
+            expected_run_values=held,
+        )
+
+        # Assert
+        assert _find_the_answer_on(stored, info.version_id) == ANSWER_TEXT
+
     def test_a_recorded_failure_keeps_the_query_answers_stored_on_the_version(
         self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:

@@ -1163,8 +1163,23 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+        """A text that moves whenever the version's run values move, so a caller that read
+        them can say which values its answer came from. It is "" for a version that holds
+        none and on a backend whose ``keeps_run_values`` is False, where they never move. It
+        creates and changes no record.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
     def write_query_answers(
-        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
     ) -> None:
         """Store each of ``answers`` on version ``version_id``. A key is a digest from
         ``build_answer_key`` and its value the text ``serialize_grouped_values_for_storage``
@@ -1173,6 +1188,13 @@ class NetworkWarehouse(Protocol):
         A version keeps ``MAX_STORED_ANSWERS_FOR_A_VERSION`` answers, and a write over that
         drops the least recently written. A write under a digest the version holds counts as
         the newest.
+
+        ``expected_run_values`` is what ``read_run_values_revision`` answered for the read
+        the answers came from. The write stores nothing, and raises nothing, where the run
+        values have moved since: ``update_run_values`` drops a version's answers and then
+        writes the values, so a read that started before the drop would otherwise store an
+        answer of the values as they were. A caller whose answer reads no values of the
+        version passes None and takes no guard.
 
         The version keeps its id and everything else it holds. A write that changes the
         version's values drops every answer stored on it, which is ``update_run_values``
@@ -1505,8 +1527,15 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None: ...
 
+    async def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str: ...
+
     async def write_query_answers(
-        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
     ) -> None: ...
 
     async def find_query_answer(

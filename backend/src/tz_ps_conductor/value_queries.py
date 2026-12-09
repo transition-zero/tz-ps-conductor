@@ -258,6 +258,9 @@ class PlannedValues(NamedTuple):
     query: ValueQuery
     formulas: tuple[_PlannedFormula, ...]
     reservation_bytes: int
+    run_values_revision: str = ""
+    """What ``read_run_values_revision`` answered before the plan was made, which the write
+    of this plan's answer is guarded on."""
 
 
 def _list_formula_queries(query: ValueQuery) -> list[tuple[int | None, ValueQuery]]:

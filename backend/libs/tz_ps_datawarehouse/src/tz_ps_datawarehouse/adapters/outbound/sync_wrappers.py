@@ -373,11 +373,23 @@ class SyncNetworkWarehouse:
             self._networks.write_figures(key, figures, version_id=version_id)
         )
 
+    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_run_values_revision(key, version_id=version_id)
+        )
+
     def write_query_answers(
-        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
     ) -> None:
         self._loop_thread.run_until_complete(
-            self._networks.write_query_answers(key, answers, version_id=version_id)
+            self._networks.write_query_answers(
+                key, answers, version_id=version_id, expected_run_values=expected_run_values
+            )
         )
 
     def find_query_answer(

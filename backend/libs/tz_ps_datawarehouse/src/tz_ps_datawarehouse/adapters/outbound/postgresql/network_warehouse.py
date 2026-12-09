@@ -1051,8 +1051,17 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
 
+    async def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+        """This backend keeps no run values, so none can move under a read."""
+        return ""
+
     async def write_query_answers(
-        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
     ) -> None:
         if not answers:
             return

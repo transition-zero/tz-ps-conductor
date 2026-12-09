@@ -1036,9 +1036,14 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        return read_value_plan(
+        planned = read_value_plan(
             stored, values, query, self._projects.planned_reads, self._projects.read_limits
         )
+        # Read after the document, so a measures write between the two moves it.
+        revision = self._warehouse.networks.read_run_values_revision(
+            key, version_id=stored.record.version.version_id
+        )
+        return planned._replace(run_values_revision=revision)
 
     def read_planned_values(self, planned: PlannedValues) -> GroupedValues:
         """Reads the version the plan was made on, whatever a save does meanwhile. Raises
@@ -1061,8 +1066,9 @@ class Project:
 
     def write_stored_values(self, planned: PlannedValues, grouped: GroupedValues) -> None:
         """Stores ``grouped`` on the planned version under the plan's query, where it holds
-        no more numbers than ``MAX_STORED_ANSWER_NUMBERS``. A storage failure is logged and
-        not raised: a lost answer costs the next reader its read and nothing else."""
+        no more numbers than ``MAX_STORED_ANSWER_NUMBERS`` and the version's run values have
+        not moved since the plan. A storage failure is logged and not raised: a lost answer
+        costs the next reader its read and nothing else."""
         if not is_storable_answer(grouped):
             return
         try:
@@ -1074,6 +1080,7 @@ class Project:
                     )
                 },
                 version_id=planned.record.version.version_id,
+                expected_run_values=planned.run_values_revision,
             )
         except Exception:
             logger.warning("the answer of a value query was not stored", exc_info=True)

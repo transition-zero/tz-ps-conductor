@@ -1494,12 +1494,26 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project
         )
 
+    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            return find_run_values_name(StoredNetwork.payload_in(path)) or ""
+
     def write_query_answers(
-        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
     ) -> None:
         with self._hold_existing_record(key) as path:
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
+            if expected_run_values is not None and (
+                (find_run_values_name(payload) or "") != expected_run_values
+            ):
+                return
             version = _read_version_id_in(payload, path)
             # Answers that carry an earlier version id are dropped here.
             held = read_query_answers(payload, version, path)
