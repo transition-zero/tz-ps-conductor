@@ -335,7 +335,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             identities = read_values(RunValueKind.BINDING, is_over_time=False)
             row_count = len(identities.groups)
             if row_count == 0:
-                _validate_constraint_is_held(owner, network, record, name)
+                _validate_constraint_is_held(record, name)
                 raise ConstraintHasNoCellsError(name)
             if row_count > MAX_NAMED_ROWS:
                 raise TooManyConstraintRowsError(name, row_count, MAX_NAMED_ROWS)
@@ -638,7 +638,7 @@ def _build_constraint_rows_page(
         version_id=record.version.version_id,
     )
     if not table.groups:
-        _validate_constraint_is_held(owner, network, record, name)
+        _validate_constraint_is_held(record, name)
         raise ConstraintHasNoCellsError(name)
     held = _list_rows_by_binding_count(table.groups)
     rows = held[offset : offset + count]
@@ -652,13 +652,8 @@ def _build_constraint_rows_page(
     }
 
 
-def _validate_constraint_is_held(
-    owner: Project, network: str, record: NetworkRecord, name: str
-) -> None:
-    held = [
-        constraint.name
-        for constraint in _read_results_model(owner, network, record, []).constraints
-    ]
+def _validate_constraint_is_held(record: NetworkRecord, name: str) -> None:
+    held = [constraint.name for constraint in record.constraints]
     if name not in held:
         raise ConstraintNotFoundError(name, held)
 
