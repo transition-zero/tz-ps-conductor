@@ -716,6 +716,7 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 			total: 1,
 		}),
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: available,
 			run_measures: available,
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },

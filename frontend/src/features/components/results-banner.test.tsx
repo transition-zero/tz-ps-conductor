@@ -197,6 +197,7 @@ test("a server that keeps no history shows no banner", async () => {
 	});
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: {
 				is_available: false,
 				reason: "git-not-installed",

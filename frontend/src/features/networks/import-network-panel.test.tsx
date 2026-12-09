@@ -155,6 +155,7 @@ const available = {
 	detail: "",
 } as const;
 const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
+	run_history: { is_available: true, reason: "configured", detail: "" },
 	network_history: available,
 	run_measures: available,
 	workflow_runs: { is_available: true, reason: "configured", detail: "" },

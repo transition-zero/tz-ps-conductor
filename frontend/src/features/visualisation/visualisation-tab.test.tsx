@@ -249,6 +249,7 @@ function field(name: string) {
 }
 
 const NO_MEASURES: Capabilities = {
+	run_history: { is_available: true, reason: "configured", detail: "" },
 	network_history: { is_available: true, reason: "configured", detail: "" },
 	run_measures: {
 		is_available: false,

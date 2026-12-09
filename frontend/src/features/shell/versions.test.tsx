@@ -54,6 +54,7 @@ function capabilities(networkHistory: boolean) {
 		detail: "",
 	} as const;
 	return getGetCapabilitiesMockHandler({
+		run_history: { is_available: true, reason: "configured", detail: "" },
 		network_history: capability,
 		run_measures: capability,
 		network_files: { ...capability, formats: [] },

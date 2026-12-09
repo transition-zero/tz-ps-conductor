@@ -714,6 +714,7 @@ test("a server that keeps no run measures says why, and reads none", async () =>
 	setUpPypsa();
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: { is_available: true, reason: "configured", detail: "" },
 			run_measures: {
 				is_available: false,

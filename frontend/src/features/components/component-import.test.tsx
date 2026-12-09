@@ -1267,6 +1267,7 @@ test("where the server cannot read network files, the overlay over the table nam
 	// Arrange
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: { is_available: true, reason: "configured", detail: "" },
 			run_measures: { is_available: true, reason: "configured", detail: "" },
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },

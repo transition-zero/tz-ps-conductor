@@ -451,6 +451,7 @@ function deferred() {
 function capabilities({ history = true, runValues = true } = {}) {
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: history
 				? { is_available: true, reason: "configured", detail: "" }
 				: {

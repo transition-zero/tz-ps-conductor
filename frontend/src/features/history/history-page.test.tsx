@@ -147,6 +147,7 @@ beforeEach(() => {
 		getListAllNetworksMockHandler(page([])),
 		getListProjectsMockHandler(page([])),
 		getGetCapabilitiesMockHandler(() => ({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: history,
 			run_measures: { is_available: true, reason: "configured", detail: "" },
 			network_files: {

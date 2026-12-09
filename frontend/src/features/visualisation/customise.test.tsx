@@ -998,6 +998,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 	};
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: { is_available: true, reason: "configured", detail: "" },
 			run_measures: {
 				is_available: false,
@@ -1654,6 +1655,7 @@ test("a built-in worked out from stored measures is not offered where the server
 	current = { ...current, status: "succeeded", results_run_id: "run-1" };
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: { is_available: true, reason: "configured", detail: "" },
 			run_measures: {
 				is_available: false,

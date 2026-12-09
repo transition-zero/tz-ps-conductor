@@ -839,6 +839,7 @@ test("a server that keeps no run measures still shows the statistics, and reads 
 	const reads = setUp([WIND_SHARE]);
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: { is_available: true, reason: "configured", detail: "" },
 			run_measures: {
 				is_available: false,

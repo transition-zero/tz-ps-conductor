@@ -1428,6 +1428,7 @@ test("a network imported into an empty project goes with it when the project is 
 	let deleted: string | undefined;
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: available,
 			run_measures: available,
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },

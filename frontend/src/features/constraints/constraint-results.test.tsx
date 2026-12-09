@@ -353,6 +353,7 @@ test("where storage keeps no run values a per-cell constraint missing from the r
 	solved([WIND, PER_ZONE], [SINGLE[0] as ConstraintResult]);
 	server.use(
 		getGetCapabilitiesMockHandler({
+			run_history: { is_available: true, reason: "configured", detail: "" },
 			network_history: { is_available: true, reason: "configured", detail: "" },
 			run_measures: {
 				is_available: false,

@@ -61,6 +61,7 @@ export function solverOption(highs = "HiGHS"): SolveOption {
 
 export function capabilities({ mcp = false } = {}): Capabilities {
 	return {
+		run_history: { is_available: true, reason: "configured", detail: "" },
 		network_history: { is_available: true, reason: "configured", detail: "" },
 		run_measures: { is_available: true, reason: "configured", detail: "" },
 		network_files: {
