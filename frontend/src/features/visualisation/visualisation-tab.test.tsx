@@ -1921,7 +1921,7 @@ test("a Customise change in full view shows on the card in the list", async () =
 		name: "Generators · Installed capacity by carrier",
 	});
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: /^Customise/ }),
+		within(dialog).getByRole("button", { name: /^Customise/, expanded: false }),
 	);
 	const popover = await screen.findByRole("complementary", {
 		name: "Customise",
@@ -5092,7 +5092,10 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 	});
 	expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
 	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
-	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
+	// The top bar's, ahead of the card header's toggle.
+	await userEvent.click(
+		screen.getAllByRole("button", { name: "Customise" }).at(0) as HTMLElement,
+	);
 	expect(
 		await screen.findByRole("complementary", { name: "Customise" }),
 	).toBeVisible();

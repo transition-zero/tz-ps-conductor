@@ -4563,7 +4563,10 @@ test("in full view Clear filters gives the focus to the card's first button", as
 	// Assert
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
-			within(full).getByRole("button", { name: /^Customise/ }),
+			within(full).getByRole("button", {
+				name: /^Customise/,
+				expanded: false,
+			}),
 		),
 	);
 });

@@ -1095,7 +1095,7 @@ function VisualisationTabCharts({
 					saveState={saveState}
 					panelHidden={target.kind === "markdown" || editing.panel === "hidden"}
 					onShowPanel={
-						target.kind === "markdown" || target.kind === "chart"
+						target.kind === "markdown"
 							? undefined
 							: () => edit(editing.card, { ...search(), panel: undefined })
 					}
