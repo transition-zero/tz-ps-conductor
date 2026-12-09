@@ -48,6 +48,7 @@ class StoredWorkflow:
 
     def run(
         self,
+        /,
         *,
         solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
         idempotency_key: str | None = None,

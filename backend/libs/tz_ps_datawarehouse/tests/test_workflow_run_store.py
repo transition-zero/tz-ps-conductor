@@ -1014,8 +1014,6 @@ def test_a_retry_that_lists_its_keys_in_another_order_answers_the_first_run(
 def test_a_key_used_for_a_run_that_stops_after_another_step_is_refused(
     store: WorkflowRunStore,
 ) -> None:
-    """Two starts under one key can differ in where the run stops, so the comparison holds
-    the stop as well as the values."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
 
@@ -1032,8 +1030,6 @@ def test_a_key_used_for_a_run_that_stops_after_another_step_is_refused(
 def test_a_key_used_for_a_run_that_starts_from_an_earlier_run_is_refused(
     store: WorkflowRunStore,
 ) -> None:
-    """A run from a step reuses another run's outputs, so a start that names one is not the
-    request that a start of the whole workflow made."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
 

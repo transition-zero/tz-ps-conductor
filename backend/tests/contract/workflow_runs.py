@@ -90,6 +90,11 @@ def _start(
     return client.post(_RUNS, json=dict(body), headers=dict(headers or {}))
 
 
+def _list_run_ids() -> set[str]:
+    """Every run the store holds, so a refusal can show that it started none."""
+    return {record.run_id for record in get_workflow_run_store().list()}
+
+
 def _write_a_live_run(version_id: str, *, is_held: bool = True, workflow_name: str = _NAME) -> str:
     """A queued run of the stored workflow, written as the process that starts one writes
     it, so the scenario keeps it live for as long as it needs. Without ``is_held`` its
@@ -217,14 +222,20 @@ def test_a_value_named_for_a_run_keyword_is_refused_not_a_500(client: TestClient
     assert answered.status_code == 422, answered.text
 
 
-def test_a_value_named_self_is_refused_not_a_500(client: TestClient) -> None:
-    """`self` is the bound parameter of the run call the route makes, so a body value of that
-    name collides with it exactly as a keyword's name does."""
-    _store_workflow(client)
+def test_a_value_named_self_runs(client: TestClient) -> None:
+    """The run call takes its workflow positionally, so `self` is a variable name like any
+    other and reaches the run as its value."""
+    form = {
+        **_FORM,
+        "variables": [*_FORM["variables"], {"name": "self", "type": "int", "default": 1}],
+    }
+    _store_workflow(client, form)
 
-    answered = _start(client, {"values": {"self": 1}})
+    answered = _start(client, {"values": {**_START["values"], "self": 5}})
 
-    assert answered.status_code == 422, answered.text
+    assert answered.status_code == 202, answered.text
+    stored = get_workflow_run_store().get(answered.json()["id"])
+    assert stored.request.values["self"] == 5
 
 
 def test_a_start_from_a_run_id_that_holds_a_nul_character_is_refused(client: TestClient) -> None:
@@ -412,11 +423,13 @@ def test_a_start_from_a_run_that_the_store_does_not_hold_answers_404(
 
 def test_a_start_from_a_run_that_has_not_ended_answers_409(client: TestClient) -> None:
     live = _write_a_live_run(_store_workflow(client))
+    held = _list_run_ids()
 
     answered = _start(client, {**_START, "from_run_id": live, "from_step_key": "save"})
 
     assert answered.status_code == 409
     assert answered.json()["type"].endswith("/earlier-run-not-ended")
+    assert _list_run_ids() == held
 
 
 def test_a_start_from_a_live_run_of_another_workflow_answers_422_not_409(
@@ -427,52 +440,62 @@ def test_a_start_from_a_live_run_of_another_workflow_answers_422_not_409(
     _store_workflow(client)
     other = _store_workflow(client, {**_FORM, "name": "other"})
     live = _write_a_live_run(other, workflow_name="other")
+    held = _list_run_ids()
 
     answered = _start(client, {**_START, "from_run_id": live, "from_step_key": "save"})
 
     assert answered.status_code == 422, answered.text
     assert answered.json()["type"].endswith("/earlier-run-of-another-workflow")
+    assert _list_run_ids() == held
 
 
 def test_a_start_from_a_step_the_workflow_does_not_hold_answers_422(client: TestClient) -> None:
     ended = _write_an_ended_run(_store_workflow(client))
+    held = _list_run_ids()
 
     answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "no-such-step"})
 
     assert answered.status_code == 422
     assert answered.json()["type"].endswith("/step-key-not-found")
+    assert _list_run_ids() == held
 
 
 def test_a_start_from_a_run_of_another_workflow_answers_422(client: TestClient) -> None:
     _store_workflow(client)
     other = _store_workflow(client, {**_FORM, "name": "other"})
     ended = _write_an_ended_run(other, workflow_name="other")
+    held = _list_run_ids()
 
     answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "save"})
 
     assert answered.status_code == 422
     assert answered.json()["type"].endswith("/earlier-run-of-another-workflow")
+    assert _list_run_ids() == held
 
 
 def test_a_start_from_a_run_that_recorded_no_step_answers_422(client: TestClient) -> None:
     """The run ended with no step row, as one whose outputs a sweep took leaves, so the
     output that `save` reuses is not there."""
     ended = _write_an_ended_run(_store_workflow(client))
+    held = _list_run_ids()
 
     answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "save"})
 
     assert answered.status_code == 422
     assert answered.json()["type"].endswith("/earlier-output-not-found")
+    assert _list_run_ids() == held
 
 
 def test_a_start_from_a_run_of_no_stored_workflow_answers_422(client: TestClient) -> None:
     _store_workflow(client)
     ended = _write_an_ended_run_of_no_stored_workflow()
+    held = _list_run_ids()
 
     answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "save"})
 
     assert answered.status_code == 422
     assert answered.json()["type"].endswith("/earlier-run-not-stored")
+    assert _list_run_ids() == held
 
 
 def test_the_run_listing_filtered_by_workflow_holds_only_that_workflows_runs(
