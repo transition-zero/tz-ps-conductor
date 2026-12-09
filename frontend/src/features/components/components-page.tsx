@@ -85,6 +85,7 @@ import {
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	savedRowId,
 	seriesChangedNames,
 	stepsOf,
 	tableOf,
@@ -509,12 +510,13 @@ export function ComponentsPageCard({
 		for (const id of tickedNow.current) {
 			const name = createdKeys.current.get(id);
 			if (ids.has(id) || name === undefined) continue;
-			if (ids.has(name)) followed.push(name);
+			if (ids.has(savedRowId(name))) followed.push(savedRowId(name));
 			else awaited.current.set(id, { name, rows: items });
 		}
 		for (const [id, { name, rows }] of awaited.current) {
-			if (ids.has(name)) followed.push(name);
-			if (ids.has(name) || rows !== items) awaited.current.delete(id);
+			const saved = ids.has(savedRowId(name));
+			if (saved) followed.push(savedRowId(name));
+			if (saved || rows !== items) awaited.current.delete(id);
 		}
 		setTicked((each) => {
 			const kept = prune(each);
@@ -731,7 +733,12 @@ export function ComponentsPageCard({
 		else addTrigger.current?.focus();
 	}, [handOff]);
 	const targetRow = draftRows.find((row) => row.key === target?.key);
-	const targetId = targetRow === undefined ? target?.key : tickId(targetRow);
+	const targetId =
+		targetRow !== undefined
+			? tickId(targetRow)
+			: target === undefined
+				? undefined
+				: savedRowId(target.key);
 	const focusCell = useMemo(
 		() =>
 			target === undefined ||

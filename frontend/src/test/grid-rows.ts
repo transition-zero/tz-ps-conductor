@@ -1,4 +1,5 @@
 import { gridTestId } from "@/components/data-grid/testing";
+import { savedRowId } from "@/features/components/utils";
 import { screen, waitFor, within } from "@/test/render";
 
 /**
@@ -14,7 +15,7 @@ export function rowIdOf(name: string): string {
 		const id = cell.closest("[row-id]")?.getAttribute("row-id");
 		if (id != null) return id;
 	}
-	return name;
+	return savedRowId(name);
 }
 
 export const cellOf = (name: string, column: string) =>

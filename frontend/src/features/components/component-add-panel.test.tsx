@@ -2259,7 +2259,13 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 	await waitFor(async () =>
 		expect(await stored()).toMatchObject({
 			entries: expect.arrayContaining([
-				{ op: "create", type: "buses", name: "Z7", body: { v_nom: 2 } },
+				{
+					op: "create",
+					type: "buses",
+					name: "Z7",
+					id: "component-create-0",
+					body: { v_nom: 2 },
+				},
 			]),
 		}),
 	);

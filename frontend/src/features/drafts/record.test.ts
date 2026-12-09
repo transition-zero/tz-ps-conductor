@@ -3,6 +3,7 @@ import { createEntry, type DraftEntry } from "@/features/drafts/draft";
 import {
 	type DraftRecord,
 	renamesOf,
+	withCreateIds,
 	withoutSaved,
 } from "@/features/drafts/record";
 
@@ -580,4 +581,44 @@ test("an add replaced with another of its name in another case is matched as the
 			{ name: "coal_out", expression: "x == 0" },
 		),
 	]);
+});
+
+test("withCreateIds names each create the old app left without an id by its place, the same on every read", () => {
+	// Arrange
+	const old = (): DraftRecord => ({
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "Z4", body: {} },
+			{ op: "create", type: "buses", name: "Z5", id: "u5", body: {} },
+		],
+		constraints: [{ op: "create", type: "constraints", name: "c", body: {} }],
+		series: {},
+	});
+
+	// Act
+	const first = withCreateIds(old());
+	const again = withCreateIds(old());
+
+	// Assert
+	expect(first).toEqual(again);
+	expect(first.entries.map((each) => each.op === "create" && each.id)).toEqual([
+		"component-create-0",
+		"u5",
+	]);
+	expect(first.constraints?.[0]).toMatchObject({ id: "constraint-create-0" });
+});
+
+test("withCreateIds keeps a record whose creates all have ids", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [createEntry({ type: "buses", name: "Z4" }, {})],
+		series: {},
+	};
+
+	// Act
+	const read = withCreateIds(record);
+
+	// Assert
+	expect(read).toBe(record);
 });

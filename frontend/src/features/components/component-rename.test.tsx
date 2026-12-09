@@ -17,6 +17,7 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
@@ -3262,8 +3263,12 @@ const CREATED_Z4 = {
 	body: { v_nom: 1 },
 };
 
-async function renameTo(row: string, to: string) {
-	await userEvent.dblClick(cell(row, "name"));
+// A row the draft adds, by its create's id.
+const created = (id: string, column: string) =>
+	screen.getByTestId(gridTestId.cell(`c:${id}`, column));
+
+async function renameTo(id: string, to: string) {
+	await userEvent.dblClick(created(id, "name"));
 	const input = await screen.findByRole("textbox", { name: "Name" });
 	await userEvent.clear(input);
 	await userEvent.type(input, to);
@@ -3293,7 +3298,7 @@ test("Tab from a rename another tab's create took the name from edits the next c
 			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
-	await waitFor(() => expect(cell("c5", "name")).toHaveTextContent("Z5"));
+	await waitFor(() => expect(created("c5", "name")).toHaveTextContent("Z5"));
 	const next = screen.getByRole<HTMLInputElement>("textbox", {
 		name: "V nom of Z4",
 	});
@@ -3304,9 +3309,9 @@ test("Tab from a rename another tab's create took the name from edits the next c
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	await waitFor(() => expect(cell("c4", "v_nom")).toHaveTextContent("9"));
-	expect(cell("c4", "name")).toHaveTextContent("Z4");
-	expect(cell("c5", "v_nom")).not.toHaveTextContent("9");
+	await waitFor(() => expect(created("c4", "v_nom")).toHaveTextContent("9"));
+	expect(created("c4", "name")).toHaveTextContent("Z4");
+	expect(created("c5", "v_nom")).not.toHaveTextContent("9");
 });
 
 test("Tab from a rename whose saved rows cannot be read edits the next cell of its row", async () => {
@@ -3323,8 +3328,8 @@ test("Tab from a rename whose saved rows cannot be read edits the next cell of i
 
 	// Assert
 	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
-	await waitFor(() => expect(cell("c4", "v_nom")).toHaveTextContent("9"));
-	expect(cell("c4", "name")).toHaveTextContent("Z4");
+	await waitFor(() => expect(created("c4", "v_nom")).toHaveTextContent("9"));
+	expect(created("c4", "name")).toHaveTextContent("Z4");
 });
 
 test("Tab from a rename of a created row with a column filter on edits its next cell under the new name", async () => {
@@ -3342,6 +3347,78 @@ test("Tab from a rename of a created row with a column filter on edits its next 
 	await userEvent.keyboard("{Tab}9{Enter}");
 
 	// Assert
-	await waitFor(() => expect(cell("c4", "v_nom")).toHaveTextContent("9"));
-	expect(cell("c4", "name")).toHaveTextContent("Z5");
+	await waitFor(() => expect(created("c4", "v_nom")).toHaveTextContent("9"));
+	expect(created("c4", "name")).toHaveTextContent("Z5");
+	await storedBecomes({
+		entries: [{ ...CREATED_Z4, name: "Z5", body: { v_nom: 9 } }],
+	});
+});
+
+test("a switch Tab opens before a rename lands writes each flip to the renamed row", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: [
+				field("active", { value_type: "bool", default: false, rank: 1 }),
+				field("v_nom", { unit: "kV", default: 1, rank: 2 }),
+			],
+			shapes: SHAPE_FIELDS,
+		},
+		rows: { buses: BUSES, shapes: SHAPES },
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeEntries([CREATED_Z4]);
+	await open();
+	await renameTo("c4", "Z5");
+
+	// Act
+	await userEvent.keyboard("{Tab}  ");
+
+	// Assert
+	await storedBecomes({
+		entries: [{ ...CREATED_Z4, name: "Z5", body: { v_nom: 1, active: false } }],
+	});
+	expect(
+		screen.getByRole("switch", { name: "Active of Z5" }),
+	).not.toBeChecked();
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await storedBecomes({
+		entries: [{ ...CREATED_Z4, name: "Z5", body: { v_nom: 1, active: true } }],
+	});
+	expect(screen.getByRole("switch", { name: "Active of Z5" })).toBeChecked();
+});
+
+test("Tab from a rename of a create the old app wrote without an id edits the next cell of that row", async () => {
+	// Arrange
+	storeEntries([
+		{ op: "create", type: "buses", name: "Z4", body: { v_nom: 1 } },
+	]);
+	await open();
+	await userEvent.dblClick(cell("Z4", "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z5");
+
+	// Act
+	await userEvent.keyboard("{Tab}9{Enter}");
+
+	// Assert
+	await storedBecomes({
+		entries: [
+			{
+				op: "create",
+				type: "buses",
+				name: "Z5",
+				id: "component-create-0",
+				body: { v_nom: 9 },
+			},
+		],
+	});
+	expect(cell("Z5", "v_nom")).toHaveTextContent("9");
 });

@@ -1945,9 +1945,9 @@ test("a checklist opened after a search counts a row the draft adds", async () =
 			{
 				op: "create",
 				type: "generators",
-				name: "Z4 wind",
+				name: "Z4 tidal",
 				id: "c1",
-				body: { bus: "Z2", carrier: "wind" },
+				body: { bus: "Z2", carrier: "tidal" },
 			},
 		],
 		series: {},
@@ -1956,18 +1956,25 @@ test("a checklist opened after a search counts a row the draft adds", async () =
 	await open();
 	await user.type(
 		screen.getByRole("searchbox", { name: "Filter rows" }),
-		"wind",
+		"Z4 tidal",
 	);
-	await shows("Z1 wind", "Z2 wind", "Added in your draftZ4 wind");
+	await shows("Added in your draftZ4 tidal");
 
 	// Act
-	const popover = await openFilter("bus");
+	const popover = await openFilter("carrier");
 
 	// Assert
 	await waitFor(() =>
-		expect(entries(popover)).toEqual(["Select all3", "Z11", "Z22", "Z30"]),
+		expect(entries(popover)).toEqual([
+			"Select all1",
+			"coal0",
+			"solar0",
+			"tidal1",
+			"wind0",
+			"Empty0",
+		]),
 	);
-	expect(popover.getByText("3 of 6 rows")).toBeVisible();
+	expect(popover.getByText("1 of 6 rows")).toBeVisible();
 });
 
 describe("filterOf", () => {

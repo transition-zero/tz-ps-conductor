@@ -23,8 +23,8 @@ export interface UpdateEntry extends EntryKey {
 export interface CreateEntry extends EntryKey {
 	op: "create";
 	// Kept through every rename, so a create is told from another renamed onto its old
-	// name. Absent from a record the old app wrote; such a create is matched by its name,
-	// or through a rename by its `body` object.
+	// name. The old app wrote none; the store gives one on read (`withCreateIds`). A create
+	// without one is matched by its name, or through a rename by its `body` object.
 	id?: string;
 	body: Attributes;
 }

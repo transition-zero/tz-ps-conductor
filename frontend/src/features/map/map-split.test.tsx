@@ -2234,6 +2234,28 @@ describe("the draft", () => {
 		);
 	});
 
+	test("a link to a row the draft adds below the table's rows scrolls to it", async () => {
+		// Arrange
+		seed(
+			Array.from({ length: 20 }, (_, at) => ({
+				...CREATED_G9,
+				name: `G${10 + at}`,
+				id: `c${10 + at}`,
+			})),
+		);
+		const scrolled = watchScroll();
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG29`);
+
+		// Assert
+		expect(await row("Generators", /^G29/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+	});
+
 	test("a click on the name of a row the draft adds selects that row", async () => {
 		// Arrange
 		seed([CREATED_G9]);

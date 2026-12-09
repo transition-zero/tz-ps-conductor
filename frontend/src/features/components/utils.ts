@@ -1647,8 +1647,19 @@ export function defaultOutputs(
 	).map((each) => each.name);
 }
 
+// The name the draft and a save's refusals give a row: a create's id, else its key.
+export const draftId = (row: DraftRow) => row.id ?? row.key;
+
+/**
+ * The grid's ID for a saved row's key. A key that looks like a created row's ID gains a
+ * prefix of its own, so no saved name can take a created row's ID.
+ */
+export const savedRowId = (key: string) =>
+	/^[ck]:/.test(key) ? `k:${key}` : key;
+
 // A created row keeps its id through a rename, which changes its key.
-export const tickId = (row: DraftRow) => row.id ?? row.key;
+export const tickId = (row: DraftRow) =>
+	row.id === undefined ? savedRowId(row.key) : `c:${row.id}`;
 
 // The prefixes the old app gave a statistic column. No grid shows one now, and a stored
 // choice that names one drops it.

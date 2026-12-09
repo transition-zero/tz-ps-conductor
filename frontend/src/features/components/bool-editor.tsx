@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useLayoutEffect, useRef } from "react";
 import { type DataGridEditorProps, enterMove } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import { useLiveRow } from "@/features/components/use-live-row";
+import { useCurrentRow } from "@/features/components/use-live-row";
 import { resetLabel } from "@/features/components/utils";
 import { type DraftRow, findEntry } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -18,7 +18,7 @@ export function BoolEditor({
 	close,
 	cell,
 }: DataGridEditorProps<DraftRow>) {
-	const row = useLiveRow(opened, colId);
+	const row = useCurrentRow(opened);
 	const { t, i18n } = useLingui();
 	const { project, name, type, fields, edit } = useEditScope();
 	const draft = useDraft(project, name);

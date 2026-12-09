@@ -42,6 +42,7 @@ import {
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
+import { cellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -3973,8 +3974,7 @@ test("a refused series of a component the draft creates is unmarked once its ser
 	expect(sent[0]?.series).toEqual({
 		generators: { p_max_pu: { "New wind": [0.5, 1, 1] } },
 	});
-	const cell = () =>
-		screen.getByTestId(gridTestId.cell("New wind", "p_max_pu"));
+	const cell = () => cellOf("New wind", "p_max_pu");
 	expect(
 		await within(cell()).findByTitle("p_max_pu must be at most 1."),
 	).toBeInTheDocument();

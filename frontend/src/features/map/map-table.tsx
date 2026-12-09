@@ -36,6 +36,7 @@ import {
 	componentSeriesQueryOptions,
 	gridFields,
 	referenceFields,
+	savedRowId,
 	tickId,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
@@ -428,7 +429,7 @@ export function MapTable({
 	const idOf = useCallback(
 		(name: string) => {
 			const row = listed.find((each) => each.key === name);
-			return row === undefined ? name : tickId(row);
+			return row === undefined ? savedRowId(name) : tickId(row);
 		},
 		[listed],
 	);

@@ -175,7 +175,22 @@ test("renaming a row just added, then Tab, edits its next cell, which takes what
 	const next = page.getByRole("textbox", { name: "Display name of zeta" });
 	await expect(next).toBeFocused();
 	await expect(next).toHaveValue("Zeta power");
-	await expect(page.getByRole("gridcell", { name: "zeta" })).toBeVisible();
+
+	// Act
+	await page.keyboard.press("Enter");
+
+	// Assert
+	const row = await page
+		.locator('[col-id="name"]')
+		.getByTitle("zeta", { exact: true })
+		.locator("xpath=ancestor::*[@row-id][1]")
+		.getAttribute("row-id");
+	expect(row).toMatch(/^c:/);
+	await expect(
+		page
+			.getByRole("gridcell", { name: "Zeta power", exact: true })
+			.locator("xpath=ancestor::*[@row-id][1]"),
+	).toHaveAttribute("row-id", row ?? "");
 });
 
 test("on a table whose rows fit but end under the selection bar, the last row scrolls clear of the bar", async ({

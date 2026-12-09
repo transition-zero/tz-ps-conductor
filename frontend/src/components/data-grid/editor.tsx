@@ -336,8 +336,8 @@ export function focusEditedCell<TRow>(api: GridApi<TRow>) {
 // The edit just kept can re-sort the rows, or filter its own row out, once its own
 // update arrives, after the focus has moved, and the grid's focus follows an index, so
 // it is set again on the row then: the row below or above, or, where the focus stays,
-// the edited row. Any other update leaves it waiting, a
-// removed row among them; a focus moved since, a sort or a filter ends the wait.
+// the edited row. Any other update leaves it waiting, a removed row among them; a focus
+// moved since, a sort or a filter ends the wait.
 const SUPERSEDED = [
 	"cellFocused",
 	"headerFocused",
