@@ -184,6 +184,7 @@ WORKFLOW_RUNS = Table(
     Column("run_id", String, primary_key=True),
     Column("code_hash", String, nullable=False),
     Column("values_json", Text, nullable=False),
+    Column("given_variable_names_json", Text, nullable=True),
     Column("status", String, nullable=False),
     Column("created_at", String, nullable=False),
     Column("started_at", String, nullable=True),

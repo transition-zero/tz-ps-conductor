@@ -132,20 +132,32 @@ def test_a_panel_over_time_takes_the_window_the_network_opens_on() -> None:
     [overview, _] = PyPSAFramework().starting_views.build_for_timesteps(labels)
 
     # Assert
-    window = _find_panel(overview, "demand-by-bus").query
+    window = _find_panel(overview, "demand").query
     assert window is not None and window.time is not None
     assert (window.time.offset, window.time.limit) == (0, 168)
 
 
-def test_a_panel_of_daily_points_opens_on_the_whole_period() -> None:
+def test_a_panel_of_daily_points_opens_on_the_whole_period(tmp_path: Path) -> None:
+    """No panel of the shipped views asks for daily points, so the document is this test's
+    own."""
     # Arrange
     labels = [f"2019-01-{day:02d}T{hour:02d}:00" for day in range(1, 11) for hour in range(24)]
+    preset = ViewPreset(
+        id="a-preset",
+        title="A preset",
+        query=PanelQuery(
+            component_type="Generator", expression="Generator.p_max_pu", group_by=["time"]
+        ),
+    )
+    path = tmp_path / "starting_views.json"
+    panels = [{"id": "a-panel", "preset": "a-preset", "time_buckets": "daily", "display": {}}]
+    path.write_text(_build_document(panels), encoding="utf-8")
 
     # Act
-    [overview, _] = PyPSAFramework().starting_views.build_for_timesteps(labels)
+    [view] = load_starting_views(path, (preset,)).build_for_timesteps(labels)
 
     # Assert
-    query = _find_panel(overview, "availability").query
+    query = _find_panel(view, "a-panel").query
     assert query is not None and query.time is not None
     assert (query.time.offset, query.time.limit) == (0, 240)
     assert query.time.bucket_starts == [index * 24 for index in range(10)]

@@ -129,6 +129,12 @@ class RequiredStep(BaseModel):
     package: StorableText
 
 
+def _build_sorted_names(names: tuple[str, ...] | None) -> tuple[str, ...] | None:
+    """One order for the names, so two requests that gave the same variables compare equal
+    whatever order a caller wrote them in."""
+    return None if names is None else tuple(sorted(names))
+
+
 class WorkflowRunRequest(BaseModel):
     """``code_hash`` is the SHA-256 of the generated module's text, in hex, and ``values``
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
@@ -138,7 +144,12 @@ class WorkflowRunRequest(BaseModel):
     on a run of a workflow that no project stores. ``up_to_step_key`` names the step, the
     pass or the loop that the run stops after, and is ``None`` for a run of all its steps.
     ``from_run_id`` and ``from_step_key`` name the earlier run and the step, the pass or the
-    loop that a run from a step starts from, and are ``None`` for a run of all its steps."""
+    loop that a run from a step starts from, and are ``None`` for a run of all its steps.
+    ``given_variable_names`` names each variable that the request gave a value for, and is
+    ``None`` on a run that the store held before it recorded them. A variable the request
+    leaves out takes its default, or the value of the earlier run that a run from a step
+    continues, so a retry under one idempotency key compares these names and not the values
+    alone."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -154,6 +165,9 @@ class WorkflowRunRequest(BaseModel):
     up_to_step_key: StorableText | None = None
     from_run_id: StorableText | None = None
     from_step_key: StorableText | None = None
+    given_variable_names: Annotated[
+        tuple[StorableText, ...] | None, AfterValidator(_build_sorted_names)
+    ] = None
 
     @model_validator(mode="after")
     def _validate_a_version_names_its_workflow(self) -> WorkflowRunRequest:

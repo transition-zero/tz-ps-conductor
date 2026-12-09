@@ -6,7 +6,7 @@ function Card({ className, ...props }: React.ComponentProps<"section">) {
 		<section
 			data-slot="card"
 			className={cn(
-				"group/card flex flex-col overflow-hidden rounded-lg border bg-card text-sm text-card-foreground",
+				"group/card flex flex-col overflow-hidden rounded-lg border border-transparent bg-card text-sm text-card-foreground",
 				className,
 			)}
 			{...props}

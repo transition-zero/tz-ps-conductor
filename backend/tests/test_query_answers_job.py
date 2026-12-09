@@ -711,7 +711,7 @@ def test_a_starting_panel_over_time_asks_the_window_the_network_opens_on(
     one_network_of_hourly_snapshots: ProjectFactory,
 ) -> None:
     """The window is the network's, not the document's: ten days of hourly snapshots open
-    on the first week, and a chart of daily points opens on every day."""
+    on the first week."""
     # Arrange
     job = _build_job(one_network_of_hourly_snapshots)
 
@@ -720,7 +720,4 @@ def test_a_starting_panel_over_time_asks_the_window_the_network_opens_on(
 
     # Assert
     windows = [answer.query.time for answer in found if answer.query.group_by[:1] == (TIME_KEY,)]
-    assert windows == [
-        TimeWindow(offset=0, limit=168),
-        TimeWindow(offset=0, limit=240, bucket_starts=tuple(day * 24 for day in range(10))),
-    ]
+    assert windows == [TimeWindow(offset=0, limit=168), TimeWindow(offset=0, limit=168)]

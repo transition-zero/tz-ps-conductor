@@ -58,6 +58,11 @@ _PASS_THAT_IS_STOPPED: Final = 3
 
 _EARLIER_PASSES: Final = (1, 2)
 
+# The stop can catch pass 3's solve job already running in the process. The first server
+# then keeps its heartbeat, and the second takes its work over only once the heartbeat is
+# this old. The default of 300 seconds outlasts every wait in this test.
+_SHORT_TAKEOVER: Final = {"durable": {"takeover_seconds": 20.0}}
+
 
 @pytest.fixture
 def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
@@ -205,7 +210,7 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
     storage: Mapping[str, object],
 ) -> None:
     # Arrange
-    with start_server(storage) as first, _build_client(first) as client:
+    with start_server(storage, _SHORT_TAKEOVER) as first, _build_client(first) as client:
         _create_the_proving_network(client)
         _store_the_workflow(client)
         # Before the run, so the count cannot already hold the version that this run saves.
@@ -229,7 +234,7 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
     assert step_statuses[stopped_key] is StepStatus.RUNNING, step_statuses
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
-    with start_server(storage) as second, _build_client(second) as client:
+    with start_server(storage, _SHORT_TAKEOVER) as second, _build_client(second) as client:
         wait_until(
             lambda: _read_status(client, run_id) not in ("queued", "running"),
             "the run to end after the restart",

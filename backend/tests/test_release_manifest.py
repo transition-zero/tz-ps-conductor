@@ -225,7 +225,8 @@ def test_a_member_that_says_it_is_not_released_leaves_the_wheel(tmp_path: Path) 
     # Assert
     packages = manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
     assert "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa" not in packages
-    assert "tz_ps_runner.solvers" not in manifest["project"]["entry-points"]
+    solvers = manifest["project"]["entry-points"].get("tz_ps_runner.solvers", {})
+    assert "pypsa" not in solvers
 
 
 def test_a_released_value_that_is_not_a_boolean_is_refused(tmp_path: Path) -> None:

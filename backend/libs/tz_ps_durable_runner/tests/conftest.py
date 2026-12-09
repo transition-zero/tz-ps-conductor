@@ -157,6 +157,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         config: DurableConfig | None = None,
         scheduled_jobs: tuple[ScheduledJobs, ...] = (),
         imports: ImportSteps | None = None,
+        submits_the_jobs_due_at_start: bool = True,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
@@ -166,6 +167,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
             workflow_run_store=SqliteWorkflowRunStore(jobs_url),
             scheduled_jobs=scheduled_jobs,
             imports=imports,
+            submits_the_jobs_due_at_start=submits_the_jobs_due_at_start,
         )
 
     return _runtime

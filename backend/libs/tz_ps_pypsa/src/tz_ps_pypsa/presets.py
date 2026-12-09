@@ -125,7 +125,7 @@ VIEW_PRESETS = (
     ),
     _build_preset(
         "capacity-by-bus",
-        "Capacity by bus, coloured by carrier",
+        "Installed capacity by bus, coloured by carrier",
         "Generator",
         "Generator.p_nom",
         "bus",
@@ -141,8 +141,23 @@ VIEW_PRESETS = (
         _CARRIER,
         aggregate=Aggregate.MEAN,
     ),
-    _build_preset("line-capacity", "Line capacity", "Line", "Line.s_nom", _COMPONENT),
+    _build_preset(
+        "line-capacity",
+        "Line capacity, coloured by type",
+        "Line",
+        "Line.s_nom",
+        _COMPONENT,
+        "type",
+    ),
     _build_preset("link-capacity", "Link capacity", "Link", "Link.p_nom", _COMPONENT),
+    _build_preset(
+        "storage-dispatch",
+        "Storage dispatch over time by carrier",
+        "StorageUnit",
+        "StorageUnit.p",
+        _TIME,
+        _CARRIER,
+    ),
     _build_preset(
         "storage-power",
         "Storage power by carrier",
@@ -173,6 +188,13 @@ VIEW_PRESETS = (
         _CARRIER,
         aggregate=Aggregate.MEAN,
     ),
+    _build_preset(
+        "input-investment-cost",
+        "Planned investment cost by carrier",
+        "Generator",
+        "Generator.capital_cost * Generator.p_nom",
+        _CARRIER,
+    ),
     # Kept over time, so a metric's trend can draw them; the aggregate makes one number.
     _build_preset("co2", "CO₂", "Generator", _EMISSIONS),
     _build_preset("total-curtailment", "Total curtailment", "Generator", _CURTAILED),
@@ -184,6 +206,12 @@ VIEW_PRESETS = (
         "100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
     ),
     _build_preset("total-capacity", "Installed capacity", "Generator", "sum(Generator.p_nom)"),
+    _build_preset(
+        "total-optimal-capacity",
+        "Optimal capacity",
+        "Generator",
+        "sum(Generator.p_nom_opt)",
+    ),
     _build_preset(
         "total-storage-energy",
         "Storage energy",

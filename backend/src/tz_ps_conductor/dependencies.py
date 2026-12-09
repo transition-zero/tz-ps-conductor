@@ -263,7 +263,9 @@ def get_runner() -> Runner:
     return start_runner()
 
 
-def start_runner() -> Runner:
+def start_runner(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
+    """``submits_the_jobs_due_at_start`` counts only on the call that builds the runner; a
+    runner already started is answered as it is."""
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -273,7 +275,7 @@ def start_runner() -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner()
+            _runner = build_runner(submits_the_jobs_due_at_start=submits_the_jobs_due_at_start)
         return _runner
 
 
@@ -469,9 +471,12 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner() -> Runner:
+def build_runner(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(_build_durable_runner_dependencies(storage, get_object_store()))
+    return start_durable_runner(
+        _build_durable_runner_dependencies(storage, get_object_store()),
+        submits_the_jobs_due_at_start=submits_the_jobs_due_at_start,
+    )
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:

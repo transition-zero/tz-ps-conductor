@@ -60,7 +60,9 @@ class DurableRunnerDependencies:
     scheduled_jobs: tuple[ScheduledJobs, ...] = ()
 
 
-def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
+def start_durable_runner(
+    dependencies: DurableRunnerDependencies, *, submits_the_jobs_due_at_start: bool = True
+) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
     submits again the imports and exports it stopped before enqueueing, fails those whose
@@ -91,6 +93,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
             exports=dependencies.exports,
             workflow_runs=dependencies.workflow_runs,
             scheduled_jobs=dependencies.scheduled_jobs,
+            submits_the_jobs_due_at_start=submits_the_jobs_due_at_start,
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)

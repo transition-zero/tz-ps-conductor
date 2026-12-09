@@ -140,6 +140,22 @@ def test_only_a_pre_release_is_published_as_one() -> None:
     assert " $PRERELEASE " in _run_line(jobs[publish], "gh release create")
 
 
+def test_a_release_uploads_its_installers_under_fixed_names_too() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+    step = next(
+        step for step in jobs[publish]["steps"] if "gh release create" in str(step.get("run", ""))
+    )
+    copy = _run_line(jobs[publish], "fixed_name_installers.py")
+
+    assert _compact(step["env"]["APP_VERSION"]) == "${{needs.plan.outputs.app_version}}"
+    assert '--version "$APP_VERSION"' in copy
+    assert '"$RUNNER_TEMP/release"/desktop/*' in copy
+    assert '> "$RUNNER_TEMP/fixed.txt"' in copy
+    assert 'mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"' in _runs(jobs[publish])
+    assert ' "${fixed[@]}" ' in _run_line(jobs[publish], "gh release create")
+
+
 def test_a_releases_notes_start_at_the_planned_previous_tag() -> None:
     jobs = _load("release.yml")["jobs"]
     plan = _job_running(jobs, "ci_scripts/release_plan.py")
@@ -1150,8 +1166,11 @@ def _test_legs(jobs: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def test_a_nightly_tests_the_backend_on_linux_windows_and_the_mac() -> None:
-    jobs = _load("nightly-release.yml")["jobs"]
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_each_publishing_workflow_tests_the_backend_on_linux_windows_and_the_mac(
+    workflow: str,
+) -> None:
+    jobs = _load(workflow)["jobs"]
 
     assert sorted(_test_legs(jobs).values()) == [
         "macos-15",
@@ -1170,16 +1189,87 @@ def test_a_nightly_checks_the_mac_before_its_tests_and_tests_it_only_when_online
     assert _compact(jobs[mac_leg]["if"]) == "${{needs.mac.outputs.online=='true'}}"
 
 
-def test_nothing_is_built_unless_every_test_leg_passed() -> None:
-    jobs = _load("nightly-release.yml")["jobs"]
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_nothing_is_built_unless_every_test_leg_passed(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
     [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
-    condition = _compact(jobs[builder]["if"])
+    condition = _compact(jobs[builder].get("if"))
 
     assert set(_test_legs(jobs)) <= set(_needs(jobs[builder]))
     # Without a status function the implicit success() holds: a failed or skipped leg,
     # the Mac's when it is offline, skips the build.
     for status in ["always()", "failure()", "cancelled()", ".result"]:
         assert status not in condition
+
+
+# What the nightly's gate holds that a release's does not, and the reverse. Each entry is a
+# known difference; anything else a nightly's leg names, a release's must name the same.
+_NIGHTLY_ONLY = {
+    "tests-macos": {
+        "needs": {"mac"},
+        "if": "${{ needs.mac.outputs.online == 'true' }}",
+    },
+}
+_RELEASE_ONLY_NEEDS = {"reads-the-last-release-data", "frontend", "frontend-sdk", "e2e"}
+
+
+def _get_builder(jobs: dict[str, Any]) -> str:
+    [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
+    return builder
+
+
+def _build_comparable_leg(job: dict[str, Any], left_out: dict[str, Any]) -> dict[str, Any]:
+    leg = {key: value for key, value in job.items() if key not in {"needs", "if"}}
+    leg["needs"] = sorted(set(_needs(job)) - set(left_out.get("needs", set())))
+    if "if" in job and job["if"] != left_out.get("if"):
+        leg["if"] = job["if"]
+    return leg
+
+
+def test_a_release_builds_only_after_every_leg_the_nightly_builds_after() -> None:
+    nightly = _load("nightly-release.yml")["jobs"]
+    release = _load("release.yml")["jobs"]
+    nightly_needs = set(_needs(nightly[_get_builder(nightly)]))
+    release_needs = set(_needs(release[_get_builder(release)]))
+
+    assert release_needs - nightly_needs == _RELEASE_ONLY_NEEDS
+    assert nightly_needs <= release_needs
+    for name in nightly_needs - {"plan"}:
+        assert _build_comparable_leg(release[name], {}) == _build_comparable_leg(
+            nightly[name], _NIGHTLY_ONLY.get(name, {})
+        ), name
+
+
+def test_a_release_calls_the_backend_tests_with_the_nightlys_inputs() -> None:
+    nightly = _load("nightly-release.yml")["jobs"]
+    release = _load("release.yml")["jobs"]
+
+    def build_backend_test_inputs(jobs: dict[str, Any]) -> dict[str, Any]:
+        return {
+            name: job["with"] for name, job in jobs.items() if job.get("uses") == _BACKEND_TESTS
+        }
+
+    assert build_backend_test_inputs(release) == build_backend_test_inputs(nightly)
+
+
+def test_a_release_builds_only_after_the_frontend_suites_and_the_last_release_data_read() -> None:
+    jobs = _load("release.yml")["jobs"]
+    builder = jobs[_get_builder(jobs)]
+    called = {
+        job["uses"].removeprefix("./.github/workflows/"): name
+        for name, job in jobs.items()
+        if "uses" in job
+    }
+
+    for workflow in [
+        "frontend.yml",
+        "frontend-sdk.yml",
+        "e2e.yml",
+        "backend-reads-the-last-release-data.yml",
+    ]:
+        assert called[workflow] in _needs(builder), workflow
+        assert "if" not in jobs[called[workflow]], workflow
+        assert jobs[called[workflow]]["permissions"] == {"contents": "read"}, workflow
 
 
 def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran() -> None:

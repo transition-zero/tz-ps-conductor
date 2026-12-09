@@ -169,6 +169,33 @@ def test_only_a_job_due_at_start_fires_once_when_the_process_starts(
     assert all(name in held for name, held in triggered)
 
 
+def test_a_start_that_submits_no_firing_still_saves_every_schedule(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A caller that waits on one firing submits its own, so this start submits none; the
+    cron still fires the job later, which the saved schedule carries."""
+    # Arrange
+    triggered: list[str] = []
+    monkeypatch.setattr(DBOS, "trigger_schedule", lambda name: triggered.append(name))
+
+    # Act
+    start_durable_runtime(
+        runtime_for(
+            recording_work(),
+            scheduled_jobs=(OtherJobs(DUE_AT_START),),
+            submits_the_jobs_due_at_start=False,
+        )
+    )
+    saved = [held["schedule_name"] for held in DBOS.list_schedules()]
+    stop_durable_runtime()
+
+    # Assert
+    assert triggered == []
+    assert saved == [DUE_AT_START.name]
+
+
 def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
     start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
 ) -> None:

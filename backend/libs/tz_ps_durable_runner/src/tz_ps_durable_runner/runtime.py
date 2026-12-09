@@ -182,6 +182,9 @@ class DurableRuntime:
     """The providers whose jobs run on a schedule. An empty tuple means a runtime that runs
     no scheduled job, which then takes none from their queue. Read at launch only: a later
     start that rebinds the runtime changes neither."""
+    submits_the_jobs_due_at_start: bool = True
+    """False saves each schedule and submits none of its firings, so a caller that waits on
+    one firing submits its own and gets the work rather than a firing that found it done."""
 
 
 _lock = threading.Lock()
@@ -277,7 +280,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         pool.submit(_register_queues, runtime.config, executor_id).result()
-        pool.submit(_save_schedules, runtime.scheduled_jobs).result()
+        pool.submit(
+            _save_schedules, runtime.scheduled_jobs, runtime.submits_the_jobs_due_at_start
+        ).result()
     _take_over_loop = TakeOverLoop(
         _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
     )
@@ -431,14 +436,15 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
     DBOS.register_queue(IN_PROCESS_JOB_QUEUE_NAME, global_concurrency=1)
 
 
-def _save_schedules(providers: tuple[ScheduledJobs, ...]) -> None:
+def _save_schedules(providers: tuple[ScheduledJobs, ...], submits_due_at_start: bool) -> None:
     global _queue_of_job
     jobs = [job for provider in providers for job in provider.list_scheduled_jobs()]
     _queue_of_job = {job.name: _build_queue_name_of(job.size) for job in jobs}
     if not providers:
         return
     DBOS.apply_schedules([_build_schedule_of(job) for job in jobs])
-    _submit_the_jobs_due_at_start(jobs)
+    if submits_due_at_start:
+        _submit_the_jobs_due_at_start(jobs)
 
 
 def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
