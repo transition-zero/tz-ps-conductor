@@ -70,3 +70,27 @@ def test_a_missing_installer_stops_the_release_before_anything_is_copied(tmp_pat
     assert completed.returncode != 0
     assert ".dmg" in completed.stderr
     assert not (tmp_path / "fixed").exists()
+
+
+def test_a_release_copies_each_installers_sbom_to_its_fixed_name_too(tmp_path: Path) -> None:
+    # Arrange
+    sboms = [f"{name}.cdx.json" for name in _INSTALLERS]
+
+    # Act
+    completed = _run(tmp_path, "1.2.3", _INSTALLERS + sboms + _OTHERS)
+
+    # Assert
+    assert completed.returncode == 0, completed.stderr
+    fixed = tmp_path / "fixed"
+    assert str(fixed / "pkg-win-x64.exe.cdx.json") in completed.stdout.splitlines()
+    assert (fixed / "pkg-mac-arm64.dmg.cdx.json").read_text(encoding="utf-8") == (
+        "pkg-{v}-mac-arm64.dmg.cdx.json"
+    )
+    assert sorted(path.name for path in fixed.iterdir()) == [
+        "pkg-linux-x86_64.AppImage",
+        "pkg-linux-x86_64.AppImage.cdx.json",
+        "pkg-mac-arm64.dmg",
+        "pkg-mac-arm64.dmg.cdx.json",
+        "pkg-win-x64.exe",
+        "pkg-win-x64.exe.cdx.json",
+    ]

@@ -186,6 +186,16 @@ def test_a_release_uploads_its_installers_under_fixed_names_too() -> None:
     assert ' "${fixed[@]}" ' in _run_line(jobs[publish], "gh release create")
 
 
+def test_a_release_checks_the_sboms_of_its_fixed_name_installers_before_uploading() -> None:
+    jobs = _load("release.yml")["jobs"]
+    run = _runs(jobs[_job_running(jobs, "gh release create")])
+    read = run.index('mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"')
+    check = run.index('sbom.py check "${fixed[@]}"')
+
+    assert read < check < run.index("gh release create")
+    assert "if ((${#fixed[@]}))" in run[read:check]
+
+
 def test_a_releases_notes_start_at_the_planned_previous_tag() -> None:
     jobs = _load("release.yml")["jobs"]
     plan = _job_running(jobs, "ci_scripts/release_plan.py")
