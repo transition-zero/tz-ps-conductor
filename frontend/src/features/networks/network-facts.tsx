@@ -39,6 +39,7 @@ import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import {
 	Blocks,
 	CalendarClock,
@@ -83,6 +84,7 @@ function Row({
 	link,
 	onClick,
 	muted = false,
+	plainValue = false,
 	className,
 }: {
 	icon: ReactNode;
@@ -91,8 +93,11 @@ function Row({
 	link?: LinkOptions;
 	onClick?: () => void;
 	muted?: boolean;
+	// Keeps a linked row's value out of the link colour.
+	plainValue?: boolean;
 	className?: string;
 }) {
+	const linked = link !== undefined || onClick !== undefined;
 	const body = (
 		<>
 			<span
@@ -104,7 +109,12 @@ function Row({
 				{icon}
 			</span>
 			<span className="shrink-0 text-foreground">{label}</span>{" "}
-			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
+			<span
+				className={cn(
+					"ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end tabular-nums",
+					linked && !plainValue ? "text-brand" : "text-foreground-secondary",
+				)}
+			>
 				{value}
 			</span>
 			<Chevron shown={link !== undefined || onClick !== undefined} />
@@ -168,8 +178,14 @@ function ComponentRows({
 	const counts = network.component_counts ?? {};
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
+	const [expanded, setExpanded] = useState(false);
 	const declared = types.isError ? undefined : types.data?.items;
-	const rows = declared === undefined ? [] : componentRows(declared, counts);
+	const rows =
+		declared === undefined ? [] : componentRows(declared, counts, expanded);
+	const hides =
+		declared !== undefined &&
+		componentRows(declared, counts).length <
+			componentRows(declared, counts, true).length;
 	return (
 		<>
 			{types.isError ? (
@@ -195,6 +211,7 @@ function ComponentRows({
 							label={typeLabel(token)}
 							value={i18n.number(count)}
 							link={componentTypeLink(project, name, version ?? null, token)}
+							plainValue
 						/>
 					</li>
 				))}
@@ -218,6 +235,15 @@ function ComponentRows({
 					</Link>
 				</li>
 			</ul>
+			{hides && (
+				<Button
+					variant="link"
+					size="xs"
+					onClick={() => setExpanded((shown) => !shown)}
+				>
+					{expanded ? t`Show fewer` : t`Show all types`}
+				</Button>
+			)}
 		</>
 	);
 }
@@ -525,7 +551,11 @@ export function NetworkFacts({
 						onClick={edits ? () => setEditingAxis(true) : undefined}
 						value={
 							count === 0 ? (
-								<span className="text-muted-foreground">{t`Not set`}</span>
+								version === undefined ? (
+									t`Not set`
+								) : (
+									<span className="text-muted-foreground">{t`Not set`}</span>
+								)
 							) : (
 								t`${plural(count, { one: "# snapshot", other: "# snapshots" })}`
 							)

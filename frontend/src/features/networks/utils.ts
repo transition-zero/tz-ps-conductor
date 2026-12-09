@@ -13,7 +13,6 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { TypeSection } from "@tz-ps-conductor/sdk/generated/model/typeSection";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -94,24 +93,18 @@ export function networkOverviewQueryOptions(
 	);
 }
 
-// The Overview lists these only while the network holds one, though the Components
-// tab lists them always.
-const LISTED_WHEN_PRESENT = new Set(["links", "transformers", "stores"]);
-
-/** The types the Overview lists, in rank order: none under the network section, and at
- * 0 only an `always` type. */
 export function componentRows(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
+	all = false,
 ): { token: string; glyph: string; count: number }[] {
 	return [...declared]
 		.sort((a, b) => a.display.rank - b.display.rank)
 		.filter(
-			({ url_token, display: { visibility, section } }) =>
-				visibility !== "on_expand" &&
-				section.slug !== TypeSection.network &&
-				((counts[url_token] ?? 0) > 0 ||
-					(visibility === "always" && !LISTED_WHEN_PRESENT.has(url_token))),
+			({ url_token, display: { visibility } }) =>
+				all ||
+				visibility === "always" ||
+				(visibility === "when_present" && (counts[url_token] ?? 0) > 0),
 		)
 		.map(({ url_token, display }) => ({
 			token: url_token,

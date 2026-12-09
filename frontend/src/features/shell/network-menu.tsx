@@ -227,15 +227,10 @@ export function NetworkMenu() {
 					onPointerEnter={keepsHistory ? readVersions : undefined}
 					onFocus={keepsHistory ? readVersions : undefined}
 					render={
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={t`Network menu`}
-							className="text-muted-foreground"
-						/>
+						<Button variant="ghost" size="icon" aria-label={t`Network menu`} />
 					}
 				>
-					<EllipsisIcon className="size-3.75" strokeWidth={1.75} />
+					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-55">
 					{writes && (

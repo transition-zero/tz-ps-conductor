@@ -155,3 +155,15 @@ test("a link in Network details opens its page and closes the details", async ()
 	);
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
+
+test("the tab row puts the network menu after Solve", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	const solve = await screen.findByRole("button", { name: "Solve" });
+	const menu = screen.getByRole("button", { name: "Network menu" });
+	expect(
+		solve.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+});

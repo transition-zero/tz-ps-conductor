@@ -65,7 +65,6 @@ export function NetworkTabs() {
 					name={name}
 					version={readOnly?.version_id}
 				/>
-				<NetworkMenu />
 				<span aria-hidden className="mx-1 h-5 w-px bg-border" />
 				{/* Undo hands focus to the first control left in its parent once it goes. */}
 				<div className="flex items-center gap-2">
@@ -93,6 +92,7 @@ export function NetworkTabs() {
 						)
 					)}
 				</div>
+				<NetworkMenu />
 			</div>
 		</div>
 	);

@@ -112,12 +112,12 @@ function display(
 const DISPLAYS: Record<string, ComponentTypeDisplay> = {
 	buses: display("node", 10, "always", NODES),
 	lines: display("line", 20, "always", BRANCHES),
-	links: display("link", 30, "always", BRANCHES),
+	links: display("link", 30, "when_present", BRANCHES),
 	transformers: display("transformer", 40, "when_present", BRANCHES),
 	generators: display("generator", 50, "always", SUPPLY),
 	loads: display("load", 60, "always", SUPPLY),
 	storage_units: display("storage_unit", 70, "always", STORAGE),
-	stores: display("store", 80, "always", STORAGE),
+	stores: display("store", 80, "when_present", STORAGE),
 	carriers: display("carrier", 90, "always", NETWORK_SECTION),
 	global_constraints: display("constraint", 100, "always", NETWORK_SECTION),
 	nodes: display("node", 10, "always", NODES),
@@ -293,7 +293,7 @@ async function networkCard() {
 	return within(title.closest("section") as HTMLElement);
 }
 
-test("a PyPSA network lists the design's types in its order, Links, Transformers and Stores only above 0, no network-wide type, then All components", async () => {
+test("a PyPSA network lists the design's types in its order, Links, Transformers and Stores only above 0, then All components", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
@@ -305,10 +305,11 @@ test("a PyPSA network lists the design's types in its order, Links, Transformers
 		"Generators 6",
 		"Loads 5",
 		"Storage units 2",
+		"Carriers 3",
+		"Global constraints 0",
 		"All components 22",
 	]);
 	const box = await panel();
-	expect(box.queryByRole("button", { name: /types/ })).toBeNull();
 	expect(box.getByRole("link", { name: "Storage units 2" })).toHaveAttribute(
 		"href",
 		`${NETWORK}/components/storage_units`,
@@ -330,12 +331,12 @@ test("a PyPSA network leaves out a type its framework does not declare", async (
 	expect(await components()).not.toContain("Lines 0");
 });
 
-test("a Calliope network lists Nodes, Techs and Tech nodes by rank, never Globals, and has no Network card", async () => {
+test("a Calliope network lists Nodes, Techs and Tech nodes by rank, keeps Globals for Show all types, and has no Network card", async () => {
 	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
-		component_counts: { nodes: 5, techs: 9, globals: 1 },
+		component_counts: { nodes: 5, techs: 9 },
 	};
 	types = ["globals", "nodes", "tech_nodes", "techs"];
 
@@ -347,7 +348,7 @@ test("a Calliope network lists Nodes, Techs and Tech nodes by rank, never Global
 		"Nodes 5",
 		"Techs 9",
 		"Tech nodes 0",
-		"All components 15",
+		"All components 14",
 	]);
 	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
 });
@@ -370,6 +371,63 @@ test("each row draws the glyph its framework gives the type", async () => {
 	expect(row.querySelector("svg")).toHaveClass("fill-type-technology");
 });
 
+test("Show all types adds every other declared type, in the framework's order, with its count and link, and Show fewer hides them", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const collapsed = await components();
+	const box = await panel();
+
+	// Act
+	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
+
+	// Assert
+	expect(await components()).toEqual([
+		"Buses 5",
+		"Lines 0",
+		"Links 1",
+		"Transformers 0",
+		"Generators 6",
+		"Loads 5",
+		"Storage units 2",
+		"Stores 0",
+		"Carriers 3",
+		"Global constraints 0",
+		"All components 22",
+	]);
+	expect(box.getByRole("link", { name: "Transformers 0" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/components/transformers`,
+	);
+	await userEvent.click(box.getByRole("button", { name: "Show fewer" }));
+	expect(await components()).toEqual(collapsed);
+	expect(box.getByRole("button", { name: "Show all types" })).toBeVisible();
+});
+
+test("Show all types on a Calliope network adds Globals after its other types", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9, globals: 1 },
+	};
+	types = ["globals", "nodes", "tech_nodes", "techs"];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await components();
+	const box = await panel();
+
+	// Act
+	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
+
+	// Assert
+	expect(await components()).toEqual([
+		"Nodes 5",
+		"Techs 9",
+		"Tech nodes 0",
+		"Globals 1",
+		"All components 15",
+	]);
+});
+
 test("a type its framework gives no display is listed in the framework's order, even at 0", async () => {
 	// Arrange
 	current = {
@@ -388,6 +446,42 @@ test("a type its framework gives no display is listed in the framework's order, 
 		"Zones 2",
 		"All components 2",
 	]);
+});
+
+test("a framework whose declared types are all shown has no Show all types", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9 },
+	};
+	types = ["nodes", "techs", "tech_nodes"];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await components();
+	expect(
+		(await panel()).queryByRole("button", { name: "Show all types" }),
+	).toBeNull();
+});
+
+test("an earlier version's expanded rows keep its version in their links", async () => {
+	// Arrange
+	const at = `${NETWORK}/versions/v1`;
+	await renderWithRouter({ initialLocation: at });
+	await components();
+	const box = await panel();
+
+	// Act
+	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
+
+	// Assert
+	expect(box.getByRole("link", { name: "Stores 0" })).toHaveAttribute(
+		"href",
+		`${at}/components/stores`,
+	);
 });
 
 test("the Network card counts buses and branches, and opens the map", async () => {
@@ -745,7 +839,9 @@ test("a blank network reads Snapshots Not set, and has no First, Last or Weighti
 	const notSet = within((await fact("Snapshots")) as HTMLElement).getByText(
 		"Not set",
 	);
-	expect(notSet).toHaveClass("text-muted-foreground");
+	expect(notSet.closest(".text-brand, .text-muted-foreground")).toHaveClass(
+		"text-brand",
+	);
 	expect(await fact("First snapshot")).toBeUndefined();
 	expect(await fact("Last snapshot")).toBeUndefined();
 	expect(await fact("Weightings")).toBeUndefined();
