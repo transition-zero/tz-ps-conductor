@@ -746,7 +746,9 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   bound instead: the warehouse narrows the staged object to both before the query runs. A
   read that names no series and no window is bounded by nothing. An aggregate that spills, such
   as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a whole
-  object.
+  object. **A `count(DISTINCT ...)` spills only while its groups are few:** one distinct
+  value for each row holds the whole object and fails, which is why `read_wide_frames`
+  checks a frame's grid by the slot a part read leaves empty.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.

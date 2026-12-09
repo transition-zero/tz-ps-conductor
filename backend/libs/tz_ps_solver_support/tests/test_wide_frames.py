@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
 
 import duckdb
 import pytest
 from tz_ps_models import SERIES_COLUMNS, FailureReason, ObjectKey
-from tz_ps_ports import NetworkHandover, SolveError
+from tz_ps_ports import NetworkHandover, SolveError, SolveLimits
 from tz_ps_solver_support import RaggedSeriesError, open_connection, read_wide_frames
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -172,3 +173,47 @@ def test_duckdb_running_out_of_memory_is_a_solve_that_ran_out_of_memory() -> Non
         FailureReason.OUT_OF_MEMORY,
         "DuckDB ran out of memory: could not allocate block of size 256.0 KiB",
     )
+
+
+_WIDE_COMPONENT_COUNT = 100_000
+_WIDE_TIMESTEP_COUNT = 40
+_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024
+
+
+def _write_wide_handover() -> NetworkHandover:
+    """One frame of four million values, written with no Python object for a value."""
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("in/topology.json"),
+        series=ObjectKey("in/series.parquet"),
+    )
+    with open_connection(handover, None) as connection:
+        connection.execute(
+            "COPY (SELECT 'Generator' AS component_type, "
+            "'gen_' || (position // ?) AS component_name, 'p' AS attribute, "
+            "(position % ?)::INTEGER AS timestep_index, position::DOUBLE AS value "
+            "FROM range(?) AS positions(position)) "
+            "TO 'handover://series' (FORMAT PARQUET)",
+            [
+                _WIDE_TIMESTEP_COUNT,
+                _WIDE_TIMESTEP_COUNT,
+                _WIDE_COMPONENT_COUNT * _WIDE_TIMESTEP_COUNT,
+            ],
+        )
+    return handover
+
+
+def test_a_frame_of_more_values_than_the_memory_limit_holds_is_read(tmp_path: Path) -> None:
+    """DuckDB holds a part of the frame, so the limit bounds the read of any frame.
+
+    A check of the grid that groups or counts the whole frame at once holds a row for
+    each value and does not spill, so it fails here however sound the numbers are.
+    """
+    limits = SolveLimits(memory_limit_bytes=_MEMORY_LIMIT_BYTES, spill_directory=tmp_path / "spill")
+    timesteps = [f"h{step}" for step in range(_WIDE_TIMESTEP_COUNT)]
+
+    with open_connection(_write_wide_handover(), limits) as connection:
+        frames = list(read_wide_frames(connection, timesteps))
+
+    assert frames[0].frame.shape == (_WIDE_TIMESTEP_COUNT, _WIDE_COMPONENT_COUNT)
+    assert frames[0].frame["gen_7"].iloc[3] == pytest.approx(7 * _WIDE_TIMESTEP_COUNT + 3)
