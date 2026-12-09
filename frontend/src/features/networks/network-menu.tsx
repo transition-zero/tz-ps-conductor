@@ -177,7 +177,7 @@ export function NetworkMenu({
 				>
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-84">
+				<DropdownMenuContent align="end" className="w-55">
 					{onQuickLook && (
 						<DropdownMenuItem onClick={onQuickLook}>
 							<InfoIcon />

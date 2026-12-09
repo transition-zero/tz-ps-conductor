@@ -24,7 +24,7 @@ export function HomeSectionHeader({ children }: { children: ReactNode }) {
 
 export function HomeSectionTitle({ children }: { children: ReactNode }) {
 	return (
-		<h2 id={useContext(HeadingId)} className="text-base font-semibold">
+		<h2 id={useContext(HeadingId)} className="text-md font-semibold">
 			{children}
 		</h2>
 	);

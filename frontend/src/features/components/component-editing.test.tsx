@@ -7,7 +7,6 @@ import type {
 import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -15,6 +14,7 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	holdIndexedDbWrites,
@@ -190,12 +190,12 @@ async function open(
 	first = "Z1 gas",
 ) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await findCellOf(first, "name");
 	return rendered;
 }
 
 function cell(row: string, column: string) {
-	return screen.getByTestId(gridTestId.cell(row, column));
+	return cellOf(row, column);
 }
 
 // What a cell shows, without the text only a screen reader gets.
@@ -286,9 +286,7 @@ test("Changed shows only the rows the draft changes, and pressed again shows eve
 	await userEvent.click(changed);
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z2 wind", "name")).toBeNull());
 	expect(cell("Z1 gas", "name")).toBeVisible();
 	expect(changed).toHaveAttribute("aria-pressed", "true");
 
@@ -296,9 +294,7 @@ test("Changed shows only the rows the draft changes, and pressed again shows eve
 	await userEvent.click(changed);
 
 	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("Z2 wind", "name")),
-	).toBeVisible();
+	expect(await findCellOf("Z2 wind", "name")).toBeVisible();
 	expect(changed).toHaveAttribute("aria-pressed", "false");
 });
 
@@ -324,9 +320,7 @@ test("Changed shows a row whose reference the draft's rename rewrites", async ()
 	await userEvent.click(changed);
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z2 wind", "name")).toBeNull());
 	expect(cell("Z1 gas", "bus")).toHaveTextContent("Z9");
 });
 
@@ -349,9 +343,7 @@ test("an earlier version shows every row though the address asks for Changed", a
 	});
 
 	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("Z2 wind", "name")),
-	).toBeVisible();
+	expect(await findCellOf("Z2 wind", "name")).toBeVisible();
 	expect(cell("Z1 gas", "name")).toBeVisible();
 });
 
@@ -608,9 +600,7 @@ test("a Take over promised while leaving stores the text of a cell editor opened
 	onTestFinished(releaseWrites);
 	await editCell("Z1 gas", "p_nom", "P nom", "1700");
 	await act(async () => router.navigate({ href: "/" }));
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z1 gas", "name")).toBeNull());
 	const taker = anotherTab();
 	for (const name of ["conductor.draft-take", "conductor.draft"])
 		void taker.locks.request(
@@ -633,7 +623,7 @@ test("a Take over promised while leaving stores the text of a cell editor opened
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
 	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
 	await userEvent.clear(input);
@@ -1164,11 +1154,7 @@ test.each([
 		await userEvent.keyboard(keys);
 
 		// Assert
-		await waitFor(() =>
-			expect(
-				screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
-			).toBeNull(),
-		);
+		await waitFor(() => expect(queryCellOf("Z3 solar", "name")).toBeNull());
 		const rowIndex = (name: string) =>
 			Number(cell(name, "name").closest("[role=row]")?.ariaRowIndex);
 		expect(rowIndex("A solar")).toBeLessThan(rowIndex("Z1 gas"));
@@ -2127,11 +2113,7 @@ test("an editor on a row the draft adds writes nothing once another tab discards
 
 	// Assert
 	expect(await stored()).toBeUndefined();
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
-		).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3 solar", "name")).toBeNull());
 });
 
 test("an editor on a row another tab's draft no longer adds leaves that draft as stored and tells no tab", async () => {
@@ -2170,11 +2152,7 @@ test("an editor on a row another tab's draft no longer adds leaves that draft as
 
 	// Assert
 	expect(await stored()).toEqual(theirs);
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
-		).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3 solar", "name")).toBeNull());
 	expect(told).not.toHaveBeenCalled();
 });
 
@@ -2516,7 +2494,7 @@ test("Export counts the components the draft adds", async () => {
 		series: {},
 	});
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z3 solar", "name"));
+	await findCellOf("Z3 solar", "name");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));

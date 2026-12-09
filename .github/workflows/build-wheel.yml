@@ -68,6 +68,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: make -C backend release VERSION="$VERSION"
 
+      # A nightly and a dry run upload nothing, so this is where they learn that PyPI
+      # would refuse a release's metadata.
+      - name: Check the wheel and sdist metadata for PyPI
+        run: make -C backend release-metadata-check
+
       - name: Smoke-test the wheel in a fresh virtualenv
         run: make -C backend release-smoke
 
@@ -81,4 +86,11 @@ jobs:
         with:
           name: tz-ps-conductor-${{ inputs.version }}
           path: backend/build/release/dist/
+          if-no-files-found: error
+
+      - name: Keep the wheel's SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tz-ps-conductor-${{ inputs.version }}-sbom
+          path: backend/build/release/sbom/
           if-no-files-found: error

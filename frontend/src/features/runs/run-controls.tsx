@@ -154,8 +154,12 @@ export function RunControls({
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button disabled={!writer} onClick={() => setSolving(true)}>
-					<PlayIcon className="fill-current" />
+				<Button
+					disabled={!writer}
+					onClick={() => setSolving(true)}
+					className="gap-2 pe-3"
+				>
+					<PlayIcon className="size-3.5 fill-current" />
 					{t`Solve`}
 				</Button>
 			)}
