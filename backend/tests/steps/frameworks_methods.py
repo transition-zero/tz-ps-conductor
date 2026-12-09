@@ -277,6 +277,21 @@ def _(
     ], writing
 
 
+@then(
+    parsers.parse(
+        'method "{name}" is offered, and its one option that writes inputs is {option}, a '
+        'boolean defaulting to false under the group "{slug}" labelled "{label}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, name: str, option: str, slug: str, label: str) -> None:
+    method = _find_method(lifecycle_context, name)
+    writing = [held for held in method["options"] if held["writes_inputs"]]
+    assert method["is_offered"] is True, method
+    assert [
+        (held["name"], held["value_type"], held["default"], held["group"]) for held in writing
+    ] == [(option, "boolean", False, {"slug": slug, "label": label})], writing
+
+
 @then(parsers.parse('method "{name}" is offered, and none of its options writes inputs'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     method = _find_method(lifecycle_context, name)
@@ -327,6 +342,24 @@ def _(
 ) -> None:
     groups = set(_list_option_groups(lifecycle_context, name))
     assert groups == {(first, first_label), (second, second_label), (third, third_label)}, groups
+
+
+@then(
+    parsers.parse(
+        'method "{name}" lists its options under two groups, "{first}" labelled '
+        '"{first_label}" and "{second}" labelled "{second_label}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    first: str,
+    first_label: str,
+    second: str,
+    second_label: str,
+) -> None:
+    groups = set(_list_option_groups(lifecycle_context, name))
+    assert groups == {(first, first_label), (second, second_label)}, groups
 
 
 @then(

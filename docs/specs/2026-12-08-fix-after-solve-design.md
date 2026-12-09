@@ -116,13 +116,41 @@ This reverses "Each method is its own run" in
 - `tz_ps_solver_pypsa`: the applied-fixes record (decision 18); a Process's `p_set` from its
   solved `p` (decision 17); the diff helpers from `_fix_methods.py` shared, and the fix run
   after `optimize`, with measures after it (decision 12).
-- `tz_ps_calliope`: the option on Plan only, in the `after-solve` group as a boolean
-  defaulting to false, `is_offered=False` on its fix method, and Operate's options kept
-  free of it.
+- `tz_ps_calliope`:
+  - the option on Plan only, in the `after-solve` group as a boolean defaulting to false,
+    `is_offered=False` on its fix method, and Operate's options kept free of it;
+  - the `capacities-not-fixed` run warning, read from the metadata key
+    `capacities_not_fixed` (decision 14);
+  - the export leaves out an output series as it leaves out an output constant, so Operate
+    runs on a version that holds a plan's results;
+  - a capacity's bound held on its Node or the Global counts, so Operate's check sees a
+    fix written there, and an infinite area input counts as absent, as Calliope reads it;
+  - a capacity counts as fixed only when every spelling of its bounds that applies agrees,
+    since Calliope applies one of several by the order it reads them.
 - `tz_ps_solver_calliope`:
-  - the fix taking optima from `placed.parameters`;
-  - the new option kept out of `Model.solve` (`parameters.py:50-61`);
-  - a bound it cannot name becomes a warning (decision 14).
+  - the fix taking this plan's optima as solved, before Calliope's zero threshold;
+  - one value for each capacity, its minimum and maximum alike: the larger of the optimum
+    and any bound the version holds within rounding of it, and the largest of those one
+    bound must hold, so no capacity falls below what the plan solved; a bound already
+    taking that value, its default included, is left out, so a plan on fixed capacities
+    records no fix, in the tick and the fix method alike;
+  - each bound written at the level the network holds it: on the Global or a Node when
+    one value there holds every optimum beneath it, each Node spelt as it holds the bound,
+    or by its own optima where it holds none;
+  - rounding is 1e-6 relative or 1e-6 absolute, and a group one bound holds is judged
+    once on its least and greatest values;
+  - a capacity it cannot bound becomes the warning, with no bound written: a bound held on
+    the Global or a Node that one value cannot hold, a transmission tech whose optima
+    differ by node (a Tech input may not name `nodes`), a tech bought in integer units,
+    whose bounds Calliope scales by the units bought, under the milp maths a capacity
+    whose own family holds a finite capacity per unit, beside which that maths refuses a
+    bound, a finite area bound on a Node or the Global over a tech with no area, or on a
+    line's Tech over an end with no area, which the bound would give one, and a bound held
+    on the Global or a Node under more than one spelling;
+  - the two ends of a line's flow capacity, whose optima are equal within rounding, settled
+    at one value even where each end's Node holds its own bound, as Calliope's symmetric
+    transmission needs;
+  - the new option kept out of `Model.solve` (`parameters.py:50-61`).
 - `tz_ps_http` and `contracts/`:
   - `writes_inputs` and `is_offered` in the schemas;
   - `warnings` on `NetworkMethod`;
