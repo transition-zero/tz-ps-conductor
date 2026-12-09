@@ -91,9 +91,16 @@ class CapacityHolder:
     def find_value(self, family: str, labels: _Labels) -> Any:
         """The value a held spelling of ``family`` gives at ``labels``, a spelling naming
         fewer dimensions applying to every label of the rest."""
+        found = self.list_values(family, labels)
+        return found[0] if found else None
+
+    def list_values(self, family: str, labels: _Labels) -> list[Any]:
+        """One value for each spelling of ``family`` that applies at ``labels``, from the
+        first level holding any. Calliope applies one of several by the order it reads
+        them, which no single read here can tell."""
         node = labels.get("nodes", self.node)
         node_level = self.shared.at_nodes.get(node, ()) if node is not None else ()
-        return find_held_value((*self.levels, node_level, self.shared.at_global), family, labels)
+        return list_held_values((*self.levels, node_level, self.shared.at_global), family, labels)
 
     def read_value(self, family: str, labels: _Labels) -> Any:
         found = self.find_value(family, labels)
@@ -106,13 +113,23 @@ class CapacityHolder:
 
 
 def find_held_value(levels: Iterable[Iterable[HeldInput]], family: str, labels: _Labels) -> Any:
+    found = list_held_values(levels, family, labels)
+    return found[0] if found else None
+
+
+def list_held_values(
+    levels: Iterable[Iterable[HeldInput]], family: str, labels: _Labels
+) -> list[Any]:
     for level in levels:
-        for held in level:
-            if held.family == family and all(
-                labels.get(dimension) == label for dimension, label in held.dimensions
-            ):
-                return held.value
-    return None
+        found = [
+            held.value
+            for held in level
+            if held.family == family
+            and all(labels.get(dimension) == label for dimension, label in held.dimensions)
+        ]
+        if found:
+            return found
+    return []
 
 
 def list_capacity_holders(model: NetworkModel) -> list[CapacityHolder]:
@@ -182,11 +199,17 @@ def _list_held_inputs(model: NetworkModel, component: ComponentModel) -> tuple[H
 
 def is_every_capacity_fixed(model: NetworkModel) -> bool:
     return all(
-        _is_same(holder.read_value(f"{family}_min", cell), holder.read_value(f"{family}_max", cell))
+        _is_same(minimum, maximum)
         for holder in list_capacity_holders(model)
         for family in CAPACITY_FAMILIES
         for cell in _iterate_cells(holder, family)
+        for minimum in _read_values(holder, f"{family}_min", cell)
+        for maximum in _read_values(holder, f"{family}_max", cell)
     )
+
+
+def _read_values(holder: CapacityHolder, family: str, labels: _Labels) -> list[Any]:
+    return holder.list_values(family, labels) or [_read_default(family)]
 
 
 def has_cyclic_storage(model: NetworkModel) -> bool:
