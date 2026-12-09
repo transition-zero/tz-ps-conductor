@@ -59,7 +59,6 @@ import {
 	canStartSeries,
 	columnWidth,
 	deletedMessage,
-	HELP_ROOM,
 	headerWidth,
 	isSet,
 	isTrueFalse,
@@ -113,6 +112,7 @@ export interface ComponentGridProps
 		| "compact"
 		| "rowClasses"
 		| "foot"
+		| "shrinkToRows"
 		| "clearOf"
 		| "onQuickFiltered"
 		| "onFocusCellHidden"
@@ -558,13 +558,9 @@ function exportValue(
 	return null;
 }
 
-// The ⓘ, and the series badge: 40px of icon, padding and border around a "1,234 series"
-// label.
-const besideName = (field: FieldDescription, counted: number) =>
-	(hasFieldHelp(field) ? HELP_ROOM : 0) +
-	(counted > 0
-		? 40 + `${counted.toLocaleString("en")} series`.length * 6.5
-		: 0);
+// The series badge: 40px of icon, padding and border around a "1,234 series" label.
+const besideName = (counted: number) =>
+	counted > 0 ? 40 + `${counted.toLocaleString("en")} series`.length * 6.5 : 0;
 
 function DraftedCell({
 	row,
@@ -1164,8 +1160,8 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field.name, besideName(field, counted)),
-				minWidth: headerWidth(field.name, besideName(field, counted)),
+				initialWidth: columnWidth(field.name, besideName(counted)),
+				minWidth: headerWidth(field.name, besideName(counted)),
 				...(field.is_output && {
 					cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
 				}),
@@ -1312,6 +1308,7 @@ export function ComponentGrid({
 												ref={ref}
 												aria-label={label}
 												look="sheet"
+												headerEndOnHover
 												fitContent
 												framed={false}
 												columns={columns}

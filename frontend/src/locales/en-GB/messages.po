@@ -7269,10 +7269,16 @@ msgstr "One of these versions no longer exists."
 msgid "one time"
 msgstr "one time"
 
+#: src/components/value-checklist.tsx
 #: src/features/components/components-page.tsx
 #: src/features/map/show-on-map.tsx
 msgid "Only"
 msgstr "Only"
+
+#. placeholder {0}: name ?? label
+#: src/components/value-checklist.tsx
+msgid "Only {0}"
+msgstr "Only {0}"
 
 #: src/features/map/show-on-map.tsx
 msgid "Only {label}"
@@ -8420,10 +8426,6 @@ msgstr "Search values"
 #: src/features/palette/command-palette.tsx
 msgid "Search…"
 msgstr "Search…"
-
-#: src/components/value-checklist.tsx
-msgid "Searching ticks or unticks every value that matches, in one step."
-msgstr "Searching ticks or unticks every value that matches, in one step."
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "See what changed between versions and go back to any earlier one."

@@ -21,9 +21,23 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Skeleton } from "@/ui/skeleton";
 
-export function TypeCard({ className, ...props }: ComponentProps<typeof Card>) {
+// Ends after its last row, up to the space it has, unless it `fill`s it. Below 48rem the
+// grid stacks over its side panel, so the card's height is its flex basis, not its
+// alignment.
+export function TypeCard({
+	fill = false,
+	className,
+	...props
+}: ComponentProps<typeof Card> & { fill?: boolean }) {
 	return (
-		<Card className={cn("min-h-0 min-w-0 flex-1", className)} {...props} />
+		<Card
+			className={cn(
+				"min-h-0 min-w-0",
+				fill ? "flex-1" : "flex-initial md:max-h-full md:flex-1 md:self-start",
+				className,
+			)}
+			{...props}
+		/>
 	);
 }
 
