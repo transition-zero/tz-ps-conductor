@@ -371,37 +371,36 @@ class Project:
 
     def read_series_value_differences(
         self,
-        name: str,
-        from_version_id: VersionId,
-        to_version_id: VersionId,
+        comparison: VersionComparison,
         *,
         url_tokens: Collection[str] = (),
         attributes: Collection[str] = (),
         component_names: Collection[str] = (),
     ) -> tuple[SeriesValueDifference, ...]:
-        """Each input series two versions of the network both hold whose values differ, by
-        timestep index, which ``compare_versions`` does not read. ``url_tokens``,
-        ``attributes`` and ``component_names`` narrow it as they narrow ``read_series``:
-        the read stages every series they keep, of both versions. Raises what
-        ``read_series`` raises."""
-        before = self.read_series(
-            name,
-            version_id=from_version_id,
-            url_tokens=url_tokens,
-            attributes=attributes,
-            component_names=component_names,
-        )
+        """Each input series the two versions ``comparison`` compared both hold whose
+        values differ, by timestep index, which ``compare_versions`` does not read.
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow it as they narrow
+        ``read_series``: the read stages every series they keep, of both versions. On
+        PostgreSQL a network deleted and created again under its name reuses its version
+        ids, so a read of another network than the one compared raises
+        VersionNotFoundError. Raises what ``read_series`` raises."""
+        reads: list[NetworkSeriesRead] = []
         try:
-            after = self.read_series(
-                name,
-                version_id=to_version_id,
-                url_tokens=url_tokens,
-                attributes=attributes,
-                component_names=component_names,
-            )
+            for record in (comparison.from_record, comparison.to_record):
+                read = self.read_series(
+                    record.key.name,
+                    version_id=record.version.version_id,
+                    url_tokens=url_tokens,
+                    attributes=attributes,
+                    component_names=component_names,
+                )
+                reads.append(read)
+                _validate_same_network(record, read.record)
         except BaseException:
-            before.discard()
+            for read in reads:
+                read.discard()
             raise
+        before, after = reads
         return read_series_value_differences(before, after)
 
     def restore_version(

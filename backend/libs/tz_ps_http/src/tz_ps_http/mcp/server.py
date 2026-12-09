@@ -842,10 +842,12 @@ def _read_csv_patch(
 ) -> dict[str, dict[str, dict[str, list[ExtendedFloat]]]]:
     assert csv is not None
     declared = get_declared_type(spellings, csv.type)
-    if declared.find_parameter_type(csv.attribute) is None:
+    parameter = declared.find_parameter_type(csv.attribute)
+    if parameter is None:
         raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
     file = validate_path_in_folder(csv.path, import_folder)
-    return {declared.url_token: {csv.attribute: read_series_csv(file, labels, csv.component_names)}}
+    read = read_series_csv(file, labels, csv.component_names, parameter.unit)
+    return {declared.url_token: {csv.attribute: read}}
 
 
 def _build_network_imports() -> NetworkImports:

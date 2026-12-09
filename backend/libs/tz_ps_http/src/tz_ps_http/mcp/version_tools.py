@@ -171,7 +171,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
             changes = _list_changes(
-                comparison, _read_value_differences(owner, network, comparison, series_values)
+                comparison, _read_value_differences(owner, comparison, series_values)
             )
             facts = _build_difference_facts(comparison, changes)
             if group is not None:
@@ -251,7 +251,6 @@ def _build_difference_facts(
 
 def _read_value_differences(
     owner: Project,
-    network: str,
     comparison: VersionComparison,
     compared: SeriesToCompare | None,
 ) -> tuple[SeriesValueDifference, ...]:
@@ -261,9 +260,7 @@ def _read_value_differences(
         raise UncomparedSeriesValuesError
     spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
     return owner.read_series_value_differences(
-        network,
-        comparison.from_record.version.version_id,
-        comparison.to_record.version.version_id,
+        comparison,
         url_tokens=(get_declared_type(spellings, compared["type"]).url_token,),
         attributes=(compared["attribute"],),
         component_names=compared.get("components", ()),

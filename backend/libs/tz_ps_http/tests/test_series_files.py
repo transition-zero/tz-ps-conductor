@@ -254,3 +254,65 @@ def test_write_series_takes_exactly_one_of_series_and_a_csv(
     # Assert
     assert result.is_error
     assert "Pass one of series or csv" in _text(result)
+
+
+def test_export_series_gives_two_networks_whose_names_differ_only_in_a_symbol_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    for name, value in (("a:b", 0.1), ("a_b", 0.9)):
+        built = Network(name=name, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        built.timesteps = ["t1"]
+        built.add_component("Bus", "madrid")
+        built.add_component("Generator", "solar", bus="madrid", p_max_pu=[value])
+        held_network.save_network(built, title="create network")
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {"project": "iberia", "network": name, **_P_MAX_PU}))
+        for name in ("a:b", "a_b")
+    ]
+
+    # Assert
+    assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
+
+
+def test_write_series_reads_back_a_label_that_starts_with_a_space(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    spaced = {"project": "iberia", "network": "spaced"}
+    built = Network(name="spaced", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = [" t1", "t2"]
+    built.add_component("Bus", "madrid")
+    built.add_component("Generator", "solar", bus="madrid", p_max_pu=[0.1, 0.2])
+    held_network.save_network(built, title="create network")
+    exported = _content(call_tool("export_series", {**spaced, **_P_MAX_PU}))
+    text = Path(exported["path"]).read_text(encoding="utf-8").replace("0.2", "0.3")
+    (import_folder / "spaced.csv").write_text(text, encoding="utf-8")
+    csv = {"path": "spaced.csv", "type": "Generator", "attribute": "p_max_pu"}
+
+    # Act
+    written = _content(_edit(call_tool, "write_series", {**spaced, "csv": csv}))
+
+    # Assert
+    assert written["created"] is True
+
+
+def test_write_series_keeps_a_bracket_in_a_component_name_that_is_not_the_unit(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    roof = "solar [roof]"
+    edited = held_network.get_network_without_series_values("zonal")
+    edited.add_component("Generator", roof, bus="madrid")
+    edited.save(title="add a component")
+
+    # Act
+    _content(_write_csv(call_tool, import_folder, f"timestep,{roof}\nt1,0.9\nt2,0.9\nt3,0.9\n"))
+
+    # Assert
+    assert _read_values(call_tool, ["solar", roof]) == {
+        "solar": [0.1, 0.2, 0.3],
+        roof: [0.9, 0.9, 0.9],
+    }

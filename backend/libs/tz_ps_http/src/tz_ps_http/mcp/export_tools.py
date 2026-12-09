@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import time
@@ -122,7 +123,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 version_id=record.version.version_id,
             )
             name = (
-                f"{_build_safe_name(network)}-v{record.version.version_number}-"
+                f"{_build_unique_name(network)}-v{record.version.version_number}-"
                 f"{declared.url_token}-{_build_safe_name(attribute)}.csv"
             )
             file = export_folder / _build_safe_name(owner.name) / name
@@ -274,6 +275,15 @@ def _write_export_file(
         raise
     exports.discard_file(exported.export_id)
     return file
+
+
+def _build_unique_name(text: str) -> str:
+    """``_build_safe_name``, with a digest of ``text`` where that replaced a character, so
+    two names that differ only in a replaced character name two files."""
+    safe = _build_safe_name(text)
+    if safe == text:
+        return safe
+    return f"{safe}-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:8]}"
 
 
 def _build_safe_name(text: str) -> str:
