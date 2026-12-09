@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,13 +77,20 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, object]) -> Iterator[ConductorServer]:
+def start_server(
+    storage: Mapping[str, object],
+    *,
+    command: Sequence[str] | None = None,
+    durable: Mapping[str, object] | None = None,
+) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
-    stops it by closing its standard input, so it exits as the desktop app stops it."""
+    stops it by closing its standard input, so it exits as the desktop app stops it.
+    ``command`` runs another program in its place, which must serve the same way, and
+    ``durable`` goes to the config's ``durable`` section."""
     process = subprocess.Popen(
-        [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
+        _build_command(command),
         cwd=BACKEND,
-        env=_build_environment(storage),
+        env=_build_environment(storage, durable),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -151,6 +158,12 @@ def _build_output_note(output: _Output) -> str:
     return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
 
 
+def _build_command(command: Sequence[str] | None) -> list[str]:
+    if command is not None:
+        return list(command)
+    return [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"]
+
+
 def _find_executable() -> str:
     found = shutil.which("tz-ps-conductor", path=str(Path(sys.executable).parent))
     if found is None:
@@ -158,20 +171,23 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, object]) -> dict[str, str]:
+def _build_environment(
+    storage: Mapping[str, object], durable: Mapping[str, object] | None
+) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
         if name not in {_CHECK_RELEASES_VARIABLE, "COVERAGE_PROCESS_START", "COVERAGE_FILE"}
     }
-    environment[_CONFIG_VARIABLE] = json.dumps(
-        {
-            "storage": dict(storage),
-            "http_server": {"host": "127.0.0.1", "port": 0},
-            "logging": {"file": None},
-            "updates": {"check_releases": False},
-        }
-    )
+    sections: dict[str, object] = {
+        "storage": dict(storage),
+        "http_server": {"host": "127.0.0.1", "port": 0},
+        "logging": {"file": None},
+        "updates": {"check_releases": False},
+    }
+    if durable is not None:
+        sections["durable"] = dict(durable)
+    environment[_CONFIG_VARIABLE] = json.dumps(sections)
     environment.update(_build_coverage_environment())
     return environment
 

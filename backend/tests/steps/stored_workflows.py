@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_testing.workflow_runs import (
+    TEN_YEARS_NAME,
     TEN_YEARS_TITLE,
     build_raise_gas_workflow,
     build_ten_years_workflow,
@@ -59,7 +61,7 @@ def _write_text(name: str, tmp_path: Path, *, with_a_note: bool = False) -> str:
 
 
 def _build_workflow(name: str, *, with_a_note: bool = False) -> Workflow:
-    if name == "ten-years":
+    if name == TEN_YEARS_NAME:
         return build_ten_years_workflow()
     return build_raise_gas(name=name, with_a_note=with_a_note)
 
@@ -80,18 +82,20 @@ def _create(context: LifecycleContext, project: str, name: str, title: str) -> N
     )
 
 
+def save_the_ten_years_workflow(context: LifecycleContext, project: str) -> httpx2.Response:
+    """The one POST of the ten-years form, which the ten-year run feature sends too."""
+    return _client(context).post(
+        _workflows_url(project),
+        json={"title": TEN_YEARS_TITLE, "workflow": build_stored_form(build_ten_years_workflow())},
+    )
+
+
 @when(
     parsers.parse('the proving workflow of milestone 2 is saved as "{name}" in project "{project}"')
 )
 def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
-    assert name == "ten-years", "the step module builds this one workflow"
-    lifecycle_context.response = _client(lifecycle_context).post(
-        _workflows_url(project),
-        json={
-            "title": TEN_YEARS_TITLE,
-            "workflow": build_stored_form(build_ten_years_workflow()),
-        },
-    )
+    assert name == TEN_YEARS_NAME, "the step module builds this one workflow"
+    lifecycle_context.response = save_the_ten_years_workflow(lifecycle_context, project)
 
 
 @given(parsers.parse('project "{project}" exists'))

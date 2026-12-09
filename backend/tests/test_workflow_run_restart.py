@@ -32,6 +32,7 @@ from tz_ps_testing.workflow_runs import (
 from tests.acceptance.support.server import start_server
 from tests.support.served_workflow_runs import (
     LIVE_STATUSES,
+    SHORT_TAKE_OVER,
     build_client,
     count_runs,
     count_the_jobs_by_step,
@@ -113,7 +114,10 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
     served_storage: Mapping[str, object],
 ) -> None:
     # Arrange
-    with start_server(served_storage) as first, build_client(first) as client:
+    with (
+        start_server(served_storage, durable=SHORT_TAKE_OVER) as first,
+        build_client(first) as client,
+    ):
         _create_the_proving_network(client)
         _store_the_workflow(client)
         # Before the run, so the count cannot already hold the version that this run saves.
@@ -137,7 +141,10 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
     assert step_statuses[stopped_key] is StepStatus.RUNNING, step_statuses
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
-    with start_server(served_storage) as second, build_client(second) as client:
+    with (
+        start_server(served_storage, durable=SHORT_TAKE_OVER) as second,
+        build_client(second) as client,
+    ):
         wait_until(
             lambda: read_status(client, run_id) not in LIVE_STATUSES,
             "the run to end after the restart",

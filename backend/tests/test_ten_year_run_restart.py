@@ -1,7 +1,7 @@
 """The ten-year run continues after the service restarts, and solves no earlier year again.
 
-The test runs `tz-ps-conductor serve` in a child process, stops it while year 5 solves, and
-starts it again on the same storage.
+The first server holds the solve of year 5 open, so the stop always lands inside that solve.
+The second server starts on the same storage and ends the run.
 """
 
 from __future__ import annotations
@@ -14,21 +14,26 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import StepStatus
 from tz_ps_testing.workflow_runs import (
-    TEN_YEAR_GRID_MW,
-    TEN_YEAR_GRID_PRICE,
-    TEN_YEAR_LOAD_MW,
     TEN_YEAR_YEARS,
+    TEN_YEARS_NAME,
     TEN_YEARS_TITLE,
     build_ten_year_timesteps,
     build_ten_years_workflow,
+    list_ten_year_components,
 )
 
 from tests.acceptance.support.server import start_server
 from tests.steps.stored_workflows import build_stored_form
+from tests.support.gated_solve_server import (
+    is_a_solve_held,
+    start_a_server_that_holds_one_solve,
+)
 from tests.support.served_workflow_runs import (
     LIVE_STATUSES,
+    SHORT_TAKE_OVER,
     build_client,
     count_runs,
+    count_the_jobs_by_step,
     post,
     read_status,
     read_steps,
@@ -43,16 +48,14 @@ _PROJECT: Final = "Demo"
 
 _NETWORK: Final = "data-centre"
 
-_WORKFLOW: Final = "ten-years"
-
 _YEAR_THAT_IS_STOPPED: Final = 5
 
 _EARLIER_YEARS: Final = (1, 2, 3, 4)
 
 
 def _create_the_ten_year_network(client: httpx2.Client) -> None:
-    """The network `save_ten_year_network` builds, written over HTTP, because this test owns
-    no process that could build it in Python."""
+    """The components `list_ten_year_components` gives, written over HTTP, because this test
+    owns no process that could build the network in Python."""
     post(client, "/projects", {"name": _PROJECT})
     networks = f"/projects/{_PROJECT}/networks"
     post(
@@ -64,24 +67,24 @@ def _create_the_ten_year_network(client: httpx2.Client) -> None:
             "timesteps": list(build_ten_year_timesteps()),
         },
     )
-    components = f"{networks}/{_NETWORK}/components"
-    post(client, f"{components}/buses", {"component_type": "Bus", "name": "bus"})
-    post(
-        client,
-        f"{components}/loads",
-        {"component_type": "Load", "name": "demand", "bus": "bus", "p_set": TEN_YEAR_LOAD_MW},
-    )
-    post(
-        client,
-        f"{components}/generators",
-        {
-            "component_type": "Generator",
-            "name": "grid",
-            "bus": "bus",
-            "p_nom": TEN_YEAR_GRID_MW,
-            "marginal_cost": TEN_YEAR_GRID_PRICE,
-        },
-    )
+    for part in list_ten_year_components():
+        post(
+            client,
+            f"{networks}/{_NETWORK}/components/{part.url_token}",
+            {"component_type": part.component_type, "name": part.name, **part.fields},
+        )
+    _patch_the_curves(client, f"{networks}/{_NETWORK}/series")
+
+
+def _patch_the_curves(client: httpx2.Client, url: str) -> None:
+    """A component body carries no series; a series travels in the network's series PATCH."""
+    curves: dict[str, dict[str, dict[str, list[float]]]] = {}
+    for part in list_ten_year_components():
+        for attribute, values in part.series.items():
+            by_attribute = curves.setdefault(part.url_token, {})
+            by_attribute.setdefault(attribute, {})[part.name] = list(values)
+    answered = client.patch(url, json=curves)
+    assert answered.status_code in (200, 201), answered.text
 
 
 def _store_the_workflow(client: httpx2.Client) -> None:
@@ -97,21 +100,25 @@ def _build_solve_key(number: int) -> str:
 
 
 def test_a_restart_during_year_5_continues_at_year_5_and_solves_no_earlier_year_again(
-    served_storage: Mapping[str, object],
+    served_storage: Mapping[str, object], tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     # Arrange
-    with start_server(served_storage) as first, build_client(first) as client:
+    gate = tmp_path_factory.mktemp("gate")
+    stopped_key = _build_solve_key(_YEAR_THAT_IS_STOPPED)
+    with (
+        start_a_server_that_holds_one_solve(served_storage, gate, _YEAR_THAT_IS_STOPPED) as first,
+        build_client(first) as client,
+    ):
         _create_the_ten_year_network(client)
         _store_the_workflow(client)
-        run_id = start_run(client, _PROJECT, _WORKFLOW, _NETWORK)
+        run_id = start_run(client, _PROJECT, TEN_YEARS_NAME, _NETWORK)
         wait_until(
-            lambda: _build_solve_key(_YEAR_THAT_IS_STOPPED) in read_steps(client, run_id),
-            f"year {_YEAR_THAT_IS_STOPPED} to start solving",
+            lambda: is_a_solve_held(gate),
+            f"the solve of year {_YEAR_THAT_IS_STOPPED} to reach the gate",
         )
         before = read_steps(client, run_id)
-        # Without this the solve can end, and the whole run with it, before the stop below.
-        # Every assertion then passes on a run that no restart ever touched.
-        assert before[_build_solve_key(_YEAR_THAT_IS_STOPPED)]["status"] == "running", before
+        # The gate holds the solve open, so the stop below lands inside it.
+        assert before[stopped_key]["status"] == "running", before
         assert read_status(client, run_id) == "running"
         assert _build_solve_key(len(TEN_YEAR_YEARS)) not in before
 
@@ -119,11 +126,13 @@ def test_a_restart_during_year_5_continues_at_year_5_and_solves_no_earlier_year_
     # year that ended, would make every assertion below pass with no restart behind them.
     status, step_statuses = read_the_stopped_run(served_storage, run_id)
     assert not status.is_terminal, status
-    stopped_key = _build_solve_key(_YEAR_THAT_IS_STOPPED)
     assert step_statuses[stopped_key] is StepStatus.RUNNING, step_statuses
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
-    with start_server(served_storage) as second, build_client(second) as client:
+    with (
+        start_server(served_storage, durable=SHORT_TAKE_OVER) as second,
+        build_client(second) as client,
+    ):
         wait_until(
             lambda: read_status(client, run_id) not in LIVE_STATUSES,
             "the run to end after the restart",
@@ -140,3 +149,9 @@ def test_a_restart_during_year_5_continues_at_year_5_and_solves_no_earlier_year_
         # One network run for each year: a replayed solve sends the idempotency key
         # `workflow:<run id>:<step key>`, so it gets the first run again.
         assert count_runs(client) == len(TEN_YEAR_YEARS)
+
+    # A replayed solve keeps its network run and adds a job to it, so the count of runs above
+    # cannot show that no earlier year solved again; one job for each of them shows it.
+    earlier_solves = [_build_solve_key(number) for number in _EARLIER_YEARS]
+    jobs = count_the_jobs_by_step(served_storage, run_id, earlier_solves)
+    assert jobs == dict.fromkeys(earlier_solves, 1), jobs

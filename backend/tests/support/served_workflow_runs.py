@@ -22,6 +22,11 @@ from tz_ps_conductor.dependencies import build_object_store
 
 LIVE_STATUSES = ("queued", "running")
 
+# A stop that leaves a solve running keeps the beat of its executor, so the next server waits
+# the take-over limit before it continues the run. The default limit is 300 seconds, longer
+# than any wait of a restart test.
+SHORT_TAKE_OVER: Mapping[str, object] = {"heartbeat_seconds": 0.2, "takeover_seconds": 2.0}
+
 
 @contextmanager
 def build_client(server: ConductorServer) -> Iterator[httpx2.Client]:
