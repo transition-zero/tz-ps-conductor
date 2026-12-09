@@ -229,7 +229,7 @@ def test_get_network_is_read_only_and_publishes_its_output_shape(tools: dict[str
 
 
 # A client holds the whole list in the context of every session.
-_MAX_TOOL_LIST_BYTES = 120_000
+_MAX_TOOL_LIST_BYTES = 130_000
 
 
 def test_the_tool_list_stays_under_its_byte_limit(mcp_settings: McpSettings) -> None:

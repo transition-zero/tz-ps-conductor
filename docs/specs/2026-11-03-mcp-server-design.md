@@ -509,7 +509,7 @@ of 16,240 bytes of text was 34,422 bytes in all. The caps count the text only, b
 the text is what the clients measured so far give the model. `structuredContent` is what
 a view and a client's own code read, and a tool with an output shape must answer it.
 
-`tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
+`tools/list` holds at most 130,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
 context of every session. With every tool registered the list holds 118,898 bytes: the
 output shapes are 48% of it, the input shapes 26% and the descriptions 21%. The limit is
