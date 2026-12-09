@@ -43,6 +43,9 @@ export interface ColumnChooserProps {
 
 const ORDER = [...Object.values(ParameterGroup), null] as const;
 
+const FOOTER_ACTION =
+	"w-full justify-start gap-2.5 rounded-lg px-2.5 font-normal text-foreground-secondary";
+
 // "Columns ·" goes first where a view is named, which then names the button alone.
 const NAMED_WORDS = "@max-6xl/toolbar:sr-only";
 
@@ -138,39 +141,43 @@ export function ColumnChooser({
 						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
-				header={
-					<ViewPicker
-						{...picker}
-						onName={(renaming) => {
-							setOpen(false);
-							setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
-							setDialogOpen(true);
-						}}
-					/>
-				}
 				title={t`Columns`}
 				count={t`${shownCount} of ${total} shown`}
 				groups={attributes}
 				onCheck={show}
 				footer={
 					<>
+						<ViewPicker
+							{...picker}
+							onName={(renaming) => {
+								setOpen(false);
+								setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
+								setDialogOpen(true);
+							}}
+						/>
 						<Button
 							variant="ghost"
-							size="default"
+							size="lg"
 							onClick={onResetWidths}
-							className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+							className={FOOTER_ACTION}
 						>
-							<MoveHorizontalIcon className="text-muted-foreground" />
+							<MoveHorizontalIcon
+								strokeWidth={1.75}
+								className="size-3.75 text-muted-foreground"
+							/>
 							{t`Reset column widths`}
 						</Button>
 						{views.disabled && (
 							<Button
 								variant="ghost"
-								size="default"
+								size="lg"
 								onClick={() => views.onPick("default")}
-								className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+								className={FOOTER_ACTION}
 							>
-								<RotateCcwIcon className="text-muted-foreground" />
+								<RotateCcwIcon
+									strokeWidth={1.75}
+									className="size-3.75 text-muted-foreground"
+								/>
 								{t`Default columns`}
 							</Button>
 						)}
