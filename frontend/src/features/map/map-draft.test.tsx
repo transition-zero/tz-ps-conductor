@@ -953,7 +953,7 @@ describe("the Split table", () => {
 		).toBeNull();
 	});
 
-	test("a stale draft's create sharing a saved name stands in for the saved row, so a filter the create is outside lists neither, though the saved map still counts it", async () => {
+	test("a stale draft's create sharing a saved name is neither listed under the filter nor a button", async () => {
 		// Arrange
 		arrangeG9Clash();
 		await openMap();
@@ -969,9 +969,10 @@ describe("the Split table", () => {
 		await userEvent.click(tab(/^Generators/));
 
 		// Assert
-		await row("Generators", /^wind/);
-		const grid = screen.getByRole("grid", { name: "Generators" });
-		expect(within(grid).queryByText("G9")).toBeNull();
+		const grid = await screen.findByRole("grid", { name: "Generators" });
+		await within(grid).findByRole("button", { name: "G9" });
+		expect(within(grid).getAllByText("G9")).toHaveLength(1);
+		expect(within(grid).queryByText("Added in your draft")).toBeNull();
 		expect(tab(/^Generators/)).toHaveTextContent("Generators2");
 	});
 

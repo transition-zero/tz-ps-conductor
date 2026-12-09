@@ -39,11 +39,7 @@ import {
 	savedRowId,
 	tickId,
 } from "@/features/components/utils";
-import {
-	type DraftRow,
-	overlayRows,
-	withoutShadowed,
-} from "@/features/drafts/draft";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -270,14 +266,12 @@ export function MapTable({
 		() =>
 			description.data === undefined
 				? []
-				: withoutShadowed(
-						overlayRows(
-							draft,
-							type,
-							description.data.component_type,
-							items ?? NO_ROWS,
-							references,
-						),
+				: overlayRows(
+						draft,
+						type,
+						description.data.component_type,
+						items ?? NO_ROWS,
+						references,
 					),
 		[draft, items, type, description.data, references],
 	);
