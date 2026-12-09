@@ -190,7 +190,7 @@ def test_an_infeasible_solve_s_result_names_a_run_whose_log_holds_the_solver_out
 
     # Assert
     log = get_runner().runs.read_log(_read_kept(kept)["run_id"], limit=1000)
-    solver_lines = [line.text for line in log.lines if line.source is LogSource.SOLVER]
+    solver_lines = [line.text for line in log.lines if line.source == LogSource.SOLVER]
     assert any("infeasible" in text.lower() for text in solver_lines)
 
 

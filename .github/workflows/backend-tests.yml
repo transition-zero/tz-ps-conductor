@@ -2,8 +2,8 @@ name: Backend tests
 
 # The backend's tests on one platform, once per Python the caller names: the unit suites
 # in two parts of two shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
-# PostgreSQL and through the Python API. backend.yml calls it for a pull request and a push to main, and
-# nightly-release.yml for the nightly, so the two cannot drift apart.
+# PostgreSQL and through the Python API. backend.yml calls it for a pull request and a push to main,
+# nightly-release.yml for the nightly and release.yml before a release, so they cannot drift apart.
 #
 # The Calliope tests run in a shard of their own, `calliope`, and only on the
 # `calliope_python` leg (owner, 2026-10-26). Every other job installs no Calliope and
@@ -14,11 +14,12 @@ name: Backend tests
 # ones.
 #
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
-# the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
+# the nightly and a release do, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
 # run in neither; mutation-tests.yml runs them weekly.
 #
 # `common`, `postgresql` and `calliope` let a pull request run only the jobs its change
-# needs; backend.yml says which. The nightly leaves them at their defaults and runs all.
+# needs; backend.yml says which. The nightly and a release leave them at their defaults
+# and run all.
 on:
   workflow_call:
     inputs:
@@ -54,10 +55,6 @@ on:
 permissions:
   contents: read
 
-# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
-# of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
 defaults:
   run:
     working-directory: backend
@@ -107,7 +104,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -157,7 +154,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -194,7 +191,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -228,7 +225,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '--no-install-package calliope' || '' }}
 
       - name: Test
@@ -262,7 +259,7 @@ jobs:
         run: uv python install ${{ inputs.calliope_python }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+        run: uv sync --locked --all-packages --all-extras
 
       # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
       - name: Test
@@ -297,7 +294,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -326,7 +323,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test

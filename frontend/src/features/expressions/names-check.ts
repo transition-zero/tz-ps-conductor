@@ -155,6 +155,7 @@ export function factsOf({
 					kind: quantity.kind,
 					overTime: words?.overTime ?? false,
 					references: words?.references,
+					pairedInput: words?.pairedInput,
 				};
 	};
 	return {

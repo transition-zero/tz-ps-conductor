@@ -33,8 +33,8 @@ defaults:
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 #
 # Nothing is built unless the backend's drift checks pass, its tests pass first on every
-# platform, and the frontend, frontend SDK and end-to-end suites pass, as before a release,
-# with one leg left out: reading a storage root the last published release filled runs its
+# platform, and the frontend, frontend SDK and end-to-end suites pass, as before a release.
+# One leg is left out: reading a storage root the last published release filled runs its
 # own code, so that leg reports and does not hold a night's release back.
 # The platform tests are: Linux on every Python requires-python admits, with the Calliope
 # tests on the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
@@ -380,7 +380,7 @@ jobs:
           READS_THE_LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
         run: |
           gh label create "$LABEL" --force --color D93F0B \
-            --description "A failure of the nightly backend tests"
+            --description "A failure of the nightly tests"
           gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
           plan="$RUNNER_TEMP/plan"
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
@@ -393,7 +393,7 @@ jobs:
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)
-              gh issue create --title "Nightly backend tests fail" --label "$LABEL" --body-file "$plan/body.md"
+              gh issue create --title "Nightly tests fail" --label "$LABEL" --body-file "$plan/body.md"
               ;;
             edit)
               gh issue edit "$number" --body-file "$plan/body.md"

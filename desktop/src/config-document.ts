@@ -98,7 +98,7 @@ const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
 // The backend reads a missing `storage.warehouse_kind` as GIT only when git is
 // installed, and otherwise falls back to NON_VERSIONED; a written GIT never falls back.
 // A missing no limit reads as `readOwnedSettings` derives it, not as its default.
-// A written `mcp.enabled: false` keeps the `mcp` section when AI clients are turned off.
+// A written `mcp.enabled: false` keeps the `mcp` section when AI agents are turned off.
 const WRITTEN_AT_DEFAULT: ReadonlySet<OwnedKey> = new Set([
 	"storage.warehouse_kind",
 	"compute.solve_memory_unlimited",

@@ -42,9 +42,9 @@ what it does.
   one. Every backend test job a pull request can run is defined once, in
   `backend-tests.yml`, which `backend.yml`, `nightly-release.yml` and `release.yml` call;
   no workflow names a Python version, which comes from `versions`. Only a real nightly
-  from `main` touches the `nightly-tests` issue, never a dry run. The next to last bullet
-  of this list holds the one exception to the single definition, a leg no pull request
-  may run.
+  from `main` touches the `nightly-tests` issue, never a dry run. The bullet on the tests
+  that read a storage root the last published release filled holds the one exception to
+  the single definition, a leg no pull request may run.
 - **A PR runs the PostgreSQL scenarios, the Calliope tests and each drift check only when
   it changes what they test** (owner, 2026-12-02). `backend/ci_scripts/ci_areas.py` holds
   the paths, and a `postgresql` or `calliope` label opts a PR in. A push to main runs
@@ -73,9 +73,12 @@ what it does.
   checks, the nightly's backend legs, the leg above and the frontend suites
   (`frontend.yml`, `frontend-sdk.yml`, `e2e.yml`), and no input skips them; a dry run
   runs the same legs. Checks on `main` do not stand in for them: they are path-filtered,
-  a newer push cancels them, and Windows, macOS and the newer Pythons run only nightly.
-  The nightly's `build` needs the same legs, the frontend suites included, but for the
-  leg above, and its macOS leg also waits on the self-hosted Mac check, so a frontend
-  break fails a night before it blocks a release. `backend/tests/test_release_workflow.py` fails when the two `build`
-  jobs need other legs, a shared leg differs, or the nightly's tracking issue or Slack
-  alert leaves a leg out.
+  a newer push cancels them, and on `main` Windows, macOS and the newer Pythons run only
+  in the nightly. The nightly's `build` needs the same legs, the frontend suites
+  included, but for the leg above, and its macOS leg also waits on the self-hosted Mac
+  check, so a frontend break fails a night before it blocks a release.
+  `backend/tests/test_release_workflow.py` fails when the two `build` jobs need other
+  legs, a shared leg differs, or the nightly's tracking issue or Slack alert leaves a leg
+  out. When the last release's own code can no longer fill a root, delete that release's
+  `.whl` asset: `scripts/seed-with-the-last-release.sh` then picks the release before it,
+  as CONTRIBUTING.md's Releases section says.

@@ -58,6 +58,7 @@ import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredNumber,
+	byCarrier,
 	divides,
 	groupingsOf,
 	groupLabels,
@@ -198,7 +199,7 @@ export function TableCard({
 	const rows = useMemo((): TableRow[] => {
 		const key = answer?.keys[0];
 		if (!answer || !key) return [];
-		const labels = groupLabels(i18n, key, carriers);
+		const labels = groupLabels(i18n, key, byCarrier(carriers));
 		const values = card.columns.map(({ expression }) =>
 			columnValues(answer, expression),
 		);

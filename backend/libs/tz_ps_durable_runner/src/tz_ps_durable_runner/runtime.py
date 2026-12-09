@@ -110,11 +110,21 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
 # 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
-APPLICATION_VERSION = "27"
+# 28: run_workflow_durably records the output of each pass and each loop, as a step
+#     of its own.
+APPLICATION_VERSION = "28"
 
 _SUFFIX_LENGTH = 8
 
 _IMPORT_OUTCOME_ATTEMPTS: Final = 4
+
+_RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
+
+# How long the stop waits for a step that it cannot end, such as one that runs in a thread.
+# A step that ends inside this limit lets the stop remove the beat, so the next process
+# continues the run at once. A longer step costs this stop the limit, and the next process
+# the take-over limit.
+_RUN_STOP_SECONDS: Final = 2.0
 
 _STEP_RAISED: Final = ImportOutcome.build_failure(
     ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
@@ -172,6 +182,8 @@ _lock = threading.Lock()
 # which cannot close over an injected collaborator; ``None`` means "not launched".
 _runtime: DurableRuntime | None = None
 _take_over_loop: TakeOverLoop | None = None
+# Held because DBOS.destroy() drops the instance, and the stop asks it what still runs here.
+_dbos: DBOS | None = None
 
 _ENDED_STATUSES: Final = frozenset(
     {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
@@ -240,11 +252,14 @@ logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
 
 
 def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
-    global _take_over_loop
+    global _dbos, _take_over_loop
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
-    DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
+    # Before the launch, because the launch recovers interrupted workflows at once, and a
+    # stop in this process refuses every run until this call.
+    _start_the_workflow_runs(runtime)
+    _dbos = DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
     DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
     DBOS.launch()
     _remove_the_dbos_console_handler()
@@ -267,15 +282,96 @@ def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str
 
 
 def stop_durable_runtime() -> None:
-    global _runtime
+    global _dbos, _runtime
     with _lock:
         if _runtime is None:
             return
         _stop_take_over()
-        # Plain destroy: destroy_registry=True would drop solve_durably's registration,
-        # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
-        DBOS.destroy()
+        _stop_the_work_of_this_process(_runtime, _dbos)
+        _dbos = None
         _runtime = None
+
+
+def _stop_the_work_of_this_process(runtime: DurableRuntime, dbos: DBOS | None) -> None:
+    """The beat goes only when no work of this process outlives the stop. Another process
+    takes over every workflow of an executor whose beat has gone, so work that still runs
+    here would run a second time there."""
+    executor_id = DBOS.executor_id
+    _stop_the_workflow_runs(runtime, executor_id)
+    # Plain destroy: destroy_registry=True would drop solve_durably's registration,
+    # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
+    DBOS.destroy()
+    # Again, because the destroy is what ends the dispatch: the run queue could start a run
+    # between the first stop and the destroy. The later answer replaces the earlier one: a
+    # run of the first answer that ended during the destroy holds no work now.
+    running = _stop_the_workflow_runs(runtime, executor_id)
+    if not running and not _list_the_work_the_run_stop_left(runtime, dbos, executor_id):
+        _discard_the_beat(runtime, executor_id)
+
+
+def _list_the_work_the_run_stop_left(
+    runtime: DurableRuntime, dbos: DBOS | None, executor_id: str
+) -> list[str]:
+    """Each workflow that still runs in this process and that the stop of the runs did not
+    answer for, such as a solve, an import or an export. The stop of the runs does not end
+    one, and a solve runs a child process that outlives the destroy."""
+    if dbos is None:
+        return []
+    # _active_workflows_set is private in DBOS 3.2.0; the test of the beat that other work
+    # keeps, in tests/test_runtime.py, holds an upgrade that renames it.
+    running = [
+        workflow_id
+        for workflow_id in dbos._active_workflows_set.activeList()
+        if not _is_a_run_the_engine_stopped(runtime, workflow_id)
+    ]
+    if running:
+        logger.warning(
+            "this process still runs the workflows %s, so the beat of executor %r stays and "
+            "the next process waits the take-over limit",
+            running,
+            executor_id,
+        )
+    return running
+
+
+def _is_a_run_the_engine_stopped(runtime: DurableRuntime, workflow_id: str) -> bool:
+    """A runtime that binds no engine answers for no workflow run: a rebind of the runtime
+    leaves the run of an earlier engine running here, and the stop asks that engine
+    nothing."""
+    return runtime.workflow_runs is not None and workflow_id.startswith(_RUN_WORKFLOW_PREFIX)
+
+
+def _start_the_workflow_runs(runtime: DurableRuntime) -> None:
+    workflow_runs = runtime.workflow_runs
+    if workflow_runs is not None:
+        workflow_runs.start_runs()
+
+
+def _stop_the_workflow_runs(runtime: DurableRuntime, executor_id: str) -> list[str]:
+    """Answers the runs whose work this process could not stop. The beat must stay for those:
+    a process that took one over would run the step that still runs here."""
+    workflow_runs = runtime.workflow_runs
+    if workflow_runs is None:
+        return []
+    running = workflow_runs.stop_runs(_RUN_STOP_SECONDS)
+    for run_id in running:
+        logger.warning(
+            "workflow run %s holds a step that the stop cannot end, so the beat of executor "
+            "%r stays and the next process waits the take-over limit",
+            run_id,
+            executor_id,
+        )
+    return running
+
+
+def _discard_the_beat(runtime: DurableRuntime, executor_id: str) -> None:
+    """Runs after ``_stop_take_over``, or a cycle writes the beat again. That stop waits ten
+    seconds for a cycle, so a slower cycle can still write the beat. That beat, like a failure
+    here, costs the next process the take-over limit and no more."""
+    try:
+        runtime.heartbeats.discard_beat(executor_id)
+    except Exception:
+        logger.exception("could not discard the beat of executor %r", executor_id)
 
 
 def _stop_take_over() -> None:
@@ -400,7 +496,7 @@ def build_workflow_id(job_id: str) -> str:
 def build_run_workflow_id(run_id: str) -> str:
     """The run id itself, prefixed: a run has one workflow, so a second submission of it
     starts nothing."""
-    return f"workflow-run:{run_id}"
+    return f"{_RUN_WORKFLOW_PREFIX}{run_id}"
 
 
 def _dbos_config(system_database_url: str, executor_id: str) -> DBOSConfig:
