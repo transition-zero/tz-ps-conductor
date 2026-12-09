@@ -748,7 +748,11 @@ In each option, the run route of the HTTP API takes the same three optional fiel
 - a key that is not in the workflow, with 422 `step-key-not-found`;
 - an earlier run of another stored workflow, with 422 `earlier-run-of-another-workflow`;
 - an earlier run that has not ended, with 409 `earlier-run-not-ended`;
-- an earlier run with no output that the start needs, with 422 `earlier-output-not-found`.
+- an earlier run with no output that the start needs, with 422 `earlier-output-not-found`;
+- an earlier run of a builder that no project stores, with 422 `earlier-run-not-stored`.
+  A builder's code is in a notebook, so no stored version holds it, and
+  `earlier-run-of-another-workflow` would send a reader to look for a workflow that is not
+  there.
 
 Each slug is a contract change. The capability of the milestone 5 epic for a start of a run
 covers these fields, so this epic adds no capability.
@@ -835,6 +839,14 @@ option.
 steps, unless the modeller changes one by name.
 
 **Decided:** B, by @thomaschristopherking on 2026-11-10, in a design session.
+
+The run record keeps the names that the body gave a value for, in
+`WorkflowRunRequest.given_variable_names`. A retry under one idempotency key compares those
+names. A body that names a network takes the version that is current now. A body that
+leaves the network out keeps the version that the earlier run pinned. So two requests that
+differ only in that name ask for two versions, and the comparison must see the difference.
+A run that the store held before it recorded the names is refused, because the store cannot
+tell a given value from an inherited one.
 
 ### 11. The new statuses: **Decided**
 

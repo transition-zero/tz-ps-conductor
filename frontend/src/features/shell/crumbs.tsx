@@ -388,7 +388,7 @@ function VersionItem({
 	return (
 		<div className="group/row relative w-0 min-w-full">
 			<DropdownMenuItem render={link}>
-				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+				<span className="w-7 shrink-0 text-sm font-medium text-foreground-secondary tabular-nums">
 					{t`v${number}`}
 				</span>
 				<span className="min-w-0 flex-1 truncate">{version.title}</span>

@@ -13,75 +13,43 @@ const TOKEN = "NX-test";
 const SCRIPT = "https://js.userpilot.io/sdk/latest.js";
 const SOCKET = "wss://analytex.userpilot.io/socket";
 
-function tips(
-	token: string | undefined,
-	choices: { productTips: boolean; productTipsNoticeShown: boolean },
-) {
+function tips(token: string | undefined, choices: { productTips: boolean }) {
 	const heard: (string | undefined)[] = [];
 	const productTips = new ProductTips(token, choices, (next) =>
 		heard.push(next),
 	);
-	return { productTips, heard, choices };
+	return { productTips, heard };
 }
 
-test("gives no token until the notice is dismissed", () => {
+test("gives no token, and keeps Userpilot out, while the setting is off", () => {
 	// Arrange
-	const { productTips } = tips(TOKEN, {
-		productTips: true,
-		productTipsNoticeShown: false,
-	});
+	const { productTips } = tips(TOKEN, { productTips: false });
 
 	// Act
-	const before = [productTips.token, productTips.needsNotice];
+	const allowed = productTips.allows(SCRIPT);
 
 	// Assert
-	expect(before).toEqual([undefined, true]);
-	expect(productTips.allows(SCRIPT)).toBe(false);
+	expect(productTips.token).toBeUndefined();
+	expect(allowed).toBe(false);
 });
 
-test("gives the token, and lets Userpilot through, once the notice is dismissed", () => {
+test("turning on gives the token, and lets Userpilot through", () => {
 	// Arrange
-	const { productTips, heard, choices } = tips(TOKEN, {
-		productTips: true,
-		productTipsNoticeShown: false,
-	});
+	const { productTips, heard } = tips(TOKEN, { productTips: false });
 
 	// Act
-	productTips.dismissNotice(false);
+	productTips.choose(true);
 
 	// Assert
 	expect(productTips.token).toBe(TOKEN);
 	expect(productTips.allows(SOCKET)).toBe(true);
 	expect(heard).toEqual([TOKEN]);
-	expect(choices.productTipsNoticeShown).toBe(true);
-});
-
-test("turning off from the notice keeps Userpilot out", () => {
-	// Arrange
-	const { productTips, heard, choices } = tips(TOKEN, {
-		productTips: true,
-		productTipsNoticeShown: false,
-	});
-
-	// Act
-	productTips.dismissNotice(true);
-
-	// Assert
-	expect(productTips.token).toBeUndefined();
-	expect(productTips.needsNotice).toBe(false);
-	expect(productTips.allows(SCRIPT)).toBe(false);
-	expect(heard).toEqual([]);
-	expect(choices).toEqual({
-		productTips: false,
-		productTipsNoticeShown: true,
-	});
 });
 
 test("turning off in Settings withdraws the token and blocks Userpilot", () => {
 	// Arrange
 	const { productTips, heard } = tips(TOKEN, {
 		productTips: true,
-		productTipsNoticeShown: true,
 	});
 
 	// Act
@@ -96,7 +64,6 @@ test("stopping blocks Userpilot for the session without reloading the page", () 
 	// Arrange
 	const { productTips, heard } = tips(TOKEN, {
 		productTips: true,
-		productTipsNoticeShown: true,
 	});
 
 	// Act
@@ -109,33 +76,17 @@ test("stopping blocks Userpilot for the session without reloading the page", () 
 	expect(heard).toEqual([]);
 });
 
-test("a choice in Settings stands in for the notice", () => {
-	// Arrange
-	const { productTips, heard } = tips(TOKEN, {
-		productTips: false,
-		productTipsNoticeShown: false,
-	});
-
-	// Act
-	productTips.choose(true);
-
-	// Assert
-	expect(productTips.needsNotice).toBe(false);
-	expect(heard).toEqual([TOKEN]);
-});
-
-test("a build with no token shows no notice and blocks Userpilot", () => {
+test("a build with no token blocks Userpilot", () => {
 	// Arrange
 	const { productTips } = tips(undefined, {
 		productTips: true,
-		productTipsNoticeShown: true,
 	});
 
 	// Act
 	const allowed = [SCRIPT, SOCKET].map((url) => productTips.allows(url));
 
 	// Assert
-	expect(productTips.needsNotice).toBe(false);
+	expect(productTips.hasToken).toBe(false);
 	expect(productTips.token).toBeUndefined();
 	expect(allowed).toEqual([false, false]);
 });
@@ -144,7 +95,6 @@ test("lets every other host through", () => {
 	// Arrange
 	const { productTips } = tips(undefined, {
 		productTips: false,
-		productTipsNoticeShown: false,
 	});
 
 	// Act

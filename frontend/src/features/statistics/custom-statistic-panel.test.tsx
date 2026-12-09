@@ -3708,14 +3708,10 @@ test("a network deleted while the delete confirm is open closes it and says so",
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await within(dialog).findByText("zonal changed since you opened it.");
-	// Only Reload's read finds it gone; the page behind keeps its own.
 	server.use(
-		getGetNetworkMockHandler(
-			() => {
-				throw problem(404, "/problems/network-not-found", "No network zonal.");
-			},
-			{ once: true },
-		),
+		getGetNetworkMockHandler(() => {
+			throw problem(404, "/problems/network-not-found", "No network zonal.");
+		}),
 	);
 
 	// Act
