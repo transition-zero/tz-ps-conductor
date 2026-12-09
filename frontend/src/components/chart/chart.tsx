@@ -165,8 +165,8 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
-	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not; dim on
-	// the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
+	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not dim on
+	// hover; dim on the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
 	// only when its shown values hold both signs.
 	const signs = (values: readonly number[]) =>
 		values.slice(start, end).some((value) => value !== 0);
@@ -214,7 +214,7 @@ function ChartLayout({
 					.map((entry) => {
 						const bright =
 							lit === null
-								? canvas || !faded.has(entryId(entry))
+								? !faded.has(entryId(entry))
 								: lit === entryId(entry);
 						const dim = (colour: string) =>
 							bright
@@ -228,7 +228,7 @@ function ChartLayout({
 						};
 					}),
 			})),
-		[panels, hidden, lit, canvas, faded, snapshots, start, end],
+		[panels, hidden, lit, faded, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(

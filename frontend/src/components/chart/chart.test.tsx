@@ -1601,3 +1601,55 @@ test("a chart left with one entry, and so no legend, fades nothing the filter le
 	// Assert
 	expect(rectsOf(colourOf(1))).toHaveLength(3);
 });
+
+test("a column chart painted on a canvas still fades the entries the filter does not match", async () => {
+	// Arrange
+	// jsdom has no 2D context; this one records every fill and reads back nothing.
+	const fills = new Set<unknown>();
+	const context: object = new Proxy(
+		{},
+		{
+			get: (_, key) =>
+				key === "canvas"
+					? document.createElement("canvas")
+					: key === "measureText"
+						? () => ({ width: 0 })
+						: () => context,
+			set: (_, key, value) => {
+				if (key === "fillStyle") fills.add(value);
+				return true;
+			},
+		},
+	);
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		context as CanvasRenderingContext2D,
+	);
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	const length = Math.ceil(CANVAS_BARS / 40) + 1;
+	const user = userEvent.setup();
+	renderChart({
+		type: "column",
+		entries: units(40).map((entry) => ({
+			...entry,
+			values: Array.from({ length }, () => 1),
+			negative: Array.from({ length }, () => 0),
+		})),
+		positions: {
+			kind: "groups",
+			names: Array.from({ length }, (_, index) => `${index}`),
+		},
+		width: FULL_WIDTH,
+	});
+	expect(plot().querySelector("canvas")).not.toBeNull();
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "Unit 1");
+
+	// Assert
+	// The canvas resolves each paint through CSS, so Unit 2 at a fifth reads back as this.
+	await waitFor(() =>
+		expect(fills).toContain("color(srgb 0 0 0.00784314 / 0.2)"),
+	);
+});
