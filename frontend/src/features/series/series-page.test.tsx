@@ -933,7 +933,7 @@ test("a page of series reading says so, with the count it waits on", async () =>
 	expect(screen.queryByRole("grid", { name: "Values" })).toBeNull();
 });
 
-test("a failed read says so with the server's detail, and Retry reads again", async () => {
+test("a failed read says so with the server's detail, and Try again reads again", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let answered = 0;
@@ -975,7 +975,7 @@ test("a failed read says so with the server's detail, and Retry reads again", as
 	expect(alert).toHaveTextContent("The server did not answer in time.");
 
 	// Act
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(await screen.findByRole("grid", { name: "Values" })).toBeVisible();
@@ -1063,6 +1063,39 @@ test("the readout scrolls the grid to the hovered bucket, highlights its hours, 
 	expect(cell("24", "timestep")).toHaveAccessibleDescription(
 		"The chart readout covers 2019-01-08 00:00 to 2019-01-08 23:00",
 	);
+});
+
+test("the grid's selected timesteps shade the chart until Escape, and a selection of every row shades nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeTwoDays();
+	stubPlotRect(600, 280);
+	await open(`${PAGE}?attribute=p_max_pu&name=G02`);
+	await waitFor(() => expect(cell("0", "G02")).toHaveTextContent("0.2"));
+	const shade = () => document.querySelector("[data-slot=chart-shade]");
+
+	// Act
+	await user.click(cell("2", "G02"));
+	await user.keyboard("{Shift>}");
+	await user.click(cell("12", "G02"));
+	await user.keyboard("{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(shade()).not.toBeNull());
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
+
+	// Act
+	await user.click(cell("2", "G02"));
+	await waitFor(() => expect(shade()).not.toBeNull());
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
 });
 
 test("a timestep's cell stops being the current time when the readout moves off it", async () => {

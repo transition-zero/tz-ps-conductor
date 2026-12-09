@@ -8,14 +8,15 @@ export function ComponentGlyph({
 	glyph: string;
 	className?: string;
 }) {
-	const { d, fill } = GLYPHS.get(glyph) ?? GENERIC_GLYPH;
 	return (
 		<svg
 			aria-hidden
 			viewBox="0 0 12 12"
-			className={cn("size-3.5 shrink-0", fill, className)}
+			className={cn("size-3.5 shrink-0", className)}
 		>
-			<path d={d} />
+			{(GLYPHS.get(glyph) ?? GENERIC_GLYPH).map(({ d, paint }) => (
+				<path key={d} d={d} className={paint} />
+			))}
 		</svg>
 	);
 }

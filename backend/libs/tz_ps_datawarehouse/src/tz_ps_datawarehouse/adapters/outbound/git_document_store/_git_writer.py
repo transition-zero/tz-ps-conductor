@@ -21,6 +21,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import
     FileStamp,
     read_file_stamp,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._process_starter import (
+    run_on_the_starter_thread,
+)
 from tz_ps_datawarehouse.errors import GitCommandError
 
 logger = logging.getLogger(__name__)
@@ -155,16 +158,18 @@ class GitWriter:
         try:
             # A working directory outside the repository, because Windows cannot remove a
             # directory that is a process's working directory.
-            process = subprocess.Popen(
-                self._build_command(
-                    ["-c", f"core.packedRefsTimeout={PACKED_REFS_TIMEOUT_SECONDS * 1000}"]
-                    + _COMMAND
-                ),
-                cwd=tempfile.gettempdir(),
-                env=environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=errors,
+            process = run_on_the_starter_thread(
+                lambda: subprocess.Popen(
+                    self._build_command(
+                        ["-c", f"core.packedRefsTimeout={PACKED_REFS_TIMEOUT_SECONDS * 1000}"]
+                        + _COMMAND
+                    ),
+                    cwd=tempfile.gettempdir(),
+                    env=environment,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=errors,
+                )
             )
         except BaseException:
             errors.close()

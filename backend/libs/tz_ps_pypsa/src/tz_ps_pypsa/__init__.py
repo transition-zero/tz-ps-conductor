@@ -25,6 +25,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
+from tz_ps_models.starting_views import StartingViews
 from tz_ps_models.values import MetadataValue
 
 from tz_ps_pypsa._constants import (
@@ -47,6 +48,7 @@ from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.presets import VIEW_PRESETS
 from tz_ps_pypsa.run_warnings import build_run_warnings
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
+from tz_ps_pypsa.starting_views import read_starting_views
 
 
 class PyPSAFramework(Framework):
@@ -76,6 +78,10 @@ class PyPSAFramework(Framework):
     @property
     def view_presets(self) -> tuple[ViewPreset, ...]:
         return VIEW_PRESETS
+
+    @property
+    def starting_views(self) -> StartingViews:
+        return read_starting_views()
 
     @property
     def group_looks(self) -> Mapping[str, GroupLook]:

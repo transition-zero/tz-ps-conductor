@@ -15,6 +15,7 @@ import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { seriesQueryOptions } from "@/features/series/series-read";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -103,11 +104,11 @@ async function openPanelWithClient() {
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	await userEvent.click(
-		within(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).getByRole("button", { name: /^Series · \d+ steps$/ }),
+		within(cellOf("Z2 wind", "p_max_pu")).getByRole("button", {
+			name: /^Series · \d+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z2 wind" });
 	const values = await within(panel).findByRole("grid", {
@@ -1020,12 +1021,11 @@ test("Revert is offered for a typed cell on a series only the draft holds", asyn
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	await userEvent.click(
-		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_max_pu"))).getByRole(
-			"button",
-			{ name: /^Series · \d+ steps$/ },
-		),
+		within(cellOf("Z1 gas", "p_max_pu")).getByRole("button", {
+			name: /^Series · \d+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
 	const values = await within(panel).findByRole("grid", {
@@ -1083,12 +1083,11 @@ test("an editor on a component the draft creates writes nothing once another tab
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z3 new", "name"));
+	await findCellOf("Z3 new", "name");
 	await userEvent.click(
-		within(screen.getByTestId(gridTestId.cell("Z3 new", "p_max_pu"))).getByRole(
-			"button",
-			{ name: /^Series · \d+ steps$/ },
-		),
+		within(cellOf("Z3 new", "p_max_pu")).getByRole("button", {
+			name: /^Series · \d+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z3 new" });
 	const values = await within(panel).findByRole("grid", {
@@ -1121,9 +1120,7 @@ test("an editor on a component the draft creates writes nothing once another tab
 	const otherTab = new BroadcastChannel("conductor.drafts");
 	otherTab.postMessage(KEY);
 	otherTab.close();
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z3 new", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3 new", "name")).toBeNull());
 	await user.keyboard("{Enter}");
 
 	// Assert

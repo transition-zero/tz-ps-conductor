@@ -119,6 +119,7 @@ from tz_ps_models.grouped_values import (
     TimeWindow,
     ValueFilter,
     ValueQuery,
+    build_value_query,
 )
 from tz_ps_models.job import (
     FailureReason,
@@ -236,6 +237,7 @@ from tz_ps_models.run_method import (
     RunMethod,
 )
 from tz_ps_models.run_result import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
     RESULTS_RUN_ID,
@@ -538,6 +540,7 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
+    "DUALS_NOT_REPORTED",
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
@@ -563,6 +566,7 @@ __all__ = [
     "TimeWindow",
     "ValueFilter",
     "ValueQuery",
+    "build_value_query",
     "RunValueTable",
     "COMPONENT_KEY",
     "COMPONENT_TYPE_KEY",

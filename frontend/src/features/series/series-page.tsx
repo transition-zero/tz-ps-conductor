@@ -35,7 +35,11 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import {
+	type DraftRow,
+	overlayRows,
+	withoutShadowed,
+} from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { seriesPart } from "@/features/drafts/record";
 import {
@@ -97,6 +101,7 @@ import {
 	takesSeries,
 } from "@/features/series/series-set";
 import { usePastedText } from "@/features/series/use-pasted-text";
+import { useSelectionShade } from "@/features/series/use-selection-shade";
 import { useShownSeriesPage } from "@/features/series/use-shown-series-page";
 import { seriesColours } from "@/features/series/utils";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
@@ -367,12 +372,14 @@ export function SeriesPage({
 	// An output is of the saved components, so it shows none of the draft.
 	const draftRows = useMemo(
 		() =>
-			overlayRows(
-				output ? undefined : draft,
-				type,
-				componentType,
-				rows.data?.items ?? [],
-				references,
+			withoutShadowed(
+				overlayRows(
+					output ? undefined : draft,
+					type,
+					componentType,
+					rows.data?.items ?? [],
+					references,
+				),
 			).filter((row) => row.status !== "deleted"),
 		[output, draft, type, componentType, rows.data, references],
 	);
@@ -1177,6 +1184,8 @@ function SeriesPageBoard({
 		grid.current?.scrollToRow(String(hovered.from));
 	}, [hovered, start, end]);
 
+	const { shade, onCellRangeChange } = useSelectionShade(start, end);
+
 	const one = rows.length === 1 ? rows[0] : undefined;
 	const beside = rows.length <= BESIDE;
 	const title =
@@ -1258,6 +1267,7 @@ function SeriesPageBoard({
 						timeWindowControl={false}
 						onWindowChange={onTimeWindow}
 						onHover={hover}
+						shade={shade}
 					/>
 				</Card>
 				<Card
@@ -1300,6 +1310,7 @@ function SeriesPageBoard({
 						names={names}
 						pastes={pastes}
 						{...(onTimedPaste && { onTimedPaste })}
+						onCellRangeChange={onCellRangeChange}
 					/>
 				</Card>
 			</div>
