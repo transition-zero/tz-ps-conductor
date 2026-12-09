@@ -4777,11 +4777,6 @@ msgstr "Earlier lines are hidden. Download the log to read all of it."
 msgid "Edit"
 msgstr "Edit"
 
-#. placeholder {0}: row.body.name
-#: src/features/component-panel/form-panel.tsx
-msgid "Edit {0}"
-msgstr "Edit {0}"
-
 #. placeholder {0}: first.attribute
 #: src/features/drafts/utils.ts
 msgid "edit {0} for {parts}"
@@ -7269,10 +7264,16 @@ msgstr "One of these versions no longer exists."
 msgid "one time"
 msgstr "one time"
 
+#: src/components/value-checklist.tsx
 #: src/features/components/components-page.tsx
 #: src/features/map/show-on-map.tsx
 msgid "Only"
 msgstr "Only"
+
+#. placeholder {0}: name ?? label
+#: src/components/value-checklist.tsx
+msgid "Only {0}"
+msgstr "Only {0}"
 
 #: src/features/map/show-on-map.tsx
 msgid "Only {label}"
@@ -8421,10 +8422,6 @@ msgstr "Search values"
 msgid "Search…"
 msgstr "Search…"
 
-#: src/components/value-checklist.tsx
-msgid "Searching ticks or unticks every value that matches, in one step."
-msgstr "Searching ticks or unticks every value that matches, in one step."
-
 #: src/features/welcome/welcome-dialog.tsx
 msgid "See what changed between versions and go back to any earlier one."
 msgstr "See what changed between versions and go back to any earlier one."
@@ -9248,10 +9245,6 @@ msgstr "Supply"
 #: src/features/components/type-list.tsx
 msgid "Supply and demand"
 msgstr "Supply and demand"
-
-#: src/features/history/compare-versions.tsx
-msgid "Swap Base and Compare"
-msgstr "Swap Base and Compare"
 
 #: src/components/theme-toggle.tsx
 msgid "System"

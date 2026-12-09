@@ -58,6 +58,7 @@
 	--color-primary: var(--primary);
 	--color-popover-foreground: var(--popover-foreground);
 	--color-popover: var(--popover);
+	--color-raised: var(--raised);
 	--color-card-foreground: var(--card-foreground);
 	--color-card: var(--card);
 	--color-foreground-secondary: var(--foreground-secondary);
@@ -113,8 +114,10 @@
 	--animate-type-reveal:
 		type-reveal-in 280ms ease-out both, type-reveal 1600ms ease-out;
 	--animate-shimmer: shimmer 1.4s var(--ease-standard) infinite;
-	--color-type-carrier: #8a8f3c;
-	--color-type-constraint: #8d5a97;
+	--color-type-carrier-solar: #f2b705;
+	--color-type-carrier-wind: #2f6fdc;
+	--color-type-carrier-gas: #e0473f;
+	--color-type-constraint: #2f6b3a;
 	--color-type-shape: #7a8a99;
 	--color-type-standard-type: #a1887f;
 	--color-type-shunt: #5f7d4e;
@@ -175,6 +178,7 @@
 	--card: #ffffff;
 	--card-foreground: #1c1917;
 	--popover: #fafaf9;
+	--raised: #fafaf9;
 	--popover-foreground: #1c1917;
 	--primary: #020d55;
 	--primary-hover: #020a40;
@@ -249,6 +253,7 @@
 	--card: #1c1c1c;
 	--card-foreground: #f7f7f7;
 	--popover: #262626;
+	--raised: #262626;
 	--popover-foreground: #f7f7f7;
 	--primary: #ffb405;
 	--primary-hover: #ffc53d;

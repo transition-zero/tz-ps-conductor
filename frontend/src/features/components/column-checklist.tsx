@@ -43,6 +43,12 @@ export interface ColumnChecklistSource {
 		on: boolean,
 		listed: readonly string[],
 	) => void;
+	// Hides every entry in `listed` but `ids`, in one step.
+	onOnly: (
+		colId: string,
+		ids: readonly string[],
+		listed: readonly string[],
+	) => void;
 	onClear: (colId: string) => void;
 	// Undefined removes the filter; `replace` adds no step of Back. Settles once the page
 	// shows the URL it wrote.
@@ -141,6 +147,7 @@ function Checklist({
 			onTick={(ids, on) =>
 				source.onTick(colId, ids, on, [...listed.current.keys()])
 			}
+			onOnly={(ids) => source.onOnly(colId, ids, [...listed.current.keys()])}
 			onClear={() => source.onClear(colId)}
 		/>
 	);

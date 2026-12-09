@@ -51,21 +51,19 @@ export function PanelRow({
 			plain={plain}
 			required={required}
 			invalid={error !== undefined}
-			end={
+			help={
 				hasFieldHelp({ description, unit }) ? (
-					<>
-						{unit && (
-							<span className="truncate text-foreground-faint text-xs">
-								{unit}
-							</span>
-						)}
-						<FieldHelp
-							label={label}
-							attribute={attribute}
-							unit={unit}
-							description={description}
-						/>
-					</>
+					<FieldHelp
+						label={label}
+						attribute={attribute}
+						unit={unit}
+						description={description}
+					/>
+				) : undefined
+			}
+			end={
+				unit ? (
+					<span className="truncate text-foreground-faint text-xs">{unit}</span>
 				) : undefined
 			}
 			below={

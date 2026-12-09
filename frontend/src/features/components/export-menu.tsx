@@ -54,7 +54,7 @@ export function ExportMenu({
 			>
 				<Download />
 				<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
-				<ChevronDown className="size-3.5 text-muted-foreground" />
+				<ChevronDown className="text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent container={container} align="end" className="w-60">
 				<DropdownMenuGroup>
