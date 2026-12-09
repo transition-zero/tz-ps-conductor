@@ -336,7 +336,7 @@ describe("the checklist", () => {
 		expect(full).toBeInTheDocument();
 	});
 
-	test("a text column has no filter of the grid's own, and a number column keeps it", async () => {
+	test("no column has a filter of the grid's own", async () => {
 		// Act
 		await open();
 
@@ -348,9 +348,8 @@ describe("the checklist", () => {
 			screen.queryByTestId(gridTestId.headerFilterButton("name")),
 		).toBeNull();
 		expect(
-			screen.getByTestId(gridTestId.headerFilterButton("p_nom")),
-		).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Filter p_nom" })).toBeNull();
+			screen.queryByTestId(gridTestId.headerFilterButton("p_nom")),
+		).toBeNull();
 	});
 
 	test("lists at most 200 values, and a search finds and unticks the rest", async () => {
@@ -1042,16 +1041,10 @@ describe("a reveal", () => {
 	test("of a row a checklist and a number filter both hide clears both and focuses it", async () => {
 		// Arrange
 		const { router } = await open(
-			withFilter({ carrier: { not: ["coal"] } }, "&x=1"),
-		);
-		await userEvent.click(
-			screen.getByTestId(gridTestId.headerFilterButton("p_nom")),
-		);
-		await userEvent.type(
-			await screen.findByTestId(
-				gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
+			withFilter(
+				{ carrier: { not: ["coal"] }, p_nom: { min: 20, max: 20 } },
+				"&x=1",
 			),
-			"20",
 		);
 		await shows("Z1 wind");
 

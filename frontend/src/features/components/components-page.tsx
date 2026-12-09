@@ -1642,6 +1642,8 @@ export function ComponentsPageCard({
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
 	);
+	const countsRow = (row: DraftRow) =>
+		keeps(row) && (quickFiltered === undefined || quickFiltered.has(row.key));
 	const checklists: ColumnChecklistSource = {
 		project,
 		name,
@@ -1649,17 +1651,13 @@ export function ComponentsPageCard({
 		earlier: version !== undefined,
 		columns: columnFilters.columns,
 		filters: columnFilters.filters,
-		entriesOf: (colId) =>
-			columnFilters.entriesOf(
-				colId,
-				(row) =>
-					keeps(row) &&
-					(quickFiltered === undefined || quickFiltered.has(row.key)),
-			),
+		entriesOf: (colId) => columnFilters.entriesOf(colId, countsRow),
+		cellsOf: (colId) => columnFilters.cellsOf(colId, countsRow),
 		shown: shownRows,
 		total: liveRows,
 		onTick: columnFilters.tick,
 		onClear: columnFilters.remove,
+		onSet: columnFilters.set,
 	};
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>

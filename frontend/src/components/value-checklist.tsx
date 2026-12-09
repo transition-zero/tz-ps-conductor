@@ -35,6 +35,43 @@ export interface ValueChecklistProps {
 const ROW = "cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
 const COUNT = "ms-auto text-muted-foreground tabular-nums";
 
+export function ValueOption({
+	option: { label, count, swatch, special },
+	ticked,
+	onTick,
+}: {
+	option: ValueChecklistOption;
+	ticked: boolean;
+	onTick: (on: boolean) => void;
+}) {
+	const { i18n } = useLingui();
+	return (
+		<Label className={ROW}>
+			<Checkbox checked={ticked} onCheckedChange={(next) => onTick(next)} />
+			{swatch !== undefined && (
+				<span
+					aria-hidden
+					data-slot="swatch"
+					className="size-2 shrink-0 rounded-full"
+					style={{ backgroundColor: swatch }}
+				/>
+			)}
+			<span
+				className={cn(
+					count !== undefined && "min-w-0 truncate",
+					special && "text-muted-foreground italic",
+				)}
+				title={count === undefined ? undefined : label}
+			>
+				{label}
+			</span>
+			{count !== undefined && (
+				<span className={COUNT}>{i18n.number(count)}</span>
+			)}
+		</Label>
+	);
+}
+
 /** A searchable list of values to tick. */
 export function ValueChecklist({
 	field,
@@ -97,36 +134,14 @@ export function ValueChecklist({
 			)}
 			<ScrollArea className="flex max-h-80 min-h-0 flex-col border-t">
 				<div className="flex flex-col py-1">
-					{matches
-						.slice(0, limit)
-						.map(({ value, label, count, swatch, special }) => (
-							<Label key={value} className={ROW}>
-								<Checkbox
-									checked={ticked(value)}
-									onCheckedChange={(next) => onTick([value], next)}
-								/>
-								{swatch !== undefined && (
-									<span
-										aria-hidden
-										data-slot="swatch"
-										className="size-2 shrink-0 rounded-full"
-										style={{ backgroundColor: swatch }}
-									/>
-								)}
-								<span
-									className={cn(
-										count !== undefined && "min-w-0 truncate",
-										special && "text-muted-foreground italic",
-									)}
-									title={count === undefined ? undefined : label}
-								>
-									{label}
-								</span>
-								{count !== undefined && (
-									<span className={COUNT}>{i18n.number(count)}</span>
-								)}
-							</Label>
-						))}
+					{matches.slice(0, limit).map((option) => (
+						<ValueOption
+							key={option.value}
+							option={option}
+							ticked={ticked(option.value)}
+							onTick={(on) => onTick([option.value], on)}
+						/>
+					))}
 					{matches.length > limit && (
 						<p className="px-3 py-1.5 text-muted-foreground">
 							{t`Search to see more values`}

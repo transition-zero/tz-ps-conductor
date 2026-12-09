@@ -897,46 +897,73 @@ test.each([
 	},
 );
 
-test("the address's filter on binding hides nothing and survives a reveal until the results are read", async () => {
-	// Arrange
-	solved([WIND, BATTERY], []);
-	let answer = () => {};
-	const held = new Promise<void>((resolve) => {
-		answer = resolve;
-	});
-	server.use(
-		getGetNetworkResultsMockHandler(async () => {
-			await held;
-			return results(SINGLE.slice(0, 1));
-		}),
-	);
-	const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
-	const { router } = await renderWithRouter({ initialLocation: path });
-	await screen.findByRole("button", { name: /^Remove the binding/ });
+test.each([
+	["value", { max: 2000 }, ["battery_ratio"]],
+	["slack", { is: "zero" }, ["wind_share", "gas_per_zone"]],
+	["dual", { max: -40 }, ["gas_per_zone"]],
+	["value", { is: "empty" }, ["gas_per_zone"]],
+])(
+	"the address's filter on %s keeps %o, a per-cell constraint by the least it shows",
+	async (figure, filter, rows) => {
+		// Arrange
+		solved([WIND, BATTERY, PER_ZONE], [...SINGLE, CELLS]);
 
-	// Act
-	act(() =>
-		useSaveVersion.getState().goTo({
-			project: "gb",
-			name: "zonal",
-			type: "custom_constraints",
-			key: "wind_share",
-			field: "name",
-		}),
-	);
+		// Act
+		await renderWithRouter({
+			initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`,
+		});
 
-	// Assert
-	await waitFor(() => expect(cell("wind_share", "name")).toHaveFocus());
-	expect(router.history.location.href).toBe(path);
-	expect(shownRows()).toEqual(["wind_share", "battery_ratio"]);
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(rows));
+	},
+);
 
-	// Act
-	answer();
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+])(
+	"the address's filter on %s hides nothing and survives a reveal until the results are read",
+	async (figure, filter) => {
+		// Arrange
+		solved([WIND, BATTERY], []);
+		let answer = () => {};
+		const held = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		server.use(
+			getGetNetworkResultsMockHandler(async () => {
+				await held;
+				return results(SINGLE.slice(0, 1));
+			}),
+		);
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+		const { router } = await renderWithRouter({ initialLocation: path });
+		await screen.findByRole("button", { name: `Remove the ${figure} filter` });
 
-	// Assert
-	await waitFor(() => expect(shownRows()).toEqual(["wind_share"]));
-	expect(router.history.location.href).toBe(path);
-});
+		// Act
+		act(() =>
+			useSaveVersion.getState().goTo({
+				project: "gb",
+				name: "zonal",
+				type: "custom_constraints",
+				key: "wind_share",
+				field: "name",
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(cell("wind_share", "name")).toHaveFocus());
+		expect(router.history.location.href).toBe(path);
+		expect(shownRows()).toEqual(["wind_share", "battery_ratio"]);
+
+		// Act
+		answer();
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(["wind_share"]));
+		expect(router.history.location.href).toBe(path);
+	},
+);
 
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange

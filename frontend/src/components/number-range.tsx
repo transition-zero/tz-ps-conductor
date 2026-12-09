@@ -1,0 +1,291 @@
+import { useLingui } from "@lingui/react/macro";
+import { useId, useMemo, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { RangeSlider } from "@/ui/slider";
+
+export interface NumberBounds {
+	// An end left out is open.
+	min?: number;
+	max?: number;
+}
+
+const BINS = 24;
+// The share of the values a far larger one cannot stretch the scale past.
+const MOST = 0.98;
+// How many times as long the largest value must make the scale to be folded.
+const FAR = 1.5;
+
+// Drops the binary noise of a multiple of a decimal step.
+const tidy = (value: number) => Number(value.toPrecision(12));
+
+interface Scale {
+	from: number;
+	to: number;
+	step: number;
+	// Off with no two values a handle can tell apart, when the ends mean nothing.
+	moves: boolean;
+	// Values past `to` are folded into the last bin.
+	folded: boolean;
+	// The bin of each number, as given.
+	binOf: number[];
+	bins: { at: number; count: number }[];
+}
+
+const emptyBins = () =>
+	Array.from({ length: BINS }, (_, at) => ({ at, count: 0 }));
+
+// One bar in the middle, for every number there is.
+function stillScale(numbers: readonly number[]): Scale {
+	const middle = BINS / 2;
+	return {
+		from: 0,
+		to: 1,
+		step: 1,
+		moves: false,
+		folded: false,
+		binOf: numbers.map(() => middle),
+		bins: emptyBins().map(({ at }) => ({
+			at,
+			count: at === middle ? numbers.length : 0,
+		})),
+	};
+}
+
+function scaleOf(numbers: readonly number[]): Scale {
+	const sorted = Float64Array.from(numbers).sort();
+	const least = sorted[0];
+	const largest = sorted.at(-1);
+	const most = sorted[Math.floor(sorted.length * MOST)];
+	if (
+		least === undefined ||
+		largest === undefined ||
+		most === undefined ||
+		least === largest
+	)
+		return stillScale(numbers);
+	const folded = most > least && largest - least > FAR * (most - least);
+	const end = folded ? most : largest;
+	const round = 10 ** Math.floor(Math.log10((end - least) / 100));
+	const step = numbers.every(Number.isInteger) ? Math.max(1, round) : round;
+	const from = tidy(Math.floor(tidy(least / step)) * step);
+	const to = tidy(Math.ceil(tidy(end / step)) * step);
+	if (to <= from) return stillScale(numbers);
+	const bins = emptyBins();
+	const binOf = numbers.map((each) => {
+		const at = Math.min(
+			BINS - 1,
+			Math.floor(((each - from) / (to - from)) * BINS),
+		);
+		const bin = bins[at];
+		if (bin !== undefined) bin.count += 1;
+		return at;
+	});
+	return { from, to, step, moves: true, folded, binOf, bins };
+}
+
+// Commas only where they group digits in threes; undefined for what is no number.
+const TYPED = /^[+-]?(\d{1,3}(,\d{3})+|\d+|(?=\.\d))(\.\d*)?(e[+-]?\d+)?$/i;
+
+function readNumber(text: string): number | undefined {
+	const read = TYPED.test(text) ? Number(text.replaceAll(",", "")) : Number.NaN;
+	return Number.isFinite(read) ? read : undefined;
+}
+
+/**
+ * A histogram of `numbers` with a handle and a box for each end of a range. `onMove`
+ * hears a handle on its way, and `onSettle` where it was left.
+ */
+export function NumberRange({
+	numbers,
+	kept,
+	unit,
+	format,
+	bounds,
+	onMove,
+	onSettle,
+	onType,
+}: {
+	// Finite, and the same array while it holds the same numbers.
+	numbers: readonly number[];
+	// Whether the number at that index is selected; a bin of none is greyed.
+	kept: (index: number) => boolean;
+	unit: string | null;
+	format: (value: number) => string;
+	bounds: NumberBounds;
+	onMove: (bounds: NumberBounds) => void;
+	onSettle: (bounds: NumberBounds) => void;
+	onType: (bounds: NumberBounds) => void;
+}) {
+	const { t } = useLingui();
+	const scale = useMemo(() => scaleOf(numbers), [numbers]);
+	const { from, to, step, moves, bins } = scale;
+	const peak = Math.max(1, ...bins.map(({ count }) => count));
+	const lit = new Set(scale.binOf.filter((_, index) => kept(index)));
+	const within = (value: number) => Math.min(to, Math.max(from, value));
+	const value = [within(bounds.min ?? from), within(bounds.max ?? to)] as const;
+
+	const moved = useRef<NumberBounds>(undefined);
+	const settle = () => {
+		if (moved.current === undefined) return;
+		onSettle(moved.current);
+		moved.current = undefined;
+	};
+	const move = ([min = from, max = to]: readonly number[]) => {
+		const next = boundsOf(
+			min === value[0] ? bounds.min : min <= from ? undefined : tidy(min),
+			max === value[1] ? bounds.max : max >= to ? undefined : tidy(max),
+		);
+		moved.current = next;
+		onMove(next);
+	};
+
+	const [only] = numbers;
+	const still = only === undefined ? "—" : format(only);
+	const least = moves ? format(from) : still;
+	const largest = moves ? `${format(to)}${scale.folded ? "+" : ""}` : still;
+	const withUnit = (text: string) => (unit === null ? text : `${text} ${unit}`);
+	return (
+		<div className="flex flex-col gap-2">
+			<div aria-hidden className="flex h-16 items-end gap-0.5">
+				{bins.map(({ at, count }) => (
+					<span
+						key={at}
+						data-slot="bin"
+						className={cn(
+							"flex-1 rounded-t-xs",
+							lit.has(at)
+								? "bg-brand/10 inset-ring inset-ring-brand/55"
+								: "bg-border-strong",
+						)}
+						style={{
+							height: `${count === 0 ? 0 : Math.max(6, (count / peak) * 100)}%`,
+						}}
+					/>
+				))}
+			</div>
+			<RangeSlider
+				value={value}
+				min={from}
+				max={to}
+				step={step}
+				disabled={!moves}
+				thumbCollisionBehavior="none"
+				getAriaLabel={(index) => (index === 0 ? t`Minimum` : t`Maximum`)}
+				getAriaValueText={(_, shown, index) =>
+					withUnit(
+						shown === from
+							? least
+							: index === 1 && shown === to
+								? largest
+								: format(shown),
+					)
+				}
+				onValueChange={move}
+				// A key held down commits at each repeat, so a key's move settles on release.
+				onValueCommitted={(_, { reason }) => {
+					if (reason !== "keyboard") settle();
+				}}
+				onKeyUp={settle}
+				onBlur={settle}
+			/>
+			<div className="flex items-end gap-2">
+				<BoundInput
+					label={unit === null ? t`Minimum` : t`Minimum (${unit})`}
+					value={bounds.min}
+					placeholder={least}
+					onType={(min) =>
+						onType(
+							boundsOf(
+								min,
+								min !== undefined &&
+									bounds.max !== undefined &&
+									min > bounds.max
+									? undefined
+									: bounds.max,
+							),
+						)
+					}
+				/>
+				<span aria-hidden className="pb-1 text-muted-foreground">
+					{"–"}
+				</span>
+				<BoundInput
+					label={unit === null ? t`Maximum` : t`Maximum (${unit})`}
+					value={bounds.max}
+					placeholder={largest}
+					onType={(max) =>
+						onType(
+							boundsOf(
+								max !== undefined &&
+									bounds.min !== undefined &&
+									max < bounds.min
+									? undefined
+									: bounds.min,
+								max,
+							),
+						)
+					}
+				/>
+			</div>
+		</div>
+	);
+}
+
+const boundsOf = (
+	min: number | undefined,
+	max: number | undefined,
+): NumberBounds => ({
+	...(min !== undefined && { min }),
+	...(max !== undefined && { max }),
+});
+
+function BoundInput({
+	label,
+	value,
+	placeholder,
+	onType,
+}: {
+	label: string;
+	value: number | undefined;
+	placeholder: string | undefined;
+	onType: (value: number | undefined) => void;
+}) {
+	const id = useId();
+	// What is typed over `over`, which a bound set from elsewhere replaces.
+	const [typed, setTyped] = useState<{ text: string; over: typeof value }>();
+	const text = typed?.over === value ? typed?.text.trim() : undefined;
+	const invalid =
+		text !== undefined && text !== "" && readNumber(text) === undefined;
+	const commit = () => {
+		if (text === undefined || invalid) return;
+		setTyped(undefined);
+		const next = readNumber(text);
+		if (next !== value) onType(next);
+	};
+	return (
+		<div className="flex min-w-0 flex-1 flex-col gap-1">
+			<Label htmlFor={id} className="font-normal text-muted-foreground text-xs">
+				{label}
+			</Label>
+			<Input
+				id={id}
+				autoComplete="off"
+				inputMode="text"
+				className="tabular-nums"
+				placeholder={placeholder}
+				aria-invalid={invalid || undefined}
+				value={text === undefined ? (value ?? "") : typed?.text}
+				onChange={(event) =>
+					setTyped({ text: event.target.value, over: value })
+				}
+				onBlur={commit}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") commit();
+					if (event.key === "Escape") setTyped(undefined);
+				}}
+			/>
+		</div>
+	);
+}

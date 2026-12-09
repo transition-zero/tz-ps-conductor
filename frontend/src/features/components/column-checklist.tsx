@@ -6,13 +6,16 @@ import {
 } from "@/components/column-filter";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import {
+	type ColumnFilter,
 	type ColumnFilters,
+	type FilterCell,
 	type FilterColumn,
 	type FilterEntry,
 	filterOf,
 	inReadingOrder,
 	ticksOf,
 } from "@/features/components/column-filters";
+import { ColumnNumbers } from "@/features/components/column-numbers";
 import {
 	carrierColours,
 	referenceRowsQueryOptions,
@@ -29,10 +32,18 @@ export interface ColumnChecklistSource {
 	columns: ReadonlyMap<string, FilterColumn>;
 	filters: ColumnFilters;
 	entriesOf: (colId: string) => FilterEntry[];
+	// The cells of the rows every other filter leaves.
+	cellsOf: (colId: string) => FilterCell[];
 	shown: number;
 	total: number;
 	onTick: (colId: string, ids: readonly string[], on: boolean) => void;
 	onClear: (colId: string) => void;
+	// Undefined removes the filter; `replace` adds no step of Back.
+	onSet: (
+		colId: string,
+		filter: ColumnFilter | undefined,
+		replace: boolean,
+	) => void;
 }
 
 // Read by each header rather than by the columns, which the grid would otherwise build
@@ -50,7 +61,16 @@ export function ColumnChecklist({ colId }: { colId: string }) {
 			label={column.label}
 			filtered={filterOf(source.filters, colId) !== undefined}
 		>
-			<Checklist source={source} colId={colId} column={column} />
+			{column.numbers === undefined ? (
+				<Checklist source={source} colId={colId} column={column} />
+			) : (
+				<ColumnNumbers
+					source={source}
+					colId={colId}
+					column={column}
+					numbers={column.numbers}
+				/>
+			)}
 		</ColumnFilterButton>
 	);
 }

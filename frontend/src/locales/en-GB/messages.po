@@ -1193,6 +1193,10 @@ msgstr "{first}–{last} of {of}"
 msgid "{framework} could not write this network to a file."
 msgstr "{framework} could not write this network to a file."
 
+#: src/features/components/number-filters.ts
+msgid "{from} to {to}"
+msgstr "{from} to {to}"
+
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
 msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
@@ -4215,6 +4219,10 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/features/components/column-numbers.tsx
+msgid "Default ({fallback})"
+msgstr "Default ({fallback})"
+
 #: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
 #: src/features/components/value-editor.tsx
@@ -4767,6 +4775,7 @@ msgid "empty"
 msgstr "empty"
 
 #: src/features/components/column-filters.ts
+#: src/features/components/number-filters.ts
 #: src/features/series/import-sheet-columns.tsx
 msgid "Empty"
 msgstr "Empty"
@@ -6194,9 +6203,14 @@ msgstr "Matches nothing"
 msgid "Max"
 msgstr "Max"
 
+#: src/components/number-range.tsx
 #: src/features/visualisation/utils.ts
 msgid "Maximum"
 msgstr "Maximum"
+
+#: src/components/number-range.tsx
+msgid "Maximum ({unit})"
+msgstr "Maximum ({unit})"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "may have changed in {on}"
@@ -6233,9 +6247,14 @@ msgstr "Min"
 msgid "min {0}"
 msgstr "min {0}"
 
+#: src/components/number-range.tsx
 #: src/features/visualisation/utils.ts
 msgid "Minimum"
 msgstr "Minimum"
+
+#: src/components/number-range.tsx
+msgid "Minimum ({unit})"
+msgstr "Minimum ({unit})"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Model on a map or in a table"
@@ -6992,6 +7011,10 @@ msgstr "not ticked"
 #: src/features/components/skipped-list.tsx
 msgid "Not written"
 msgstr "Not written"
+
+#: src/features/components/number-filters.ts
+msgid "Not zero"
+msgstr "Not zero"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
@@ -8367,8 +8390,13 @@ msgid "Series to move"
 msgstr "Series to move"
 
 #: src/components/set-cells-dialog.tsx
+#: src/features/components/column-filters.ts
 msgid "Set"
 msgstr "Set"
+
+#: src/features/components/column-numbers.tsx
+msgid "Set (one number)"
+msgstr "Set (one number)"
 
 #: src/components/set-cells-dialog.tsx
 msgid "Set selected cells"
@@ -10258,6 +10286,10 @@ msgstr "Type to search."
 msgid "Unavailable"
 msgstr "Unavailable"
 
+#: src/features/components/number-filters.ts
+msgid "Unbounded"
+msgstr "Unbounded"
+
 #: src/features/visualisation/filters.ts
 msgid "under {value}"
 msgstr "under {value}"
@@ -10907,6 +10939,10 @@ msgstr "yyyy-mm-dd"
 #: src/features/visualisation/table-settings.tsx
 msgid "Z to A"
 msgstr "Z to A"
+
+#: src/features/components/number-filters.ts
+msgid "Zero"
+msgstr "Zero"
 
 #: src/features/map/map-menu.tsx
 msgid "Zoom here"

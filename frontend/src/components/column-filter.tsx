@@ -69,6 +69,60 @@ export function ColumnFilterButton({
 	);
 }
 
+export function ColumnFilterTitle({
+	label,
+	unit = null,
+	shown,
+	total,
+}: {
+	label: string;
+	unit?: string | null;
+	// The rows every filter leaves, out of all of them.
+	shown: number;
+	total: number;
+}) {
+	const { i18n } = useLingui();
+	const count = i18n.number(shown);
+	return (
+		<div className="flex items-baseline justify-between gap-3 px-3 pt-2.5">
+			<span className="min-w-0 truncate">
+				<span className="font-semibold">{label}</span>
+				{unit !== null && (
+					<span className="text-muted-foreground"> {unit}</span>
+				)}
+			</span>
+			<span className="shrink-0 text-muted-foreground tabular-nums">
+				{plural(total, {
+					one: `${count} of # row`,
+					other: `${count} of # rows`,
+				})}
+			</span>
+		</div>
+	);
+}
+
+export function ColumnFilterClear({
+	disabled,
+	onClick,
+}: {
+	disabled: boolean;
+	onClick: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<Button
+			variant="ghost"
+			size="sm"
+			disabled={disabled}
+			onClick={onClick}
+			className="font-normal"
+		>
+			<XIcon />
+			{t`Clear filter`}
+		</Button>
+	);
+}
+
 // The most values a checklist draws.
 const LISTED = 200;
 
@@ -92,21 +146,12 @@ export function ColumnFilterChecklist({
 	onTick: (values: string[], on: boolean) => void;
 	onClear: () => void;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	// The options ticked when Only selected was pressed, so one unticked since stays.
 	const [only, setOnly] = useState<ReadonlySet<string>>();
-	const count = i18n.number(shown);
 	return (
 		<>
-			<div className="flex items-baseline justify-between gap-3 px-3 pt-2.5">
-				<span className="min-w-0 truncate font-semibold">{label}</span>
-				<span className="shrink-0 text-muted-foreground tabular-nums">
-					{plural(total, {
-						one: `${count} of # row`,
-						other: `${count} of # rows`,
-					})}
-				</span>
-			</div>
+			<ColumnFilterTitle label={label} shown={shown} total={total} />
 			<ValueChecklist
 				field={label}
 				options={
@@ -134,16 +179,7 @@ export function ColumnFilterChecklist({
 						>
 							{t`Only selected`}
 						</Toggle>
-						<Button
-							variant="ghost"
-							size="sm"
-							disabled={!filtered}
-							onClick={onClear}
-							className="font-normal"
-						>
-							<XIcon />
-							{t`Clear filter`}
-						</Button>
+						<ColumnFilterClear disabled={!filtered} onClick={onClear} />
 					</div>
 				}
 			/>

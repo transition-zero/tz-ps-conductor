@@ -176,7 +176,7 @@ test("a header's ⓘ opens its field's help, with the unit, on click, without so
 	expect(header).toHaveAttribute("aria-sort", "none");
 });
 
-test("a header's ⓘ is reached with Tab and opened with Enter, without sorting", async () => {
+test("a header's ⓘ is reached with Tab, after its filter, and opened with Enter, without sorting", async () => {
 	// Arrange
 	await open();
 	const header = await screen.findByRole("columnheader", {
@@ -185,7 +185,7 @@ test("a header's ⓘ is reached with Tab and opened with Enter, without sorting"
 	act(() => header.focus());
 
 	// Act
-	await userEvent.keyboard("{Tab}");
+	await userEvent.keyboard("{Tab}{Tab}");
 
 	// Assert
 	const about = within(header).getByRole("button", {
@@ -203,7 +203,7 @@ test("a header's ⓘ is reached with Tab and opened with Enter, without sorting"
 	expect(header).toHaveAttribute("aria-sort", "none");
 });
 
-test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to the next header", async () => {
+test("Shift+Tab from a header's ⓘ returns to its filter, then its header, and Tab goes on to the next header", async () => {
 	// Arrange
 	await open();
 	const header = await screen.findByRole("columnheader", {
@@ -213,8 +213,16 @@ test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to th
 		name: "About Marginal cost",
 	});
 	act(() => header.focus());
-	await userEvent.keyboard("{Tab}");
+	await userEvent.keyboard("{Tab}{Tab}");
 	expect(about).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	expect(
+		within(header).getByRole("button", { name: "Filter marginal_cost" }),
+	).toHaveFocus();
 
 	// Act
 	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
@@ -223,7 +231,7 @@ test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to th
 	expect(header).toHaveFocus();
 
 	// Act
-	await userEvent.keyboard("{Tab}{Tab}");
+	await userEvent.keyboard("{Tab}{Tab}{Tab}");
 
 	// Assert
 	expect(

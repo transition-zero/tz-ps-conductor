@@ -132,8 +132,7 @@ export interface ComponentGridProps
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
-	// The page's checklist filters, in place of the grid's own text filters; `rowFilter`
-	// applies them.
+	// The page's column filters, in place of the grid's own; `rowFilter` applies them.
 	checklists?: ColumnChecklistSource;
 	noRows: ReactNode;
 	onShownChange?: (count: number, filtered: boolean) => void;
@@ -960,10 +959,13 @@ export function ComponentGrid({
 		const draftHeld = (field: FieldDescription, row: DraftRow) =>
 			(row.status === undefined || row.status === "updated") &&
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
-		const textFilter = (colId: string): Partial<DataGridColumn<DraftRow>> =>
+		const columnFilter = (
+			colId: string,
+			filter: DataGridColumn<DraftRow>["filter"],
+		): Partial<DataGridColumn<DraftRow>> =>
 			checks
 				? { filter: false, headerFilter: <ColumnChecklist colId={colId} /> }
-				: { filter: "text" };
+				: { filter };
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series, type);
 			const editsInCell = (row: DraftRow) =>
@@ -1154,7 +1156,7 @@ export function ComponentGrid({
 					exportValue(field, row.body, row.key, seriesOf(field, row)),
 				// A cell shows set or default, which its value cannot tell apart.
 				equals: () => false,
-				...(isNumeric(field) ? { filter: "number" } : textFilter(field.name)),
+				...columnFilter(field.name, isNumeric(field) ? "number" : "text"),
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
@@ -1200,9 +1202,8 @@ export function ComponentGrid({
 				fieldColumn(field),
 				...(beside?.[field.name] ?? []).map((column) => ({
 					...column,
-					...(column.filter === "text" &&
-						column.colId !== undefined &&
-						textFilter(column.colId)),
+					...(column.colId !== undefined &&
+						columnFilter(column.colId, column.filter)),
 					hide: !visible.has(field.name),
 				})),
 			];
@@ -1254,7 +1255,7 @@ export function ComponentGrid({
 						// A delete or a restore leaves the name as it was.
 						equals: () => false,
 						pinned: "left",
-						...textFilter("name"),
+						...columnFilter("name", "text"),
 						initialWidth: noted ? NOTED_NAME_WIDTH : 170,
 						minWidth: noted ? NOTED_NAME_WIDTH : 160,
 						cellClass: "font-medium",

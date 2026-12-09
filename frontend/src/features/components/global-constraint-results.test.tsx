@@ -741,15 +741,49 @@ test("a version whose solve no longer reads as succeeded drops mu, its results a
 	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
 });
 
-const filteredBinding = () =>
-	`${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
+const filteredOn = (
+	figure = "binding",
+	filter: object = { notKind: ["empty"] },
+) =>
+	`${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+
+test("the address's filter on slack hides nothing until the results are read, then a constraint not applied", async () => {
+	// Arrange
+	solved();
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await held;
+			return results([APPLIED, NOT_APPLIED]);
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: filteredOn("slack", { is: "zero" }),
+	});
+	await screen.findByRole("button", { name: "Remove the slack filter" });
+	expect(
+		await screen.findByTestId(gridTestId.cell("gas_cap", "name")),
+	).toBeVisible();
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull(),
+	);
+	expect(cell("co2_limit", "name")).toBeVisible();
+});
 
 test("the address's filter on binding reads a constraint not applied as Empty", async () => {
 	// Arrange
 	solved();
 
 	// Act
-	await renderWithRouter({ initialLocation: filteredBinding() });
+	await renderWithRouter({ initialLocation: filteredOn() });
 
 	// Assert
 	await waitFor(() => {
@@ -770,7 +804,7 @@ test("the address's filter on binding is dropped from a version with no solve", 
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: filteredBinding(),
+		initialLocation: filteredOn(),
 	});
 
 	// Assert
@@ -800,7 +834,7 @@ test.each([
 				return results([APPLIED, NOT_APPLIED]);
 			}),
 		);
-		const path = filteredBinding();
+		const path = filteredOn();
 		const { router } = await renderWithRouter({ initialLocation: path });
 		await screen.findByRole("button", { name: /^Remove the binding/ });
 

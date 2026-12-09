@@ -1,23 +1,54 @@
 import { plural, t } from "@lingui/core/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	filtersNumbers,
+	isNumberFilter,
+	type NumberFilter,
+	numberPasses,
+	numberSummary,
+} from "@/features/components/number-filters";
+import {
 	heldCell,
 	isMissing,
+	isNumeric,
 	seriesShownOn,
 } from "@/features/components/shown-cell";
 import { isTrueFalse, type TypeSeries } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { unboundedAsNumber } from "@/lib/format-number";
 
-// In the order the checklist lists them, after the values.
-export const CELL_KINDS = ["default", "curve", "series", "empty"] as const;
+// In the order the checklist lists them, after the values. Only a number column tells a
+// cell set apart from a default by "set".
+export const CELL_KINDS = [
+	"set",
+	"default",
+	"curve",
+	"series",
+	"empty",
+] as const;
+
+// In the order a number column's popover lists them.
+export const NUMBER_KINDS: readonly CellKind[] = [
+	"series",
+	"set",
+	"default",
+	"curve",
+	"empty",
+];
 
 export type CellKind = (typeof CELL_KINDS)[number];
 
 /** A cell as a filter reads it: a value, which no language changes, or a kind of cell. */
-export type FilterCell = { kind: "value"; value: string } | { kind: CellKind };
+export type FilterCell =
+	| { kind: "value"; value: string }
+	// `number` is what a number column's cell holds, which may be infinite.
+	| { kind: CellKind; number?: number };
 
-/** What a column's filter hides, so a value a later edit adds shows. */
-export interface ColumnFilter {
+/**
+ * What a column's filter hides, so a value a later edit adds shows, and for a number
+ * column the numbers it keeps.
+ */
+export interface ColumnFilter extends NumberFilter {
 	not?: string[];
 	notKind?: CellKind[];
 }
@@ -34,6 +65,8 @@ export interface FilterColumn {
 	cell: (row: DraftRow) => FilterCell;
 	valueLabel: (value: string) => string;
 	field?: FieldDescription;
+	// Set on a number column; `kinds` where it also filters by the kind of cell.
+	numbers?: { unit: string | null; kinds: boolean };
 	// While its cells are still being read, when its filter hides nothing.
 	pending?: boolean;
 }
@@ -67,12 +100,23 @@ export function readColumnFilters(value: unknown): ColumnFilters | undefined {
 			return (
 				listOf(not) &&
 				listOf(notKind, CELL_KINDS) &&
-				(not?.length ?? 0) + (notKind?.length ?? 0) > 0
+				isNumberFilter(held as Record<string, unknown>) &&
+				((not?.length ?? 0) + (notKind?.length ?? 0) > 0 ||
+					filtersNumbers(held as NumberFilter))
 			);
 		},
 	);
 	return kept.length === 0 ? undefined : Object.fromEntries(kept);
 }
+
+/** Whether the column can apply the filter, as a range says nothing of text. */
+export const fitsColumn = (
+	{ numbers }: FilterColumn,
+	filter: ColumnFilter,
+): boolean =>
+	numbers === undefined
+		? !filtersNumbers(filter) && filter.notKind?.includes("set") !== true
+		: !filter.not?.length && (numbers.kinds || !filter.notKind?.length);
 
 export const fieldFilterColumn = (
 	field: FieldDescription,
@@ -80,6 +124,12 @@ export const fieldFilterColumn = (
 ): FilterColumn => ({
 	label: field.name,
 	field,
+	...(isNumeric(field) && {
+		numbers: {
+			unit: field.unit,
+			kinds: field.series_support !== "none" || field.curve !== null,
+		},
+	}),
 	cell: (row) => {
 		if (isMissing(field, row, series)) return { kind: "empty" };
 		const held = heldCell(
@@ -91,6 +141,13 @@ export const fieldFilterColumn = (
 		if (held.kind === "series") return { kind: "series" };
 		if (held.kind === "none") return { kind: "empty" };
 		if (typeof held.value === "object") return { kind: "curve" };
+		if (isNumeric(field)) {
+			const number = unboundedAsNumber(held.value);
+			return {
+				kind: held.kind === "value" ? "set" : "default",
+				...(typeof number === "number" && { number }),
+			};
+		}
 		// A default True or False is listed apart from one a row sets.
 		if (held.kind === "default" && isTrueFalse(field))
 			return { kind: "default" };
@@ -108,6 +165,7 @@ export const fieldFilterColumn = (
 
 export const kindLabel = (kind: CellKind) =>
 	({
+		set: t`Set`,
 		default: t`Default`,
 		curve: t`Curve`,
 		series: t`Series`,
@@ -115,12 +173,13 @@ export const kindLabel = (kind: CellKind) =>
 	})[kind];
 
 /** Whether a cell shows under its column's filter. */
-export function filterKeeps({ not, notKind }: ColumnFilter) {
+export function filterKeeps({ not, notKind, ...numbers }: ColumnFilter) {
 	const values = new Set(not);
 	return (cell: FilterCell) =>
 		cell.kind === "value"
 			? !values.has(cell.value)
-			: notKind?.includes(cell.kind) !== true;
+			: notKind?.includes(cell.kind) !== true &&
+				numberPasses(numbers, cell.number, cell.kind === "empty");
 }
 
 // One string for each entry of a checklist, so a value "empty" is not the kind.
@@ -202,13 +261,14 @@ export function filterEntries(
 
 /** Sorts in the order a person reads them: True, the other values, then the kinds. */
 export function inReadingOrder(
-	{ field }: FilterColumn,
+	{ field, numbers }: FilterColumn,
 	entries: readonly FilterEntry[],
 ): FilterEntry[] {
+	const kinds = numbers === undefined ? CELL_KINDS : NUMBER_KINDS;
 	const trueFirst = field !== undefined && isTrueFalse(field);
 	const rank = ({ cell }: FilterEntry) =>
 		cell.kind !== "value"
-			? 2 + CELL_KINDS.indexOf(cell.kind)
+			? 2 + kinds.indexOf(cell.kind)
 			: trueFirst && cell.value === "true"
 				? 0
 				: 1;
@@ -228,8 +288,23 @@ export function ticksOf(filter: ColumnFilter | undefined) {
 // A chip names at most this many values before it counts them.
 const NAMED = 2;
 
-/** What a chip says of its filter: the values kept or, when those are many, left out. */
-export function filterSummary(
+/** What a chip says of its filter, such as "coal, wind", "50–600 MW" or both parts. */
+export const filterSummary = (
+	column: FilterColumn,
+	entries: readonly FilterEntry[],
+	filter: ColumnFilter,
+): string =>
+	[
+		...(hiddenIds(filter).length > 0
+			? [entriesSummary(column, entries, filter)]
+			: []),
+		...(filtersNumbers(filter)
+			? [numberSummary(filter, column.numbers?.unit ?? null)]
+			: []),
+	].join(" · ");
+
+// The values kept or, when those are many, left out.
+function entriesSummary(
 	column: FilterColumn,
 	entries: readonly FilterEntry[],
 	filter: ColumnFilter,

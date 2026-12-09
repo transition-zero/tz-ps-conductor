@@ -12,6 +12,7 @@ async function networkWith(
 	request: APIRequestContext,
 	carriers: number,
 	generators = 0,
+	bodyOf: (index: number) => object = () => ({}),
 ) {
 	const project = `grid-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	const posted = async (path: string, data: object) =>
@@ -35,7 +36,7 @@ async function networkWith(
 				op: "create",
 				type: "generators",
 				name: `generator ${String(index + 1).padStart(2, "0")}`,
-				body: { bus: "north" },
+				body: { bus: "north", ...bodyOf(index) },
 			})),
 		],
 		title: "Rows",
@@ -187,7 +188,7 @@ test("on a table whose rows fit but end under the selection bar, the last row sc
 	}).toPass();
 });
 
-test("on a one-row table a number filter opens in full, takes a second condition, and Escape closes it", async ({
+test("on a one-row table a number filter opens in full, and Escape closes it and returns to its header", async ({
 	page,
 	request,
 }) => {
@@ -196,34 +197,96 @@ test("on a one-row table a number filter opens in full, takes a second condition
 	await page.goto(`${base}/components/buses`);
 	const grid = page.getByRole("grid", { name: "Buses" });
 	await expect(grid.getByRole("gridcell", { name: "north" })).toBeVisible();
-	const header = grid.locator('.ag-header-cell[col-id="v_nom"]');
-	await header.hover();
+	await grid.locator('.ag-header-cell[col-id="v_nom"]').hover();
+	const icon = page.getByRole("button", { name: "Filter v_nom" });
 
 	// Act
-	await header.locator(".ag-header-cell-filter-button").click();
-	const popup = page.locator(".ag-filter");
-	const values = popup.getByRole("spinbutton", { name: "Filter Value" });
-	await values.first().fill("100");
-	await popup.locator(".ag-radio-button-input").nth(1).check();
-	await values.nth(1).fill("380");
+	await icon.click();
 
 	// Assert
-	await expect(async () => {
-		const shown = await box(popup);
-		expect(shown.y + shown.height).toBeLessThanOrEqual(900);
-	}).toPass();
-	await expect(values.nth(1)).toBeInViewport({ ratio: 1 });
-	await expect(grid.getByRole("gridcell", { name: "north" })).toBeVisible();
+	const popover = page.getByRole("dialog", { name: "Filter v_nom" });
+	await expect(popover).toBeInViewport({ ratio: 1 });
+	await expect(
+		popover.getByRole("button", { name: "Clear filter" }),
+	).toBeInViewport({ ratio: 1 });
+
+	// Act
 	await page.keyboard.press("Escape");
-	await expect(popup).toBeHidden();
-	await expect(page.locator(":focus")).toBeAttached();
-	expect(
-		await page.evaluate(
-			() =>
-				document.activeElement?.closest('.ag-header-cell[col-id="v_nom"]') !==
-				null,
-		),
-	).toBe(true);
+
+	// Assert
+	await expect(popover).toBeHidden();
+	await expect(icon).toBeFocused();
+});
+
+test("a number filter dragged by its handle, then a text filter, survive a reload, and the drag is one step of Back", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 10, (index) => ({
+		p_nom: index * 100,
+		carrier: index % 2 === 0 ? "wind" : "coal",
+	}));
+	await page.goto(`${base}/components/generators`);
+	const grid = page.getByRole("grid", { name: "Generators" });
+	const rows = grid.locator('.ag-cell[col-id="name"]');
+	await expect(rows).toHaveCount(10);
+	await grid.locator('.ag-header-cell[col-id="p_nom"]').hover();
+	await page.getByRole("button", { name: "Filter p_nom", exact: true }).click();
+	const popover = page.getByRole("dialog", { name: "Filter p_nom" });
+	const thumb = popover.locator("[data-slot=slider-thumb]").first();
+	const track = await box(popover.locator("[data-slot=slider-track]"));
+	const from = await box(thumb);
+
+	// Act
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(track.x + track.width * 0.5, from.y + 8, { steps: 12 });
+
+	// Assert
+	await expect(popover.getByText("5 of 10 rows")).toBeVisible();
+	expect(new URL(page.url()).search).toBe("");
+
+	// Act
+	await page.mouse.up();
+
+	// Assert
+	await expect(rows).toHaveCount(5);
+
+	// Act
+	await page.goBack();
+
+	// Assert
+	await expect(rows).toHaveCount(10);
+	expect(new URL(page.url()).search).toBe("");
+
+	// Act
+	await page.goForward();
+	await expect(rows).toHaveCount(5);
+	await page.keyboard.press("Escape");
+	await expect(popover).toBeHidden();
+	await grid.locator('.ag-header-cell[col-id="carrier"]').hover();
+	await page.getByRole("button", { name: "Filter carrier" }).click();
+	await page
+		.getByRole("dialog", { name: "Filter carrier" })
+		.getByRole("checkbox", { name: /^wind/ })
+		.click();
+	await expect(rows).toHaveText([
+		"generator 06",
+		"generator 08",
+		"generator 10",
+	]);
+	await page.reload();
+
+	// Assert
+	await expect(rows).toHaveText([
+		"generator 06",
+		"generator 08",
+		"generator 10",
+	]);
+	await expect(
+		page.getByRole("list", { name: "Column filters" }).getByRole("listitem"),
+	).toHaveCount(2);
 });
 
 test("an editor whose cell scrolls out of the grid hides rather than draw over the header, and a key brings its cell back", async ({

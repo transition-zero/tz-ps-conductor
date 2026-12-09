@@ -1,8 +1,9 @@
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import {
 	type BesideFilterColumns,
+	type ColumnFilter,
 	type ColumnFilters,
 	type FilterColumn,
 	fieldFilterColumn,
@@ -10,10 +11,11 @@ import {
 	filterKeeps,
 	filterOf,
 	filterSummary,
+	fitsColumn,
 	readColumnFilters,
 	withTicks,
 } from "@/features/components/column-filters";
-import { isNumeric, withOutputValues } from "@/features/components/shown-cell";
+import { withOutputValues } from "@/features/components/shown-cell";
 import {
 	type OutputValues,
 	readOnlyNames,
@@ -40,8 +42,9 @@ export interface ColumnFiltersSource {
 }
 
 /**
- * The checklist filters of the Components grid, which the URL's `filter` holds. A filter
- * on a column the type does not have is left out of `filters` and counted in `unknown`.
+ * The column filters of the Components grid, which the URL's `filter` holds. A filter on
+ * a column the type does not have, or that does not fit its column, is left out of
+ * `filters` and counted in `unknown`.
  */
 export function useColumnFilters({
 	fields,
@@ -61,11 +64,9 @@ export function useColumnFilters({
 		() =>
 			new Map<string, FilterColumn>([
 				["name", NAME],
-				...fields
-					.filter((field) => !isNumeric(field))
-					.map(
-						(field) => [field.name, fieldFilterColumn(field, series)] as const,
-					),
+				...fields.map(
+					(field) => [field.name, fieldFilterColumn(field, series)] as const,
+				),
 				...fields.flatMap(({ name }) => Object.entries(beside?.[name] ?? {})),
 			]),
 		[fields, series, beside],
@@ -74,13 +75,17 @@ export function useColumnFilters({
 		() => withOutputValues(draftRows, outputs),
 		[draftRows, outputs],
 	);
-	const filters = useMemo(
-		() =>
+	const known = useCallback(
+		(all: ColumnFilters): ColumnFilters =>
 			Object.fromEntries(
-				Object.entries(held).filter(([colId]) => columns.has(colId)),
+				Object.entries(all).filter(([colId, filter]) => {
+					const column = columns.get(colId);
+					return column !== undefined && fitsColumn(column, filter);
+				}),
 			),
-		[held, columns],
+		[columns],
 	);
+	const filters = useMemo(() => known(held), [known, held]);
 	// By column id, the keys of the rows its filter hides.
 	const hiddenBy = useMemo(
 		() =>
@@ -153,6 +158,14 @@ export function useColumnFilters({
 		});
 	};
 	const without = (colId: string) => change(({ [colId]: _, ...rest }) => rest);
+	// The rows `counts` takes that no other column's filter hides and the draft keeps.
+	const countedBeside = (colId: string, counts: (row: DraftRow) => boolean) => {
+		const others = [...hiddenBy].filter(([each]) => each !== colId);
+		return (row: DraftRow) =>
+			row.status !== "deleted" &&
+			counts(row) &&
+			others.every(([, keys]) => !keys.has(row.key));
+	};
 
 	return {
 		columns,
@@ -164,17 +177,25 @@ export function useColumnFilters({
 		entriesOf: (colId: string, counts: (row: DraftRow) => boolean) => {
 			const column = columns.get(colId);
 			if (column === undefined) return [];
-			const others = [...hiddenBy].filter(([each]) => each !== colId);
 			return filterEntries(
 				column,
 				filterOf(filters, colId),
 				rows,
-				(row) =>
-					row.status !== "deleted" &&
-					counts(row) &&
-					others.every(([, keys]) => !keys.has(row.key)),
+				countedBeside(colId, counts),
 			);
 		},
+		/** The cells of the rows `counts` takes and no other column's filter hides. */
+		cellsOf: (colId: string, counts: (row: DraftRow) => boolean) => {
+			const column = columns.get(colId);
+			return column === undefined
+				? []
+				: rows.filter(countedBeside(colId, counts)).map(column.cell);
+		},
+		set: (colId: string, filter: ColumnFilter | undefined, replace: boolean) =>
+			change((all) => {
+				const { [colId]: _, ...rest } = all;
+				return filter === undefined ? rest : { ...all, [colId]: filter };
+			}, replace),
 		tick: (colId: string, ids: readonly string[], on: boolean) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
@@ -183,13 +204,6 @@ export function useColumnFilters({
 			}),
 		remove: without,
 		clear: () => change(() => NO_FILTERS),
-		dropUnknown: () =>
-			change(
-				(all) =>
-					Object.fromEntries(
-						Object.entries(all).filter(([colId]) => columns.has(colId)),
-					),
-				true,
-			),
+		dropUnknown: () => change(known, true),
 	};
 }

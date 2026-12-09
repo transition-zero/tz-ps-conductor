@@ -12,6 +12,7 @@ import type { BesideFilterColumns } from "@/features/components/column-filters";
 import { RESULT_FIGURES } from "@/features/constraints/constants";
 import {
 	bindingFilter,
+	figureFilter,
 	resultFigureHints,
 } from "@/features/constraints/constraint-fields";
 import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
@@ -35,7 +36,7 @@ export interface ConstraintResults {
 	beside: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
 	// The same columns as read-only outputs, for a write over a range.
 	besideFields: readonly FieldDescription[];
-	// How the page's column filters read `binding`, by field as `beside` is, then column id.
+	// How the page's column filters read them, by field as `beside` is, then column id.
 	filterColumns: BesideFilterColumns;
 	// None for a row the draft changes, and none until read.
 	resultOf: (row: DraftRow) => ShownResult | undefined;
@@ -137,6 +138,16 @@ export function useConstraintResults({
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
+				...Object.fromEntries(
+					RESULT_FIGURES.filter((field) => field !== "binding").map((field) => [
+						columnOf(field),
+						figureFilter(
+							field,
+							(row) => sortValue(resultOf(row), field),
+							pending,
+						),
+					]),
+				),
 				[columnOf("binding")]: bindingFilter((row) => {
 					const result = resultOf(row);
 					return result?.kind === "cells"
