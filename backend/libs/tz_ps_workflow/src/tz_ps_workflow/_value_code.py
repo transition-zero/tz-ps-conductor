@@ -19,6 +19,7 @@ from tz_ps_workflow._references import (
     LoopInput,
     LoopItem,
     Output,
+    ReadsFields,
     Var,
 )
 from tz_ps_workflow._values import build_written_fields
@@ -38,7 +39,7 @@ def build_value_code(value: object, prefix: str = "") -> ValueCode:
     if isinstance(value, LoopItem):
         return f"{prefix}{LOOP_ITEM_NAME}"
     if isinstance(value, BranchStart):
-        return f"{prefix}{BRANCH_START_NAME}"
+        return f"{prefix}{BRANCH_START_NAME}{_build_attribute_text(value)}"
     if isinstance(value, BranchValue):
         return f"{prefix}{value.name}"
     if isinstance(value, Enum):
@@ -66,8 +67,8 @@ def _build_field_items(model: BaseModel) -> tuple[Code, ...]:
     return tuple(build_value_code(held, f"{name}=") for name, held in fields.items())
 
 
-def _build_attribute_text(output: Output) -> str:
-    return "".join(f".{name}" for name in output.attributes)
+def _build_attribute_text(reference: ReadsFields) -> str:
+    return "".join(f".{name}" for name in reference.attributes)
 
 
 def _build_tuple_code(value: tuple[object, ...], prefix: str) -> ValueCode:
