@@ -23,7 +23,11 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import SolveLimits, SolveRequest
-from tz_ps_pypsa.solve_options import FIX_OPTIMAL_CAPACITIES, FIX_OPTIMAL_DISPATCH
+from tz_ps_pypsa.solve_options import (
+    FIX_OPTIMAL_CAPACITIES,
+    FIX_OPTIMAL_DISPATCH,
+    PYPSA_SOLVE_OPTIONS,
+)
 from tz_ps_solver_support import (
     SolvedFrame,
     SolvedNetwork,
@@ -71,7 +75,18 @@ def is_fix_method(method: str) -> bool:
 
 
 def list_ticked_fixes(params: Mapping[str, object]) -> list[str]:
-    return [name for name in _FIXES if params.get(name) is True]
+    """A fix left unchosen takes its option's default, as the server's ``RunMethod`` reads
+    it, so the solver applies each fix whose record the server reads."""
+    return [
+        name
+        for name in _FIXES
+        if (
+            PYPSA_SOLVE_OPTIONS.get_option(name).default
+            if params.get(name) is None
+            else params[name]
+        )
+        is True
+    ]
 
 
 def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
