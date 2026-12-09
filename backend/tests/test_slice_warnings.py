@@ -109,6 +109,34 @@ def test_a_keep_that_leaves_gaps_warns_and_counts_them() -> None:
     assert sliced.gaps == TimestepGaps(2)
 
 
+@pytest.mark.parametrize(
+    ("warning", "attributes", "keep"),
+    [
+        pytest.param(
+            UnscaledInvestmentWarning,
+            {"p_nom_extendable": True, "capital_cost": 90_000.0},
+            _WEEK,
+            id="unscaled investment",
+        ),
+        pytest.param(TimestepGapsWarning, {}, [_YEAR[0], _YEAR[2]], id="a gap"),
+    ],
+)
+def test_a_network_object_whose_slice_warning_a_filter_raises_keeps_its_timesteps(
+    warning: type[Warning], attributes: dict[str, Any], keep: list[str]
+) -> None:
+    # Arrange
+    network = _build_network(**attributes)
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", warning)
+        with pytest.raises(warning):
+            network.slice_timesteps(keep)
+
+    # Assert
+    assert network.timesteps == tuple(_YEAR)
+
+
 def test_a_network_object_whose_keep_leaves_a_gap_warns() -> None:
     network = _build_network()
 

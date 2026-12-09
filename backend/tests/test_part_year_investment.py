@@ -35,6 +35,20 @@ def test_a_slice_of_a_network_object_warns_of_part_year_investment() -> None:
         network.slice_timesteps(_TIMESTEPS[:1])
 
 
+def test_a_network_object_whose_part_year_warning_a_filter_raises_keeps_its_timesteps() -> None:
+    # Arrange
+    network = _build_network("baseline")
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PartYearInvestmentWarning)
+        with pytest.raises(PartYearInvestmentWarning):
+            network.slice_timesteps(_TIMESTEPS[:1])
+
+    # Assert
+    assert network.timesteps == tuple(_TIMESTEPS)
+
+
 def test_a_slice_of_a_stored_network_warns_of_part_year_investment() -> None:
     # Arrange
     project = Project.create("acme")
