@@ -133,7 +133,7 @@ export function useConstraintResults({
 				: byName(row.key),
 		[byName],
 	);
-	const pending = data === undefined && loading;
+	const pending = read && data === undefined;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
