@@ -117,3 +117,33 @@ def test_a_measure_the_framework_does_not_declare_is_refused(
     answer = api_client.post(_QUERY_PATH, json={"measures": ["nonesuch"]})
 
     assert answer.status_code == 422, answer.text
+
+
+_CALCULATE_PATH = f"{network_url()}/results/derived-values:calculate"
+_SENT_VALUES = {"derived_values": [{"name": "peak_load", "expression": "max(sum(Load.p_set))"}]}
+
+
+def test_a_sent_formula_is_worked_out_from_an_imported_version(
+    api_client: TestClient, solved_file: Path
+) -> None:
+    """A custom statistic is worked out before it is saved, which a run answered. An
+    imported version has no run, so it answers here."""
+    version = _import(api_client, solved_file)
+
+    answer = api_client.post(_CALCULATE_PATH, json=_SENT_VALUES)
+
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["version_id"] == version
+    assert [value["name"] for value in body["derived_values"]] == ["peak_load"]
+
+
+def test_a_sent_formula_is_refused_for_a_version_that_holds_no_results(
+    api_client: TestClient, unsolved_file: Path
+) -> None:
+    version = _import(api_client, unsolved_file)
+
+    answer = api_client.post(f"{_CALCULATE_PATH}?version={version}", json=_SENT_VALUES)
+
+    assert answer.status_code == 409, answer.text
+    assert answer.json()["type"].endswith("/network-not-solved")

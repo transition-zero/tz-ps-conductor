@@ -8521,6 +8521,64 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/results/derived-values:calculate:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: calculate_network_derived_values
+      summary: Work out the derived values sent from a version's results.
+      description: |
+        The derived values sent, worked out from the results of the version as
+        `GET …/results/derived-values` works out the version's own, and saved
+        nowhere. A derived value that cannot be worked out answers its problem in
+        place of a value. `is_live` says whether the network is small enough to
+        work out on each pause in typing. Writes nothing.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the one holding the latest results.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDerivedValues'}
+      responses:
+        '200':
+          description: The derived values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version carries no results (`/problems/network-not-solved`), as
+            `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A derived value is not valid, such as one with no name
+            (`/problems/invalid-derived-values`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/results/measures:query:
     parameters:
       - $ref: '#/components/parameters/ProjectName'

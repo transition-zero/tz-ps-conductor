@@ -3830,7 +3830,50 @@ def get_network_derived_value_results(
     live_limits: LiveEvaluationLimitsDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
-    results = projects.get(project).calculate_derived_values(name, version_id=version)
+    return _calculate_network_derived_values(project, name, version, projects, runner, live_limits)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/results/derived-values:calculate",
+    operation_id="calculate_network_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
+    tags=["networks"],
+    description=(
+        "The derived values sent, worked out from the results of the version as "
+        "`GET …/results/derived-values` works out the version's own, and saved nowhere. "
+        "A derived value that cannot be worked out answers its problem in place of a "
+        "value, as `…/derived-values:check` words it. `is_live` says whether the network "
+        "is small enough to work out on each pause in typing."
+    ),
+)
+def calculate_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    projects: ProjectsDep,
+    runner: RunnerDep,
+    live_limits: LiveEvaluationLimitsDep,
+    version: VersionQuery = None,
+) -> schemas.DerivedValueResults:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    return _calculate_network_derived_values(
+        project, name, version, projects, runner, live_limits, sent
+    )
+
+
+def _calculate_network_derived_values(
+    project: str,
+    name: str,
+    version: VersionId | None,
+    projects: ProjectFactory,
+    runner: Runner,
+    live_limits: LiveEvaluationLimits,
+    derived_values: Sequence[DerivedValue] | None = None,
+) -> schemas.DerivedValueResults:
+    results = projects.get(project).calculate_derived_values(
+        name, version_id=version, derived_values=derived_values
+    )
     record = results.record
     status = read_measure_status(
         runner.networks,

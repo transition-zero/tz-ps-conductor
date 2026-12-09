@@ -76,6 +76,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CalculateNetworkDerivedValuesParams,
   CompareNetworkVersionsParams,
   ConstraintCheck,
   ConstraintCheckRequest,
@@ -4880,7 +4881,102 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
 
 
 
-export const getQueryNetworkMeasuresUrl = (project: string,
+export const getCalculateNetworkDerivedValuesUrl = (project: string,
+    name: string,
+    params?: CalculateNetworkDerivedValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results/derived-values:calculate?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results/derived-values:calculate`
+}
+
+/**
+ * The derived values sent, worked out from the results of the version as
+ * `GET …/results/derived-values` works out the version's own, and saved
+ * nowhere. A derived value that cannot be worked out answers its problem in
+ * place of a value. `is_live` says whether the network is small enough to
+ * work out on each pause in typing. Writes nothing.
+ * @summary Work out the derived values sent from a version's results.
+ */
+export const calculateNetworkDerivedValues = async (project: string,
+    name: string,
+    networkDerivedValues: NetworkDerivedValues,
+    params?: CalculateNetworkDerivedValuesParams, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
+
+  return customFetch<DerivedValueResults>(getCalculateNetworkDerivedValuesUrl(project,name,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(networkDerivedValues)
+  }
+);}
+
+
+
+
+
+export const getCalculateNetworkDerivedValuesMutationKey = () => ['calculateNetworkDerivedValues'] as const;
+
+export const getCalculateNetworkDerivedValuesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof calculateNetworkDerivedValues>>, TError,CalculateNetworkDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof calculateNetworkDerivedValues>>, TError,CalculateNetworkDerivedValuesMutationVariables, TContext> => {
+
+const mutationKey = getCalculateNetworkDerivedValuesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof calculateNetworkDerivedValues>>, CalculateNetworkDerivedValuesMutationVariables> = (props) => {
+          const {project,name,data,params} = props ?? {};
+
+          return  calculateNetworkDerivedValues(project,name,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CalculateNetworkDerivedValuesMutationResult = NonNullable<Awaited<ReturnType<typeof calculateNetworkDerivedValues>>>
+    export type CalculateNetworkDerivedValuesMutationBody = NetworkDerivedValues
+    export type CalculateNetworkDerivedValuesMutationError = ErrorType<Error>
+    export type CalculateNetworkDerivedValuesMutationVariables = {project: string;name: string;data: NetworkDerivedValues;params?: CalculateNetworkDerivedValuesParams}
+
+    /**
+ * The derived values sent, worked out from the results of the version as
+ * `GET …/results/derived-values` works out the version's own, and saved
+ * nowhere. A derived value that cannot be worked out answers its problem in
+ * place of a value. `is_live` says whether the network is small enough to
+ * work out on each pause in typing. Writes nothing.
+ * @summary Work out the derived values sent from a version's results.
+ */
+export const useCalculateNetworkDerivedValues = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof calculateNetworkDerivedValues>>, TError,CalculateNetworkDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof calculateNetworkDerivedValues>>,
+        TError,
+        CalculateNetworkDerivedValuesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCalculateNetworkDerivedValuesMutationOptions(options), queryClient);
+    }
+    export const getQueryNetworkMeasuresUrl = (project: string,
     name: string,
     params?: QueryNetworkMeasuresParams,) => {
   const normalizedParams = new URLSearchParams();
