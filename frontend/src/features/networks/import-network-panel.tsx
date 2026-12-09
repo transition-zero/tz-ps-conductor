@@ -613,28 +613,30 @@ export function ImportNetworkPanel({
 						className="h-37 w-full flex-col gap-2 rounded-xl border-2 border-border-strong border-dashed bg-background text-sm font-normal whitespace-normal"
 					>
 						<span className="flex size-10 items-center justify-center rounded-full border bg-card text-primary">
-							<FileUpIcon className="size-4.5" />
+							<FileUpIcon className="size-4.5" strokeWidth={1.5} />
 						</span>
-						<span className="font-semibold">
-							{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
-							{retryFileName ? (
-								<Trans>
-									Drop {retryFileName} here again, or{" "}
-									<span className="text-primary underline underline-offset-3">
-										browse
-									</span>
-								</Trans>
-							) : (
-								<Trans>
-									Drop a network file here, or{" "}
-									<span className="text-primary underline underline-offset-3">
-										browse
-									</span>
-								</Trans>
-							)}
-							{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						<span className="flex flex-col gap-0.5">
+							<span className="font-semibold">
+								{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+								{retryFileName ? (
+									<Trans>
+										Drop {retryFileName} here again, or{" "}
+										<span className="text-primary underline underline-offset-3">
+											browse
+										</span>
+									</Trans>
+								) : (
+									<Trans>
+										Drop a network file here, or{" "}
+										<span className="text-primary underline underline-offset-3">
+											browse
+										</span>
+									</Trans>
+								)}
+								{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+							</span>
+							<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
 						</span>
-						<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
 					</Button>
 					{chooser}
 				</div>
@@ -653,7 +655,7 @@ export function ImportNetworkPanel({
 			<DialogFooter>
 				<Button
 					type="button"
-					variant="outline"
+					variant="ghost"
 					size="lg"
 					disabled={isSubmitting}
 					onClick={onDone}

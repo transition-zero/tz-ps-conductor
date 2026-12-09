@@ -1,17 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getListProjectsQueryKey,
 	useCreateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useEffect, useState } from "react";
-import { nextNewName } from "@/features/forms/names";
+import { useState } from "react";
+import { RESTING_INPUT, RESTING_TEXTAREA } from "@/features/forms/constants";
+import { FloatingField } from "@/features/forms/floating-field";
 import { track } from "@/features/product-tips/track";
 import { useNewProject } from "@/features/projects/use-new-project";
-import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -22,7 +22,6 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
@@ -61,13 +60,6 @@ function NewProjectForm({
 	const createProject = useCreateProject();
 	const [taken, setTaken] = useState(false);
 	const [problem, setProblem] = useState<string>();
-	const projects = useQuery(allProjectsQueryOptions());
-	const suggestion = projects.data
-		? nextNewName(
-				t`Project`,
-				projects.data.items.map((project) => project.name),
-			)
-		: "";
 
 	const form = useForm({
 		defaultValues: { name: "", description: "" },
@@ -110,11 +102,6 @@ function NewProjectForm({
 		},
 	});
 
-	useEffect(() => {
-		if (!form.getFieldMeta("name")?.isDirty && form.state.values.name === "")
-			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
-	}, [form, suggestion]);
-
 	const submit = () => {
 		if (!form.state.isSubmitting && form.state.values.name.trim() !== "")
 			void form.handleSubmit();
@@ -142,12 +129,29 @@ function NewProjectForm({
 			)}
 			<form.Field name="name">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor="new-project-name">{t`Name`}</Label>
+					<FloatingField
+						rests
+						htmlFor="new-project-name"
+						label={t`Name`}
+						invalid={taken}
+						below={
+							taken && (
+								<p
+									id="new-project-name-error"
+									role="alert"
+									className="text-xs text-destructive"
+								>
+									{t`A project of that name already exists.`}
+								</p>
+							)
+						}
+					>
 						<Input
 							id="new-project-name"
+							className={RESTING_INPUT}
 							required
 							value={field.state.value}
+							placeholder={t`Vietnam power transition`}
 							aria-invalid={taken}
 							aria-describedby={taken ? "new-project-name-error" : undefined}
 							onBlur={field.handleBlur}
@@ -156,24 +160,20 @@ function NewProjectForm({
 								field.handleChange(event.target.value);
 							}}
 						/>
-						{taken && (
-							<p
-								id="new-project-name-error"
-								role="alert"
-								className="text-xs text-destructive"
-							>
-								{t`A project of that name already exists.`}
-							</p>
-						)}
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
 			<form.Field name="description">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor="new-project-description">{t`Description`}</Label>
+					<FloatingField
+						rests
+						htmlFor="new-project-description"
+						label={t`Description`}
+						invalid={false}
+					>
 						<Textarea
 							id="new-project-description"
+							className={RESTING_TEXTAREA}
 							rows={3}
 							value={field.state.value}
 							placeholder={t`What question this project answers.`}
@@ -190,7 +190,7 @@ function NewProjectForm({
 								}
 							}}
 						/>
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
 			<form.Subscribe

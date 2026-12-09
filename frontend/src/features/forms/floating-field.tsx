@@ -13,7 +13,9 @@ const NOTCH =
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.
  * The two share the edge, `end` giving way first. `plain` draws the label as text, for
- * a control a label cannot point at.
+ * a control a label cannot point at. `rests` sets the label inside an empty, unfocused
+ * text control, at the control's own size, until it is focused or filled; the control
+ * must then carry a `placeholder` (a space will do) and hide it until focused.
  */
 export function FloatingField({
 	label,
@@ -25,6 +27,7 @@ export function FloatingField({
 	end,
 	invalid,
 	disabled = false,
+	rests = false,
 	below,
 	children,
 }: {
@@ -37,6 +40,7 @@ export function FloatingField({
 	end?: ReactNode;
 	invalid: boolean;
 	disabled?: boolean;
+	rests?: boolean;
 	below?: ReactNode;
 	children: ReactNode;
 }) {
@@ -56,6 +60,8 @@ export function FloatingField({
 	const start = cn(
 		NOTCH,
 		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand group-data-[disabled=true]/field:text-foreground-faint group-data-[disabled=true]/field:opacity-100",
+		rests &&
+			"origin-left transition-all duration-200 ease-out group-has-[input:placeholder-shown:not(:focus)]/float:translate-y-5.75 group-has-[input:placeholder-shown:not(:focus)]/float:scale-108 group-has-[textarea:placeholder-shown:not(:focus)]/float:translate-y-6 group-has-[textarea:placeholder-shown:not(:focus)]/float:scale-108 group-has-[:is(input,textarea):placeholder-shown:not(:focus)]/float:bg-transparent motion-reduce:transition-none",
 	);
 	const labelElement = plain ? (
 		<span id={labelId} className={start}>

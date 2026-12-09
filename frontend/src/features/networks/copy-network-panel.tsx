@@ -190,7 +190,7 @@ export function CopyNetworkPanel({
 			<DialogFooter>
 				<Button
 					type="button"
-					variant="outline"
+					variant="ghost"
 					size="lg"
 					disabled={isSubmitting}
 					onClick={onDone}

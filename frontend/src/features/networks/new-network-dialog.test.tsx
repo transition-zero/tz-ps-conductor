@@ -132,7 +132,7 @@ beforeEach(() => {
 	);
 });
 
-async function openDialog() {
+async function openDialog({ named = true } = {}) {
 	const rendered = await renderWithRouter({ initialLocation: "/" });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "New network" }),
@@ -143,6 +143,11 @@ async function openDialog() {
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
 	);
+	if (named)
+		await userEvent.type(
+			dialog.getByRole("textbox", { name: "Name" }),
+			"Zonal",
+		);
 	return { ...rendered, dialog };
 }
 
@@ -160,12 +165,13 @@ async function chooseProject(
 const pathOf = (router: { history: { location: { pathname: string } } }) =>
 	decodeURIComponent(router.history.location.pathname);
 
-test("opening shows the next free Network number, the project updated last, and no time axis", async () => {
+test("opening shows an empty name with a placeholder, the project updated last, and no time axis", async () => {
 	// Act
-	const { dialog } = await openDialog();
+	const { dialog } = await openDialog({ named: false });
 
 	// Assert
-	expect(nameOf(dialog)).toHaveValue("Network 4");
+	expect(nameOf(dialog)).toHaveValue("");
+	expect(nameOf(dialog)).toHaveAttribute("placeholder", "Name your network");
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 		"vn",
 	);
@@ -173,12 +179,12 @@ test("opening shows the next free Network number, the project updated last, and 
 		"aria-pressed",
 		"true",
 	);
-	expect(dialog.getByRole("button", { name: "Create network" })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
 });
 
-test("the name is selected, so typing replaces it", async () => {
+test("the name has focus, so typing names the network", async () => {
 	// Arrange
-	const { dialog } = await openDialog();
+	const { dialog } = await openDialog({ named: false });
 
 	// Act
 	await userEvent.keyboard("Zonal");
@@ -281,7 +287,7 @@ test("a refused read of the project's networks shows the error and keeps Create 
 	);
 
 	// Act
-	const { dialog } = await openDialog();
+	const { dialog } = await openDialog({ named: false });
 
 	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
@@ -301,7 +307,12 @@ test("changing the project does not select the name again", async () => {
 	await chooseProject(dialog, "gb");
 
 	// Assert
-	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 1"));
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+			"gb",
+		),
+	);
+	expect(nameOf(dialog)).toHaveValue("Zonal");
 	expect(select).not.toHaveBeenCalled();
 	select.mockRestore();
 });
@@ -328,7 +339,7 @@ test("the networks read of a project made on Create is cancelled before the dial
 
 	// Assert
 	await waitFor(() =>
-		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Zonal"),
 	);
 	expect(cancel).toHaveBeenCalledWith({
 		queryKey: getListNetworksQueryKey("Project 1"),
@@ -345,14 +356,12 @@ test("a description is added from the link and sent trimmed", async () => {
 		}),
 	);
 	const { dialog, router } = await openDialog();
-	expect(
-		dialog.queryByRole("textbox", { name: "Description (optional)" }),
-	).toBeNull();
+	expect(dialog.queryByRole("textbox", { name: "Description" })).toBeNull();
 	await userEvent.click(
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		dialog.getByRole("textbox", { name: "Description" }),
 		" Coal exit ",
 	);
 
@@ -480,14 +489,14 @@ test("with no project, Project 1 is created and holds the network", async () => 
 	expect(dialog.getByRole("textbox", { name: "Project name" })).toHaveValue(
 		"Project 1",
 	);
-	expect(nameOf(dialog)).toHaveValue("Network 1");
+	expect(nameOf(dialog)).toHaveValue("Zonal");
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Zonal"),
 	);
 	expect(calls).toEqual(["project", "network in Project 1"]);
 	expect(projectSent?.name).toBe("Project 1");
@@ -531,7 +540,7 @@ test("a retry after the network failed reuses the project it created", async () 
 
 	// Assert
 	await waitFor(() =>
-		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Zonal"),
 	);
 	expect(created).toEqual(["Project 1"]);
 	expect(networkPosts).toEqual(["Project 1", "Project 1"]);
@@ -597,7 +606,7 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		dialog.getByRole("textbox", { name: "Description" }),
 		"x",
 	);
 
@@ -610,9 +619,7 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	);
 	expect(nameOf(dialog)).toBeInvalid();
 	expect(nameOf(dialog)).toHaveValue("Zonal");
-	expect(
-		dialog.getByRole("textbox", { name: "Description (optional)" }),
-	).toHaveValue("x");
+	expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue("x");
 	expect(router.history.location.pathname).toBe("/");
 });
 
@@ -730,25 +737,6 @@ test("another refusal shows the server's detail and keeps the dialog open", asyn
 		"Timesteps must be distinct.",
 	);
 	expect(nameOf(dialog)).toBeValid();
-});
-
-test("the name follows the project until it is edited", async () => {
-	// Arrange
-	const { dialog } = await openDialog();
-	expect(nameOf(dialog)).toHaveValue("Network 4");
-
-	// Act
-	await chooseProject(dialog, "gb");
-
-	// Assert
-	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 1"));
-
-	// Act
-	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Mine");
-	await chooseProject(dialog, "vn");
-
-	// Assert
-	expect(nameOf(dialog)).toHaveValue("Mine");
 });
 
 test("a typed name taken in the newly chosen project is flagged", async () => {
@@ -1019,7 +1007,10 @@ test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),
 	);
-	await waitFor(() => expect(nameOf(reopened)).toHaveValue("Network 4"));
+	await waitFor(() =>
+		expect(reopened.getByRole("combobox", { name: "Project" })).toBeEnabled(),
+	);
+	expect(nameOf(reopened)).toHaveValue("");
 });
 
 test("the Blank network menu item opens the dialog", async () => {
@@ -1118,7 +1109,7 @@ test("switching tabs keeps the typed name, description and project", async () =>
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		dialog.getByRole("textbox", { name: "Description" }),
 		"For the review",
 	);
 	await chooseProject(dialog, "gb");
@@ -1128,32 +1119,30 @@ test("switching tabs keeps the typed name, description and project", async () =>
 
 	// Assert
 	expect(nameOf(dialog)).toHaveValue("Zonal");
-	expect(
-		dialog.getByRole("textbox", { name: "Description (optional)" }),
-	).toHaveValue("For the review");
+	expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue(
+		"For the review",
+	);
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 		"gb",
 	);
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
 
-test("the suggested name follows the tab until it is edited", async () => {
+test("an imported file names the network until the name is edited", async () => {
 	// Arrange
-	const { dialog } = await openDialog();
-	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 4"));
+	const { dialog } = await openDialog({ named: false });
 	await switchTab(dialog, "Import file");
-	expect(nameOf(dialog)).toHaveValue("Network 4");
+	expect(nameOf(dialog)).toHaveValue("");
 
 	// Act
 	await userEvent.upload(fileInput(), new File(["netcdf"], "scigrid-de.nc"));
 
 	// Assert
 	await waitFor(() => expect(nameOf(dialog)).toHaveValue("scigrid-de"));
-	await switchTab(dialog, "Blank");
-	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 4"));
 	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await switchTab(dialog, "Blank");
 	await switchTab(dialog, "Import file");
-	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Zonal"));
+	expect(nameOf(dialog)).toHaveValue("Zonal");
 });
 
 test("a chosen file and the time axis survive switching away and back", async () => {

@@ -384,7 +384,7 @@ test("a description and an earlier version are sent with the copy", async () => 
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		dialog.getByRole("textbox", { name: "Description" }),
 		"  For the review  ",
 	);
 	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
