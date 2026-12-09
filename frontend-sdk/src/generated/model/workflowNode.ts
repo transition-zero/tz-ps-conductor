@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { WorkflowBranchesNode } from './workflowBranchesNode.ts';
 import type { WorkflowConditionNode } from './workflowConditionNode.ts';
 import type { WorkflowFinishedWhenNode } from './workflowFinishedWhenNode.ts';
 import type { WorkflowForEachNode } from './workflowForEachNode.ts';
@@ -59,6 +60,6 @@ import type { WorkflowLoopUntilNode } from './workflowLoopUntilNode.ts';
 import type { WorkflowStepNode } from './workflowStepNode.ts';
 
 /**
- * One node of a workflow. `kind` tells the five kinds apart.
+ * One node of a workflow. `kind` tells the six kinds apart.
  */
-export type WorkflowNode = WorkflowStepNode | WorkflowConditionNode | WorkflowLoopUntilNode | WorkflowForEachNode | WorkflowFinishedWhenNode;
+export type WorkflowNode = WorkflowStepNode | WorkflowConditionNode | WorkflowLoopUntilNode | WorkflowForEachNode | WorkflowBranchesNode | WorkflowFinishedWhenNode;

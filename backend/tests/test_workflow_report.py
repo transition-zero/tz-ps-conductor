@@ -95,8 +95,10 @@ def test_read_results_reads_one_number_for_each_keyword() -> None:
     # Act
     values = read_results(
         _build_solve_result(),
-        solar_mw=ComponentResult("Generator", "solar", "p_nom_opt"),
-        battery_mw=ComponentResult("StorageUnit", "battery", "p_nom_opt"),
+        solar_mw=ComponentResult(component_type="Generator", name="solar", attribute="p_nom_opt"),
+        battery_mw=ComponentResult(
+            component_type="StorageUnit", name="battery", attribute="p_nom_opt"
+        ),
         cost_eur=Objective(),
     )
 
@@ -106,12 +108,18 @@ def test_read_results_reads_one_number_for_each_keyword() -> None:
 
 def test_read_results_refuses_an_attribute_that_holds_more_than_one_number() -> None:
     with pytest.raises(UnreadableResultError, match="holds no one finite number in 'p'"):
-        read_results(_build_solve_result(), solar=ComponentResult("Generator", "solar", "p"))
+        read_results(
+            _build_solve_result(),
+            solar=ComponentResult(component_type="Generator", name="solar", attribute="p"),
+        )
 
 
 def test_read_results_refuses_a_component_that_is_not_there() -> None:
     with pytest.raises(UnreadableResultError, match="Generator 'wind'"):
-        read_results(_build_solve_result(), wind=ComponentResult("Generator", "wind", "p_nom_opt"))
+        read_results(
+            _build_solve_result(),
+            wind=ComponentResult(component_type="Generator", name="wind", attribute="p_nom_opt"),
+        )
 
 
 def test_read_results_refuses_a_solve_that_recorded_no_objective() -> None:

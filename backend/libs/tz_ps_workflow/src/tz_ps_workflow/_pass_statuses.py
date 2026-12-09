@@ -9,11 +9,11 @@ from pydantic import JsonValue
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    BodyStep,
     ForEachStep,
-    Loop,
     Step,
     WorkflowGraph,
-    iterate_loops_in_pass,
+    iterate_body_steps_in_pass,
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
@@ -85,7 +85,7 @@ class _PassWalk:
     find_recording_row: RecordingRowFinder | None
 
     def iterate_pass_states(self, steps: Iterable[Step], pass_key: str) -> Iterator[PassState]:
-        for loop in iterate_loops_in_pass(steps):
+        for loop in iterate_body_steps_in_pass(steps):
             loop_state = self.states[build_step_key_in_pass(pass_key, loop.step_id)]
             for number in self._iterate_pass_numbers(loop, loop_state):
                 rows = self._read_pass_rows(loop_state.step_key, number)
@@ -108,7 +108,7 @@ class _PassWalk:
             return _PassRows(own, None)
         return _PassRows(None, self.find_recording_row(row_key))
 
-    def _iterate_pass_numbers(self, loop: Loop, loop_state: NodeState) -> Iterator[int]:
+    def _iterate_pass_numbers(self, loop: BodyStep, loop_state: NodeState) -> Iterator[int]:
         """``list_node_statuses`` gives all the nodes of a pass, or none of them. A pass of a
         loop whose body holds no step runs no step, so it has no node and its row answers for
         it."""

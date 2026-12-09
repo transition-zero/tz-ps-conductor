@@ -190,8 +190,8 @@ wf = (
             .add_step(
                 "sizes",
                 read_results,
-                solar_mw=ComponentResult("Generator", "solar", "p_nom_opt"),
-                battery_mw=ComponentResult("StorageUnit", "battery", "p_nom_opt"),
+                solar_mw=ComponentResult(component_type="Generator", name="solar", attribute="p_nom_opt"),
+                battery_mw=ComponentResult(component_type="StorageUnit", name="battery", attribute="p_nom_opt"),
                 cost_eur=Objective(),
             )
         ),
@@ -246,8 +246,8 @@ def sweep_branch(branch_start: Network, price: float) -> dict[str, float]:
     solve_output = solve(set_price_output, id="solve")
     sizes_output = read_results(
         solve_output,
-        solar_mw=ComponentResult("Generator", "solar", "p_nom_opt"),
-        battery_mw=ComponentResult("StorageUnit", "battery", "p_nom_opt"),
+        solar_mw=ComponentResult(component_type="Generator", name="solar", attribute="p_nom_opt"),
+        battery_mw=ComponentResult(component_type="StorageUnit", name="battery", attribute="p_nom_opt"),
         cost_eur=Objective(),
         id="sizes",
     )
@@ -674,7 +674,7 @@ The proving workflow needs the solar MW, the battery MW and the cost of each bra
 
 - **Option A: a built-in step `read_results`, and a generic collect step.** `read_results`
   takes a `SolveResult`, and keyword arguments that each name a quantity:
-  `ComponentResult(component_type, name, attribute)` or `Objective()`. It returns
+  `ComponentResult(component_type=…, name=…, attribute=…)` or `Objective()`. It returns
   `dict[str, float]`. The collect step makes one column for each key of each branch's
   output. The builder knows the keys, so the columns are known even when every branch
   failed. `ComponentResult` and `Objective` become plain values, as `Set`, `Add` and `Scale`
