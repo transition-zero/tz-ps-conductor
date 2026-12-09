@@ -21,10 +21,14 @@ const FAR = 1.5;
 const tidy = (value: number) => Number(value.toPrecision(12));
 
 interface Scale {
+	// The least and largest values, which a still scale shows as its ends.
+	least: number | undefined;
+	largest: number | undefined;
 	from: number;
 	to: number;
 	step: number;
-	// Off with no two values a handle can tell apart, when the ends mean nothing.
+	// Off with no two values a handle can tell apart, or a span too long for a number, when
+	// `from` and `to` mean nothing.
 	moves: boolean;
 	// Values past `to` are folded into the last bin.
 	folded: boolean;
@@ -37,9 +41,15 @@ const emptyBins = () =>
 	Array.from({ length: BINS }, (_, at) => ({ at, count: 0 }));
 
 // One bar in the middle, for every number there is.
-function stillScale(numbers: readonly number[]): Scale {
+function stillScale(
+	numbers: readonly number[],
+	least: number | undefined,
+	largest: number | undefined,
+): Scale {
 	const middle = BINS / 2;
 	return {
+		least,
+		largest,
 		from: 0,
 		to: 1,
 		step: 1,
@@ -64,14 +74,15 @@ function scaleOf(numbers: readonly number[]): Scale {
 		most === undefined ||
 		least === largest
 	)
-		return stillScale(numbers);
+		return stillScale(numbers, least, largest);
 	const folded = most > least && largest - least > FAR * (most - least);
 	const end = folded ? most : largest;
 	const round = 10 ** Math.floor(Math.log10((end - least) / 100));
 	const step = numbers.every(Number.isInteger) ? Math.max(1, round) : round;
 	const from = tidy(Math.floor(tidy(least / step)) * step);
 	const to = tidy(Math.ceil(tidy(end / step)) * step);
-	if (to <= from) return stillScale(numbers);
+	if (!Number.isFinite(to - from) || to <= from)
+		return stillScale(numbers, least, largest);
 	const bins = emptyBins();
 	const binOf = numbers.map((each) => {
 		// A value can round to just under `from`.
@@ -83,7 +94,7 @@ function scaleOf(numbers: readonly number[]): Scale {
 		if (bin !== undefined) bin.count += 1;
 		return at;
 	});
-	return { from, to, step, moves: true, folded, binOf, bins };
+	return { least, largest, from, to, step, moves: true, folded, binOf, bins };
 }
 
 // Commas only where they group digits in threes; undefined for what is no number.
@@ -151,10 +162,12 @@ export function NumberRange({
 		onMove(next);
 	};
 
-	const [only] = numbers;
-	const still = only === undefined ? "—" : format(only);
-	const least = moves ? format(from) : still;
-	const largest = moves ? `${format(to)}${scale.folded ? "+" : ""}` : still;
+	const still = (end: number | undefined) =>
+		end === undefined ? "—" : format(end);
+	const least = moves ? format(from) : still(scale.least);
+	const largest = moves
+		? `${format(to)}${scale.folded ? "+" : ""}`
+		: still(scale.largest);
 	const withUnit = (text: string) => (unit === null ? text : `${text} ${unit}`);
 	return (
 		<div className="flex flex-col gap-2">
@@ -180,6 +193,7 @@ export function NumberRange({
 				min={from}
 				max={to}
 				step={step}
+				largeStep={tidy(step * 10)}
 				disabled={!moves}
 				thumbCollisionBehavior="none"
 				getAriaLabel={(index) => (index === 0 ? t`Minimum` : t`Maximum`)}
@@ -259,9 +273,10 @@ function BoundInput({
 	onType: (value: number | undefined) => void;
 }) {
 	const id = useId();
-	// What is typed over `over`, which a bound set from elsewhere replaces.
+	// What is typed over `over`, dropped once the bound is another.
 	const [typed, setTyped] = useState<{ text: string; over: typeof value }>();
-	const text = typed?.over === value ? typed?.text.trim() : undefined;
+	if (typed !== undefined && typed.over !== value) setTyped(undefined);
+	const text = typed?.text.trim();
 	const invalid =
 		text !== undefined && text !== "" && readNumber(text) === undefined;
 	const commit = () => {

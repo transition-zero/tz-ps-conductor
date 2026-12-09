@@ -21,20 +21,22 @@ export const resultFigureHints = (): Record<keyof Figures, string> => ({
 	binding: t`Binding`,
 });
 
-/** The number filter over a results column; a row with no one number is Empty. */
+/** The number filter over a results column; "cells" is neither a number nor Empty. */
 export const figureFilter = (
 	label: string,
-	figureOf: (row: DraftRow) => number | boolean | null,
+	figureOf: (row: DraftRow) => number | boolean | "cells" | null,
 	pending: boolean,
 ): FilterColumn => ({
 	label,
 	pending,
 	numbers: { unit: null, kinds: false },
 	cell: (row) => {
-		const number = figureOf(row);
-		return typeof number === "number"
-			? { kind: "set", number }
-			: { kind: "empty" };
+		const figure = figureOf(row);
+		if (figure === null) return { kind: "empty" };
+		return {
+			kind: "set",
+			...(typeof figure === "number" && { number: figure }),
+		};
 	},
 	valueLabel: (value) => value,
 });

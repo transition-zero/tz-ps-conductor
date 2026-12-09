@@ -179,6 +179,24 @@ describe("the range", () => {
 		expect(bound(popover, /^Minimum/)).toBeValid();
 	});
 
+	test("text that is no number goes with Clear filter", async () => {
+		// Arrange
+		await open(withFilter({ limit: { max: 600 } }));
+		const popover = await openFilter("limit");
+		await type(popover, /^Minimum/, "abc");
+		expect(bound(popover, /^Minimum/)).toBeInvalid();
+
+		// Act
+		await userEvent.click(
+			popover.getByRole("button", { name: "Clear filter" }),
+		);
+
+		// Assert
+		await shows(...ALL);
+		expect(bound(popover, /^Minimum/)).toHaveValue("");
+		expect(bound(popover, /^Minimum/)).toBeValid();
+	});
+
 	test("Escape in a box drops what was typed", async () => {
 		// Arrange
 		const { router } = await open();
@@ -376,6 +394,147 @@ describe("the handles", () => {
 
 		// Assert
 		await at(648, 1);
+	});
+
+	test("a box typed back to where a run of moves ended ends the run", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}");
+		await type(popover, /^Maximum/, "650");
+		await type(popover, /^Maximum/, "699");
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { max: 698 } }),
+		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { max: 699 } }),
+		);
+		expect(router.history.location.state.__TSR_index).toBe(3);
+	});
+
+	test("a kind unticked and ticked again ends a run of moves", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("p_max_pu");
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}");
+		const box = popover.getByRole("checkbox", { name: /^Default/ });
+		await userEvent.click(box);
+		await userEvent.click(box);
+		act(() => handle(popover, "Maximum").focus());
+
+		// Act
+		await userEvent.keyboard("{ArrowLeft}");
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ p_max_pu: { max: 0.998 } }),
+		);
+		expect(router.history.location.state.__TSR_index).toBe(4);
+	});
+
+	test("put back before release leaves a quick chip on, and the address as it was", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ limit: { is: "zero" } }));
+		const popover = await openFilter("limit");
+		act(() => handle(popover, "Maximum").focus());
+		const user = userEvent.setup();
+		await user.keyboard("{ArrowLeft>}");
+		expect(quick(popover, "Zero")).toHaveAttribute("aria-pressed", "false");
+
+		// Act
+		await user.keyboard("{ArrowRight>}{/ArrowRight}{/ArrowLeft}");
+
+		// Assert
+		expect(quick(popover, "Zero")).toHaveAttribute("aria-pressed", "true");
+		expect(popover.getByText("1 of 7 rows")).toBeVisible();
+		expect(filterIn(router)).toEqual({ limit: { is: "zero" } });
+		expect(router.history.location.state.__TSR_index).toBe(0);
+	});
+
+	test("a handle's move drops text that is no number, which a cleared filter does not bring back", async () => {
+		// Arrange
+		await open();
+		const popover = await openFilter("limit");
+		await type(popover, /^Maximum/, "abc");
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}");
+		expect(bound(popover, /^Maximum/)).toHaveValue("699");
+
+		// Act
+		await userEvent.keyboard("{ArrowRight}");
+
+		// Assert
+		expect(bound(popover, /^Maximum/)).toHaveValue("");
+		expect(bound(popover, /^Maximum/)).toBeValid();
+	});
+
+	test.each([
+		[50_000, "{PageUp}{PageUp}", 2000],
+		[1, "{PageUp}", 0.1],
+		[1, "{Shift>}{ArrowUp}{/Shift}", 0.1],
+	])("on a scale of 0 to %d, %s takes Minimum to %d", async (to, keys, min) => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [
+					generator("a", { limit: 0 }),
+					generator("b", { limit: to / 2 }),
+					generator("c", { limit: to }),
+				],
+			},
+		});
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		act(() => handle(popover, "Minimum").focus());
+
+		// Act
+		await userEvent.keyboard(keys);
+
+		// Assert
+		await waitFor(() => expect(filterIn(router)).toEqual({ limit: { min } }));
+	});
+
+	test("values too far apart for a scale have handles that do not move and read each end, and boxes that filter", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [
+					generator("low", { limit: -1e308 }),
+					generator("high", { limit: 1e308 }),
+				],
+			},
+		});
+		await open();
+
+		// Act
+		const popover = await openFilter("limit");
+
+		// Assert
+		expect(handle(popover, "Minimum")).toBeDisabled();
+		expect(handle(popover, "Maximum")).toBeDisabled();
+		expect(bound(popover, /^Minimum/)).toHaveAttribute(
+			"placeholder",
+			expect.stringMatching(/^-/),
+		);
+		expect(bound(popover, /^Maximum/)).toHaveAttribute(
+			"placeholder",
+			expect.stringMatching(/^1/),
+		);
+
+		// Act
+		await type(popover, /^Minimum/, "0");
+
+		// Assert
+		await shows("high");
 	});
 
 	test("a run that ends where it began leaves the next move a step of its own", async () => {
