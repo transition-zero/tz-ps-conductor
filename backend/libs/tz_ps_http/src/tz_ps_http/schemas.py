@@ -1057,6 +1057,7 @@ class FieldDescription(BaseModel):
     default_rank: int | None
     group: ParameterGroup | None
     paired_input: str | None
+    allowed_values: list[str] | None
 
 
 class PortFamily(BaseModel):

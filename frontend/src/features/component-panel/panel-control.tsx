@@ -23,6 +23,13 @@ import {
 	ComboboxList,
 } from "@/ui/combobox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { Textarea } from "@/ui/textarea";
 
@@ -100,6 +107,20 @@ export function PanelControl({
 			<div className={cn("flex items-center rounded-lg border px-3", BOXED)}>
 				<Badge variant="secondary">{t`Time series`}</Badge>
 			</div>
+		);
+	if (field.allowed_values != null && !readOnly)
+		return (
+			<ChoiceControl
+				id={id}
+				field={field}
+				allowed={field.allowed_values}
+				text={text}
+				invalid={invalid}
+				describedBy={describedBy}
+				label={label}
+				onText={onText}
+				compact={compact}
+			/>
 		);
 	if (listed !== undefined && !readOnly)
 		return (
@@ -312,5 +333,52 @@ function ReferenceControl({
 				</ComboboxList>
 			</ComboboxContent>
 		</Combobox>
+	);
+}
+
+function ChoiceControl({
+	id,
+	field,
+	allowed,
+	text,
+	invalid,
+	describedBy,
+	label,
+	onText,
+	compact = false,
+}: EditableProps & { allowed: readonly string[] }) {
+	const { t, i18n } = useLingui();
+	const defaultText = shownDefault(i18n, field);
+	return (
+		<Select<string>
+			value={text === "" ? null : text}
+			onValueChange={(picked) => onText?.(picked ?? "")}
+		>
+			<SelectTrigger
+				id={id}
+				aria-label={label}
+				aria-invalid={invalid}
+				aria-required={field.required === true || undefined}
+				aria-describedby={describedBy}
+				className={cn("w-full", !compact && cn(BOXED, "rounded-lg px-3"))}
+			>
+				<SelectValue
+					placeholder={
+						defaultText === undefined ? undefined : t`default ${defaultText}`
+					}
+					className="data-placeholder:text-foreground-faint/70 data-placeholder:italic"
+				/>
+			</SelectTrigger>
+			<SelectContent>
+				{allowed.map((value) => (
+					<SelectItem key={value} value={value}>
+						{value}
+					</SelectItem>
+				))}
+				{field.required !== true && text !== "" && (
+					<SelectItem value={null}>{resetLabel(i18n, field)}</SelectItem>
+				)}
+			</SelectContent>
+		</Select>
 	);
 }

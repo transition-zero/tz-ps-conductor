@@ -614,6 +614,9 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "default_rank": parameter_type.default_rank,
             "group": None if parameter_type.group is None else parameter_type.group.value,
             "paired_input": parameter_type.paired_input,
+            "allowed_values": None
+            if parameter_type.allowed_values is None
+            else list(parameter_type.allowed_values),
         }
         for parameter_type in declared
     ]

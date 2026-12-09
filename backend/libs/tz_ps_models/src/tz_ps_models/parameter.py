@@ -283,6 +283,11 @@ class ParameterType(NamedModel):
         ),
     )
 
+    allowed_values: tuple[str, ...] | None = Field(
+        default=None,
+        description="The only values the field may hold, or None where it may hold any",
+    )
+
 
 class Parameter(BaseModel):
     """One attribute's values for one component, frozen.

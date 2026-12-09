@@ -5278,6 +5278,10 @@ msgstr "Filters need a value that reads every {one}, not one named component."
 msgid "Find a name…"
 msgstr "Find a name…"
 
+#: src/features/components/reference-editor.tsx
+msgid "Find a value…"
+msgstr "Find a value…"
+
 #: src/features/series/fit-section.tsx
 msgid "Finer than the timesteps"
 msgstr "Finer than the timesteps"
@@ -6980,6 +6984,7 @@ msgid "No value"
 msgstr "No value"
 
 #: src/components/value-checklist.tsx
+#: src/features/components/reference-editor.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."

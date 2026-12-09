@@ -4100,6 +4100,12 @@ components:
             For an output, the `name` of the input of the same component type
             that it sits after and shares a group with; null for an input, and
             for an output with no such input.
+        allowed_values:
+          type: [array, 'null']
+          items: {type: string}
+          description: >-
+            The only values the field may hold, in the order the framework
+            declares them, or null where it may hold any value of its type.
 
     RunNetwork:
       type: object

@@ -1512,6 +1512,7 @@ component_types = (
                 required=False,
                 default_rank=3,
                 group=ParameterGroup.CONSTRAINT,
+                allowed_values=("<=", ">=", "=="),
             ),
             ParameterType(
                 name="constant",

@@ -102,4 +102,9 @@ export interface FieldDescription {
      * @nullable
      */
   paired_input: string | null;
+  /**
+     * The only values the field may hold, in the order the framework declares them, or null where it may hold any value of its type.
+     * @nullable
+     */
+  allowed_values?: string[] | null;
 }

@@ -80,7 +80,10 @@ const FIELDS: FieldDescription[] = [
 
 const CONSTRAINT_FIELDS: FieldDescription[] = [
 	field("type", { value_type: "string", default: "primary_energy", rank: 1 }),
-	field("sense", { value_type: "string", default: "==", rank: 2 }),
+	{
+		...field("sense", { value_type: "string", default: "==", rank: 2 }),
+		allowed_values: ["<=", ">=", "=="],
+	},
 	field("constant", { default: 0, rank: 3 }),
 ];
 
@@ -1123,7 +1126,8 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 			"With == the total is held at the constant; a cap needs <=.",
 		),
 	).toBeVisible();
-	await setText(panel, "Sense", "<=");
+	await userEvent.click(panel.getByRole("combobox", { name: "sense" }));
+	await userEvent.click(await screen.findByRole("option", { name: "<=" }));
 	expect(
 		panel.queryByText(
 			"With == the total is held at the constant; a cap needs <=.",
@@ -1150,9 +1154,10 @@ test("a CO2 limit warns only for the names whose own sense is left at ==", async
 		.map((input) => (input as HTMLInputElement).value);
 
 	// Act
-	const sense = panel.getByRole("textbox", { name: `Sense for ${first}` });
-	await userEvent.clear(sense);
-	await userEvent.type(sense, "<=");
+	await userEvent.click(
+		panel.getByRole("combobox", { name: `Sense for ${first}` }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "<=" }));
 
 	// Assert
 	expect(panel.getByText(/held at the constant for New/)).not.toHaveTextContent(

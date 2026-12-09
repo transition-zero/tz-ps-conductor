@@ -49,7 +49,7 @@ from tz_ps_models import (
     ReferenceStrength,
     build_group_order,
 )
-from tz_ps_pypsa.registry import attribute_groups, field_names
+from tz_ps_pypsa.registry import allowed_values, attribute_groups, field_names
 from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
 from tz_ps_pypsa.registry.vocabulary import (
     SERIES_CAPABLE_TYPES,
@@ -367,6 +367,7 @@ def _parameter_type_literal(
     default_rank: int | None = None,
     group: ParameterGroup | None = None,
     paired_input: str | None = None,
+    allowed: tuple[str, ...] | None = None,
 ) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
@@ -412,6 +413,8 @@ def _parameter_type_literal(
         lines.append(f"    group=ParameterGroup.{group.name},")
     if paired_input is not None:
         lines.append(f"    paired_input={_literal(paired_input)},")
+    if allowed is not None:
+        lines.append(f"    allowed_values={_literal(allowed)},")
     lines.append(")")
     return "\n".join(lines)
 
@@ -1004,6 +1007,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                 find_default_rank(stem, a),
                 group,
                 paired_input,
+                allowed_values.ALLOWED_VALUES.get((stem, a.name)),
             )
             for a, group, paired_input in _group_attributes(stem, parameter_attributes)
         ]

@@ -120,7 +120,8 @@ export function ReferenceEditor({
 				.map((each) => each.body.name),
 		)
 		.sort((a, b) => a.localeCompare(b));
-	const names = [
+	const allowed = field.allowed_values ?? undefined;
+	const names = allowed ?? [
 		...new Set([
 			...components,
 			...standard.flatMap((read) =>
@@ -269,7 +270,9 @@ export function ReferenceEditor({
 					ref={input}
 					autoFocus
 					aria-label={t`${label} of ${component}`}
-					placeholder={t`Find a name…`}
+					placeholder={
+						allowed === undefined ? t`Find a name…` : t`Find a value…`
+					}
 					className="h-8 w-full"
 				/>
 				<ComboboxContent
@@ -288,7 +291,11 @@ export function ReferenceEditor({
 						/>
 					)}
 					{!pending && failed.length === 0 && (
-						<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
+						<ComboboxEmpty>
+							{allowed === undefined
+								? t`No name matches.`
+								: t`No value matches.`}
+						</ComboboxEmpty>
 					)}
 					<ComboboxList>
 						{(each: Choice) => (
