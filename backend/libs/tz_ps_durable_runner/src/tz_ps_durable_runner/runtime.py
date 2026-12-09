@@ -422,7 +422,7 @@ def _save_schedules(providers: tuple[ScheduledJobs, ...]) -> None:
         return
     jobs = [job for provider in providers for job in provider.list_scheduled_jobs()]
     DBOS.apply_schedules([_build_schedule_of(job) for job in jobs])
-    _trigger_the_jobs_due_at_start(jobs)
+    _submit_the_jobs_due_at_start(jobs)
 
 
 def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
@@ -435,7 +435,7 @@ def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
     }
 
 
-def _trigger_the_jobs_due_at_start(jobs: list[ScheduledJob]) -> None:
+def _submit_the_jobs_due_at_start(jobs: list[ScheduledJob]) -> None:
     """After apply_schedules, because trigger_schedule raises for a schedule the system
     database does not hold yet."""
     for job in jobs:
@@ -743,7 +743,7 @@ def run_workflow_durably(run_id: str) -> None:
 @DBOS.workflow()
 def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
     """DBOS passes the time the schedule fired first and the schedule's context second."""
-    if _a_newer_firing_waits(job_name, scheduled_at):
+    if _is_a_newer_firing_waiting(job_name, scheduled_at):
         return
     _run_part_and_submit_the_next(job_name, scheduled_at, _FIRST_PART)
 
@@ -786,7 +786,7 @@ def _build_scheduled_part_workflow_id(job_name: str, scheduled_at: datetime, par
 
 
 @DBOS.step()
-def _a_newer_firing_waits(job_name: str, scheduled_at: datetime) -> bool:
+def _is_a_newer_firing_waiting(job_name: str, scheduled_at: datetime) -> bool:
     """A step, not a bare read, because a workflow must replay the same answer."""
     return any(
         _is_a_later_firing(workflow_id, job_name, scheduled_at)
