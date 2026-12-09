@@ -1,6 +1,13 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useContext, useState } from "react";
+import {
+	type ReactNode,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { PopupContainer } from "@/components/popup-container";
 import {
 	ValueChecklist,
@@ -10,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ListFilterIcon, XIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Toggle } from "@/ui/toggle";
 
 /** A grid header's filter icon, which opens `children` in a popover. */
@@ -194,72 +202,258 @@ export function ColumnFilterChecklist({
 	);
 }
 
-/** A toolbar's chip for each filtered column, and Clear all for more than one. */
+interface Chip {
+	key: string;
+	label: string;
+	text: string;
+}
+
+function RemoveChip({
+	label,
+	onRemove,
+}: {
+	label: string;
+	onRemove: (button: HTMLElement) => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<button
+			type="button"
+			aria-label={t`Remove the ${label} filter`}
+			onClick={(event) => onRemove(event.currentTarget)}
+			className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+		>
+			<XIcon className="size-3" />
+		</button>
+	);
+}
+
+interface Fold {
+	// How many chips show before "+N".
+	inline: number;
+	full?: boolean;
+	clear?: boolean;
+}
+
+// From the widest. Two chips lose Clear all before their text, as each has its ✕.
+const foldsOf = (count: number): Fold[] => [
+	{ inline: count, full: true, clear: count > 1 },
+	...(count === 2 ? [{ inline: count, full: true }] : []),
+	{ inline: count, clear: count > 2 },
+	...[2, 1, 0].filter((inline) => inline < count).map((inline) => ({ inline })),
+];
+
+/**
+ * A toolbar's chip for each filtered column, and Clear all for more than one. They fold
+ * to the width they are given, down to a "+N" that lists them all.
+ */
 export function ColumnFilterChips({
 	chips,
 	onRemove,
 	onClear,
 	onEmptied,
 }: {
-	chips: readonly { key: string; label: string; text: string }[];
+	chips: readonly Chip[];
 	onRemove: (key: string) => void;
 	onClear: () => void;
 	// The last chip has gone, and focus with it.
 	onEmptied: () => void;
 }) {
-	const { t } = useLingui();
-	if (chips.length === 0) return null;
+	const { t, i18n } = useLingui();
+	const container = useContext(PopupContainer);
+	const [open, setOpen] = useState(false);
+	const [fold, setFold] = useState({ level: 0, chips });
+	// Held while the list is open, as its "+N" could go.
+	if (!open && fold.chips !== chips) setFold({ level: 0, chips });
+	const folds = foldsOf(fold.chips.length);
+	const { full, clear, ...at } = folds[fold.level] ?? { inline: 0 };
+	const room = useRef<HTMLDivElement>(null);
+	const content = useRef<HTMLDivElement>(null);
+	const more = useRef<HTMLButtonElement>(null);
+	// The list closed on a press or a focus elsewhere, which keeps the focus it took, until
+	// the chips have settled from that close.
+	const pressedAway = useRef(false);
+	// Read before the chips fold, as a focused control that folds away drops its focus.
+	const focused = useRef(false);
+	if (content.current?.contains(document.activeElement)) focused.current = true;
+	const lastControl = () =>
+		more.current ??
+		[...(content.current?.querySelectorAll<HTMLElement>("li button") ?? [])].at(
+			-1,
+		) ??
+		null;
+	useLayoutEffect(() => {
+		const box = room.current;
+		if (open || box === null) return;
+		if (fold.level < folds.length - 1 && box.scrollWidth > box.clientWidth) {
+			setFold({ ...fold, level: fold.level + 1 });
+			return;
+		}
+		if (
+			focused.current &&
+			!pressedAway.current &&
+			document.activeElement === document.body
+		)
+			lastControl()?.focus();
+		focused.current = false;
+		pressedAway.current = false;
+	});
+	const any = chips.length > 0;
+	// The list goes with the chips, without closing, and would be open on the next one.
+	if (!any && open) setOpen(false);
+	useEffect(() => {
+		const box = room.current;
+		const held = content.current;
+		if (!any || box === null || held === null) return;
+		// The content's own size changes when its font loads.
+		const watch = new ResizeObserver(() => {
+			if (!open) setFold((was) => ({ ...was, level: 0 }));
+			// With no chip beside it, "+N" has nothing left to fold.
+			else if (held.querySelector("li") && box.scrollWidth > box.clientWidth) {
+				// The fold redraws "+N" before the closing list would focus it.
+				more.current?.focus();
+				setOpen(false);
+			}
+		});
+		watch.observe(box);
+		watch.observe(held);
+		return () => watch.disconnect();
+	}, [any, open]);
+	if (!any) return null;
+
+	const inline = chips.slice(
+		0,
+		open ? Math.min(at.inline, chips.length - 1) : at.inline,
+	);
+	const folded = chips.length - inline.length;
+	const shownFolded = i18n.number(folded);
+	const remove = (key: string) => (button: HTMLElement) => {
+		const chip = button.closest("li");
+		const next = chip?.nextElementSibling ?? chip?.previousElementSibling;
+		(next?.querySelector("button") ?? more.current)?.focus();
+		onRemove(key);
+		if (chips.length === 1) onEmptied();
+	};
+	const clearAll = (
+		<Button
+			variant="ghost"
+			size="sm"
+			onClick={() => {
+				onClear();
+				onEmptied();
+			}}
+		>
+			{t`Clear all`}
+		</Button>
+	);
 	return (
 		<div
+			ref={room}
 			data-slot="column-filters"
-			className="no-scrollbar scroll-fade-x flex min-w-24 items-center gap-1.5 overflow-x-auto"
+			className="flex w-11 shrink-0 grow items-center overflow-hidden"
 		>
-			<ul
-				aria-label={t`Column filters`}
-				className="flex shrink-0 items-center gap-1.5"
-			>
-				{chips.map(({ key, label, text }) => (
-					<li
-						key={key}
-						className="flex h-7 max-w-64 shrink-0 items-center gap-1.5 rounded-full border border-brand/40 bg-brand/10 ps-3 pe-1 text-sm"
+			<div ref={content} className="flex shrink-0 items-center gap-1.5">
+				{inline.length > 0 && (
+					<ul
+						aria-label={t`Column filters`}
+						className="flex shrink-0 items-center gap-1.5"
 					>
-						<span className="truncate font-medium">{label}</span>
-						<span
-							title={text}
-							className="min-w-0 truncate text-foreground-secondary"
+						{inline.map(({ key, label, text }) => (
+							<li
+								key={key}
+								title={full ? undefined : text}
+								className="flex h-7 max-w-64 shrink-0 items-center gap-1.5 rounded-full border border-brand/40 bg-brand/10 ps-3 pe-1 text-sm"
+							>
+								<span className="max-w-36 shrink-0 truncate font-medium">
+									{label}
+								</span>
+								<span
+									title={full ? text : undefined}
+									className={
+										full
+											? "min-w-0 truncate text-foreground-secondary"
+											: "sr-only"
+									}
+								>
+									{text}
+								</span>
+								<RemoveChip label={label} onRemove={remove(key)} />
+							</li>
+						))}
+					</ul>
+				)}
+				{folded > 0 && (
+					<Popover
+						open={open}
+						onOpenChange={(next, { reason, event }) => {
+							const to =
+								event instanceof FocusEvent ? event.relatedTarget : null;
+							pressedAway.current =
+								!next &&
+								(reason === "outside-press" ||
+									(reason === "focus-out" &&
+										to instanceof Node &&
+										content.current?.contains(to) === false));
+							setOpen(next);
+						}}
+					>
+						<PopoverTrigger
+							ref={more}
+							render={
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label={plural(folded, {
+										one: "+# more column filter",
+										other: "+# more column filters",
+									})}
+									className="min-w-9 rounded-full px-2 tabular-nums focus-visible:ring-inset"
+								/>
+							}
 						>
-							{text}
-						</span>
-						<button
-							type="button"
-							aria-label={t`Remove the ${label} filter`}
-							onClick={(event) => {
-								const chip = event.currentTarget.closest("li");
-								const next =
-									chip?.nextElementSibling ?? chip?.previousElementSibling;
-								next?.querySelector("button")?.focus();
-								onRemove(key);
-								if (!next) onEmptied();
-							}}
-							className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+							{t`+${shownFolded}`}
+						</PopoverTrigger>
+						<PopoverContent
+							container={container}
+							align="start"
+							aria-label={t`All column filters`}
+							// The layout effect is already bringing focus back as the chips fold.
+							finalFocus={() =>
+								!pressedAway.current && !focused.current && lastControl()
+							}
+							className="gap-0 p-0"
 						>
-							<XIcon className="size-3" />
-						</button>
-					</li>
-				))}
-			</ul>
-			{chips.length > 1 && (
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={() => {
-						onClear();
-						onEmptied();
-					}}
-				>
-					{t`Clear all`}
-				</Button>
-			)}
+							<ScrollArea className="flex max-h-72 min-h-0 flex-col">
+								<ul
+									aria-label={t`All column filters`}
+									className="flex flex-col p-1.5"
+								>
+									{chips.map(({ key, label, text }) => (
+										<li
+											key={key}
+											className="flex min-h-7 items-center gap-2 ps-1.5 text-sm"
+										>
+											<span className="min-w-0 flex-1 wrap-anywhere">
+												<span className="font-medium">{label}</span>{" "}
+												<span className="text-foreground-secondary">
+													{text}
+												</span>
+											</span>
+											<RemoveChip label={label} onRemove={remove(key)} />
+										</li>
+									))}
+								</ul>
+							</ScrollArea>
+							{chips.length > 1 && (
+								<div className="flex justify-end border-t p-1.5">
+									{clearAll}
+								</div>
+							)}
+						</PopoverContent>
+					</Popover>
+				)}
+				{clear && clearAll}
+			</div>
 		</div>
 	);
 }

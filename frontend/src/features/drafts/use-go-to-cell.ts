@@ -18,6 +18,8 @@ export function useGoToCell() {
 			params: { project, name, type },
 		});
 		const open = router.matchRoute(table) !== false;
+		const { changed, only }: Record<string, unknown> =
+			router.state.location.search;
 		// Before the target is set, and past the blocker, which lets a change within one
 		// page through but a turn late: after the grid's clear, it would put the filters back.
 		void router.navigate({
@@ -27,6 +29,9 @@ export function useGoToCell() {
 				ignoreBlocker: true,
 			}),
 		});
-		useSaveVersion.getState().goTo(target);
+		useSaveVersion.getState().goTo({
+			...target,
+			unfiltered: open && (changed !== undefined || only !== undefined),
+		});
 	};
 }

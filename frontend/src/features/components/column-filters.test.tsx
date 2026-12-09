@@ -1396,6 +1396,206 @@ describe("the header icon and the chips", () => {
 	});
 });
 
+describe("when no row matches", () => {
+	const NONE = { not: ["coal", "wind", "solar"], notKind: ["empty"] };
+
+	test.each([
+		[
+			"one column",
+			{ carrier: NONE },
+			"The filter on carrier leaves none of the 5 rows.",
+		],
+		[
+			"two columns",
+			{ carrier: NONE, p_nom: { min: 20 } },
+			"The filters on carrier and p_nom leave none of the 5 rows.",
+		],
+		[
+			"more than three",
+			{
+				carrier: NONE,
+				p_nom: { min: 20 },
+				bus: { not: ["Z1"] },
+				name: { not: ["Z1 coal"] },
+				committable: { not: ["true"] },
+			},
+			"The filters on carrier, p_nom, bus and 2 more leave none of the 5 rows.",
+		],
+	])("the grid names %s", async (_, filter, text) => {
+		// Act
+		await open(withFilter(filter));
+
+		// Assert
+		expect(
+			await screen.findByText("No generators match these filters", {
+				ignore: "[role=status]",
+			}),
+		).toBeVisible();
+		expect(screen.getByText(text)).toBeVisible();
+		expect(screen.queryByText("No matching rows")).toBeNull();
+	});
+
+	test("Clear filters brings every row back in one step of Back, and hands focus to the grid", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: NONE }, "&x=1"));
+		const before = router.history.location.href;
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Clear filters" }),
+		);
+
+		// Assert
+		await shows(...ALL);
+		await waitFor(() =>
+			expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+		);
+		expect(router.state.location.search).toEqual({ x: 1 });
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows();
+		expect(router.history.location.href).toBe(before);
+	});
+
+	test("the search, Changed and Only are named and cleared with the column filters", async () => {
+		// Arrange
+		const { router } = await open(
+			withFilter({ bus: { not: ["Z2"] } }, "&changed=true&only=Z1%20coal"),
+		);
+		await userEvent.type(
+			screen.getByRole("searchbox", { name: "Filter rows" }),
+			"wind",
+		);
+		await waitFor(() =>
+			expect(
+				screen.getByText(
+					"None of the 5 rows match the search, Changed, Only and the filter on bus.",
+				),
+			).toBeVisible(),
+		);
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Clear filters" }),
+		);
+
+		// Assert
+		await shows(...ALL);
+		expect(router.history.location.search).toBe("");
+		expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+			"",
+		);
+		await waitFor(() =>
+			expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+		);
+	});
+
+	test("the message follows a filter changed while it shows", async () => {
+		// Arrange
+		await open(withFilter({ carrier: NONE, bus: { not: ["Z1"] } }));
+		await screen.findByText(
+			"The filters on carrier and bus leave none of the 5 rows.",
+		);
+
+		// Act
+		await removeFilter("bus");
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"The filter on carrier leaves none of the 5 rows.",
+			),
+		).toBeVisible();
+	});
+
+	test("a search that matches nothing is announced, with focus still in the search", async () => {
+		// Arrange
+		await open();
+		await shows(...ALL);
+		const status = screen.getByRole("status");
+		expect(status).toBeEmptyDOMElement();
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+
+		// Act
+		await userEvent.type(search, "zzz");
+
+		// Assert
+		await waitFor(() =>
+			expect(status).toHaveTextContent("No generators match these filters"),
+		);
+		expect(status).toBeInTheDocument();
+		expect(search).toHaveFocus();
+
+		// Act
+		await userEvent.clear(search);
+
+		// Assert
+		await shows(...ALL);
+		expect(status).toBeEmptyDOMElement();
+	});
+
+	test("a struck row that still shows is not announced as no match", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, DRAFT, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 wind",
+					cascade: false,
+					referrers: [],
+				},
+			],
+			series: {},
+		});
+
+		// Act
+		await open(`${PAGE}?changed=true`);
+
+		// Assert
+		await shows("Z1 wind");
+		expect(screen.getByRole("status")).toBeEmptyDOMElement();
+	});
+
+	test("clearing the search never shows a sentence that names no filter", async () => {
+		// Arrange
+		await open();
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+		await userEvent.type(search, "zzz");
+		await screen.findByText("None of the 5 rows match the search.");
+		const texts: (string | null)[] = [];
+		const read = (records: MutationRecord[]) => {
+			for (const { oldValue, target, removedNodes } of records)
+				texts.push(
+					oldValue,
+					target.textContent,
+					...[...removedNodes].map((node) => node.textContent),
+				);
+		};
+		const watch = new MutationObserver(read);
+		watch.observe(document.body, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+			characterDataOldValue: true,
+		});
+
+		// Act
+		await userEvent.clear(search);
+		await shows(...ALL);
+
+		// Assert
+		read(watch.takeRecords());
+		watch.disconnect();
+		expect(texts.length).toBeGreaterThan(0);
+		expect(texts.filter((text) => text?.includes("filters on "))).toEqual([]);
+	});
+});
+
 describe("a reveal", () => {
 	const goTo = (key: string) =>
 		act(() =>
@@ -1429,6 +1629,56 @@ describe("a reveal", () => {
 		);
 		expect(shownNames()).toEqual(ALL);
 		expect(router.state.location.search).toEqual({ x: 1 });
+		expect(
+			await screen.findAllByText("Filters cleared to show Z1 coal"),
+		).toHaveLength(1);
+	});
+
+	test("of a row the search shows says the search went, and the next reveal says nothing", async () => {
+		// Arrange
+		await open();
+		await userEvent.type(
+			screen.getByRole("searchbox", { name: "Filter rows" }),
+			"wind",
+		);
+		await shows("Z1 wind", "Z2 wind");
+
+		// Act
+		goTo("Z1 wind");
+
+		// Assert
+		await shows(...ALL);
+		expect(
+			await screen.findAllByText("Filters cleared to show Z1 wind"),
+		).toHaveLength(1);
+
+		// Act
+		goTo("Z1 coal");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z1 coal", "name")),
+			).toHaveFocus(),
+		);
+		expect(screen.queryByText("Filters cleared to show Z1 coal")).toBeNull();
+	});
+
+	test("of a row every filter shows says nothing", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["coal"] } }));
+		await shows("Z1 wind", "Z2 wind", "Z2 solar", "Z3 none");
+
+		// Act
+		goTo("Z1 wind");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z1 wind", "name")),
+			).toHaveFocus(),
+		);
+		expect(screen.queryByText(/^Filters cleared/)).toBeNull();
 	});
 
 	test("of a row the column filters show keeps them", async () => {
@@ -1450,6 +1700,25 @@ describe("a reveal", () => {
 			).toHaveFocus(),
 		);
 		expect(filterIn(router)).toEqual({ carrier: { not: ["coal"] } });
+		expect(
+			await screen.findByText("Filters cleared to show Z1 wind"),
+		).toBeVisible();
+	});
+
+	test("of a row just added under Only alone says Only went", async () => {
+		// Arrange
+		await open(`${PAGE}?only=Z1%20coal`);
+		await shows("Z1 coal");
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add a row" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findAllByText("Filters cleared to show New generator 1"),
+		).toHaveLength(1);
 	});
 
 	test("of a row just added under Only drops both, one step of Back each", async () => {
@@ -1470,6 +1739,9 @@ describe("a reveal", () => {
 		);
 		expect(router.history.location.href).toBe(PAGE);
 		expect(router.history.location.state.__TSR_index).toBe(2);
+		expect(
+			await screen.findAllByText("Filters cleared to show New generator 1"),
+		).toHaveLength(1);
 
 		// Act
 		act(() => router.history.back());
@@ -1537,6 +1809,172 @@ test("an edit under a column filter keeps the selected range", async () => {
 			"data-grid-range",
 		),
 	);
+});
+
+test("a row an edit filters out stays while Tab edits its next cell, and goes once that editor closes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(withFilter({ bus: { not: ["Z9"] } }));
+	await shows(...ALL);
+	await user.dblClick(screen.getByTestId(gridTestId.cell("Z1 wind", "bus")));
+	const bus = await screen.findByRole("textbox", { name: /of Z1 wind$/ });
+	await user.clear(bus);
+
+	// Act
+	await user.type(bus, "Z9{Tab}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("Z1 wind", "bus")),
+		).toHaveTextContent("Z9"),
+	);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	expect(
+		screen.getByTestId(gridTestId.cell("Z1 wind", "name")),
+	).toBeInTheDocument();
+	expect(document.activeElement).toHaveAccessibleName(/of Z1 wind$/);
+
+	// Act
+	await user.keyboard("{Escape}{Escape}");
+
+	// Assert
+	await shows("Z1 coal", "Z2 wind", "Z2 solar", "Z3 none");
+	await waitFor(() =>
+		expect(document.activeElement?.closest("[row-id]")).toHaveAttribute(
+			"row-id",
+			"Z2 wind",
+		),
+	);
+});
+
+describe("once Tab has left a row the filter drops, with the next row's editor open", () => {
+	async function tabOffDroppedRow() {
+		const user = userEvent.setup();
+		await open(withFilter({ bus: { not: ["Z9"] } }));
+		await shows(...ALL);
+		await user.dblClick(screen.getByTestId(gridTestId.cell("Z1 wind", "bus")));
+		const bus = await screen.findByRole("textbox", { name: /of Z1 wind$/ });
+		await user.clear(bus);
+		await user.type(bus, "Z9");
+		for (let tabs = 0; tabs < 12; tabs += 1) {
+			await user.tab();
+			if (document.activeElement?.getAttribute("aria-label") === "Name") break;
+		}
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"Z2 wind",
+		);
+		await shows("Z1 coal", "Z2 wind", "Z2 solar", "Z3 none");
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+		return user;
+	}
+
+	test("Tab goes on along that row, and what is typed is written there", async () => {
+		// Arrange
+		const user = await tabOffDroppedRow();
+
+		// Act
+		await user.tab();
+		const bus = await screen.findByRole("textbox", { name: /^bus of /i });
+		await user.clear(bus);
+		await user.type(bus, "Z7{Enter}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z2 wind", "bus")),
+			).toHaveTextContent("Z7"),
+		);
+		expect(
+			screen.getByTestId(gridTestId.cell("Z2 solar", "bus")),
+		).toHaveTextContent("Z2");
+	});
+
+	test("Shift+Tab goes back to the row above it", async () => {
+		// Arrange
+		const user = await tabOffDroppedRow();
+
+		// Act
+		await user.tab({ shift: true });
+
+		// Assert
+		await waitFor(() =>
+			expect(document.activeElement).toHaveAccessibleName(/ of Z1 coal$/),
+		);
+	});
+});
+
+test("a checklist opened after a search and an edit counts the rows as they are", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(withFilter({ bus: { not: ["Z9"] } }));
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await shows("Z1 wind", "Z2 wind");
+	await user.dblClick(screen.getByTestId(gridTestId.cell("Z1 wind", "bus")));
+	const bus = await screen.findByRole("textbox", { name: /of Z1 wind$/ });
+	await user.clear(bus);
+	await user.type(bus, "Z5{Enter}");
+
+	// Act
+	const popover = await openFilter("bus");
+
+	// Assert
+	await waitFor(() =>
+		expect(entries(popover)).toEqual([
+			"Select all2",
+			"Z10",
+			"Z21",
+			"Z30",
+			"Z51",
+			"Z90",
+		]),
+	);
+	expect(popover.getByText("2 of 5 rows")).toBeVisible();
+});
+
+test("a checklist opened after a search counts a row the draft adds", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, DRAFT, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z4 tidal",
+				id: "c1",
+				body: { bus: "Z2", carrier: "tidal" },
+			},
+		],
+		series: {},
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"Z4 tidal",
+	);
+	await shows("Added in your draftZ4 tidal");
+
+	// Act
+	const popover = await openFilter("carrier");
+
+	// Assert
+	await waitFor(() =>
+		expect(entries(popover)).toEqual([
+			"Select all1",
+			"coal0",
+			"solar0",
+			"tidal1",
+			"wind0",
+			"Empty0",
+		]),
+	);
+	expect(popover.getByText("1 of 6 rows")).toBeVisible();
 });
 
 describe("filterOf", () => {
