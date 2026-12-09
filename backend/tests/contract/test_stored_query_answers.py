@@ -297,3 +297,35 @@ def _find_stored_answer(query: ValueQuery, version_id: str) -> str | None:
     return networks.find_query_answer(
         key, build_answer_key(record, query), version_id=VersionId(version_id)
     )
+
+
+def test_the_route_reads_the_run_values_revision_before_the_document_it_plans_from(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan reads the version's measures out of its document, so the guard's revision
+    must come from before that read. A measures write in between would otherwise leave an
+    answer of the older measures stored under the revision the write moved to."""
+    # Arrange
+    _create_a_network_with_series(api_client)
+    networks = get_warehouse().networks
+    reads: list[str] = []
+    read_revision = networks.read_run_values_revision
+    get_document = networks.get_document
+
+    def record_revision(*arguments: Any, **named: Any) -> str:
+        reads.append("revision")
+        return read_revision(*arguments, **named)
+
+    def record_document(*arguments: Any, **named: Any) -> Any:
+        reads.append("document")
+        return get_document(*arguments, **named)
+
+    monkeypatch.setattr(networks, "read_run_values_revision", record_revision)
+    monkeypatch.setattr(networks, "get_document", record_document)
+
+    # Act
+    answered = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert reads.index("revision") < reads.index("document")

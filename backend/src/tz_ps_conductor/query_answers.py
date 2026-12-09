@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from tz_ps_datawarehouse import SeriesAggregatesWriter
+from tz_ps_datawarehouse import MAX_STORED_ANSWERS_FOR_A_VERSION, SeriesAggregatesWriter
 from tz_ps_models import (
     GroupedValues,
     NetworkKey,
@@ -25,7 +25,11 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_value_query
-from tz_ps_models.query_answers import build_answer_key, is_storable_answer
+from tz_ps_models.query_answers import (
+    MAX_STORED_ANSWER_NUMBERS,
+    build_answer_key,
+    is_storable_answer,
+)
 from tz_ps_ports import (
     MAX_PARTS_PER_FIRING,
     ScheduledJob,
@@ -51,6 +55,12 @@ _TRIED_AND_UNANSWERED: Final = ""
 """What a panel with no answer to store is filed under its digest as.
 ``parse_stored_grouped_values`` answers None for it, so a reader needs no second marker and
 the job does not read that panel again."""
+
+_LOOKUP_HELD_NUMBERS: Final = MAX_STORED_ANSWERS_FOR_A_VERSION * MAX_STORED_ANSWER_NUMBERS
+"""What the walk for the next missing answer holds while it reads one version's answers. A
+read of one answer parses the whole stored blob, which holds every answer of that version,
+so the walk reserves what the caps allow one blob to hold. Stored text costs less for each
+number than an array does, so the reservation is above what the walk holds."""
 
 _AGGREGATES_HELD_NUMBERS: Final = 0
 """What the series aggregates job holds in this process for each number it groups. The
@@ -223,7 +233,11 @@ class QueryAnswers:
         return self._run_a_part_within(self._answers_firing, self._write_the_next_answer)
 
     def _write_the_next_answer(self) -> bool:
-        found = self.find_next_missing_answer()
+        try:
+            found = self.find_next_missing_answer()
+        except ReadBudgetFullError:
+            logger.info("the read budget is full, so the firing stops")
+            return False
         return found is not None and self._write_answer_of(found)
 
     def _write_answer_of(self, found: MissingAnswer) -> bool:
@@ -276,9 +290,13 @@ class QueryAnswers:
 
     def find_next_missing_answer(self) -> MissingAnswer | None:
         """The next saved panel whose answer the version does not hold. The walk keeps its
-        place between calls; ``clear_the_walk`` starts it again."""
+        place between calls; ``clear_the_walk`` starts it again. It runs under the budget,
+        because a read of one stored answer parses every answer that version holds."""
         missing = self._answers_firing.iterate_members(self._iterate_missing_answers)
-        return next(missing, None)
+        return self._read_budget.run_read_in_this_thread(
+            self._projects.read_limits.calculate_held_bytes(_LOOKUP_HELD_NUMBERS),
+            lambda: next(missing, None),
+        )
 
     def clear_the_walk(self) -> None:
         self._answers_firing.clear_the_walk()

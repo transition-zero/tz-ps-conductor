@@ -99,6 +99,7 @@ from tz_ps_datawarehouse.view_warehouse import (
     ViewWarehouse,
 )
 from tz_ps_datawarehouse.warehouse import (
+    MAX_STORED_ANSWERS_FOR_A_VERSION,
     AggregateCell,
     AggregateCells,
     AsyncNetworkWarehouse,
@@ -185,6 +186,7 @@ __all__ = [
     "ComponentsChange",
     "ConstraintsChange",
     "DerivedValuesChange",
+    "MAX_STORED_ANSWERS_FOR_A_VERSION",
     "AggregateCell",
     "AggregateCells",
     "ExpressionAggregate",

@@ -373,7 +373,9 @@ class SyncNetworkWarehouse:
             self._networks.write_figures(key, figures, version_id=version_id)
         )
 
-    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
         return self._loop_thread.run_until_complete(
             self._networks.read_run_values_revision(key, version_id=version_id)
         )

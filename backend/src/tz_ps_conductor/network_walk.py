@@ -1,5 +1,5 @@
-"""How a backfill pass reaches every stored version: the measures job and the figures job
-walk the same way."""
+"""How a backfill pass reaches every stored version: the measures job, the figures job, the
+query answers job and the series aggregates job walk the same way."""
 
 from __future__ import annotations
 

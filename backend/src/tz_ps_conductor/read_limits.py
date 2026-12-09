@@ -43,6 +43,11 @@ class ReadLimits:
         which its statements may fill, and the arrays this process holds."""
         return self.duckdb_memory_limit_bytes + numbers * BYTES_PER_HELD_NUMBER
 
+    def calculate_held_bytes(self, numbers: int) -> int:
+        """What a read that opens no DuckDB connection takes from the budget while it runs:
+        the arrays or the stored text this process holds, and no cap for DuckDB."""
+        return numbers * BYTES_PER_HELD_NUMBER
+
     def validate_read_size(self, numbers: int) -> None:
         """Refuses a read that needs more than the whole budget, before it reads anything.
 

@@ -1051,8 +1051,14 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
 
-    async def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
-        """This backend keeps no run values, so none can move under a read."""
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        """This backend keeps no run values, so none can move under a read. It still reads
+        the version, because the port answers for a version that is there."""
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            await _get_version_at(connection, key, network, version_id)
         return ""
 
     async def write_query_answers(

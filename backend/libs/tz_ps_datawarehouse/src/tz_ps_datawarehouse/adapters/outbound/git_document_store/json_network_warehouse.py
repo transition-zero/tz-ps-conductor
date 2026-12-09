@@ -1464,12 +1464,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
-        self._discard_the_query_answers_of(key, version_id)
+        # The values first, then the answers: between the two the values already read as
+        # moved, so a write that comes in there is refused rather than stored stale.
         self._write_run_values_successor(
             key,
             version_id,
             lambda held, fresh: write_merged_run_values(held, run_values, fresh, self._limits),
         )
+        self._discard_the_query_answers_of(key, version_id)
         logger.info(
             "added run values to version %s of network %r (project %r)",
             version_id,
@@ -1494,9 +1496,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project
         )
 
-    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
         with self._hold_existing_record(key) as path:
-            self._validate_version(path, key, version_id)
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
             return find_run_values_name(StoredNetwork.payload_in(path)) or ""
 
     def write_query_answers(

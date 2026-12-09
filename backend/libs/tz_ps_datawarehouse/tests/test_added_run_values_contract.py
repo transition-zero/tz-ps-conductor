@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse import (
     DerivedValuesChange,
+    NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
     RunValuesNotKeptError,
@@ -421,3 +422,17 @@ class TestAVersionHistory:
             "revenue", "supply"
         )
         assert stored.list_run_value_names(KEY) == []
+
+
+class TestTheRunValuesRevision:
+    """Read before any read a stored answer comes from, so a measures write that lands
+    after it makes that answer's own write refuse. Every backend answers it, and a backend
+    that keeps no run values answers the same text every time."""
+
+    def test_reading_it_for_an_unknown_network_raises(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            stored.read_run_values_revision(NetworkKey(project=KEY.project, name="absent"))
+
+    def test_reading_it_for_an_unknown_version_raises(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.read_run_values_revision(KEY, version_id=VersionId("unknown-version"))

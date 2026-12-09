@@ -207,8 +207,9 @@ class Warehouse:
     raises; no call to either half may follow it."""
     write_missing_version_aggregates: VersionAggregatesWriter = _write_no_version_aggregates
     """Works out each series aggregate of one stored version and stores it, where the
-    version holds none, and answers True where it did. It records a version whose values
-    it could not group as tried, so a second call answers False for that version too.
+    version holds none, and answers True where it did. It records a version it has nothing
+    to store for as tried, so a second call answers False for that version too: a version
+    whose values it could not group, and one that keeps every series in its document.
     False where the backend keeps no aggregates of its own, which is every backend but
     git."""
 
@@ -1163,7 +1164,9 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
         """A text that moves whenever the version's run values move, so a caller that read
         them can say which values its answer came from. It is "" for a version that holds
         none and on a backend whose ``keeps_run_values`` is False, where they never move. It
@@ -1189,12 +1192,11 @@ class NetworkWarehouse(Protocol):
         drops the least recently written. A write under a digest the version holds counts as
         the newest.
 
-        ``expected_run_values`` is what ``read_run_values_revision`` answered for the read
-        the answers came from. The write stores nothing, and raises nothing, where the run
-        values have moved since: ``update_run_values`` drops a version's answers and then
-        writes the values, so a read that started before the drop would otherwise store an
-        answer of the values as they were. A caller whose answer reads no values of the
-        version passes None and takes no guard.
+        ``expected_run_values`` is what ``read_run_values_revision`` answered before the
+        read the answers came from started. The write stores nothing, and raises nothing,
+        where the run values have moved since, so a read that overlapped
+        ``update_run_values`` cannot store an answer of the values as they were. A caller
+        whose answer reads no values of the version passes None and takes no guard.
 
         The version keeps its id and everything else it holds. A write that changes the
         version's values drops every answer stored on it, which is ``update_run_values``
@@ -1527,7 +1529,9 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None: ...
 
-    async def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str: ...
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str: ...
 
     async def write_query_answers(
         self,

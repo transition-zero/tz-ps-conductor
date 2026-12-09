@@ -341,7 +341,9 @@ class ThreadedNetworkWarehouse:
     ) -> None:
         await to_thread(self._networks.write_figures, key, figures, version_id=version_id)
 
-    async def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
         return await to_thread(self._networks.read_run_values_revision, key, version_id=version_id)
 
     async def write_query_answers(

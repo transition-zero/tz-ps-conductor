@@ -1032,16 +1032,15 @@ class Project:
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
+        # Read before the document, because the plan reads the version's measures as it
+        # compiles: a measures write after this makes the answer's own write refuse.
+        revision = self._warehouse.networks.read_run_values_revision(key, version_id=version_id)
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
         planned = read_value_plan(
             stored, values, query, self._projects.planned_reads, self._projects.read_limits
-        )
-        # Read after the document, so a measures write between the two moves it.
-        revision = self._warehouse.networks.read_run_values_revision(
-            key, version_id=stored.record.version.version_id
         )
         return planned._replace(run_values_revision=revision)
 

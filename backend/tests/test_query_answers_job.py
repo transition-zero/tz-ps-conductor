@@ -11,8 +11,10 @@ from collections.abc import Callable, Sequence
 
 import pytest
 import tz_ps_models.query_answers as query_answers
+from tz_ps_datawarehouse import MAX_STORED_ANSWERS_FOR_A_VERSION
 from tz_ps_models import TIME_KEY, NetworkKey, Panel, PanelQuery, TimeWindow, ViewContent
 from tz_ps_models.grouped_values import build_value_query
+from tz_ps_models.query_answers import MAX_STORED_ANSWER_NUMBERS
 from tz_ps_ports import UnknownScheduledJobError, build_log_context
 
 # Discovery is off in the test process, so without this import the framework is registered
@@ -69,6 +71,12 @@ def _save_the_network_again(project: Project) -> None:
 
 
 _NO_TIME = 0.0
+
+_LOOKUP_BYTES = ReadLimits().calculate_held_bytes(
+    MAX_STORED_ANSWERS_FOR_A_VERSION * MAX_STORED_ANSWER_NUMBERS
+)
+"""What the walk reserves while it reads one version's answers: the caps on how many
+answers a version keeps and how many numbers one answer holds."""
 
 
 class _ReadingBudget(ReadBudget):
@@ -474,7 +482,23 @@ def test_a_part_reserves_the_bytes_a_request_for_the_same_panel_reserves(
 
     # Assert
     planned = projects.get(KEY.project).read_value_plan(KEY.name, build_value_query(panel.query))
-    assert budget.reserved == [planned.reservation_bytes]
+    assert budget.reserved == [_LOOKUP_BYTES, planned.reservation_bytes]
+
+
+def test_the_walk_for_the_next_panel_reserves_the_answers_it_may_parse(
+    projects: ProjectFactory,
+) -> None:
+    """A read of one stored answer parses every answer its version holds, so the walk takes
+    those bytes from the budget as well."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    budget = _ReadingBudget()
+
+    # Act
+    _build_job(projects, budget=budget).find_next_missing_answer()
+
+    # Assert
+    assert budget.reserved == [_LOOKUP_BYTES]
 
 
 def test_a_firing_stops_and_reads_nothing_while_the_read_budget_is_full(
@@ -491,8 +515,7 @@ def test_a_firing_stops_and_reads_nothing_while_the_read_budget_is_full(
 
     # Assert
     assert answered is False
-    job.clear_the_walk()
-    assert job.find_next_missing_answer() is not None
+    assert _build_job(projects).find_next_missing_answer() is not None
 
 
 def test_a_panel_a_storage_failure_touched_is_tried_by_a_later_firing(
