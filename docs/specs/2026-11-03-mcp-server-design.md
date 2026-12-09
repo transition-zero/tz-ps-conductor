@@ -194,7 +194,13 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   and how many networks it holds. It does not embed the networks.
 - `list_networks` lists one page of networks, by project then name, with no values. Each
   row holds its project, so a project with no network shows only in `list_projects`.
-  `project` and `network` keep only the names that hold the text.
+  `project` and `network` keep only the names that hold the text. The warehouse takes the
+  page (`list_summaries`, in project order), and the tool reads the record and the
+  versions of the networks of that page alone (#3193). The warehouse filters on a
+  network's name only, so with a `project` the tool reads every summary, which is a row
+  of the warehouse's listing and no record, and keeps those of the projects whose name
+  holds the text. A warehouse that keeps no history builds its summaries from every
+  record, so there the read is no smaller.
 - `get_network` reads one network's facts, the same facts as one row of `list_networks`,
   and no values. `project` and `network` are exact names. `version_id` omitted reads the
   current version.
@@ -454,6 +460,19 @@ is null on the last one. A listing of projects, networks, versions or changes ta
 `limit` of 50 by default and 200 at most, as an HTTP listing does, and its `total` counts
 every row.
 
+A response keeps both its text and its `structuredContent` (owner, 2026-12-08). The two
+hold the same result, so a response is about 2 times its text on the wire: a `get_run`
+of 16,240 bytes of text was 34,422 bytes in all. The caps count the text only, because
+the text is what the clients measured so far give the model. `structuredContent` is what
+a view and a client's own code read, and a tool with an output shape must answer it.
+
+`tools/list` holds at most 120,000 bytes, and `test_mcp_tools.py` fails a list that holds
+more. No client measured so far caps the list, but a client holds all of it in the
+context of every session. With every tool registered the list holds 102,023 bytes: the
+output shapes are 43% of it, the input shapes 29% and the descriptions 22%. The limit is
+there to make a new tool or a longer description a choice; raise it and this paragraph
+together.
+
 ### Where the UI shows a type
 
 The UI lists a network's component types by default, except those whose
@@ -680,9 +699,8 @@ says a deleted network cannot be brought back.
 - A copy of a series between components that decodes no value. `copy_component_values`
   reads the source's series as JSON, so each of its values becomes a Python float; one
   component's series is small, so this was left.
-- A `list_networks` that reads only its page. It reads every network's record before it
-  takes one page, because the warehouse's paged `list_summaries` holds no description and
-  filters on the network name only.
+- A `list_summaries` that filters on the project's name and holds the description, so
+  that `list_networks` reads no summary outside its page and no record at all.
 - In the UI, telling a standard type from a network's own LineType in the type picker,
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.

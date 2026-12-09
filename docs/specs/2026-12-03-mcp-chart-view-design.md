@@ -29,7 +29,7 @@ With the 30 tools of #2958, the server then holds 31.
 
 ### The tool
 
-`show_chart(project, network, expression, chart_type, group_by, aggregate, over_time, max_points, version_id)` is read-only.
+`show_chart(project, network, expression, chart_type, group_by, aggregate, over_time, max_points, filter, version_id)` is read-only.
 It builds one `ValueQuery` and calls `Project.read_grouped_values`.
 The server draws nothing: the tool answers numbers, and the view decides the pixels.
 
@@ -40,6 +40,7 @@ The server draws nothing: the tool answers numbers, and the view decides the pix
 - `aggregate` is `sum`, `mean`, `max` or `min`. The tool's schema offers no `count`, because no chart draws it.
 - With `time` first, the period is cut into at most `max_points` buckets (default 120, at most 500). Each bucket is reduced by `over_time`. The buckets split the timesteps by count, so they cover unequal spans of time when the snapshot weightings differ.
 - The first key, when it is not `time`, keeps its 100 largest groups, and a panel key its 12 largest. The colour key takes no limit. These are the limits of the Visualisation tab's own query.
+- `filter` keeps only the components of one type that meet its conditions, as the Visualisation tab's filter does (#3194). It is the `filter` of the REST API's value query: a `component_type`, a `match` of `all` or `any`, and `conditions` of a `key`, an `operator` and `values`. The conductor refuses a key the type does not hold.
 - `version_id` omitted reads the current version. A formula that reads a result needs a version with results, and the conductor's refusal says so.
 
 ### The answer
@@ -166,7 +167,6 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 - An attribute's display name in the title ("Nominal power" for `p_nom`). The view holds no framework description.
 - A line in the view that says it is not the Conductor app, for a client whose own label suggests that it is.
 - A sort of the values for a duration curve. `ValueQuery` cannot sort by value.
-- A `filter` argument. `ValueQuery` holds a filter and the Visualisation tab offers one, but the tool takes none, so a chart of one bus needs `where(...)` in the formula.
 - Buckets of equal weight. The buckets are equal counts of timesteps, and the view says so.
 - A unit for `curtailment(Generator)` of a dispatchable generator, which answers large numbers with none. This belongs to the results work.
 - `client_shows_view` false means "the server cannot tell" in a client whose capability does not reach the server.

@@ -324,13 +324,20 @@ class ResponseCap:
         listed = rows[offset : offset + limit]
         if build_row is not None:
             listed = [build_row(row) for row in listed]
+        return self.build_read_page_within_cap(facts, key, listed, offset, len(rows))
+
+    def build_read_page_within_cap(
+        self, facts: Mapping[str, Any], key: str, listed: Sequence[Any], offset: int, total: int
+    ) -> CallToolResult:
+        """As ``build_page_within_cap``, for a caller whose source took the page:
+        ``listed`` is the rows from ``offset`` of ``total``."""
 
         def build_page(count: int) -> dict[str, Any]:
             return {
                 **facts,
-                "total": len(rows),
+                "total": total,
                 "offset": offset,
-                "next_offset": calculate_next_offset(offset, min(count, len(listed)), len(rows)),
+                "next_offset": calculate_next_offset(offset, min(count, len(listed)), total),
                 key: listed[:count],
             }
 

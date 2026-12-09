@@ -388,6 +388,87 @@ def test_the_values_are_what_the_rest_api_answers_for_the_same_query(
     assert chart["values"] == answer.json()
 
 
+_GAS_AT_SA = {
+    "component_type": "Generator",
+    "conditions": [
+        {"key": "carrier", "operator": "in", "values": ["gas"]},
+        {"key": "bus", "operator": "in", "values": ["SA"]},
+    ],
+}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_filter_keeps_only_the_components_that_meet_its_conditions(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    query = {"expression": "Generator.marginal_cost", "group_by": ["component"]}
+
+    # Act
+    every = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column"}))
+    kept = _content(
+        call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column", "filter": _GAS_AT_SA})
+    )
+
+    # Assert
+    assert set(_find_group_values(every["values"])) == {
+        "sa_gas",
+        "sa_solar",
+        "vic_gas",
+        "vic_wind",
+    }
+    assert _find_group_values(kept["values"]) == {"sa_gas": 70.0}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_filter_answers_what_the_rest_api_answers_for_the_same_filter(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    query = {
+        "expression": "Generator.marginal_cost",
+        "group_by": ["bus"],
+        "aggregate": "max",
+        "filter": {**_GAS_AT_SA, "match": "any"},
+    }
+
+    # Act
+    chart = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column"}))
+    answer = TestClient(build_app()).post(
+        "/api/projects/aus/networks/grid/values:query",
+        json={**query, "limits": {"bus": {"count": 100}}},
+    )
+
+    # Assert
+    assert answer.status_code == 200, answer.text
+    assert chart["values"] == answer.json()
+    assert _find_group_values(chart["values"]) == {"SA": 70.0, "VIC": 60.0}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_filter_of_a_key_its_type_does_not_hold_is_refused_and_names_the_key(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool(
+        "show_chart",
+        {
+            **_NETWORK,
+            "expression": "Generator.marginal_cost",
+            "chart_type": "column",
+            "group_by": ["component"],
+            "filter": {
+                "component_type": "Generator",
+                "conditions": [{"key": "colour", "operator": "in", "values": ["red"]}],
+            },
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "colour" in _text(result)
+
+
 @pytest.mark.usefixtures("three_node")
 @pytest.mark.parametrize("chart_type", ["pie", "treemap"])
 @pytest.mark.parametrize("group_by", [[], ["carrier", "bus"], ["time"]])

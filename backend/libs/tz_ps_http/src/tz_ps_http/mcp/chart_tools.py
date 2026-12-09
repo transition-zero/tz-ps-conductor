@@ -14,6 +14,8 @@ from tz_ps_models import (
     TIME_KEY,
     Aggregate,
     ComponentSelection,
+    FilterCondition,
+    FilterOperator,
     Framework,
     GroupedValues,
     GroupLimit,
@@ -21,8 +23,10 @@ from tz_ps_models import (
     OverTime,
     PanelQuery,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
     ViewPreset,
+    query_body,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 
@@ -118,6 +122,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         aggregate: ChartAggregate = "sum",
         over_time: OverTime | None = None,
         max_points: Annotated[int, Field(ge=1, le=MAX_POINTS)] = 120,
+        filter: query_body.ValueFilter | None = None,  # noqa: A002
         version_id: str | None = None,
     ) -> Annotated[CallToolResult, ChartData]:
         """Show the user a chart of one formula of a network, as Conductor's Visualisation
@@ -143,6 +148,15 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         point is not a peak: a bucket of means hides the highest timestep in it. The buckets
         split the timesteps by count, so they cover unequal spans of time when the snapshot
         weightings differ. ``bucket_labels`` holds the timestep each bucket starts at.
+
+        ``filter`` keeps only the components of its ``component_type`` that meet its
+        ``conditions``, every one of them, or any one where ``match`` is ``any``; every
+        other type the formula reads stays whole. A condition is a ``key``, an
+        ``operator`` and ``values``. The key is an attribute of the type, or an attribute
+        of a component that one of its attributes names, written with a dot between the
+        two. A text or yes/no key takes ``in`` or ``not in`` and one value or more; a
+        number key takes a comparison and one number, written as text.
+
         ``version_id`` omitted reads the current version; a formula that reads a result
         needs a solved version, which get_results_summary names.
 
@@ -188,6 +202,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 time=_build_window(len(record.timesteps), max_points) if by_time else TimeWindow(),
                 limits=_build_limits(group_by),
                 split_by_sign=chart_type in _STACKED and aggregate == "sum",
+                filter=None if filter is None else _build_filter(filter),
             )
             planned = owner.read_value_plan(network, query, version_id=record.version.version_id)
             return owner, record, planned
@@ -271,6 +286,17 @@ def _build_example(preset: ViewPreset) -> str:
     return (
         f"{preset.title} = {query.aggregate} of {query.expression} "
         f"by {', '.join(query.group_by)}{over_time}"
+    )
+
+
+def _build_filter(sent: query_body.ValueFilter) -> ValueFilter:
+    return ValueFilter(
+        sent.component_type,
+        sent.match,
+        tuple(
+            FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+            for held in sent.conditions
+        ),
     )
 
 

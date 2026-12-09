@@ -20,8 +20,12 @@ from tz_ps_models import (
     Framework,
     ImportStatus,
     NetworkImport,
+    NetworkKey,
     NetworkNoSeries,
+    NetworkOrder,
     NetworkRecord,
+    NetworkSummary,
+    NetworkSummaryPage,
     ProjectRecord,
     SeriesSelection,
     TypeVisibility,
@@ -96,6 +100,7 @@ MAX_SERIES_SUMMARY_PAGE = 500
 """Bounds the size of one answer; the time a call takes grows with every series selected,
 whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
+_SUMMARY_READ_LIMIT = 1000
 _FOLLOW_UP = (
     "The network has no components. Set its timesteps, then add components, each "
     "one in the same batch as, or before, any that requires it."
@@ -265,14 +270,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         factory = Project.build_default_factory()
         with raise_refusals_as_tool_errors():
-            return cap.build_page_within_cap(
-                {},
-                "networks",
-                _list_network_records(factory, project, network),
-                offset,
-                limit,
-                lambda record: _build_network_facts(record, _list_versions(factory, record)),
-            )
+            page = _read_summary_page(factory, project, network, offset, limit)
+            listed = [_read_network_facts(factory, summary.key) for summary in page.items]
+            return cap.build_read_page_within_cap({}, "networks", listed, offset, page.total)
 
     @server.tool(annotations=READ_ONLY)
     def list_projects(
@@ -853,23 +853,44 @@ def _build_project_summary(record: ProjectRecord) -> ProjectSummary:
     }
 
 
-def _list_network_records(
-    factory: ProjectFactory, project_text: str | None, network_text: str | None
-) -> list[NetworkRecord]:
-    return [
-        record
-        for project_record in _list_records(factory)
-        if _is_match(project_record.project.name, project_text)
-        for record in sorted(
-            factory.get(project_record.project.name).list_network_records(),
-            key=lambda record: record.key.name,
+def _read_summary_page(
+    factory: ProjectFactory,
+    project_text: str | None,
+    network_text: str | None,
+    offset: int,
+    limit: int,
+) -> NetworkSummaryPage:
+    """The warehouse takes the page, and filters on a network's name alone. With a
+    ``project_text`` this reads every summary instead, each a row of the warehouse's
+    listing and no record, and keeps those of the projects whose name holds the text."""
+    search = network_text or ""
+    if project_text is None:
+        return factory.list_network_summaries(
+            NetworkOrder.PROJECT, search=search, limit=limit, offset=offset
         )
-        if _is_match(record.key.name, network_text)
+    kept = [
+        summary
+        for summary in _iterate_summaries(factory, search)
+        if _is_match(summary.key.project, project_text)
     ]
+    return NetworkSummaryPage(items=tuple(kept[offset : offset + limit]), total=len(kept))
 
 
-def _list_versions(factory: ProjectFactory, record: NetworkRecord) -> list[VersionInfo]:
-    return factory.get(record.key.project).list_versions(record.key.name)
+def _iterate_summaries(factory: ProjectFactory, search: str) -> Iterator[NetworkSummary]:
+    read = 0
+    while True:
+        page = factory.list_network_summaries(
+            NetworkOrder.PROJECT, search=search, limit=_SUMMARY_READ_LIMIT, offset=read
+        )
+        yield from page.items
+        read += len(page.items)
+        if not page.items or read >= page.total:
+            return
+
+
+def _read_network_facts(factory: ProjectFactory, key: NetworkKey) -> NetworkFacts:
+    owner = factory.get(key.project)
+    return _build_network_facts(owner.get_network_record(key.name), owner.list_versions(key.name))
 
 
 def _build_network_facts(record: NetworkRecord, history: Sequence[VersionInfo]) -> NetworkFacts:

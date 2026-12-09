@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
 
 import anyio
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
-from mcp.types import CallToolResult, TextContent, Tool
-from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support
+from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
+from tz_ps_http.mcp import McpSettings, build_mcp_server, server, tool_support
 
 from tz_ps_conductor import Network, Project
 
@@ -90,6 +92,66 @@ def test_a_listing_answers_the_page_that_limit_and_offset_name(
     assert (page["total"], page["offset"], page["next_offset"]) == (3, 1, 2)
 
 
+def test_list_networks_reads_the_record_of_the_networks_of_its_page_alone(
+    call_tool: Callable[..., CallToolResult], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _save_three_projects_of_one_network()
+    read: list[str] = []
+    listed_whole: list[str] = []
+    get_network_record = Project.get_network_record
+
+    def get_and_note(self: Project, name: str, **options: Any) -> Any:
+        read.append(name)
+        return get_network_record(self, name, **options)
+
+    def list_and_note(self: Project) -> Any:
+        listed_whole.append(self.name)
+        return []
+
+    monkeypatch.setattr(Project, "get_network_record", get_and_note)
+    monkeypatch.setattr(Project, "list_network_records", list_and_note)
+
+    # Act
+    page = call_tool("list_networks", {"limit": 1, "offset": 1}).structured_content
+
+    # Assert
+    assert [row["name"] for row in page["networks"]] == ["fr"]
+    assert (page["total"], page["next_offset"]) == (3, 2)
+    assert (read, listed_whole) == (["fr"], [])
+
+
+def test_list_networks_pages_the_networks_of_the_projects_whose_name_holds_the_text(
+    call_tool: Callable[..., CallToolResult], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    britain = Project.create("gb")
+    _save_network(britain, "zonal", ["t1"])
+    _save_network(britain, "nodal", ["t1"])
+    _save_network(Project.create("fr"), "zonal", ["t1"])
+    _save_network(Project.create("gr"), "island", ["t1"])
+    monkeypatch.setattr(server, "_SUMMARY_READ_LIMIT", 1)
+    read: list[str] = []
+    get_network_record = Project.get_network_record
+
+    def get_and_note(self: Project, name: str, **options: Any) -> Any:
+        read.append(f"{self.name}/{name}")
+        return get_network_record(self, name, **options)
+
+    monkeypatch.setattr(Project, "get_network_record", get_and_note)
+
+    # Act
+    page = call_tool("list_networks", {"project": "G", "limit": 2, "offset": 1}).structured_content
+
+    # Assert
+    assert [(row["project"], row["name"]) for row in page["networks"]] == [
+        ("gb", "zonal"),
+        ("gr", "island"),
+    ]
+    assert (page["total"], page["offset"], page["next_offset"]) == (3, 1, None)
+    assert read == ["gb/zonal", "gr/island"]
+
+
 @_LISTINGS
 def test_a_listing_answers_only_the_rows_whose_page_fits_the_byte_cap(
     call_tool: Callable[..., CallToolResult], tool: str, rows: str
@@ -164,6 +226,29 @@ def test_get_network_is_read_only_and_publishes_its_output_shape(tools: dict[str
     assert tool.annotations.read_only_hint is True
     assert tool.output_schema is not None
     assert set(tool.output_schema["properties"]) >= {"project", "name", "version_id"}
+
+
+# A client holds the whole list in the context of every session.
+_MAX_TOOL_LIST_BYTES = 120_000
+
+
+def test_the_tool_list_stays_under_its_byte_limit(mcp_settings: McpSettings) -> None:
+    # Arrange
+    settings = replace(mcp_settings, chart_view="<!doctype html>", allows_deletes=True)
+
+    async def run() -> ListToolsResult:
+        async with Client(build_mcp_server(settings)) as client:
+            return await client.list_tools()
+
+    # Act
+    listed = anyio.run(run)
+
+    # Assert
+    size = len(listed.model_dump_json(by_alias=True, exclude_none=True).encode())
+    assert size <= _MAX_TOOL_LIST_BYTES, (
+        f"tools/list holds {size} bytes; shorten a description or an output shape, or "
+        "raise the limit and the design document together"
+    )
 
 
 def test_list_networks_is_read_only_and_publishes_its_output_shape(tools: dict[str, Tool]) -> None:
