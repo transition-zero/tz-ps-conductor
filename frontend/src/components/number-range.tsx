@@ -17,8 +17,20 @@ const MOST = 0.98;
 // How many times as long the largest value must make the scale to be folded.
 const FAR = 1.5;
 
+const MOVES = new Set([
+	"ArrowUp",
+	"ArrowDown",
+	"ArrowLeft",
+	"ArrowRight",
+	"PageUp",
+	"PageDown",
+	"Home",
+	"End",
+]);
+
 // Drops the binary noise of a multiple of a decimal step.
-const tidy = (value: number) => Number(value.toPrecision(15));
+const tidy = (value: number) =>
+	Number.isInteger(value) ? value : Number(value.toPrecision(15));
 
 interface Scale {
 	// The least and largest values, which a still scale shows as its ends.
@@ -140,7 +152,10 @@ export function NumberRange({
 	const value = [within(bounds.min ?? from), within(bounds.max ?? to)] as const;
 
 	const moved = useRef<NumberBounds>(undefined);
+	// The key that moves a handle, whose release settles it; Shift's does not.
+	const movedBy = useRef<string>(undefined);
 	const settle = () => {
+		movedBy.current = undefined;
 		if (moved.current === undefined) return;
 		onSettle(moved.current);
 		moved.current = undefined;
@@ -208,7 +223,13 @@ export function NumberRange({
 				onValueCommitted={(_, { reason }) => {
 					if (reason !== "keyboard") settle();
 				}}
-				onKeyUp={settle}
+				// Captured, as a thumb stops its arrow keys from reaching the root.
+				onKeyDownCapture={(event) => {
+					if (MOVES.has(event.key)) movedBy.current ??= event.key;
+				}}
+				onKeyUp={(event) => {
+					if (event.key === movedBy.current) settle();
+				}}
 				onBlur={settle}
 			/>
 			<div className="flex items-end gap-2">

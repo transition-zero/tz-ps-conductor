@@ -503,28 +503,57 @@ describe("the handles", () => {
 		await waitFor(() => expect(filterIn(router)).toEqual({ limit: { min } }));
 	});
 
-	test("a step along a scale of large whole numbers keeps every digit", async () => {
+	test("Shift let go while the arrow is still held does not filter yet", async () => {
 		// Arrange
-		arrangeGenerators({
-			rows: {
-				generators: [
-					generator("low", { limit: 1_000_000_000_000 }),
-					generator("high", { limit: 1_000_000_000_020 }),
-				],
-			},
-		});
 		const { router } = await open();
 		const popover = await openFilter("limit");
 		act(() => handle(popover, "Minimum").focus());
+		const user = userEvent.setup();
+		await user.keyboard("{Shift>}{ArrowRight>}");
 
 		// Act
-		await userEvent.keyboard("{ArrowRight}");
+		await user.keyboard("{/Shift}");
+
+		// Assert
+		expect(popover.getByText("3 of 7 rows")).toBeVisible();
+		expect(router.history.location.search).toBe("");
+
+		// Act
+		await user.keyboard("{/ArrowRight}");
 
 		// Assert
 		await waitFor(() =>
-			expect(filterIn(router)).toEqual({ limit: { min: 1_000_000_000_001 } }),
+			expect(filterIn(router)).toEqual({ limit: { min: 10 } }),
 		);
 	});
+
+	test.each([
+		[1_000_000_000_000, 1_000_000_000_001],
+		[1_000_000_000_000_000, 1_000_000_000_000_001],
+		[2_000_000_000_000_000, 2_000_000_000_000_001],
+	])(
+		"a step along a scale of whole numbers from %d keeps every digit",
+		async (low, min) => {
+			// Arrange
+			arrangeGenerators({
+				rows: {
+					generators: [
+						generator("low", { limit: low }),
+						generator("high", { limit: low + 20 }),
+					],
+				},
+			});
+			const { router } = await open();
+			const popover = await openFilter("limit");
+			act(() => handle(popover, "Minimum").focus());
+
+			// Act
+			await userEvent.keyboard("{ArrowRight}");
+
+			// Assert
+			await waitFor(() => expect(filterIn(router)).toEqual({ limit: { min } }));
+		},
+	);
 
 	test("values too far apart for a scale have handles that do not move and read each end, and boxes that filter", async () => {
 		// Arrange
