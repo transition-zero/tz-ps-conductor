@@ -199,6 +199,11 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 
+#. placeholder {0}: matching.length
+#: src/components/chart/legend.tsx
+msgid "{0, plural, one {# of {count} matches} other {# of {count} match}}"
+msgstr "{0, plural, one {# of {count} matches} other {# of {count} match}}"
+
 #. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# row} other {# rows}}"
@@ -271,6 +276,11 @@ msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
 #: src/features/components/components-page.tsx
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
+#. placeholder {0}: sorted.length
+#: src/components/chart/legend.tsx
+msgid "{0, plural, one {Filter # entry} other {Filter # entries}}"
+msgstr "{0, plural, one {Filter # entry} other {Filter # entries}}"
 
 #. placeholder {0}: rows.length
 #: src/features/networks/import-queue.tsx
@@ -2107,8 +2117,10 @@ msgstr "{written} is not an attribute."
 msgid "+ {0} more"
 msgstr "+ {0} more"
 
+#. placeholder {0}: i18n.number(matching.length - listed.length)
 #. placeholder {0}: i18n.number(more)
 #. placeholder {0}: i18n.number(values.length - CHIPS)
+#: src/components/chart/legend.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "+{0} more"
@@ -3241,6 +3253,10 @@ msgstr "Clear search"
 #: src/components/selection-bar.tsx
 msgid "Clear selection"
 msgstr "Clear selection"
+
+#: src/components/chart/legend.tsx
+msgid "Clear the filter"
+msgstr "Clear the filter"
 
 #: src/features/series/series-page-values.tsx
 #: src/features/series/series-panel.tsx
@@ -5086,6 +5102,10 @@ msgstr "Filter input"
 msgid "Filter rows"
 msgstr "Filter rows"
 
+#: src/components/chart/legend.tsx
+msgid "Filter the legend"
+msgstr "Filter the legend"
+
 #: src/features/statistics/statistics-tab.tsx
 msgid "Filter the statistics"
 msgstr "Filter the statistics"
@@ -5420,6 +5440,10 @@ msgstr "Heading 3"
 msgid "Headings, lists, tables and links"
 msgstr "Headings, lists, tables and links"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Help us improve Conductor, and see the occasional tip or survey."
+msgstr "Help us improve Conductor, and see the occasional tip or survey."
+
 #: src/features/components/type-list.tsx
 #: src/features/components/type-switcher.tsx
 msgid "Hide advanced types"
@@ -5436,6 +5460,10 @@ msgstr "Hide settings"
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
+
+#: src/components/chart/legend.tsx
+msgid "Hide these"
+msgstr "Hide these"
 
 #: src/features/shell/network-tabs.tsx
 msgid "History"
@@ -5847,6 +5875,7 @@ msgstr "Leave {other} already in the table as they are"
 msgid "Left out"
 msgstr "Left out"
 
+#: src/components/chart/legend.tsx
 #: src/features/map/map-legend.tsx
 msgid "Legend"
 msgstr "Legend"
@@ -6645,6 +6674,10 @@ msgstr "No differences"
 #: src/features/history/compare-table.tsx
 msgid "No differences to show"
 msgstr "No differences to show"
+
+#: src/components/chart/legend.tsx
+msgid "No entry matches “{query}”"
+msgstr "No entry matches “{query}”"
 
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
@@ -8358,6 +8391,10 @@ msgstr "Settings › Solving"
 msgid "Settings › Storage"
 msgstr "Settings › Storage"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Settings › Storage and Diagnostics"
+msgstr "Settings › Storage and Diagnostics"
+
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Several formulas side by side"
 msgstr "Several formulas side by side"
@@ -8383,6 +8420,10 @@ msgstr "shapes"
 #: src/features/networks/utils.ts
 msgid "Shapes"
 msgstr "Shapes"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Share usage data with TransitionZero"
+msgstr "Share usage data with TransitionZero"
 
 #: src/components/chart/share-y-axis.tsx
 msgid "Share y-axis"
@@ -8454,6 +8495,7 @@ msgstr "Show components list"
 msgid "Show every row"
 msgstr "Show every row"
 
+#: src/components/chart/legend.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/installed-capacity.tsx
 #: src/features/networks/network-facts.tsx
@@ -8475,6 +8517,10 @@ msgstr "Show on map"
 #: src/features/map/show-on-map.tsx
 msgid "Show on the map"
 msgstr "Show on the map"
+
+#: src/components/chart/legend.tsx
+msgid "Show only these"
+msgstr "Show only these"
 
 #: src/ui/combobox.tsx
 msgid "Show options"
@@ -10318,6 +10364,10 @@ msgstr "Uploading {at} of {total}"
 #: src/features/visualisation/markdown-card.tsx
 msgid "URL"
 msgstr "URL"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Usage data"
+msgstr "Usage data"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"

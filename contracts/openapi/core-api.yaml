@@ -895,13 +895,13 @@ components:
       properties:
         format:
           type: string
-          description: The format's slug, such as `pypsa-netcdf`. It never changes, so match on it.
+          description: The format's slug. It never changes, so match on it.
         framework:
           type: string
-          description: The framework whose networks the format holds, such as `PyPSA`.
+          description: The framework whose networks the format holds.
         title:
           type: string
-          description: A name a client may show a user, such as `PyPSA NetCDF`.
+          description: A name a client may show a user.
         file_extension:
           type: string
           description: The file extension, with its leading dot, such as `.nc`.
@@ -1317,9 +1317,8 @@ components:
           items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
-            components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none. One the solve added no row for is listed
-            as not applied.
+            components, by name; empty where the network holds none or the run
+            reports none. One the solve added no row for is listed as not applied.
 
     ConstraintResult:
       type: object
@@ -2709,15 +2708,15 @@ components:
           type: integer
           description: |
             The components matched that are decision variables of the solve: for a
-            PyPSA capacity, the extendable ones; for a dispatch quantity, every one; for
-            a Calliope variable, each TechNode or transmission Tech holding an index it
-            matches.
+            capacity, the ones the solve decides, even between equal bounds; for a
+            dispatch quantity, every one. Where a variable has several indices, a
+            component holding any index matched counts once.
         constants:
           type: integer
           description: |
-            The components matched that are fixed numbers: for a PyPSA capacity, the
-            fixed ones; for an input such as `Load.p_set`, every one. Always 0 on
-            Calliope.
+            The components matched that are fixed numbers: for a capacity, the
+            ones the framework holds as a number; for an input, every one. Always 0
+            on a framework whose constraints read only variables.
 
     TimestepsSlice:
       type: object
@@ -2847,10 +2846,10 @@ components:
           refused, and the order the keys are written in does not matter.
         * **Port families.** A type with `port_families` also takes, for
           each family whose `input` is true, members: names the family's
-          `pattern` matches in full. PyPSA's members are the family's `name`
-          followed by a port number of 2 or more, such as `bus2` and
-          `efficiency3`; Calliope's are the family's `name` followed by its
-          dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+          `pattern` matches in full. The framework decides what follows the
+          family's `name`: a port number of 2 or more, as in `bus2` and
+          `efficiency3`, or dimensions in brackets, as in
+          `cost_flow_cap[costs=monetary]`.
           A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
@@ -3215,7 +3214,7 @@ components:
       properties:
         name:
           type: string
-          description: The framework's declared spelling, e.g. `PyPSA`.
+          description: The framework's name, as it declares it.
         version:
           type: [string, 'null']
           description: >-
@@ -3552,8 +3551,8 @@ components:
           type: array
           description: >-
             The families of fields the type grows members of beyond those it
-            declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]`
-            on a Calliope Tech. Empty for a type with no such fields.
+            declares, e.g. `bus2` or `cost_flow_cap[costs=monetary]`. Empty for a
+            type with no such fields.
           items: {$ref: '#/components/schemas/PortFamily'}
         referenced_by:
           type: array
@@ -3731,7 +3730,7 @@ components:
       description: >-
         What a version must hold for a method to run on it, a fixed slug to match on.
         `has_results`: the version holds the results of a run, or a run against it wrote
-        some. Each framework may declare others, such as Calliope's `fixed_capacities`,
+        some. Each framework may declare others, such as `fixed_capacities`,
         where no capacity is left free, and `no_cyclic_storage`, where no storage is
         cyclic.
 
@@ -3842,8 +3841,8 @@ components:
           type: string
           description: >-
             The members as a person reads them, for display only: `bus2, bus3, …`
-            for Link's `bus`, `flow_out[carriers=…, nodes=…]` for a Calliope
-            output, `cost_flow_cap[dimension=label, …]` for a Calliope input,
+            for a numbered port, `flow_out[carriers=…, nodes=…]` for an output
+            with dimensions, `cost_flow_cap[dimension=label, …]` for such an input,
             `none` where the type can hold no member, and `<name>…` from a
             framework that says nothing more. Test a name with `pattern`, never
             with this.
@@ -3855,7 +3854,7 @@ components:
             It reads the same in Python `re` and ECMAScript and is anchored at
             both ends. A name it does not match is not a member. A name it
             matches can still be refused on write by the framework's own rules,
-            such as a Calliope dimension the type may not name.
+            such as a dimension the type may not name.
         base:
           type: string
           description: >-
@@ -4213,9 +4212,10 @@ components:
       type: string
       description: >-
         What a warning is about, a fixed slug to match on, which the run's framework
-        declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not
-        converge, which `detail` names, and the version the run wrote names every one in
-        its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest
+        declares. `pf-not-converged`, where declared: some timesteps of a power flow did
+        not converge. `detail` names the first few and counts the rest, and the version
+        the run wrote names every one in its metadata under `pf_not_converged`.
+        `pf_max_error` beside it is the largest
         error of a sub-network at a timestep where that sub-network converged, and is
         absent when there is none or it is not a finite number.
 
@@ -4269,7 +4269,7 @@ components:
             What wrote the line. `solver` is the solver's own output. `conductor` marks a
             line Conductor wrote itself: that the attempt restarted after a recovery, or
             how many lines the cap dropped. Any other is the library that wrote the line,
-            as the framework's solver names it, such as `pypsa` or `linopy`.
+            as the framework's solver names it.
         text: {type: string}
 
     RunLogAttempt:
@@ -4341,7 +4341,7 @@ components:
           description: The framework of the file format.
         format:
           type: string
-          description: The file format the import reads, such as `pypsa-netcdf`.
+          description: The slug of the file format the import reads.
         file_name:
           type: string
           description: The name the file was uploaded under, without any directory.
@@ -4457,7 +4457,7 @@ components:
           description: The framework of the file format.
         format:
           type: string
-          description: The file format the export writes, such as `pypsa-netcdf`.
+          description: The slug of the file format the export writes.
         file_name:
           type: string
           description: >-
@@ -4595,8 +4595,9 @@ components:
         note:
           type: [string, 'null']
           description: >-
-            Why the run failed before a step could run, what a live run waits for, or
-            `cancel requested` while a live run waits to stop.
+            Why the run failed before a step could run, what a live run waits for,
+            `cancel requested` while a live run waits to stop, or the step key after
+            which a stopped run stopped, as `after 'years/7'`.
         is_cancel_requested:
           type: boolean
           description: >-
@@ -4620,7 +4621,7 @@ components:
       additionalProperties: false
       description: >-
         What a run starts with. A variable the body leaves out takes the workflow's own
-        default.
+        default, or, where the body names an earlier run, the value that run gave it.
       properties:
         values:
           type: object
@@ -4628,25 +4629,48 @@ components:
           additionalProperties: true
           description: >-
             The value of each variable of the workflow, as JSON. A variable of type
-            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
-            which must be the network's current version.
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`.
+            A start takes the network's current version, and a `version_id` that names
+            another version is refused. A run from a step may name any version the network
+            still holds, because the run reuses outputs that were worked out from the
+            version the earlier run pinned.
         solve_params:
-          type: object
-          default: {}
+          type: [object, "null"]
           additionalProperties:
             type: object
             additionalProperties: true
           description: >-
             Under a framework's name, the params each solve of a network on that framework
             takes for an option that the step leaves unchosen. A framework's entry is an
-            object, so a scalar under a framework name is refused.
+            object, so a scalar under a framework name is refused. A run from a step of an
+            earlier run reuses that run's when this is left out, and clears them when this
+            is an empty object.
+        up_to:
+          type: [string, "null"]
+          description: >-
+            The key of the step, the pass or the loop that the run stops after, as
+            `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass
+            and each loop around it. A run that never reaches the key runs to its end.
+        from_run_id:
+          type: [string, "null"]
+          description: >-
+            The earlier run that this run starts from. Given with `from_step_key` or not
+            at all. Each RECORD step, pass and loop before the start reuses the output
+            that the earlier run recorded, and each RECOMPUTE step runs again. A variable
+            the body leaves out takes the value the earlier run gave it.
+        from_step_key:
+          type: [string, "null"]
+          description: >-
+            The key of the step, the pass or the loop the run starts from, as `years/8`.
+            Given with `from_run_id` or not at all.
 
     WorkflowRunStatus:
       type: string
       description: >-
         `not_converged` is a run that stopped at the pass limit of a loop before the
-        loop finished.
-      enum: [queued, running, succeeded, not_converged, failed, cancelled]
+        loop finished. `stopped` is a run that ended after the step key that its request
+        named as the last to run.
+      enum: [queued, running, succeeded, not_converged, failed, cancelled, stopped]
 
     WorkflowRunPage:
       type: object
@@ -4808,10 +4832,12 @@ components:
     WorkflowRunStep:
       type: object
       description: >-
-        One step, or one loop, that the run started. A step in a loop has one entry for
-        each pass, and its key holds the loop key and the pass number before the step
-        id, as `raise-loop/2/solve`. Passes count from 1.
-      required: [step_key, status, started_at, finished_at, detail]
+        One step, one loop, or one pass of a loop, that the run started. A step in a
+        loop has one entry for each pass, and its key holds the loop key and the pass
+        number before the step id, as `raise-loop/2/solve`. The entry of the pass itself
+        has the key `raise-loop/2`. Passes count from 1.
+      required:
+        [step_key, status, started_at, finished_at, detail, item, reused_from_run_id]
       properties:
         step_key: {type: string}
         status: {$ref: '#/components/schemas/StepStatus'}
@@ -4827,13 +4853,25 @@ components:
           description: >-
             The reason of a failed step, as its error says it, or of an infeasible step,
             as the solve says it. Null for every other status.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            every other entry, and for a pass of a `loop_until`.
+        reused_from_run_id:
+          type: [string, 'null']
+          description: >-
+            The run that recorded the output that a `reused` entry reads. Null for every
+            other status.
 
     StepStatus:
       type: string
       description: >-
         `infeasible` is a step whose solve was not feasible. `not_converged` is a loop
-        that stopped at its pass limit.
-      enum: [running, succeeded, infeasible, not_converged, failed, cancelled]
+        that stopped at its pass limit. `stopped` is a loop, or a pass, around the step
+        after which a stopped run stopped. `reused` is a step, a pass or a loop of a run
+        from a step that gives the recorded output of an earlier run, and runs nothing.
+      enum: [running, succeeded, infeasible, not_converged, failed, cancelled, stopped, reused]
 
     WorkflowRunStepPage:
       type: object
@@ -4912,7 +4950,7 @@ components:
         framework:
           type: string
           description: >-
-            The framework of the network that a network variable names, such as `pypsa`.
+            The framework of the network that a network variable names.
             Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
@@ -4920,11 +4958,12 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the four kinds apart.
+        One node of a workflow. `kind` tells the five kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
+        - $ref: '#/components/schemas/WorkflowForEachNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -4932,6 +4971,7 @@ components:
           step: '#/components/schemas/WorkflowStepNode'
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
+          for_each: '#/components/schemas/WorkflowForEachNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
 
     WorkflowStepNode:
@@ -4998,6 +5038,34 @@ components:
           description: The nodes of one pass. One of them is the finished-when test.
           items: {$ref: '#/components/schemas/WorkflowNode'}
 
+    WorkflowForEachNode:
+      type: object
+      description: >-
+        A loop over a list, which runs its body once for each item of `items`, in order.
+        Its first pass reads `start`, and each later pass reads the output of the pass
+        before it. The loop gives the output of its last pass.
+      required: [kind, id, items, body]
+      properties:
+        kind: {type: string, const: for_each}
+        id: {type: string}
+        start:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to what the first pass reads. Absent when the first pass reads
+            what it reads by default: the output of the node before the loop, the input
+            of the pass for a loop first in a loop body, or the input of the condition
+            for a loop first in a branch.
+        items:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to the list of items, such as the `$output` of a step that gives
+            a list. Its count of items is known only when the loop starts.
+        body:
+          type: array
+          description: >-
+            The nodes of one pass. A `$loop_item` in it reads the item of the pass.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
     WorkflowFinishedWhenNode:
       type: object
       description: >-
@@ -5028,6 +5096,7 @@ components:
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
           * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
           * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
             pass 1 it gives no value, and a comparison with it does not hold.
@@ -5079,7 +5148,9 @@ components:
           type: array
           description: >-
             One entry for each pass that `nodes` gives a loop. A pass comes before the
-            passes of a loop inside it.
+            passes of a loop inside it. A loop over a list knows its count of passes only
+            when it starts, so it has an entry only for each pass that started, and has
+            no entry for a pass, or for a loop inside a pass, that did not start.
           items: {$ref: '#/components/schemas/WorkflowRunPass'}
 
     WorkflowRunNode:
@@ -5104,7 +5175,7 @@ components:
 
     WorkflowRunPass:
       type: object
-      required: [loop_key, passes, status, detail]
+      required: [loop_key, passes, status, detail, item]
       properties:
         loop_key:
           type: string
@@ -5121,6 +5192,11 @@ components:
           description: >-
             The reason of the first node with the status of the pass, or of the loop.
             Null unless the status is `failed` or `infeasible`.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            a pass of a `loop_until`.
 
     NodeStatus:
       type: string
@@ -5128,8 +5204,20 @@ components:
         Each value of `StepStatus`, and two more. `not_started` is a node that the run
         did not reach yet, or did not reach before it ended. `skipped` is a node in a
         branch that the run did not take, or after the finished-when test in the last
-        pass of a loop. A condition is `succeeded` when the run went through it.
-      enum: [not_started, running, succeeded, infeasible, not_converged, failed, cancelled, skipped]
+        pass of a loop. A condition is `succeeded` when the run went through it. Each
+        node inside a `reused` pass or loop is `reused`, as is each pass of a `reused`
+        loop.
+      enum:
+        - not_started
+        - running
+        - succeeded
+        - infeasible
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
+        - reused
+        - skipped
 
     MeasureQuery:
       type: object
@@ -5505,9 +5593,8 @@ components:
           items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
-            components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none. One the solve added no row for is listed
-            as not applied.
+            components, by name; empty where the network holds none or the run
+            reports none. One the solve added no row for is listed as not applied.
 
 paths:
 
@@ -5891,7 +5978,7 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            The slug of the file format: one that `network_files` in
             `GET /capabilities` lists with `can_import`.
         - name: title
           in: query
@@ -6181,7 +6268,7 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            The slug of the file format: one that `network_files` in
             `GET /capabilities` lists with `can_export`, for the network's framework.
         - name: version
           in: query
@@ -6279,9 +6366,9 @@ paths:
       summary: Download an export's file.
       description: |
         The file, as an attachment named by the export's `file_name`. The media type
-        follows the file extension: `application/x-netcdf` for `.nc`, and
-        `application/octet-stream` for an extension with no known type. The response
-        streams, so a browser writes the file while it arrives.
+        follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+        and is `application/octet-stream` for an extension with no known type. The
+        response streams, so a browser writes the file while it arrives.
 
         A full download deletes the file, and so does a restart of the server. A
         download that breaks keeps it, so the client can ask again.
@@ -6292,9 +6379,7 @@ paths:
             Content-Disposition:
               schema: {type: string}
           content:
-            application/x-netcdf:
-              schema: {type: string, format: binary}
-            application/octet-stream:
+            '*/*':
               schema: {type: string, format: binary}
         '404':
           description: Export not found (`export-not-found`).
@@ -9356,8 +9441,8 @@ paths:
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve along a
             fraction of a capacity needs that capacity to be a positive number.
-            On PyPSA, that capacity must also be fixed and the curve must reach 1,
-            and no curve may start above 0.
+            A framework may also require that capacity to be fixed, that curve to
+            reach 1, and no curve to start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10744,6 +10829,12 @@ paths:
 
         One workflow has one run in progress. A second start while a run is queued or
         running is refused with 409, and the problem names the live run.
+
+        `up_to` names the step, the pass or the loop to stop after, and the run then ends
+        `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+        from a step of an earlier run of this workflow: each recorded step before that
+        step is reused, and a variable the body leaves out takes the value the earlier run
+        gave it, where a start with no `from_run_id` takes the workflow's default.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/IfMatch'
@@ -10764,16 +10855,18 @@ paths:
               schema: {$ref: '#/components/schemas/WorkflowRun'}
         '404':
           description: |
-            Project not found (`project-not-found`), or the project holds no workflow of
-            that name (`workflow-not-found`).
+            Project not found (`project-not-found`), the project holds no workflow of
+            that name (`workflow-not-found`), or `from_run_id` names no run
+            (`workflow-run-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
             The workflow has a run in progress (`workflow-run-in-progress`), whose
-            `run_id` names it; or the `Idempotency-Key` was used for another body
-            (`idempotency-conflict`).
+            `run_id` names it; the `Idempotency-Key` was used for another body
+            (`idempotency-conflict`); or the run named by `from_run_id` has not ended
+            (`earlier-run-not-ended`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10788,8 +10881,13 @@ paths:
           description: |
             One or more values are refused (`invalid-workflow-values`), with one `errors`
             entry at `body.values.<name>` for each; the workflow calls a step this server
-            does not install (`step-not-available`); or the body is malformed
-            (`validation-failed`).
+            does not install (`step-not-available`); `up_to` or `from_step_key` names no
+            step, loop or pass of the workflow (`step-key-not-found`); `from_run_id` names
+            a run of another workflow (`earlier-run-of-another-workflow`) or a run of no
+            stored workflow (`earlier-run-not-stored`); that run holds no output the start
+            needs (`earlier-output-not-found`); or the body is
+            malformed (`validation-failed`), which covers one of `from_run_id` and
+            `from_step_key` without the other.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10953,8 +11051,9 @@ paths:
       operationId: list_workflow_run_steps
       summary: List the steps that a workflow run started, with their statuses.
       description: |
-        One page of the steps and the loops that the run started, in the order that the
-        run first recorded each. A step that did not start is not in the list. The run
+        One page of the steps, the loops and the passes that the run started, in the
+        order that the run first recorded each. A step that did not start is not in the
+        list. The run
         records the status of a fast step late, so a step can go from absent to
         `succeeded` between two polls. The ETag is a digest of the page, so poll with
         `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -11087,10 +11186,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The run kept no network of this step, because only a solve keeps one once
-            a run ends (`step-output-not-kept`); another network already holds the
-            name (`network-exists`); or this server cannot read the code the run
-            stored (`workflow-run-unreadable`).
+            The run kept no network of this step, because a run of an older release
+            kept the network of a solve alone once it ended (`step-output-not-kept`);
+            another network already holds the name (`network-exists`); or this server
+            cannot read the code the run stored (`workflow-run-unreadable`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

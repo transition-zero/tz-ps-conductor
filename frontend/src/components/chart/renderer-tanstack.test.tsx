@@ -62,16 +62,19 @@ function plot(container: HTMLElement) {
 	return svg;
 }
 
+// A turned axis draws its thinned labels at opacity 0.
+const shownTexts = (container: HTMLElement) => [
+	...plot(container).querySelectorAll<SVGTextElement>(
+		'text:not([opacity="0"])',
+	),
+];
+
 function tickTexts(container: HTMLElement) {
-	return [...plot(container).querySelectorAll("text")].map(
-		(text) => text.textContent,
-	);
+	return shownTexts(container).map((text) => text.textContent);
 }
 
 function zeroLine(container: HTMLElement) {
-	const zero = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "0",
-	);
+	const zero = shownTexts(container).find((text) => text.textContent === "0");
 	if (!zero) throw new Error("No zero tick");
 	return Number(zero.getAttribute("y"));
 }
@@ -199,9 +202,7 @@ test("a bar chart draws a row below zero leftward with its value at its end", ()
 	});
 
 	// Assert
-	const zero = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "0",
-	);
+	const zero = shownTexts(container).find((text) => text.textContent === "0");
 	const below = rectsOf(container, STORAGE.colour).filter(
 		(rect) => rect.width > 0 && rect.x < Number(zero?.getAttribute("x")) - 1,
 	);
@@ -209,7 +210,7 @@ test("a bar chart draws a row below zero leftward with its value at its end", ()
 	for (const rect of below) {
 		expect(rect.x + rect.width).toBeCloseTo(Number(zero?.getAttribute("x")), 1);
 	}
-	const label = [...plot(container).querySelectorAll("text")].find(
+	const label = shownTexts(container).find(
 		(text) => text.textContent === "-500",
 	);
 	expect(Number(label?.getAttribute("x"))).toBeLessThan(below[0]?.x ?? 0);
@@ -261,7 +262,7 @@ test("a line chart over long names shortens them and keeps its end labels inside
 	});
 
 	// Assert
-	const labels = [...plot(container).querySelectorAll("text")];
+	const labels = shownTexts(container);
 	const first = labels.find((text) => text.textContent?.startsWith("expand"));
 	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
 	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
@@ -284,7 +285,7 @@ test("a column chart over long names keeps its end labels centred", () => {
 	});
 
 	// Assert
-	const labels = [...plot(container).querySelectorAll("text")];
+	const labels = shownTexts(container);
 	const first = labels.find((text) => text.textContent?.startsWith("expand"));
 	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
 	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
@@ -316,11 +317,275 @@ test("a narrow column chart over many groups drops labels evenly, keeping the fi
 	expect(shown.length).toBeGreaterThan(2);
 	expect(shown[0]).toBe("GB0");
 	expect(shown.at(-1)).toBe("GB24");
-	const xs = [...plot(container).querySelectorAll("text")]
+	const xs = shownTexts(container)
 		.filter((text) => text.textContent?.startsWith("GB"))
 		.map((text) => Number(text.getAttribute("x")));
 	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
 	expect(Math.min(...gaps)).toBeGreaterThanOrEqual(24);
+});
+
+const INSTALLED = [
+	"Coal",
+	"Utility Scale Solar",
+	"Combined Cycle Gas",
+	"Onshore Wind",
+	"Oil",
+	"Hydropower",
+	"Offshore Wind",
+	"Geothermal",
+	"Run of River Hydropower",
+	"Biomass",
+	"Open Cycle Gas",
+];
+
+function installed(names: readonly string[] = INSTALLED) {
+	return {
+		entries: [
+			{
+				...WIND,
+				values: names.map((_, index) => 1000 * (names.length - index)),
+				negative: names.map(() => 0),
+			},
+		],
+		positions: { kind: "groups", names },
+	} as const;
+}
+
+function categoryLabels(container: HTMLElement) {
+	const zero = zeroLine(container);
+	return shownTexts(container).filter(
+		(text) => Number(text.getAttribute("y")) > zero + 4,
+	);
+}
+
+test("a column chart whose names would overlap turns every one 45° rather than drop it", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels.map((text) => text.textContent)).toEqual([
+		"Coal",
+		"Utility Scale Solar",
+		"Combined Cycle Gas",
+		"Onshore Wind",
+		"Oil",
+		"Hydropower",
+		"Offshore Wind",
+		"Geothermal",
+		"Run of Ri…dropower",
+		"Biomass",
+		"Open Cycle Gas",
+	]);
+	for (const label of labels)
+		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
+	expect(zeroLine(container)).toBeLessThan(354 - MARGIN.bottom - 40);
+});
+
+test("a column chart whose names fit level draws them level, with the plot as before", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		height: 354,
+		positions: CARRIERS,
+		entries: [WIND],
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels.map((text) => text.textContent)).toEqual([
+		"wind",
+		"gas",
+		"coal",
+	]);
+	for (const label of labels)
+		expect(label.hasAttribute("transform")).toBe(false);
+	expect(zeroLine(container)).toBeCloseTo(354 - MARGIN.bottom, 0);
+});
+
+test.each([
+	["half", 562],
+	["third", 358],
+])("a %s-width column chart over 11 carriers names every bar", (_, width) => {
+	// Act
+	const { container } = renderPanel({
+		type: "stacked-column",
+		width,
+		height: 354,
+		...installed(),
+	});
+
+	// Assert
+	expect(categoryLabels(container)).toHaveLength(INSTALLED.length);
+});
+
+test("names a last label ended under its bar would overlap are turned, not dropped", () => {
+	// Arrange
+	// Centred, the long last name clears "I"; ended under its bar, it reaches across it.
+	const names = ["A", "B", "C", "I", "W".repeat(11)];
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 358,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	expect(categoryLabels(container)).toHaveLength(names.length);
+});
+
+test("a dense column chart keeps its label strip when a resize thins its longest label away", () => {
+	// Arrange
+	const names = Array.from({ length: 31 }, (_, index) =>
+		index === 3 ? "Combined Cycle Gas Turbine North" : `GB${index}`,
+	);
+	const strip = (width: number) => {
+		const { container, unmount } = renderPanel({
+			type: "column",
+			width,
+			height: 354,
+			...installed(names),
+		});
+		const height = 354 - zeroLine(container);
+		unmount();
+		return height;
+	};
+
+	// Act
+	const narrow = strip(372);
+	const wide = strip(500);
+
+	// Assert
+	expect(wide).toBeCloseTo(narrow, -1);
+	expect(narrow).toBeGreaterThan(60);
+});
+
+test("a short column chart cuts its turned labels to keep 40% of its height", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 180,
+		...installed(),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels).toHaveLength(INSTALLED.length);
+	expect(labels[1]?.textContent).toContain("…");
+	// Labels are cut by Figtree's widths, but jsdom has no canvas, so the library sizes
+	// the strip by its estimate, a few percent wider on these names.
+	expect(180 - zeroLine(container)).toBeLessThanOrEqual(0.4 * 180 * 1.05);
+});
+
+test("a turned first label is cut to the room left of its bar", () => {
+	// Arrange
+	// A Q paints 0.78em in Figtree, past the library's 0.64em estimate; the ellipsis is
+	// taken as 1em.
+	const wide = "Q".repeat(40);
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 358,
+		height: 354,
+		...installed([wide, ...INSTALLED]),
+	});
+
+	// Assert
+	const first = categoryLabels(container)[0];
+	const text = first?.textContent ?? "";
+	expect(text).toContain("…");
+	const width = ((text.length - 1) * 0.78 + 1) * 10;
+	expect(
+		Number(first?.getAttribute("x")) - width * Math.SQRT1_2,
+	).toBeGreaterThanOrEqual(0);
+});
+
+test("a turned label of wide capitals is cut to 110px in Figtree", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed([
+			...INSTALLED.slice(0, 5),
+			"Q".repeat(40),
+			...INSTALLED.slice(5),
+		]),
+	});
+
+	// Assert
+	const text = categoryLabels(container)[5]?.textContent ?? "";
+	expect(text).toContain("…");
+	expect(((text.length - 1) * 0.78 + 1) * 11).toBeLessThanOrEqual(110);
+});
+
+test("accented names that fit level stay level", () => {
+	// Arrange
+	// Outside Figtree's table, "é" would measure as 1em; as "e" it is 0.55em.
+	const names = Array.from({ length: 12 }, () => "éééééé");
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 700,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	for (const label of categoryLabels(container))
+		expect(label.hasAttribute("transform")).toBe(false);
+});
+
+test("names the library's estimate fits level but Figtree paints too wide are turned", () => {
+	// Arrange
+	// A 1 is 0.28em by the estimate and 0.42em in Figtree.
+	const names = Array.from({ length: 12 }, () => "1".repeat(9));
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 600,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels).toHaveLength(names.length);
+	for (const label of labels)
+		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
+});
+
+test("a column chart over 120 groups spreads its labels evenly up to the last", () => {
+	// Arrange
+	const names = Array.from({ length: 120 }, (_, index) => `GB${index}`);
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels[0]?.textContent).toBe("GB0");
+	expect(labels.at(-1)?.textContent).toBe("GB119");
+	const xs = labels.map((text) => Number(text.getAttribute("x")));
+	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((11 + 4) / Math.SQRT1_2);
+	expect(Math.max(...gaps) / Math.min(...gaps)).toBeLessThan(1.4);
 });
 
 test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {
@@ -339,7 +604,7 @@ test("a stacked column chart over a week of hours keeps its last label inside th
 	});
 
 	// Assert
-	const labels = [...plot(container).querySelectorAll("text")];
+	const labels = shownTexts(container);
 	const first = labels.find((text) => text.textContent === "1 Jan 2013, 00:00");
 	const last = labels.find((text) => text.textContent === "7 Jan 2013, 23:00");
 	expect(first?.getAttribute("text-anchor")).toBe("middle");
@@ -358,7 +623,7 @@ test("a narrow column chart keeps a long last label centred where it fits at 10p
 	});
 
 	// Assert
-	const last = [...plot(container).querySelectorAll("text")].find((text) =>
+	const last = shownTexts(container).find((text) =>
 		text.textContent?.startsWith("expand"),
 	);
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
@@ -376,7 +641,7 @@ test("a column chart 400px wide measures its last label at 11px, as TanStack dra
 	});
 
 	// Assert
-	const last = [...plot(container).querySelectorAll("text")].find((text) =>
+	const last = shownTexts(container).find((text) =>
 		text.textContent?.startsWith("expand"),
 	);
 	expect(last?.getAttribute("text-anchor")).toBe("end");
@@ -867,7 +1132,7 @@ test("a bar row whose parts cancel out prints its zero total", () => {
 	});
 
 	// Assert
-	const totals = [...plot(container).querySelectorAll("text")].filter(
+	const totals = shownTexts(container).filter(
 		(text) => !text.getAttribute("data-ts-key")?.includes("tick-label"),
 	);
 	expect(totals.map((text) => text.textContent)).toContain("0");
@@ -894,7 +1159,7 @@ test("a bar row far below zero keeps its value clear of the group names", () => 
 	});
 
 	// Assert
-	const texts = [...plot(container).querySelectorAll("text")];
+	const texts = shownTexts(container);
 	const at = (content: string) =>
 		Number(
 			texts.find((text) => text.textContent === content)?.getAttribute("x"),
@@ -961,7 +1226,7 @@ test.each(["line", "area", "stacked-area", "stacked-line"])(
 		});
 
 		// Assert
-		const last = [...plot(container).querySelectorAll("text")].find(
+		const last = shownTexts(container).find(
 			(text) => text.textContent === "1 Jan 2013, 23:00",
 		);
 		expect(last?.getAttribute("text-anchor")).toBe("end");
@@ -981,9 +1246,7 @@ test("a bar chart keeps its unit inside the panel", () => {
 	});
 
 	// Assert
-	const unit = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "MVA",
-	);
+	const unit = shownTexts(container).find((text) => text.textContent === "MVA");
 	expect(Number(unit?.getAttribute("y"))).toBeLessThan(280 - 8);
 });
 
@@ -994,7 +1257,7 @@ test.each(["column", "bar", "line"])(
 		const { container } = renderPanel({ type: type as ChartType });
 
 		// Assert
-		for (const text of plot(container).querySelectorAll("text")) {
+		for (const text of shownTexts(container)) {
 			expect(text.getAttribute("fill-opacity") ?? "1").toBe("1");
 		}
 	},
@@ -1084,7 +1347,7 @@ test("a bar row below zero keeps its value clear of its group name beside a larg
 	});
 
 	// Assert
-	const texts = [...plot(container).querySelectorAll("text")];
+	const texts = shownTexts(container);
 	const at = (content: string) =>
 		Number(
 			texts.find((text) => text.textContent === content)?.getAttribute("x"),
@@ -1123,7 +1386,7 @@ test("a bar's value label stays inside the panel", () => {
 	});
 
 	// Assert
-	const label = [...plot(container).querySelectorAll("text")].find(
+	const label = shownTexts(container).find(
 		(text) => text.textContent === "9,950,000",
 	);
 	// "9,950,000" printed at 11px is about 60px wide, drawn rightward from its anchor.
