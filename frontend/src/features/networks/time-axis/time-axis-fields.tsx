@@ -228,7 +228,7 @@ export function TimeAxisFields({
 						<Input
 							id={`${id}-start`}
 							type={startTimed ? "datetime-local" : "date"}
-							className={`${CONTROL} ${startTimed ? "w-44" : "w-40"}`}
+							className={`${CONTROL} ${startTimed ? "w-48" : "w-40"}`}
 							value={startTimed ? value.start : value.start.slice(0, 10)}
 							aria-invalid={startError !== undefined}
 							aria-describedby={describedBy("start", startError)}
