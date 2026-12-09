@@ -1,7 +1,8 @@
 """The fields that start a run of part of a workflow, and the refusals of #1436 decision 7.
 
 The engine's own behaviour is covered by `workflow_run_up_to_a_step.feature` and
-`workflow_run_from_a_step.feature`. What is covered here is the HTTP layer the route adds:
+`workflow_run_from_a_step.feature`, and `tests/contract/workflow_runs.py` sends real
+requests for each refusal. What is covered here is the HTTP layer the route adds:
 the body that carries the start, and the problem each refusal answers.
 """
 

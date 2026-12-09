@@ -4,7 +4,11 @@ from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from tz_ps_datawarehouse import NetworkNotFoundError, ProjectNotFoundError
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    ProjectNotFoundError,
+    VersionNotFoundError,
+)
 from tz_ps_models import NetworkRecord, NetworkRef
 
 from tz_ps_conductor import Network, Project
@@ -40,14 +44,36 @@ def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -
 
 
 def build_continued_run_values(
-    graph: WorkflowGraph, given: Mapping[str, object]
+    graph: WorkflowGraph, given: Mapping[str, object], earlier: Mapping[str, JsonValue]
 ) -> dict[str, object]:
-    """The values of a run that continues an earlier run of a stored workflow. A
-    ``NetworkRef`` keeps the version that the earlier run pinned, where a fresh start takes
+    """The values of a run that continues an earlier run of a stored workflow. A variable
+    ``given`` leaves out takes the value ``earlier`` gave it, read through the type this
+    version gives it, and every value refused, inherited or given, comes back in one error.
+
+    A ``NetworkRef`` keeps the version that the earlier run pinned, where a fresh start takes
     the current version alone: the outputs that the continuation reuses were worked out from
     that version, so a later one would leave the run reading two networks. A run that saves a
     new version of its own network makes this the usual case, not a rare one."""
-    return _build_values_or_raise(graph, given, _build_pinned_value)
+
+    def build_value(variable: Variable, given: Mapping[str, object]) -> object:
+        if variable.name in given or variable.name not in earlier:
+            return _build_pinned_value(variable, given)
+        return _build_inherited_value(variable, earlier[variable.name])
+
+    return _build_values_or_raise(graph, given, build_value)
+
+
+def _build_inherited_value(variable: Variable, serialized: JsonValue) -> object:
+    """The value the earlier run gave, read through the type this version gives the variable.
+    A network keeps the version that run pinned, so the check reads the network's record and
+    not that version: a warehouse that keeps one version of each network no longer holds it,
+    and the earlier run's own save is what took it away."""
+    value = _parse_earlier_value(variable, serialized)
+    if not isinstance(value, NetworkRef):
+        return _validate_plain_value(variable, value)
+    record = Project.get(value.project).get_network_record(value.name)
+    _validate_the_framework(variable, value, record)
+    return value
 
 
 def _build_values_or_raise(
@@ -64,7 +90,12 @@ def _build_values_or_raise(
     for variable in graph.variables:
         try:
             values[variable.name] = build_value(variable, given)
-        except (WorkflowError, NetworkNotFoundError, ProjectNotFoundError) as refused:
+        except (
+            WorkflowError,
+            NetworkNotFoundError,
+            ProjectNotFoundError,
+            VersionNotFoundError,
+        ) as refused:
             failures.append(RunValueFailure(variable.name, _read_message(refused)))
     if failures:
         raise InvalidRunValuesError(failures)
@@ -82,6 +113,26 @@ def build_run_from_values(
         if variable.name in earlier and variable.name not in given
     }
     return {**kept, **given}
+
+
+def build_inherited_values_as_stored(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Each value of ``earlier`` in the form a run of ``graph`` records it: read through the
+    type this version gives the variable, then written back. A retry compares what it asks
+    for against what the first start stored, so a value this version refuses stays as the
+    earlier run wrote it rather than raising here."""
+    return {name: _build_value_as_stored(graph, name, value) for name, value in earlier.items()}
+
+
+def _build_value_as_stored(graph: WorkflowGraph, name: str, value: JsonValue) -> JsonValue:
+    variable = graph.find_variable(name)
+    if variable is None:
+        return value
+    try:
+        return _serialize_value(variable, _parse_earlier_value(variable, value))
+    except (WorkflowError, ValidationError):
+        return value
 
 
 def serialize_run_values(

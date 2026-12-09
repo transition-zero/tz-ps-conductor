@@ -1179,9 +1179,10 @@ class WorkflowRun(BaseModel):
     expires_at: datetime | None
 
 
-# The route expands `values` as keywords beside these three, so a value of any of these
-# names would collide and raise TypeError before any validation could answer for it.
-_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key", "up_to"})
+# The route expands `values` as keywords beside these three and the workflow the call is
+# bound to, so a value of any of these names would collide and raise TypeError before any
+# validation could answer for it.
+_RUN_KEYWORDS: Final = frozenset({"self", "solve_params", "idempotency_key", "up_to"})
 
 
 def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -1193,8 +1194,9 @@ def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, 
 
 class WorkflowRunCreate(BaseModel):
     """``values`` holds the value of each variable of the workflow, as JSON. A variable the
-    body leaves out takes the workflow's own default. ``up_to`` names the step, the pass or
-    the loop the run stops after. ``from_run_id`` with ``from_step_key`` start the run from a
+    body leaves out takes the workflow's own default, or, where the body names an earlier run,
+    the value that run gave it. ``up_to`` names the step, the pass or the loop the run stops
+    after. ``from_run_id`` with ``from_step_key`` start the run from a
     step of an earlier run, reusing what that run recorded before it (#1436 decision 7).
 
     A body that leaves ``solve_params`` out reuses the earlier run's, and one that gives an
@@ -1205,11 +1207,13 @@ class WorkflowRunCreate(BaseModel):
     values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
     solve_params: dict[str, dict[str, JsonValue]] | None = None
     up_to: str | None = None
-    from_run_id: str | None = None
+    # The lookup takes this id as the body gives it, where a step key meets the graph first,
+    # so a text column of PostgreSQL would be the first to refuse a NUL in it.
+    from_run_id: StorableText | None = None
     from_step_key: str | None = None
 
     @model_validator(mode="after")
-    def _check_the_start_is_whole(self) -> WorkflowRunCreate:
+    def _validate_the_start_is_whole(self) -> WorkflowRunCreate:
         if (self.from_run_id is None) != (self.from_step_key is None):
             raise ValueError("from_run_id and from_step_key are given together or not at all")
         return self

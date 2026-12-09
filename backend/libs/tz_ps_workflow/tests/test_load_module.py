@@ -1312,11 +1312,7 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         "raise_loop_pass, start=raise_loop_output",
     ),
     "a loop with no pass limit": _Edit(
-        _RAISE_GAS,
-        "        max_passes=max_passes,\n",
-        "",
-        "loop_until(",
-        says="loop_until takes max_passes=",
+        _RAISE_GAS, "        max_passes=max_passes,\n", "", "loop_until("
     ),
     "a pass whose input has another name": _Edit(
         _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"

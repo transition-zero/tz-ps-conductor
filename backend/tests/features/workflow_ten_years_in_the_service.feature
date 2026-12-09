@@ -15,7 +15,7 @@ Feature: Running the proving workflow of milestone 2 in the service
     And the proving workflow of milestone 2 is stored in project "Demo"
 
   Scenario: The ten-year run in the service gives the answer the run from a notebook gives
-    When the ten-year workflow runs through the HTTP API on "data-centre" to its end
-    And the same ten-year workflow runs through the fluent API on "data-centre-again" to its end
+    When the ten-years workflow runs through the HTTP API on "data-centre" to its end
+    And the same ten-years workflow runs through the fluent API on "data-centre-again" to its end
     Then the ten-year run in the service gives the answer the run from the notebook gives
     And the run in the service solved all ten years

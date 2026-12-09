@@ -27,7 +27,14 @@ def _read_keywords(call: Callable[..., Any]) -> set[str]:
         name
         for name, parameter in inspect.signature(call).parameters.items()
         if parameter.kind is inspect.Parameter.KEYWORD_ONLY
-    }
+    } | _read_bound_name(call)
+
+
+def _read_bound_name(call: Callable[..., Any]) -> set[str]:
+    """The call binds its first parameter to the workflow, so a keyword of that name
+    collides with it exactly as a keyword-only parameter's name does."""
+    first = next(iter(inspect.signature(call).parameters.values()), None)
+    return set() if first is None else {first.name}
 
 
 @pytest.mark.inspects_code
