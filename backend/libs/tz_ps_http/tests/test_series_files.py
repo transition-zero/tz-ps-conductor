@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
-from tz_ps_models import ObjectKey
+from tz_ps_models import NetworkKey, ObjectKey
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 CallTool = Callable[..., CallToolResult]
@@ -292,6 +292,44 @@ def test_export_series_gives_two_networks_two_files(
 
     # Assert
     assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
+
+
+def test_export_series_gives_two_versions_of_one_number_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    key = NetworkKey(project="iberia", name="zonal")
+    networks = get_warehouse().networks
+    first = held_network.get_network_record("zonal").version.version_id
+    model = networks.get_version(key, version_id=first).network
+    branches = [
+        networks.update(key, model, title, parent_version_id=first).version_id
+        for title in ("Earlier branch", "Later branch")
+    ]
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "version_id": branch}))
+        for branch in branches
+    ]
+
+    # Assert
+    assert written[0]["path"] != written[1]["path"]
+    assert all(Path(file["path"]).exists() for file in written)
+
+
+def test_export_series_gives_two_selections_of_components_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    solar = _content(
+        call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": ["solar"]})
+    )
+    every = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+
+    # Assert
+    assert solar["path"] != every["path"]
+    assert _read_rows(solar["path"])[0] == ["timestep", "solar [per unit]"]
 
 
 def test_export_series_replaces_the_file_of_an_earlier_export_of_the_same_series(
