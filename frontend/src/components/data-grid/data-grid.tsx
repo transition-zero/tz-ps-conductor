@@ -558,7 +558,18 @@ export function DataGrid<TRow>({
 		);
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
+		// Fitting a revealed column can widen a sibling to fit a group header.
+		const before = (api.getColumns() ?? []).filter(
+			(column) => column.isVisible() && !shown.includes(column.getColId()),
+		);
+		const widths = before.map((column) => column.getActualWidth());
 		api.autoSizeColumns(shown);
+		const moved = before.flatMap((column, index) =>
+			column.getActualWidth() === widths[index]
+				? []
+				: [{ key: column.getColId(), newWidth: widths[index] ?? 0 }],
+		);
+		if (moved.length > 0) api.setColumnWidths(moved);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),

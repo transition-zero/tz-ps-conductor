@@ -6,6 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
 import {
+	forgetAutoColour,
 	isAutoColour,
 	recordAutoColour,
 } from "@/features/components/auto-colour";
@@ -636,6 +637,10 @@ export function useTypeEditScope({
 										from,
 										to,
 									),
+						false,
+						undefined,
+						false,
+						() => forgetAutoColour(project, name, type, from),
 					);
 				},
 			}),
@@ -776,7 +781,10 @@ export function useTypeEditScope({
 							row,
 						),
 					true,
-					clearWritten,
+					() => {
+						clearWritten();
+						forgetAutoColour(project, name, type, from);
+					},
 				);
 				return outcome;
 			},

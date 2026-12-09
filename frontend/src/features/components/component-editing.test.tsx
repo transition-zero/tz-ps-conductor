@@ -766,7 +766,7 @@ test("a second click of a double-click on a true/false cell's box flips nothing 
 	});
 });
 
-test("a double-click on a true/false cell's box flips it once", async () => {
+test("a double-click on a true/false cell's box opens no editor", async () => {
 	// Arrange
 	await open();
 
@@ -780,6 +780,19 @@ test("a double-click on a true/false cell's box flips it once", async () => {
 		],
 	});
 	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+});
+
+test("a native double-click on a true/false cell's box opens no editor", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.dblClick(box("Z1 gas"));
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+	expect(await stored()).toBeUndefined();
 });
 
 test.each([
