@@ -43,6 +43,8 @@ _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
 _ITEM: Final = TypeAdapter(JsonValue)
 
+_GIVEN_VARIABLE_NAMES: Final = TypeAdapter(tuple[str, ...])
+
 
 def serialize_values(values: Mapping[str, JsonValue]) -> str:
     return _VALUES.dump_json(dict(values)).decode()
@@ -54,6 +56,10 @@ def serialize_steps(steps: tuple[RequiredStep, ...]) -> str:
 
 def serialize_item(item: JsonValue) -> str | None:
     return None if item is None else _ITEM.dump_json(item).decode()
+
+
+def serialize_given_variable_names(names: tuple[str, ...] | None) -> str | None:
+    return None if names is None else _GIVEN_VARIABLE_NAMES.dump_json(names).decode()
 
 
 def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) -> str:
@@ -73,6 +79,7 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         up_to_step_key=row.up_to_step_key,
         from_run_id=row.from_run_id,
         from_step_key=row.from_step_key,
+        given_variable_names=_parse_given_variable_names(row.given_variable_names_json),
     )
     return WorkflowRunRecord(
         run_id=row.run_id,
@@ -87,6 +94,10 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         outputs_used_at=parse_timestamp(row.outputs_used_at),
         outputs_deleted_at=parse_timestamp(row.outputs_deleted_at),
     )
+
+
+def _parse_given_variable_names(text: str | None) -> tuple[str, ...] | None:
+    return None if text is None else _GIVEN_VARIABLE_NAMES.validate_json(text)
 
 
 def build_saved_step_output(row: Row[Any]) -> SavedStepOutput:
@@ -160,6 +171,10 @@ def _build_comparable(request: WorkflowRunRequest) -> tuple[object, ...]:
         _build_sorted(serialize_values(request.values)),
         _build_sorted(serialize_steps(request.steps)),
         _build_sorted(serialize_solve_params(request.solve_params)),
+        request.up_to_step_key,
+        request.from_run_id,
+        request.from_step_key,
+        request.given_variable_names,
     )
 
 

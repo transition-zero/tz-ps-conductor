@@ -36,6 +36,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    serialize_given_variable_names,
     serialize_item,
     serialize_solve_params,
     serialize_steps,
@@ -110,6 +111,9 @@ class WorkflowRunStatements:
             up_to_step_key=run.request.up_to_step_key,
             from_run_id=run.request.from_run_id,
             from_step_key=run.request.from_step_key,
+            given_variable_names_json=serialize_given_variable_names(
+                run.request.given_variable_names
+            ),
             status=run.status.value,
             created_at=self._serialize_time(run.created_at),
             executor_id=run.executor_id,

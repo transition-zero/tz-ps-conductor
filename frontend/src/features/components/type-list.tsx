@@ -120,7 +120,7 @@ export function TypeList({
 	return (
 		<nav
 			aria-label={t`Component types`}
-			className="hidden w-63 shrink-0 flex-col rounded-se-lg border-e border-t bg-card lg:flex"
+			className="hidden w-63 shrink-0 flex-col rounded-se-lg border-e border-t border-transparent bg-card lg:flex"
 		>
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="flex flex-col p-2">
