@@ -1,7 +1,7 @@
 """keep the report of a collect step
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0032
+Revises: 0031
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0021"
-down_revision = "0020"
+revision = "0032"
+down_revision = "0031"
 branch_labels = None
 depends_on = None
 
@@ -18,10 +18,10 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "workflow_reports",
-        sa.Column("run_id", sa.String(), nullable=False),
-        sa.Column("step_key", sa.String(), nullable=False),
+        sa.Column("run_id", sa.Text(), nullable=False),
+        sa.Column("step_key", sa.Text(), nullable=False),
         sa.Column("report_json", sa.Text(), nullable=False),
-        sa.Column("recorded_at", sa.String(), nullable=False),
+        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("run_id", "step_key"),
     )
 
