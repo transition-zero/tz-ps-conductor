@@ -308,7 +308,9 @@ test("a rename of the create shows the saved row again", async () => {
 			"Z2 wind",
 		]),
 	);
-	expect(cellOf("Z1 gas", "carrier")).toHaveTextContent("gas");
+	await waitFor(() =>
+		expect(cellOf("Z1 gas", "carrier")).toHaveTextContent("gas"),
+	);
 });
 
 test("a discard of the draft shows the saved row again", async () => {
@@ -326,7 +328,9 @@ test("a discard of the draft shows the saved row again", async () => {
 
 	// Assert
 	await shows("Z1 gas", "Z2 wind");
-	expect(cellOf("Z1 gas", "carrier")).toHaveTextContent("gas");
+	await waitFor(() =>
+		expect(cellOf("Z1 gas", "carrier")).toHaveTextContent("gas"),
+	);
 });
 
 test("a tick on the create stays off the saved row a discard shows again", async () => {
