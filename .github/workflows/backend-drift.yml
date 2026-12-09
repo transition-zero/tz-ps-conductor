@@ -2,8 +2,9 @@ name: Backend drift checks
 
 # The checks that a generated or vendored file still matches its source: the PyPSA and
 # Calliope registries, the release manifest and the expression parser. The nightly and
-# release.yml run them all. backend.yml runs each on a pull request only when the PR changes a file that
-# check reads (backend/ci_scripts/ci_areas.py), and every one on a push to main.
+# release.yml run them all. backend.yml runs each on a pull request only when the PR
+# changes a file that check reads (backend/ci_scripts/ci_areas.py), and every one on a
+# push to main.
 #
 # A job's `if` names only its input, and a check step has none, so the caller alone
 # decides whether a check runs. tests/test_generate_registry.py,

@@ -480,12 +480,11 @@ the backend's drift checks, its tests on Linux with every Python the backend sup
 on Windows and GitHub's macOS runner with the floor Python, and the frontend, frontend SDK
 and end-to-end suites. It also runs the tests that read a storage root the last published
 release filled, which the nightly runs but does not wait on. The tests take most of the
-hour a release takes. Only when every one
-passes does it build the wheel and call `desktop.yml` to build the desktop app on Windows,
-Linux and macOS (Apple silicon). Only when every build has passed, it creates the release
-`vX.Y.Z` with all the files at once, so a failed test or build leaves no tag. The release
-then calls the Pages deploy, and deletes the version's release candidates and betas, with
-their tags.
+hour a release takes. Only when every one passes does it build the wheel and call
+`desktop.yml` to build the desktop app on Windows, Linux and macOS (Apple silicon). Only
+when every build has passed, it creates the release `vX.Y.Z` with all the files at once,
+so a failed test or build leaves no tag. The release then calls the Pages deploy, and
+deletes the version's release candidates and betas, with their tags.
 
 **Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
 GitHub pre-release on its own update channel, also from `main` only. The bump is still from the
@@ -546,7 +545,9 @@ since the last nightly. It then runs the backend's drift checks, its tests on Li
 every Python the backend supports (3.13 and 3.14), and on Windows and GitHub's macOS runner
 with 3.13, and the frontend, frontend SDK and end-to-end suites; see
 [Continuous integration](#continuous-integration). Only when every one passes does it build
-the wheel and the desktop app for Windows, Linux and macOS. A failure, or a Mac that is
+the wheel and the desktop app for Windows, Linux and macOS. It also runs the tests that read
+a storage root the last published release filled, and reports them, but does not wait on
+them: a night they fail still releases. A failure of any other leg, or a Mac that is
 offline as the nightly starts, releases nothing that night and opens or updates the issue
 labelled `nightly-tests`, which the next passing night closes. A passing night publishes a
 pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
@@ -584,22 +585,6 @@ days.
 gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
 gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 ```
-
-**A release blocked by the last release's data.** The leg that reads a storage root the
-last published release filled installs that release's wheel and runs its own code. When
-that code can no longer fill a root, for example because a dependency it pins was yanked,
-every release fails at that leg, and no new release can replace the broken one. Delete the
-broken release's wheel:
-
-```bash
-gh release delete-asset vX.Y.Z tz_ps_conductor-X.Y.Z-py3-none-any.whl
-```
-
-`scripts/seed-with-the-last-release.sh` reads the newest release or pre-release that is not
-a draft, is not a nightly and carries a `.whl` asset. When that is a pre-release, it also
-reads the newest full release that carries one. So the next run reads the one before the
-broken release, whichever of the two it was. Do not mark the broken release a draft
-instead: that also takes its installers out of the update feed. No input skips the leg.
 
 **After a release,** check that:
 
