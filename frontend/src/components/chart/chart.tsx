@@ -195,6 +195,16 @@ function ChartLayout({
 		entries.some((entry) => entryId(entry) === highlighted)
 			? highlighted
 			: null;
+	// By the legend's labels, which a facet's own may not match.
+	const faded = useMemo(
+		() =>
+			new Set(
+				entries
+					.filter((entry) => !matchesFilter(entry.label, filter))
+					.map(entryId),
+			),
+		[entries, filter],
+	);
 	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
@@ -204,7 +214,7 @@ function ChartLayout({
 					.map((entry) => {
 						const bright =
 							lit === null
-								? canvas || matchesFilter(entry.label, filter)
+								? canvas || !faded.has(entryId(entry))
 								: lit === entryId(entry);
 						const dim = (colour: string) =>
 							bright
@@ -218,7 +228,7 @@ function ChartLayout({
 						};
 					}),
 			})),
-		[panels, hidden, lit, canvas, filter, snapshots, start, end],
+		[panels, hidden, lit, canvas, faded, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(

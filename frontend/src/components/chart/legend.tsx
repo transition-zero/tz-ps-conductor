@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
 	type CSSProperties,
+	type KeyboardEvent,
 	memo,
 	useEffect,
 	useId,
@@ -138,6 +139,14 @@ export const ChartLegend = memo(function ChartLegend({
 	const changeFilter = (text: string) => {
 		setFilter(text);
 		setOpened(false);
+	};
+	const clearOnEscape = (event: KeyboardEvent) => {
+		if (event.key !== "Escape" || !filter) return;
+		// Clears the text, not the dialog the chart may sit in.
+		event.preventDefault();
+		event.stopPropagation();
+		changeFilter("");
+		box.current?.focus();
 	};
 	const open = (next: boolean, pointer: boolean) => {
 		flushSync(() => setOpened(next));
@@ -276,9 +285,9 @@ export const ChartLegend = memo(function ChartLegend({
 			{t`Show all`}
 		</Button>
 	);
-	// A cell is free after the entries, except when they fill all three rows: then Show
-	// all takes a row of its own under them.
-	const inGrid = !cut && !expanded && listed.length < slots;
+	// Entries that fill all three rows share their last cell with Show all, as "+N more"
+	// does, so no legend grows at rest.
+	const full = !cut && !expanded && listed.length === slots;
 
 	if (pie)
 		return (
@@ -309,14 +318,7 @@ export const ChartLegend = memo(function ChartLegend({
 			{filterable && (
 				<search
 					className="flex flex-wrap items-center gap-2"
-					onKeyDown={(event) => {
-						if (event.key !== "Escape" || !filter) return;
-						// Clears the text, not the dialog the chart may sit in.
-						event.preventDefault();
-						event.stopPropagation();
-						changeFilter("");
-						box.current?.focus();
-					}}
+					onKeyDown={clearOnEscape}
 				>
 					<InputGroup className="h-7 w-70 max-w-full">
 						<InputGroupAddon>
@@ -377,6 +379,7 @@ export const ChartLegend = memo(function ChartLegend({
 			)}
 			<ScrollArea
 				className={cn("flex min-h-0 flex-col", expanded && "max-h-39")}
+				onKeyDown={clearOnEscape}
 			>
 				<div
 					ref={grid}
@@ -390,7 +393,20 @@ export const ChartLegend = memo(function ChartLegend({
 							: { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
 					}
 				>
-					{listed.map(({ entry, total }, index) => button(entry, total, index))}
+					{listed.map(({ entry, total }, index) =>
+						full && index === slots - 1 ? (
+							<div
+								key={entryId(entry)}
+								className="grid min-w-0 items-center"
+								style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
+							>
+								{button(entry, total, index)}
+								{showAllButton}
+							</div>
+						) : (
+							button(entry, total, index)
+						),
+					)}
 					{cut && (
 						<div className="flex min-w-0 items-center">
 							<Button
@@ -406,7 +422,7 @@ export const ChartLegend = memo(function ChartLegend({
 							{showAllButton}
 						</div>
 					)}
-					{inGrid && showAllButton}
+					{!cut && !expanded && !full && matching.length > 0 && showAllButton}
 				</div>
 				{matching.length === 0 && (
 					<p className="px-2 text-muted-foreground text-xs/6">
@@ -414,19 +430,17 @@ export const ChartLegend = memo(function ChartLegend({
 					</p>
 				)}
 			</ScrollArea>
-			{!cut && !inGrid && (
+			{expanded && (
 				<div className="flex items-center gap-2">
-					{expanded && (
-						<Button
-							variant="link"
-							size="xs"
-							aria-expanded
-							className="font-medium text-brand"
-							onClick={(event) => open(false, event.detail > 0)}
-						>
-							{t`Show fewer`}
-						</Button>
-					)}
+					<Button
+						variant="link"
+						size="xs"
+						aria-expanded
+						className="font-medium text-brand"
+						onClick={(event) => open(false, event.detail > 0)}
+					>
+						{t`Show fewer`}
+					</Button>
 					{showAllButton}
 				</div>
 			)}

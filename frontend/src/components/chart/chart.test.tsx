@@ -1309,12 +1309,13 @@ test("a cut legend keeps Show all's place beside +N more", async () => {
 	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
 });
 
-test("a legend its entries fill to three rows keeps Show all's place in a row under them", async () => {
+test("a legend its entries fill to three rows keeps Show all's place beside the last entry, with no row under them", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderChart({ type: "column", entries: units(21), width: FULL_WIDTH });
 	const reserved = screen.getByText("Show all").closest("button");
 	expect(reserved).toHaveClass("invisible");
+	expect(reserved?.parentElement).toBe(legendEntry("Unit 1").parentElement);
 
 	// Act
 	await user.click(legendEntry("Unit 21"));
@@ -1368,6 +1369,60 @@ test("a filter that drops the entry under the pointer stops it lighting its line
 	expect(rectsOf(colourOf(40))).toHaveLength(0);
 });
 
+test("Escape in an opened legend clears the filter, not the dialog it sits in", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const closed = vi.fn();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	document.addEventListener("keydown", closed);
+	await user.type(filterBox() as HTMLElement, "unit");
+	screen.getByRole("button", { name: "+20 more" }).focus();
+	await user.keyboard("{Enter}");
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(filterBox()).toHaveFocus();
+	expect(closed).not.toHaveBeenCalledWith(
+		expect.objectContaining({ key: "Escape" }),
+	);
+	document.removeEventListener("keydown", closed);
+});
+
+test("a facet fades by the legend's labels, whatever its own entries are called", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const entries = units(40).map((entry) => ({ ...entry, id: entry.label }));
+	renderChart({
+		type: "column",
+		entries,
+		width: FULL_WIDTH,
+		facets: {
+			panels: [
+				{
+					title: "North",
+					entries: entries.map((entry) => ({
+						...entry,
+						label: entry.label.replace("Unit", "Bus"),
+					})),
+				},
+			],
+			total: 1,
+		},
+	});
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "UNIT 1");
+
+	// Assert
+	const bars = (unit: number) =>
+		document.querySelectorAll(`rect[fill="${colourOf(unit)}"]`);
+	expect(bars(1)).toHaveLength(3);
+	expect(bars(2)).toHaveLength(0);
+});
+
 test("Escape on Hide these clears the filter too, and gives the focus back to the box", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1408,6 +1463,7 @@ test("a filter that matches nothing says so, with no count, Show only these or H
 
 	// Assert
 	expect(screen.getByText("No entry matches “MANILLA”")).toBeInTheDocument();
+	expect(screen.queryByText("Show all")).toBeNull();
 	expect(screen.queryByText(/ of 40 /)).toBeNull();
 	expect(screen.queryByRole("button", { name: "Show only these" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Hide these" })).toBeNull();
