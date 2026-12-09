@@ -15,6 +15,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.errors import Inconsistency, InvalidNetworkFileError
 from tz_ps_models.framework import Framework
+from tz_ps_models.starting_views import StartingViews
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.capacities import has_cyclic_storage, is_every_capacity_fixed
@@ -33,6 +34,7 @@ from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
 from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS
+from tz_ps_calliope.starting_views import read_starting_views
 
 
 class CalliopeFramework(Framework):
@@ -75,6 +77,10 @@ class CalliopeFramework(Framework):
     @property
     def money_unit(self) -> str:
         return MONEY_UNIT
+
+    @property
+    def starting_views(self) -> StartingViews:
+        return read_starting_views()
 
     def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup:
         return ValueLookup(network)

@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type {
 	Panel,
 	PanelQuery,
+	StartingView,
 	View,
 	ViewPreset,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -17,7 +18,6 @@ import type {
 	TableCard,
 	TableRowCondition,
 } from "@/features/visualisation/model";
-import LAYOUTS from "@/features/visualisation/starting-layouts.json";
 
 // The version of the display this build writes. A display of another version is not
 // read: a card shows that it needs a newer build, and a save writes it back unchanged.
@@ -581,96 +581,41 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 	};
 }
 
-/** A card of a starting layout, and what the layout draws differently from its default. */
-interface LayoutEntry {
-	preset?: string;
-	fact?: string;
-	[drawn: string]: unknown;
-}
-type Layouts = Record<string, Record<string, LayoutEntry[]>>;
-
-const FACTS: Record<string, { id: string; label: string }> = {
-	objective: { id: "objective", label: "Objective" },
-	solve_seconds: { id: "solve-time", label: "Solve time" },
-};
-
 /** The ids of the views a network starts with, which are also their layouts'. */
 export const STARTING_IDS = ["default", "results"] as const;
 
-const startingName = (id: (typeof STARTING_IDS)[number]) =>
-	id === "default" ? t`Overview` : t`Results`;
+const startingName = (id: string) =>
+	id === "default" ? t`Overview` : id === "results" ? t`Results` : undefined;
 
-function layoutCards(
-	entries: readonly LayoutEntry[],
-	presets: readonly ViewPreset[],
-): Card[] {
-	return entries.flatMap((entry): Card[] => {
-		const { preset: id, fact: name, ...drawn } = entry;
-		if (name !== undefined) {
-			const fact = FACTS[name];
-			return fact
-				? [
-						{
-							kind: "metric",
-							cols: 3,
-							rows: 2,
-							label: fact.label,
-							source: { kind: "run_fact", name },
-							trend: false,
-							...drawn,
-							id: fact.id,
-						} as Card,
-					]
-				: [];
-		}
-		const preset = presets.find((each) => each.id === id);
-		const content = preset && presetContent(preset);
-		return content ? [{ ...content, ...drawn, id } as Card] : [];
-	});
-}
-
-const STARTING = new WeakMap<readonly ViewPreset[], Map<string, Dashboard[]>>();
+const STARTING = new WeakMap<readonly StartingView[], Dashboard[]>();
 
 /**
- * The views a network of `framework` starts with, before anything is saved: the same
- * objects for the same presets, as a card's chart settings are held against its object.
- * A preset the server does not offer is left out.
+ * The views a network shows before anything is saved, as the server answers them: the
+ * same objects for the same answer, as a card's chart settings are held against its
+ * object. A view this build knows takes its own name, so the tab reads in the person's
+ * language.
  */
-export function startingViews(
-	framework: string,
-	presets: readonly ViewPreset[],
-): Dashboard[] {
-	let byFramework = STARTING.get(presets);
-	if (!byFramework) {
-		byFramework = new Map();
-		STARTING.set(presets, byFramework);
+export function readStartingViews(views: readonly StartingView[]): Dashboard[] {
+	let read = STARTING.get(views);
+	if (!read) {
+		read = views.map(readStartingView);
+		STARTING.set(views, read);
 	}
-	const key = framework.toLowerCase();
-	let views = byFramework.get(key);
-	if (!views) {
-		const layouts = (LAYOUTS as Layouts)[key] ?? {};
-		views = STARTING_IDS.map((id) => ({
-			id,
-			name: startingName(id),
-			revision: "",
-			needs_results: id === "results",
-			layout: id,
-			cards: layoutCards(layouts[id] ?? [], presets),
-		}));
-		byFramework.set(key, views);
-	}
-	return views;
+	return read;
+}
+
+function readStartingView(view: StartingView, at: number): Dashboard {
+	const read = readView({ ...view, id: "", revision: "" });
+	const id = read.layout ?? `${at}`;
+	return { ...read, id, name: startingName(id) ?? view.name };
 }
 
 /** The cards "Restore default" puts back on a view, from the starting view it matches. */
 export function defaultCards(
-	framework: string,
-	presets: readonly ViewPreset[],
+	starting: readonly Dashboard[],
 	needsResults: boolean,
 ): Card[] {
-	const layouts = (LAYOUTS as Layouts)[framework.toLowerCase()] ?? {};
-	return layoutCards(
-		layouts[needsResults ? "results" : "default"] ?? [],
-		presets,
+	return (
+		starting.find((view) => view.needs_results === needsResults)?.cards ?? []
 	);
 }

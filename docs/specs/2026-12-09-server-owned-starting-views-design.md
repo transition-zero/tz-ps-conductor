@@ -97,10 +97,11 @@ A stored answer is keyed by a digest of the query, so a document that differs fr
 browser's request by one number prefills answers nobody reads. Nothing in Python can
 compare itself with the TypeScript.
 
-So the guard lives in the frontend, where both are reachable: a test asserts that the
-starting views the API answers equal what `startingViews` composes from the same presets.
-The old composition is deleted once that test passes, and the test goes with it. After
-that the served document is the only definition, and no drift is possible.
+So each framework package commits the composition the frontend produced for its presets,
+as `starting_views.composed.json`, and a test asserts that the document answers the same
+panels: the same view names, the same `display` for each panel, and the same digest for
+each query. The fixture was produced by running the frontend's own composition over the
+same presets. It is the only guard, because the composition it came from is now deleted.
 
 ## Parts
 
@@ -108,14 +109,18 @@ that the served document is the only definition, and no drift is possible.
 2. The read route and its contract entry.
 3. The job's fallback to the framework's starting views.
 4. The window rule and the table both languages answer.
-5. The frontend reads the route, the equality test, then the composition is deleted:
-   `startingViews`, `defaultCards`, `layoutCards` and `starting-layouts.json`.
-   `PRESET_LOOKS` stays, because adding a panel from a preset still uses it.
+5. The frontend reads the route and the composition is deleted: `startingViews`,
+   `layoutCards` and `starting-layouts.json`. `defaultCards` now picks the served view
+   that reads the same data. `PRESET_LOOKS` stays, because adding a panel from a preset
+   still uses it.
 
 ## What this leaves undone
 
-- A framework whose package ships no document has no starting views, and a network of
-  that framework is prefilled with nothing, as today. Calliope's Overview has no cards,
-  so it ships an empty list.
+- A framework whose package ships no document has no starting views, so a network of that
+  framework shows no dashboard until somebody makes one. Both shipped frameworks ship a
+  document.
 - A user who edits a starting view before the job reaches it pays for the first load of
   the panels they changed. The request stores its own answer, so the second load is fast.
+- A starting view's name comes from the document, which is written in English. The client
+  names the two views it knows itself, so a third view a framework ships would show the
+  document's name whatever the person's language.
