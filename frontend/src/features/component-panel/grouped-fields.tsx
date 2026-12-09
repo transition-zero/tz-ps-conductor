@@ -247,7 +247,7 @@ function PanelSection({
 				<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />
 			</CollapsibleTrigger>
 			{/* Kept mounted, so a folded field in a form keeps its input and its check. */}
-			<CollapsibleContent keepMounted className="flex flex-col gap-3 pt-1 pb-3">
+			<CollapsibleContent keepMounted className="flex flex-col gap-4 pt-2 pb-4">
 				{children}
 			</CollapsibleContent>
 		</Collapsible>
@@ -344,7 +344,7 @@ function FieldGroup({
 			</Tooltip>
 			<div
 				hidden={!mounted.some(visible)}
-				className="flex flex-col gap-3 pt-1 pb-3"
+				className="flex flex-col gap-4 pt-2 pb-4"
 			>
 				{mounted.map((each) => (
 					<div
