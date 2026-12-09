@@ -169,6 +169,8 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 	await expect(networks.getByRole("link", { name: renamed })).toBeVisible();
 	// The dialog gives the page its scroll back as it closes, which moves an open menu.
 	await expect(rename).toBeHidden();
+	// The overlay outlives the dialog while it fades out, and takes the next click.
+	await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCount(0);
 
 	// Act
 	await networks
