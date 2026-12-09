@@ -222,6 +222,16 @@ export function newCard(
 			};
 		case "markdown":
 			return { kind, id, cols: 12, rows: 7, markdown: "" };
+		case "map":
+			return {
+				kind,
+				id,
+				cols: 12,
+				rows: 14,
+				title: null,
+				branches: null,
+				buses: null,
+			};
 		case "table":
 			return {
 				kind,

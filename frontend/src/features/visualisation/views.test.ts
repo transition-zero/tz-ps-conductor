@@ -99,6 +99,35 @@ const CARDS: Card[] = [
 		rows: 3,
 		markdown: "# Read me\n\n- Weekly.",
 	},
+	{
+		kind: "map",
+		id: "flow",
+		cols: 12,
+		rows: 14,
+		title: null,
+		branches: { view: "power-flow" },
+		buses: {
+			component_type: "Generator",
+			value: { view: "generation" },
+			aggregate: "mean",
+		},
+	},
+	{
+		kind: "map",
+		id: "own",
+		cols: 8,
+		rows: 8,
+		title: "Line ratio",
+		branches: {
+			formula: {
+				id: "formula:Line.p0 / Line.s_nom",
+				name: "Line ratio",
+				expression: "Line.p0 / Line.s_nom",
+				unit: null,
+			},
+		},
+		buses: null,
+	},
 ];
 
 test("each kind of card reads back from its panel as it was written", () => {
@@ -107,6 +136,44 @@ test("each kind of card reads back from its panel as it was written", () => {
 
 	// Assert
 	expect(read).toEqual(CARDS);
+});
+
+test("a map card is stored with no query and its layers in its display", () => {
+	// Act
+	const panel = writePanel(CARDS.at(-2) as Card);
+
+	// Assert
+	expect(panel).toEqual({
+		id: "flow",
+		query: null,
+		display: {
+			v: 1,
+			kind: "map",
+			cols: 12,
+			rows: 14,
+			title: null,
+			branches: { view: "power-flow" },
+			buses: {
+				component_type: "Generator",
+				view: "generation",
+				aggregate: "mean",
+			},
+		},
+	});
+});
+
+test("a map card naming a view this build does not know reads as one that cannot be drawn", () => {
+	// Arrange
+	const panel = writePanel(CARDS.at(-2) as Card);
+
+	// Act
+	const read = readPanel({
+		...panel,
+		display: { ...(panel.display as object), branches: { view: "voltage" } },
+	});
+
+	// Assert
+	expect(read.kind).toBe("unreadable");
 });
 
 test("a treemap card reads back as a treemap", () => {

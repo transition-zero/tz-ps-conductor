@@ -74,6 +74,7 @@ import {
 } from "@/test/dashboards";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { mapHandlers, networkMap } from "@/test/network-map";
 import {
 	act,
 	cleanup,
@@ -2127,7 +2128,64 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 		"TableSeveral formulas side by side",
 		"MetricOne number: a run fact or a formula",
 		"MarkdownHeadings, lists, tables and links",
+		"MapPower flow on lines and links, over time",
 	]);
+});
+
+test("Add card offers Map when it could not check whether the network has buses", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json({}, { status: 500 });
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const [add] = await screen.findAllByRole("button", { name: "Add card" });
+
+	// Act
+	await userEvent.click(add as HTMLElement);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: /Map/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("Add card turns Map off until it knows whether the network has buses", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await answered;
+			return {
+				items: Object.entries(TYPES).map(([url_token, component_type]) => ({
+					component_type,
+					url_token,
+					field_count: 1,
+					display: display(),
+				})),
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const [add] = await screen.findAllByRole("button", { name: "Add card" });
+	await userEvent.click(add as HTMLElement);
+	const map = await screen.findByRole("menuitem", { name: /Map/ });
+	expect(map).toHaveAttribute("aria-disabled", "true");
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("menuitem", { name: /Map/ })).not.toHaveAttribute(
+			"aria-disabled",
+			"true",
+		),
+	);
 });
 
 test("Chart opens the editor on a new card at its own address, and Cancel leaves the dashboard as it was", async () => {
@@ -2317,6 +2375,88 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 	});
 });
 
+test("A Map card cannot be added once a retried read says the network has no buses", async () => {
+	// Arrange
+	withFacts();
+	let failed = false;
+	server.use(
+		...mapHandlers(networkMap({ buses: [{ name: "bus a", x: 1, y: 50 }] })),
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (!failed) {
+				failed = true;
+				throw HttpResponse.json({}, { status: 500 });
+			}
+			return {
+				items: Object.entries(TYPES)
+					.filter(([url_token]) => url_token !== "buses")
+					.map(([url_token, component_type]) => ({
+						component_type,
+						url_token,
+						field_count: 1,
+						display: display(),
+					})),
+			};
+		}),
+	);
+	serve([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "No cards yet" });
+	await openNew("Map");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Try again" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+
+	// Act
+	await userEvent.click(
+		within(panel).getAllByRole("combobox")[0] as HTMLElement,
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Power flow" }),
+	);
+
+	// Assert
+	expect(await addTo()).toBeDisabled();
+});
+
+test("Add card ▸ Map opens a map with nothing picked, and Add puts it on the dashboard at 12 × 14 once a layer has a value", async () => {
+	// Arrange
+	withFacts();
+	server.use(
+		...mapHandlers(networkMap({ buses: [{ name: "bus a", x: 1, y: 50 }] })),
+	);
+	serve([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "No cards yet" });
+	await openNew("Map");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(
+		await screen.findByText("Pick a view for lines and links, buses, or both"),
+	).toBeVisible();
+	expect(await addTo()).toBeDisabled();
+	await userEvent.click(
+		within(panel).getAllByRole("combobox")[0] as HTMLElement,
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Power flow" }),
+	);
+
+	// Act
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	expect(dashboards.state.dashboards[0]?.cards).toEqual([
+		expect.objectContaining({
+			kind: "map",
+			cols: 12,
+			rows: 14,
+			branches: { view: "power-flow" },
+			buses: null,
+		}),
+	]);
+});
+
 test("a new metric reads a run fact, shown at its dashboard size, and Add puts it on the dashboard with no values:query", async () => {
 	// Arrange
 	withFacts();
@@ -2395,6 +2535,34 @@ test("a Markdown card resizes like any other card: every handle, and its height 
 	expect(slot.querySelectorAll("[data-resize]")).toHaveLength(8);
 	expect(within(menu).getByRole("menuitem", { name: "Taller" })).toBeVisible();
 	expect(within(menu).getByRole("menuitem", { name: "Shorter" })).toBeVisible();
+});
+
+test("a dashboard of only Markdown reads no component type, so a failing description shows nothing", async () => {
+	// Arrange
+	const described: string[] = [];
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			described.push(String(params.type));
+			throw problem(503, "/problems/store-unavailable", "The store is down.");
+		}),
+	);
+	serve([
+		{
+			kind: "markdown",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			markdown: "# Context\n\nOne line.",
+		},
+	]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	await card("Context");
+
+	// Assert
+	expect(described).toEqual([]);
+	expect(screen.queryByText("The store is down.")).toBeNull();
 });
 
 test("a right-click on a text card opens its menu", async () => {

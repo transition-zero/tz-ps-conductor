@@ -6,7 +6,6 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { MapRef } from "@vis.gl/react-maplibre";
 import {
-	Component,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -15,6 +14,7 @@ import {
 	useState,
 } from "react";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
+import { MapChunkBoundary } from "@/features/map/map-chunk-boundary";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
 	type Network as DrawnNetwork,
@@ -172,19 +172,6 @@ export function NetworkCard({
 			{body}
 		</Card>
 	);
-}
-
-class MapChunkBoundary extends Component<
-	{ fallback: ReactNode; children: ReactNode },
-	{ failed: boolean }
-> {
-	state = { failed: false };
-	static getDerivedStateFromError() {
-		return { failed: true };
-	}
-	render() {
-		return this.state.failed ? this.props.fallback : this.props.children;
-	}
 }
 
 function NetworkCardMap({

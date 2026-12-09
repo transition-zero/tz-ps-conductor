@@ -11,12 +11,13 @@ import {
 } from "@vis.gl/react-maplibre";
 import type { FitBoundsOptions, Map as MapLibreMap } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type RefObject, useCallback, useMemo } from "react";
+import { type RefObject, useCallback, useEffect, useMemo } from "react";
 import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
+	DOT_STEPS,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
@@ -24,6 +25,11 @@ import type { drawZoom } from "@/features/map/draw-zoom";
 import { INTERACTIVE } from "@/features/map/map-hits";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import type { MapHover } from "@/features/map/map-tooltip";
+import {
+	type MapResults,
+	spreadForResults,
+	withResults,
+} from "@/features/map/results";
 import { minZoomForPaneWidth } from "@/features/map/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 
@@ -70,6 +76,27 @@ function readInk(): MapInk {
 	};
 }
 
+const DOT_STEP_MS = 50;
+
+function useMovingDots(map: RefObject<MapRef | null>, moving: boolean) {
+	useEffect(() => {
+		if (!moving) return;
+		let step = 0;
+		const timer = setInterval(() => {
+			const instance = map.current?.getMap();
+			step = (step + 1) % DOT_STEPS.length;
+			const back = DOT_STEPS[(DOT_STEPS.length - step) % DOT_STEPS.length];
+			for (const [id, dashes] of [
+				["flow-dots-forward", DOT_STEPS[step]],
+				["flow-dots-backward", back],
+			] as const)
+				if (instance?.getLayer(id))
+					instance.setPaintProperty(id, "line-dasharray", dashes);
+		}, DOT_STEP_MS);
+		return () => clearInterval(timer);
+	}, [map, moving]);
+}
+
 // Only an interactive map takes this floor: a pane the user cannot pan would crop the
 // part of the network the floor stops the fit from showing.
 function capZoomOutToPane(instance: MapLibreMap) {
@@ -92,6 +119,7 @@ export function MapCanvas({
 	onResize,
 	interactive = true,
 	attribution = "bottom-left",
+	results,
 }: {
 	map: RefObject<MapRef | null>;
 	basemap: { attempt: number; failed: boolean };
@@ -115,11 +143,26 @@ export function MapCanvas({
 	onResize?: () => void;
 	interactive?: boolean;
 	attribution?: ControlPosition;
+	/** A map card's results at the step shown. */
+	results?: MapResults;
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
 	const ink = useMemo(readInk, [dark]);
+	const flow = results?.branches?.flows != null;
+	const dots = flow && results?.dots === true;
+	const held = results !== undefined;
+	const spread = useMemo(
+		() => (held ? spreadForResults(drawn, flow) : drawn),
+		[drawn, held, flow],
+	);
+	const shown = useMemo(
+		() => (results ? withResults(drawn, results, spread) : drawn),
+		[drawn, results, spread],
+	);
+	const layered = useMemo(() => (held ? { dots } : undefined), [held, dots]);
+	useMovingDots(map, dots && results?.moving === true);
 	const attach = useCallback(
 		(ref: MapRef | null) => {
 			map.current = ref;
@@ -207,7 +250,7 @@ export function MapCanvas({
 			}}
 		>
 			<AttributionControl position={attribution} compact />
-			<MapLayers drawn={drawn} ink={ink} hovered={live} />
+			<MapLayers drawn={shown} ink={ink} hovered={live} results={layered} />
 		</MapLibre>
 	);
 }

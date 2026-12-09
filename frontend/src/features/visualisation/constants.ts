@@ -65,3 +65,6 @@ export const NO_FILTER: ChartFilter = Object.freeze({
 	match: "all",
 	conditions: Object.freeze([]),
 });
+
+/** The most numbers a map card's playing read may hold: its series times its steps. */
+export const ANSWER_CAP = 200_000;

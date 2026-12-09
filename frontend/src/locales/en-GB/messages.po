@@ -108,9 +108,16 @@ msgid "{0, plural, one {# {one}} other {# {many}}}"
 msgstr "{0, plural, one {# {one}} other {# {many}}}"
 
 #. placeholder {0}: counts.buses
+#. placeholder {0}: hover.names.length
 #: src/features/networks/use-imported-summary.ts
+#: src/features/visualisation/map-card.tsx
 msgid "{0, plural, one {# bus} other {# buses}}"
 msgstr "{0, plural, one {# bus} other {# buses}}"
+
+#. placeholder {0}: counts.buses ?? 0
+#: src/features/visualisation/map-card.tsx
+msgid "{0, plural, one {# bus} other {# buses}} · {branchCount, plural, one {# branch} other {# branches}}"
+msgstr "{0, plural, one {# bus} other {# buses}} · {branchCount, plural, one {# branch} other {# branches}}"
 
 #. placeholder {0}: result.cells.length
 #: src/features/constraints/constraint-cells-panel.tsx
@@ -349,11 +356,24 @@ msgstr "{0} · copy"
 msgid "{0} / {1}"
 msgstr "{0} / {1}"
 
+#. placeholder {0}: i18n.number(value * 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+#: src/features/visualisation/map-card.tsx
+msgid "{0} %"
+msgstr "{0} %"
+
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
 msgid "{0} added"
 msgstr "{0} added"
+
+#. placeholder {0}: branchName(top[0])
+#. placeholder {0}: top[0]
+#. placeholder {1}: formatted(branches, top[0], top[1])
+#. placeholder {1}: formatted(buses, top[0], top[1])
+#: src/features/visualisation/map-card.tsx
+msgid "{0} at {1}"
+msgstr "{0} at {1}"
 
 #. placeholder {0}: power(only.value)
 #: src/features/map/map-tooltip.tsx
@@ -424,7 +444,9 @@ msgid "{0} kB"
 msgstr "{0} kB"
 
 #. placeholder {0}: number(branch.length ?? 0)
+#. placeholder {0}: number(length, 0)
 #: src/features/map/map-tooltip.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "{0} km"
 msgstr "{0} km"
 
@@ -457,17 +479,20 @@ msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 msgid "{0} more at 0"
 msgstr "{0} more at 0"
 
+#. placeholder {0}: number(amount, 0)
 #. placeholder {0}: number(branch.capacity)
 #. placeholder {0}: number(mva)
 #: src/features/map/map-tooltip.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "{0} MVA"
 msgstr "{0} MVA"
 
 #. placeholder {0}: i18n.number(Math.round(mw))
-#. placeholder {0}: number(branch.capacity)
-#. placeholder {0}: number(mw)
+#. placeholder {0}: number(Math.abs(flow), 0)
+#. placeholder {0}: number(amount, 0)
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "{0} MW"
 msgstr "{0} MW"
 
@@ -783,6 +808,7 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
 #: src/features/visualisation/filters.ts
+#: src/features/visualisation/map-card.tsx
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
@@ -1032,6 +1058,10 @@ msgstr "{count} columns name units other than their fields' and are ignored: {li
 msgid "{count} of {total} timesteps converged"
 msgstr "{count} of {total} timesteps converged"
 
+#: src/features/visualisation/map-settings.tsx
+msgid "{count}, grouped by bus"
+msgstr "{count}, grouped by bus"
+
 #: src/components/column-checklist.tsx
 msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
@@ -1212,6 +1242,14 @@ msgstr "{gaps, plural, one {# timestep has no row in the source network, so it i
 msgid "{gigawatts} GW"
 msgstr "{gigawatts} GW"
 
+#: src/features/visualisation/map-card.tsx
+msgid "{gone, plural, one {# line} other {# lines}} not shown: no coordinates"
+msgstr "{gone, plural, one {# line} other {# lines}} not shown: no coordinates"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{gone, plural, one {# link} other {# links}} not shown: no coordinates"
+msgstr "{gone, plural, one {# link} other {# links}} not shown: no coordinates"
+
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
 msgid "{h}h {m}m"
@@ -1274,6 +1312,10 @@ msgstr "{hours}-hourly"
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
 
+#: src/features/visualisation/map-card.tsx
+msgid "{key} is {listed}"
+msgstr "{key} is {listed}"
+
 #: src/features/expressions/reading.ts
 msgid "{key} is {values}"
 msgstr "{key} is {values}"
@@ -1293,6 +1335,10 @@ msgstr "{key} is at most {value}"
 #: src/features/expressions/reading.ts
 msgid "{key} is below {value}"
 msgstr "{key} is below {value}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{key} is not {listed}"
+msgstr "{key} is not {listed}"
 
 #: src/features/expressions/reading.ts
 msgid "{key} is not {values}"
@@ -1422,6 +1468,14 @@ msgstr "{label}: {answer}"
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
 
+#: src/features/visualisation/map-card.tsx
+msgid "{lines, plural, one {# line} other {# lines}}"
+msgstr "{lines, plural, one {# line} other {# lines}}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{links, plural, one {# link} other {# links}}"
+msgstr "{links, plural, one {# link} other {# links}}"
+
 #: src/features/series/fit.ts
 msgctxt "a list cut short"
 msgid "{list} and {more} more"
@@ -1541,6 +1595,10 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
+
+#: src/features/visualisation/map-views.ts
+msgid "{name} ({how})"
+msgstr "{name} ({how})"
 
 #: src/features/visualisation/table-card.tsx
 msgid "{name} ({unit})"
@@ -1668,6 +1726,22 @@ msgstr "{name}: {error}"
 msgid "{name}'s {step}"
 msgstr "{name}'s {step}"
 
+#: src/features/visualisation/map-card.tsx
+msgid "{named} could not be read"
+msgstr "{named} could not be read"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{named} is too much to read"
+msgstr "{named} is too much to read"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{named} needs results: solve this version to see it"
+msgstr "{named} needs results: solve this version to see it"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{named} needs results. Solve the latest version to see results"
+msgstr "{named} needs results. Solve the latest version to see results"
+
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{named} was not added: {why}"
 msgstr "{named} was not added: {why}"
@@ -1679,6 +1753,11 @@ msgstr "{named} was not changed: {why}"
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{named} was not deleted: {why}"
 msgstr "{named} was not deleted: {why}"
+
+#. placeholder {0}: status.detail
+#: src/features/visualisation/map-card.tsx
+msgid "{named}: {0}"
+msgstr "{named}: {0}"
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "{network} (this network)"
@@ -2052,6 +2131,10 @@ msgstr "{what} by {x}"
 msgid "{what} over time"
 msgstr "{what} over time"
 
+#: src/features/visualisation/map-card.tsx
+msgid "{what}, over {windowText}"
+msgstr "{what}, over {windowText}"
+
 #. placeholder {0}: card.component_type
 #: src/features/visualisation/table-settings.tsx
 msgid "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
@@ -2208,6 +2291,30 @@ msgstr "A later edit replaced this version."
 #: src/features/visualisation/metric-settings.tsx
 msgid "A line along the bottom of the card. The card grows to 3 rows."
 msgstr "A line along the bottom of the card. The card grows to 3 rows."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "A lines and links layer draws a formula on Line or Link. This one reads {only}: pick {plural} under Buses to show it at each bus."
+msgstr "A lines and links layer draws a formula on Line or Link. This one reads {only}: pick {plural} under Buses to show it at each bus."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "A lines and links layer draws a formula on Line or Link. This one reads {only}."
+msgstr "A lines and links layer draws a formula on Line or Link. This one reads {only}."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "A lines and links layer draws a formula on Line or Link. This one reads {reads}."
+msgstr "A lines and links layer draws a formula on Line or Link. This one reads {reads}."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "A map needs one value per bus; this formula adds them into one number"
+msgstr "A map needs one value per bus; this formula adds them into one number"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "A map needs one value per line or link; this formula adds them into one number"
+msgstr "A map needs one value per line or link; this formula adds them into one number"
+
+#: src/features/visualisation/map-card.tsx
+msgid "A merged line shows its busiest line or link"
+msgstr "A merged line shows its busiest line or link"
 
 #: src/features/forms/names.ts
 msgid "A name cannot be . or .."
@@ -2514,6 +2621,10 @@ msgstr "Agents can connect once Conductor restarts its server, when you finish s
 msgid "Aggregation"
 msgstr "Aggregation"
 
+#: src/features/visualisation/map-settings.tsx
+msgid "Aggregation at each bus"
+msgstr "Aggregation at each bus"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "AI agents"
 msgstr "AI agents"
@@ -2522,10 +2633,17 @@ msgstr "AI agents"
 msgid "All"
 msgstr "All"
 
+#. placeholder {0}: formatted(data, key, scale.low)
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "All {0}"
 msgstr "All {0}"
+
+#. placeholder {0}: formatted(data, key, 0)
+#: src/features/visualisation/map-card.tsx
+msgid "All {0}: the solve added no capacity"
+msgstr "All {0}: the solve added no capacity"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "All {total} {noun}, by {by}"
@@ -2715,6 +2833,10 @@ msgstr "Applying to draft…"
 msgid "Area"
 msgstr "Area"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Arrow shows direction"
+msgstr "Arrow shows direction"
+
 #: src/features/visualisation/utils.ts
 msgid "as modelled"
 msgstr "as modelled"
@@ -2722,6 +2844,10 @@ msgstr "as modelled"
 #: src/components/chart/time.ts
 msgid "As modelled"
 msgstr "As modelled"
+
+#: src/features/visualisation/map-card.tsx
+msgid "as modelled, {stepCount, plural, one {# step} other {# steps}}"
+msgstr "as modelled, {stepCount, plural, one {# step} other {# steps}}"
 
 #. placeholder {0}: counted(i18n, row)
 #: src/features/visualisation/filters.ts
@@ -2767,6 +2893,14 @@ msgstr "Attribute"
 #: src/features/visualisation/utils.ts
 msgid "Average"
 msgstr "Average"
+
+#: src/features/visualisation/map-views.ts
+msgid "Average loading"
+msgstr "Average loading"
+
+#: src/features/visualisation/map-views.ts
+msgid "Average price"
+msgstr "Average price"
 
 #: src/features/map/map-tooltip.tsx
 msgid "Avg load"
@@ -2822,6 +2956,10 @@ msgstr "Begins with"
 msgid "Behind latest"
 msgstr "Behind latest"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Below 0 a bus imports; above 0 it exports"
+msgstr "Below 0 a bus imports; above 0 it exports"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Between"
 msgstr "Between"
@@ -2857,6 +2995,10 @@ msgstr "Blank tab"
 #: src/features/visualisation/markdown-card.tsx
 msgid "Bold"
 msgstr "Bold"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Both ways"
+msgstr "Both ways"
 
 #: src/features/components/type-list.tsx
 msgid "Branches"
@@ -2936,8 +3078,33 @@ msgstr "buses"
 #: src/features/map/map-legend.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
+#: src/features/visualisation/map-settings.tsx
 msgid "Buses"
 msgstr "Buses"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Buses · {shown}"
+msgstr "Buses · {shown}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Busiest"
+msgstr "Busiest"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Busiest now: {branch} at {value}"
+msgstr "Busiest now: {branch} at {value}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Busiest that day: {branch} at {value}"
+msgstr "Busiest that day: {branch} at {value}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Busiest that month: {branch} at {value}"
+msgstr "Busiest that month: {branch} at {value}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Busiest that week: {branch} at {value}"
+msgstr "Busiest that week: {branch} at {value}"
 
 #: src/features/visualisation/utils.ts
 msgid "Calculated"
@@ -3025,6 +3192,10 @@ msgstr "Cancelled"
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
+
+#: src/features/visualisation/map-views.ts
+msgid "Capacity added"
+msgstr "Capacity added"
 
 #: src/features/statistics/utils.ts
 msgid "Capacity factor"
@@ -3154,6 +3325,10 @@ msgstr "Charts show the saved version, not your unsaved changes."
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Check again"
 msgstr "Check again"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Checking whether this network has buses…"
+msgstr "Checking whether this network has buses…"
 
 #: src/features/expressions/expression-problems.tsx
 msgid "Checks out"
@@ -3404,6 +3579,7 @@ msgstr "component"
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/statistics/utils.ts
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/map-settings.tsx
 #: src/features/visualisation/metric-settings.tsx
 #: src/features/visualisation/table-settings.tsx
 msgid "Component"
@@ -4108,6 +4284,7 @@ msgstr "Custom statistics removed"
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/map-card.tsx
 #: src/features/visualisation/table-settings.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Customise"
@@ -4148,6 +4325,10 @@ msgstr "daily"
 msgid "Daily"
 msgstr "Daily"
 
+#: src/features/visualisation/map-card.tsx
+msgid "daily means, {stepCount, plural, one {# step} other {# steps}}"
+msgstr "daily means, {stepCount, plural, one {# step} other {# steps}}"
+
 #: src/components/theme-toggle.tsx
 msgid "Dark"
 msgstr "Dark"
@@ -4164,6 +4345,10 @@ msgstr "Dashboard name"
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Dashboards"
 msgstr "Dashboards"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Dashed is a link"
+msgstr "Dashed is a link"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Data"
@@ -4316,6 +4501,7 @@ msgid "Delta"
 msgstr "Delta"
 
 #: src/features/map/map-tooltip.tsx
+#: src/features/visualisation/map-views.ts
 msgid "Demand"
 msgstr "Demand"
 
@@ -4346,6 +4532,10 @@ msgstr "Did not start"
 #: src/features/networks/network-facts.tsx
 msgid "Differ by kind"
 msgstr "Differ by kind"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Direction"
+msgstr "Direction"
 
 #: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/draft-header-controls.tsx
@@ -4602,6 +4792,14 @@ msgstr "each {type} named {names}"
 msgid "each {type} whose {clauses}"
 msgstr "each {type} whose {clauses}"
 
+#: src/features/visualisation/map-settings.tsx
+msgid "Each bus's marginal price. Plays over the card's time window."
+msgstr "Each bus's marginal price. Plays over the card's time window."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "Each bus's mean marginal price, summarised over the card's time window."
+msgstr "Each bus's mean marginal price, summarised over the card's time window."
+
 #: src/features/visualisation/utils.ts
 msgid "Each component"
 msgstr "Each component"
@@ -4783,6 +4981,10 @@ msgstr "Ends with"
 #: src/features/map/map-tooltip.tsx
 msgid "Energy"
 msgstr "Energy"
+
+#: src/features/visualisation/map-views.ts
+msgid "Energy moved"
+msgstr "Energy moved"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
@@ -5160,6 +5362,10 @@ msgstr "Fit to the network's timesteps"
 msgid "Fix the series cells that are not numbers to save."
 msgstr "Fix the series cells that are not numbers to save."
 
+#: src/features/visualisation/map-card.tsx
+msgid "Flow"
+msgstr "Flow"
+
 #: src/features/networks/use-network-file-drop.ts
 msgid "Folders can't be imported. Open it and drop the .nc files inside."
 msgstr "Folders can't be imported. Open it and drop the .nc files inside."
@@ -5227,6 +5433,7 @@ msgstr "Full"
 #: src/features/components/full-view-button.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/map-card.tsx
 #: src/features/visualisation/table-card.tsx
 msgid "Full view"
 msgstr "Full view"
@@ -5240,6 +5447,10 @@ msgstr "Full width · {0, plural, one {# row} other {# rows}}"
 msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
+
+#: src/features/visualisation/map-views.ts
+msgid "Generation"
+msgstr "Generation"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5432,6 +5643,10 @@ msgstr "Hide settings"
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Highest"
+msgstr "Highest"
+
 #: src/features/shell/network-tabs.tsx
 msgid "History"
 msgstr "History"
@@ -5454,6 +5669,18 @@ msgstr "hourly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Hourly"
 msgstr "Hourly"
+
+#: src/features/visualisation/map-card.tsx
+msgid "hourly, {stepCount, plural, one {# step} other {# steps}}"
+msgstr "hourly, {stepCount, plural, one {# step} other {# steps}}"
+
+#: src/features/visualisation/map-views.ts
+msgid "Hours at limit"
+msgstr "Hours at limit"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "Hours each line and link spends at 99 % of its limit or more, summarised over the card's time window."
+msgstr "Hours each line and link spends at 99 % of its limit or more, summarised over the card's time window."
 
 #: src/features/networks/new-network-dialog.tsx
 msgid "How to create the network"
@@ -5618,6 +5845,7 @@ msgstr "Insert a table"
 
 #: src/features/networks/installed-capacity.tsx
 #: src/features/statistics/utils.ts
+#: src/features/visualisation/map-views.ts
 msgid "Installed capacity"
 msgstr "Installed capacity"
 
@@ -5668,6 +5896,10 @@ msgstr "is any of"
 #: src/features/visualisation/chart-filters.tsx
 msgid "is none of"
 msgstr "is none of"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "It does not change over time."
+msgstr "It does not change over time."
 
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
@@ -5850,6 +6082,7 @@ msgstr "Legend"
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/series/series-panel-statistics.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "Length"
 msgstr "Length"
 
@@ -5896,6 +6129,10 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Limit"
+msgstr "Limit"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "line"
@@ -5907,6 +6144,14 @@ msgstr "line"
 #: src/features/visualisation/customise.tsx
 msgid "Line"
 msgstr "Line"
+
+#: src/features/visualisation/map-card.tsx
+msgid "line {name}"
+msgstr "line {name}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Line {name}"
+msgstr "Line {name}"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5933,8 +6178,17 @@ msgstr "lines"
 
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
+#: src/features/visualisation/map-card.tsx
 msgid "Lines"
 msgstr "Lines"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "Lines and links"
+msgstr "Lines and links"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Lines and links · {shown}"
+msgstr "Lines and links · {shown}"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5948,12 +6202,21 @@ msgstr "link"
 msgid "Link"
 msgstr "Link"
 
+#: src/features/visualisation/map-card.tsx
+msgid "link {name}"
+msgstr "link {name}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Link {name}"
+msgstr "Link {name}"
+
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "links"
 msgstr "links"
 
 #: src/features/networks/utils.ts
+#: src/features/visualisation/map-card.tsx
 msgid "Links"
 msgstr "Links"
 
@@ -6015,6 +6278,10 @@ msgstr "Loaded from {from}"
 msgid "Loaded, {0}"
 msgstr "Loaded, {0}"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Loading"
+msgstr "Loading"
+
 #. placeholder {0}: i18n.number(count)
 #: src/features/series/series-page.tsx
 msgid "Loading {0} series…"
@@ -6024,6 +6291,14 @@ msgstr "Loading {0} series…"
 #: src/features/visualisation/table-card.tsx
 msgid "Loading {title}"
 msgstr "Loading {title}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Loading against each branch’s usable limit in the direction of flow"
+msgstr "Loading against each branch’s usable limit in the direction of flow"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "Loading against each line's and link's limit, with flow as width and arrows. Plays over the card's time window."
+msgstr "Loading against each line's and link's limit, with flow as width and arrows. Plays over the card's time window."
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Loading charts"
@@ -6104,6 +6379,8 @@ msgstr "Make a copy…"
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
 #: src/features/shell/network-tabs.tsx
+#: src/features/visualisation/add-card-menu.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "Map"
 msgstr "Map"
 
@@ -6123,6 +6400,10 @@ msgstr "Map only"
 msgid "Map tiles didn't load"
 msgstr "Map tiles didn't load"
 
+#: src/features/visualisation/map-settings.tsx
+msgid "Map views"
+msgstr "Map views"
+
 #: src/features/map/map-pane.tsx
 msgid "Map, full view"
 msgstr "Map, full view"
@@ -6130,6 +6411,11 @@ msgstr "Map, full view"
 #: src/features/map/map-page.tsx
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
+
+#: src/features/visualisation/map-card.tsx
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Maps are for PyPSA networks only"
+msgstr "Maps are for PyPSA networks only"
 
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Markdown"
@@ -6156,8 +6442,13 @@ msgid "Matches nothing"
 msgstr "Matches nothing"
 
 #: src/features/series/series-panel-statistics.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "Max"
 msgstr "Max"
+
+#: src/features/visualisation/map-views.ts
+msgid "max at each bus"
+msgstr "max at each bus"
 
 #: src/features/visualisation/utils.ts
 msgid "Maximum"
@@ -6169,8 +6460,23 @@ msgstr "may have changed in {on}"
 
 #: src/features/series/series-card.tsx
 #: src/features/series/series-panel-statistics.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "Mean"
 msgstr "Mean"
+
+#. placeholder {0}: meanName(data.value, label)
+#. placeholder {0}: meanName(data.value, value)
+#: src/features/visualisation/map-card.tsx
+msgid "Mean {0}"
+msgstr "Mean {0}"
+
+#: src/features/visualisation/map-views.ts
+msgid "mean at each bus"
+msgstr "mean at each bus"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Mean net flow"
+msgstr "Mean net flow"
 
 #: src/features/series/fit-section.tsx
 msgid "Mean within the timestep"
@@ -6190,6 +6496,7 @@ msgid "Metric"
 msgstr "Metric"
 
 #: src/features/series/series-panel-statistics.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "Min"
 msgstr "Min"
 
@@ -6197,6 +6504,10 @@ msgstr "Min"
 #: src/features/constraints/constraint-result-figure.tsx
 msgid "min {0}"
 msgstr "min {0}"
+
+#: src/features/visualisation/map-views.ts
+msgid "min at each bus"
+msgstr "min at each bus"
 
 #: src/features/visualisation/utils.ts
 msgid "Minimum"
@@ -6228,6 +6539,10 @@ msgstr "monthly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Monthly"
 msgstr "Monthly"
+
+#: src/features/visualisation/map-card.tsx
+msgid "monthly means, {stepCount, plural, one {# step} other {# steps}}"
+msgstr "monthly means, {stepCount, plural, one {# step} other {# steps}}"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/ui/calendar.tsx
@@ -6400,6 +6715,10 @@ msgstr "Narrow it with a filter."
 msgid "Navigate"
 msgstr "Navigate"
 
+#: src/features/visualisation/map-views.ts
+msgid "Net import / export"
+msgstr "Net import / export"
+
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
@@ -6474,6 +6793,11 @@ msgstr "New chart"
 msgid "New dashboard"
 msgstr "New dashboard"
 
+#: src/features/visualisation/map-views.ts
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "New map"
+msgstr "New map"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New Markdown"
 msgstr "New Markdown"
@@ -6533,6 +6857,10 @@ msgstr "Next month"
 msgid "Next page"
 msgstr "Next page"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Next step"
+msgstr "Next step"
+
 #: src/features/visualisation/filters.ts
 msgid "no"
 msgstr "no"
@@ -6591,6 +6919,10 @@ msgstr "No built-in statistics yet"
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
+
+#: src/features/visualisation/map-card.tsx
+msgid "No capacity"
+msgstr "No capacity"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "No cards yet"
@@ -6716,6 +7048,10 @@ msgstr "no repeats"
 msgid "No results found."
 msgstr "No results found."
 
+#: src/features/visualisation/map-card.tsx
+msgid "No results to show"
+msgstr "No results to show"
+
 #: src/features/series/fit.ts
 msgid "No row of the file is on the network's timesteps."
 msgstr "No row of the file is on the network's timesteps."
@@ -6781,6 +7117,10 @@ msgstr "No time column, so values were read in timestep order."
 msgid "No timestep needs filling."
 msgstr "No timestep needs filling."
 
+#: src/features/visualisation/map-settings.tsx
+msgid "no type"
+msgstr "no type"
+
 #: src/features/visualisation/customise.tsx
 msgid "No unit"
 msgstr "No unit"
@@ -6788,6 +7128,10 @@ msgstr "No unit"
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
+
+#: src/features/visualisation/map-card.tsx
+msgid "No usable capacity at this step"
+msgstr "No usable capacity at this step"
 
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/statistics/custom-statistics-summary.tsx
@@ -6844,12 +7188,14 @@ msgid "Nodes"
 msgstr "Nodes"
 
 #: src/features/component-panel/panel-control.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "none"
 msgstr "none"
 
 #: src/features/history/use-section-text.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "None"
 msgstr "None"
 
@@ -6901,6 +7247,7 @@ msgid "Not filtered by {0}"
 msgstr "Not filtered by {0}"
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/map-card.tsx
 #: src/features/visualisation/table-card.tsx
 msgid "Not filtered by {key}"
 msgstr "Not filtered by {key}"
@@ -6972,6 +7319,10 @@ msgstr "Nothing is left to save."
 #: src/features/shell/activity-tray.tsx
 msgid "Nothing running"
 msgstr "Nothing running"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Nothing shown varies over time, so there is no timeline"
+msgstr "Nothing shown varies over time, so there is no timeline"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Nothing to chart"
@@ -7076,6 +7427,14 @@ msgstr "One of these versions no longer exists."
 #: src/features/series/fit.ts
 msgid "one time"
 msgstr "one time"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "one value per bus"
+msgstr "one value per bus"
+
+#: src/features/visualisation/map-card.tsx
+msgid "One way"
+msgstr "One way"
 
 #: src/features/map/show-on-map.tsx
 msgid "Only"
@@ -7329,6 +7688,18 @@ msgstr "partly converged"
 msgid "Paste"
 msgstr "Paste"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Pause"
+msgstr "Pause"
+
+#: src/features/visualisation/map-views.ts
+msgid "Peak loading"
+msgstr "Peak loading"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "per {noun}"
+msgstr "per {noun}"
+
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
@@ -7337,9 +7708,21 @@ msgstr "Pick a component and a value to start."
 msgid "Pick a component and add a column to start."
 msgstr "Pick a component and add a column to start."
 
+#: src/features/visualisation/map-card.tsx
+msgid "Pick a shorter time window"
+msgstr "Pick a shorter time window"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Pick a view for lines and links, buses, or both"
+msgstr "Pick a view for lines and links, buses, or both"
+
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
 msgstr "Pick again"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Pick dates…"
+msgstr "Pick dates…"
 
 #: src/features/history/version-panel.tsx
 msgid "Pick one more"
@@ -7361,6 +7744,14 @@ msgstr "Picked up {title}, at position {at} of {total}."
 msgid "Pie"
 msgstr "Pie"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Play"
+msgstr "Play"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "Plays over the card's time window when it varies."
+msgstr "Plays over the card's time window when it varies."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Point these at a component your draft keeps to save."
 msgstr "Point these at a component your draft keeps to save."
@@ -7369,9 +7760,17 @@ msgstr "Point these at a component your draft keeps to save."
 msgid "Power"
 msgstr "Power"
 
+#: src/features/visualisation/map-views.ts
+msgid "Power flow"
+msgstr "Power flow"
+
 #: src/features/runs/use-ending-notices.ts
 msgid "Power flow did not converge everywhere. Check the warnings before you use the results."
 msgstr "Power flow did not converge everywhere. Check the warnings before you use the results."
+
+#: src/features/visualisation/add-card-menu.tsx
+msgid "Power flow on lines and links, over time"
+msgstr "Power flow on lines and links, over time"
 
 #: src/features/history/compare-table.tsx
 msgid "Present"
@@ -7412,6 +7811,14 @@ msgstr "Previous month"
 #: src/features/series/series-page.tsx
 msgid "Previous page"
 msgstr "Previous page"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Previous step"
+msgstr "Previous step"
+
+#: src/features/visualisation/map-views.ts
+msgid "Price"
+msgstr "Price"
 
 #: src/features/components/import-dialog.tsx
 msgid "Problems"
@@ -7556,7 +7963,12 @@ msgstr "Reading the values…"
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"
 
+#: src/features/visualisation/map-settings.tsx
+msgid "Reads results; solve this version first"
+msgstr "Reads results; solve this version first"
+
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/map-settings.tsx
 #: src/features/visualisation/metric-settings.tsx
 #: src/features/visualisation/table-settings.tsx
 msgid "Reads results; solve this version first."
@@ -8464,6 +8876,7 @@ msgid "Show on map"
 msgstr "Show on map"
 
 #: src/features/map/show-on-map.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "Show on the map"
 msgstr "Show on the map"
 
@@ -8595,6 +9008,7 @@ msgstr "so far"
 #: src/features/runs/run-controls.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/solve/solve-page.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Solve"
 msgstr "Solve"
 
@@ -8647,6 +9061,10 @@ msgstr "Solve options: Defaults"
 #: src/features/solve/logs-sheet.tsx
 msgid "Solve settings"
 msgstr "Solve settings"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Solve the latest version to see results"
+msgstr "Solve the latest version to see results"
 
 #: src/features/statistics/results-expired.tsx
 msgid "Solve the network again to see its statistics."
@@ -8900,6 +9318,10 @@ msgstr "storage error"
 msgid "Storage error"
 msgstr "Storage error"
 
+#: src/features/visualisation/map-views.ts
+msgid "Storage level"
+msgstr "Storage level"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "storage unit"
@@ -8994,9 +9416,18 @@ msgstr "Succeeded · partly converged"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
+#: src/features/visualisation/map-settings.tsx
 #: src/features/visualisation/utils.ts
 msgid "Sum"
 msgstr "Sum"
+
+#: src/features/visualisation/map-views.ts
+msgid "sum at each bus"
+msgstr "sum at each bus"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "Summarised over the card's time window."
+msgstr "Summarised over the card's time window."
 
 #: src/features/statistics/utils.ts
 msgid "Supply"
@@ -9119,6 +9550,18 @@ msgstr "The browser could not draw the image. Try again, or download the SVG."
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "The buckets split the time steps by count, not by the time each one covers"
 msgstr "The buckets split the time steps by count, not by the time each one covers"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The buses layer draws a formula on {busType}. This one reads {reads}."
+msgstr "The buses layer draws a formula on {busType}. This one reads {reads}."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The capacity of the generators at each bus. It does not change over time."
+msgstr "The capacity of the generators at each bus. It does not change over time."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The capacity the solve added to each line and link. It does not change over time."
+msgstr "The capacity the solve added to each line and link. It does not change over time."
 
 #: src/components/data-grid/data-grid.tsx
 msgid "The cells shown changed before the clipboard was read. Paste again."
@@ -9246,6 +9689,10 @@ msgstr "The deletes go to your draft. Undo brings them back."
 msgid "The deletes go to your draft. Undo or Discard brings them back."
 msgstr "The deletes go to your draft. Undo or Discard brings them back."
 
+#: src/features/visualisation/map-settings.tsx
+msgid "The demand of the loads at each bus. Plays over the card's time window when it varies."
+msgstr "The demand of the loads at each bus. Plays over the card's time window when it varies."
+
 #: src/features/component-panel/form-panel.tsx
 msgid "The draft changed before this was added, so nothing was added."
 msgstr "The draft changed before this was added, so nothing was added."
@@ -9340,6 +9787,14 @@ msgstr "The end date is before the start."
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "The end is before the start."
 msgstr "The end is before the start."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The energy each line and link carries either way, summarised over the card's time window."
+msgstr "The energy each line and link carries either way, summarised over the card's time window."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The energy held by the storage units at each bus. Plays over the card's time window."
+msgstr "The energy held by the storage units at each bus. Plays over the card's time window."
 
 #. placeholder {0}: view.folderFixedBy
 #: src/features/welcome/welcome-dialog.tsx
@@ -9442,6 +9897,10 @@ msgstr "The file's 29 Feb {year} is left out, since {shifted} has no 29 February
 msgid "The file's first time, {start}, is matched to the network's first, keeping the time between them."
 msgstr "The file's first time, {start}, is matched to the network's first, keeping the time between them."
 
+#: src/features/visualisation/map-settings.tsx
+msgid "The highest loading of each line and link, summarised over the card's time window."
+msgstr "The highest loading of each line and link, summarised over the card's time window."
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
@@ -9449,6 +9908,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/use-import-failure-words.ts
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "the largest one"
+msgstr "the largest one"
 
 #: src/features/series/import-sheet.ts
 msgid "The last value held between the file's values."
@@ -9465,6 +9928,10 @@ msgstr "The loaded series"
 #: src/features/map/map-status.tsx
 msgid "The map didn't refresh"
 msgstr "The map didn't refresh"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The mean loading of each line and link, summarised over the card's time window."
+msgstr "The mean loading of each line and link, summarised over the card's time window."
 
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."
@@ -9518,6 +9985,10 @@ msgstr "The new version was saved after your draft started."
 #: src/features/runs/solve-options-summary.tsx
 msgid "The options set on the Solve page. Change them there."
 msgstr "The options set on the Solve page. Change them there."
+
+#: src/features/visualisation/map-settings.tsx
+msgid "The output of the generators at each bus. Plays over the card's time window."
+msgstr "The output of the generators at each bus. Plays over the card's time window."
 
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
@@ -9611,6 +10082,10 @@ msgstr "The server has no way set up to send a run to a solver."
 msgid "The server said your draft is out of date, but {on} is still the latest version."
 msgstr "The server said your draft is out of date, but {on} is still the latest version."
 
+#: src/features/visualisation/map-settings.tsx
+msgid "the smallest one"
+msgstr "the smallest one"
+
 #: src/features/networks/utils.ts
 msgid "The snapshots must be dates and times to set weightings from their spacing."
 msgstr "The snapshots must be dates and times to set weightings from their spacing."
@@ -9618,6 +10093,10 @@ msgstr "The snapshots must be dates and times to set weightings from their spaci
 #: src/features/networks/utils.ts
 msgid "The snapshots must be in increasing time order to set weightings from their spacing."
 msgstr "The snapshots must be in increasing time order to set weightings from their spacing."
+
+#: src/features/visualisation/map-card.tsx
+msgid "The solve gave it no capacity, so it carries nothing and has no loading."
+msgstr "The solve gave it no capacity, so it carries nothing and has no loading."
 
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
@@ -9818,6 +10297,7 @@ msgid "This gives one number, not one per {one}, so there is nothing to split in
 msgstr "This gives one number, not one per {one}, so there is nothing to split into rows. Write the value for each {one}; the table adds each column up."
 
 #: src/features/map/map-page.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
 
@@ -9843,11 +10323,13 @@ msgstr "This network was renamed, so your change was not stored."
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "This network's coordinates are not longitude and latitude"
 msgstr "This network's coordinates are not longitude and latitude"
 
@@ -9964,6 +10446,10 @@ msgstr "Time resolution"
 msgid "Time series"
 msgstr "Time series"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Time shown on the map"
+msgstr "Time shown on the map"
+
 #: src/components/chart/time-window.tsx
 msgid "Time window"
 msgstr "Time window"
@@ -10007,6 +10493,7 @@ msgid "Timestep labels file"
 msgstr "Timestep labels file"
 
 #: src/features/drafts/save-version-dialog.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "Title"
 msgstr "Title"
 
@@ -10065,9 +10552,18 @@ msgid "Took {took} · objective {objective}"
 msgstr "Took {took} · objective {objective}"
 
 #: src/components/chart/readout.tsx
+#: src/features/visualisation/map-card.tsx
 #: src/features/visualisation/table-card.tsx
 msgid "Total"
 msgstr "Total"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "total at the bus"
+msgstr "total at the bus"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Total flow"
+msgstr "Total flow"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -10079,6 +10575,10 @@ msgstr "transformer"
 #: src/features/networks/utils.ts
 msgid "Transformer"
 msgstr "Transformer"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Transformer {name}"
+msgstr "Transformer {name}"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -10399,6 +10899,7 @@ msgstr "V{staleOn} · Draft behind"
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/map-settings.tsx
 msgid "Value"
 msgstr "Value"
 
@@ -10580,6 +11081,10 @@ msgstr "weekly"
 msgid "Weekly"
 msgstr "Weekly"
 
+#: src/features/visualisation/map-card.tsx
+msgid "weekly means, {stepCount, plural, one {# step} other {# steps}}"
+msgstr "weekly means, {stepCount, plural, one {# step} other {# steps}}"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Weight by spacing"
 msgstr "Weight by spacing"
@@ -10612,6 +11117,10 @@ msgstr "Welcome to Conductor"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "What changed and why"
 msgstr "What changed and why"
+
+#: src/features/visualisation/map-settings.tsx
+msgid "What each bus generates beyond what it uses: above 0 it exports, below 0 it imports. Plays over the card's time window."
+msgstr "What each bus generates beyond what it uses: above 0 it exports, below 0 it imports. Plays over the card's time window."
 
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
@@ -10652,6 +11161,10 @@ msgstr "Whole period"
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Width"
 msgstr "Width"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Width shows flow in MW"
+msgstr "Width shows flow in MW"
 
 #: src/features/visualisation/filters.ts
 msgid "with {compared}"
@@ -10858,6 +11371,14 @@ msgstr "Zoom here"
 #: src/features/map/map-controls.tsx
 msgid "Zoom in"
 msgstr "Zoom in"
+
+#: src/features/visualisation/map-card.tsx
+msgid "Zoom in to see each bus."
+msgstr "Zoom in to see each bus."
+
+#: src/features/visualisation/map-card.tsx
+msgid "Zoom in to see each line."
+msgstr "Zoom in to see each line."
 
 #: src/features/map/map-controls.tsx
 msgid "Zoom out"
