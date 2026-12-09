@@ -32,6 +32,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueType,
 )
+from tz_ps_models.solve_options import SolveOptionChoice
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models.bus import Bus
@@ -1512,7 +1513,11 @@ component_types = (
                 required=False,
                 default_rank=3,
                 group=ParameterGroup.CONSTRAINT,
-                allowed_values=("<=", ">=", "=="),
+                allowed_values=(
+                    SolveOptionChoice(value="<="),
+                    SolveOptionChoice(value=">="),
+                    SolveOptionChoice(value="=="),
+                ),
             ),
             ParameterType(
                 name="constant",

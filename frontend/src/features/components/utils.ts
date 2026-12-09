@@ -14,6 +14,7 @@ import {
 	type Network,
 	ParameterGroup,
 	type PortFamily,
+	type SolveOptionChoice,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -1042,6 +1043,10 @@ export function shownDefault(
 		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
 	);
 }
+
+/** What a choice shows: the label the API gives it, else its value. */
+export const choiceLabel = (choice: SolveOptionChoice) =>
+	choice.label ?? choice.value;
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
 	const shown = shownDefault(i18n, field);

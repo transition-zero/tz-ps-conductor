@@ -32,7 +32,11 @@ def test_a_global_constraint_sense_answers_its_three_comparators_and_a_free_fiel
     # Assert
     assert response.status_code == httpx2.codes.OK, response.text
     fields = {field["name"]: field for field in response.json()["fields"]}
-    assert fields["sense"]["allowed_values"] == ["<=", ">=", "=="]
+    assert fields["sense"]["allowed_values"] == [
+        {"value": "<=", "label": None},
+        {"value": ">=", "label": None},
+        {"value": "==", "label": None},
+    ]
     assert fields["constant"]["allowed_values"] is None
 
 

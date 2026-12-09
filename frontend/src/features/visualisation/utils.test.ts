@@ -536,6 +536,7 @@ test("a chart that reads a port-family member, such as Link.p2, is one the netwo
 		fields: [
 			{
 				...(template as NonNullable<typeof template>),
+				allowed_values: null,
 				name: "p1",
 				is_output: true,
 				references: null,

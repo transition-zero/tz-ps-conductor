@@ -80,10 +80,16 @@ const FIELDS: FieldDescription[] = [
 
 const CONSTRAINT_FIELDS: FieldDescription[] = [
 	field("type", { value_type: "string", default: "primary_energy", rank: 1 }),
-	{
-		...field("sense", { value_type: "string", default: "==", rank: 2 }),
-		allowed_values: ["<=", ">=", "=="],
-	},
+	field("sense", {
+		value_type: "string",
+		default: "==",
+		rank: 2,
+		allowed: [
+			{ value: "<=", label: null },
+			{ value: ">=", label: null },
+			{ value: "==", label: null },
+		],
+	}),
 	field("constant", { default: 0, rank: 3 }),
 ];
 

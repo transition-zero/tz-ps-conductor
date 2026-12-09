@@ -108,6 +108,7 @@ const [FIELD] = getGetFrameworkComponentTypeResponseMock().fields;
 const GENERATOR_FIELDS = [
 	{
 		...(FIELD as NonNullable<typeof FIELD>),
+		allowed_values: null,
 		name: "efficiency",
 		display_name: "efficiency",
 		curve: { x: "p_pu", scaled_by: "p_nom", one_sign: true },
@@ -118,6 +119,7 @@ const GENERATOR_FIELDS = [
 const SHAPE_FIELDS = [
 	{
 		...(FIELD as NonNullable<typeof FIELD>),
+		allowed_values: null,
 		name: "idx",
 		display_name: "idx",
 		references: {

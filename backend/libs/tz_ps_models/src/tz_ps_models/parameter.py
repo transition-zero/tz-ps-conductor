@@ -39,6 +39,7 @@ from tz_ps_models.float_array import (
     is_same_value,
     set_arrays_read_only,
 )
+from tz_ps_models.solve_options import SolveOptionChoice
 from tz_ps_models.types import NamedModel, StorableText
 from tz_ps_models.values import MetadataValue
 
@@ -283,9 +284,9 @@ class ParameterType(NamedModel):
         ),
     )
 
-    allowed_values: tuple[str, ...] | None = Field(
+    allowed_values: tuple[SolveOptionChoice, ...] | None = Field(
         default=None,
-        description="The only values the field may hold, or None where it may hold any",
+        description="The only values a string field may hold, or None where it may hold any",
     )
 
 

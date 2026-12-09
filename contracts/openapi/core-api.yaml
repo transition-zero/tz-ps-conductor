@@ -4037,6 +4037,7 @@ components:
         - default_rank
         - group
         - paired_input
+        - allowed_values
       properties:
         name:
           type: string
@@ -4102,10 +4103,12 @@ components:
             for an output with no such input.
         allowed_values:
           type: [array, 'null']
-          items: {type: string}
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
           description: >-
-            The only values the field may hold, in the order the framework
-            declares them, or null where it may hold any value of its type.
+            The choices for a string field: the only values it may hold, in the
+            order the framework declares them, each with what a client shows for
+            it. A component body holds the choice's `value` as a string. Null
+            where the field may hold any value of its type.
 
     RunNetwork:
       type: object

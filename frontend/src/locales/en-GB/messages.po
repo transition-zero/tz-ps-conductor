@@ -6984,6 +6984,7 @@ msgid "No value"
 msgstr "No value"
 
 #: src/components/value-checklist.tsx
+#: src/features/components/range-column.ts
 #: src/features/components/reference-editor.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."

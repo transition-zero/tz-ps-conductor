@@ -414,7 +414,8 @@ def _parameter_type_literal(
     if paired_input is not None:
         lines.append(f"    paired_input={_literal(paired_input)},")
     if allowed is not None:
-        lines.append(f"    allowed_values={_literal(allowed)},")
+        choices = "".join(f"SolveOptionChoice(value={_literal(value)})," for value in allowed)
+        lines.append(f"    allowed_values=({choices}),")
     lines.append(")")
     return "\n".join(lines)
 
@@ -905,6 +906,11 @@ def _init_module(
         + ", TypeGlyph, TypeSection, TypeVisibility",
         "from tz_ps_models.expressions import AttributeKind",
         _parameter_import_line(emitted),
+        *(
+            ["from tz_ps_models.solve_options import SolveOptionChoice"]
+            if "SolveOptionChoice(" in emitted
+            else []
+        ),
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]

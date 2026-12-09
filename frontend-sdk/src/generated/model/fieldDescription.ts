@@ -57,6 +57,7 @@ import type { CurveSupport } from './curveSupport.ts';
 import type { FieldReference } from './fieldReference.ts';
 import type { ParameterGroup } from './parameterGroup.ts';
 import type { SeriesSupport } from './seriesSupport.ts';
+import type { SolveOptionChoice } from './solveOptionChoice.ts';
 import type { ValueType } from './valueType.ts';
 
 export interface FieldDescription {
@@ -103,8 +104,8 @@ export interface FieldDescription {
      */
   paired_input: string | null;
   /**
-     * The only values the field may hold, in the order the framework declares them, or null where it may hold any value of its type.
+     * The choices for a string field: the only values it may hold, in the order the framework declares them, each with what a client shows for it. A component body holds the choice's `value` as a string. Null where the field may hold any value of its type.
      * @nullable
      */
-  allowed_values?: string[] | null;
+  allowed_values: SolveOptionChoice[] | null;
 }

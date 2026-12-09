@@ -1,11 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	FieldDescription,
+	SolveOptionChoice,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useContext, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import {
+	choiceLabel,
 	hasNoValue,
 	resetLabel,
 	shownDefault,
@@ -120,6 +124,9 @@ export function PanelControl({
 				label={label}
 				onText={onText}
 				compact={compact}
+				disabled={disabled}
+				autoFocus={autoFocus}
+				end={end}
 			/>
 		);
 	if (listed !== undefined && !readOnly)
@@ -346,39 +353,65 @@ function ChoiceControl({
 	label,
 	onText,
 	compact = false,
-}: EditableProps & { allowed: readonly string[] }) {
+	disabled,
+	autoFocus,
+	end,
+}: EditableProps &
+	Pick<PanelControlProps, "disabled" | "autoFocus" | "end"> & {
+		allowed: readonly SolveOptionChoice[];
+	}) {
 	const { t, i18n } = useLingui();
 	const defaultText = shownDefault(i18n, field);
+	const items = allowed.map((each) => ({
+		value: each.value,
+		label: choiceLabel(each),
+	}));
 	return (
-		<Select<string>
-			value={text === "" ? null : text}
-			onValueChange={(picked) => onText?.(picked ?? "")}
-		>
-			<SelectTrigger
-				id={id}
-				aria-label={label}
-				aria-invalid={invalid}
-				aria-required={field.required === true || undefined}
-				aria-describedby={describedBy}
-				className={cn("w-full", !compact && cn(BOXED, "rounded-lg px-3"))}
+		<div className="relative">
+			<Select<string>
+				items={items}
+				value={text === "" ? null : text}
+				disabled={disabled}
+				onValueChange={(picked) => onText?.(picked ?? "")}
 			>
-				<SelectValue
-					placeholder={
-						defaultText === undefined ? undefined : t`default ${defaultText}`
-					}
-					className="data-placeholder:text-foreground-faint/70 data-placeholder:italic"
-				/>
-			</SelectTrigger>
-			<SelectContent>
-				{allowed.map((value) => (
-					<SelectItem key={value} value={value}>
-						{value}
-					</SelectItem>
-				))}
-				{field.required !== true && text !== "" && (
-					<SelectItem value={null}>{resetLabel(i18n, field)}</SelectItem>
-				)}
-			</SelectContent>
-		</Select>
+				<SelectTrigger
+					id={id}
+					autoFocus={autoFocus}
+					aria-label={label}
+					aria-invalid={invalid}
+					aria-required={field.required === true || undefined}
+					aria-describedby={describedBy}
+					className={cn(
+						"w-full",
+						!compact && cn(BOXED, "rounded-lg px-3"),
+						end !== undefined && "pe-14",
+					)}
+				>
+					<SelectValue
+						placeholder={
+							defaultText === undefined ? undefined : t`default ${defaultText}`
+						}
+						className="data-placeholder:text-foreground-faint/70 data-placeholder:italic"
+					/>
+				</SelectTrigger>
+				<SelectContent>
+					{items.map((item) => (
+						<SelectItem key={item.value} value={item.value}>
+							{item.label}
+						</SelectItem>
+					))}
+					{field.required !== true && text !== "" && (
+						<SelectItem value={null}>{resetLabel(i18n, field)}</SelectItem>
+					)}
+				</SelectContent>
+			</Select>
+			{end !== undefined && (
+				// Beside the trigger, not in it: an action is a button, and a button cannot
+				// hold another.
+				<span className="absolute inset-y-0 end-8 flex translate-y-1 items-center">
+					{end}
+				</span>
+			)}
+		</div>
 	);
 }

@@ -616,7 +616,7 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "paired_input": parameter_type.paired_input,
             "allowed_values": None
             if parameter_type.allowed_values is None
-            else list(parameter_type.allowed_values),
+            else [choice.model_dump() for choice in parameter_type.allowed_values],
         }
         for parameter_type in declared
     ]

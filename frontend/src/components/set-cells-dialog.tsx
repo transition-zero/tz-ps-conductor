@@ -43,6 +43,8 @@ export type SetCellsColumn =
 			kinds?: string;
 			// Undefined while the names are read.
 			choices?: readonly string[];
+			// What a choice shows, where it is not the choice itself.
+			labels?: ReadonlyMap<string, string>;
 			// Whether the value must be one of the names, so Set waits for them.
 			isNameRequired?: boolean;
 			check?: Check;
@@ -225,7 +227,12 @@ function SetCellsControl({
 	if (column.kind === "bool") return <BoolControl {...props} />;
 	if (column.kind === "choices")
 		return (
-			<ChoicesControl {...props} onEscape={onEscape} choices={column.choices} />
+			<ChoicesControl
+				{...props}
+				onEscape={onEscape}
+				choices={column.choices}
+				labels={column.labels}
+			/>
 		);
 	return (
 		<TextControl
@@ -304,9 +311,11 @@ function ChoicesControl({
 	onText,
 	onEscape,
 	choices,
+	labels,
 	placeholder,
 }: Omit<ControlProps, "column" | "onRefuse"> & {
 	choices: readonly string[] | undefined;
+	labels?: ReadonlyMap<string, string>;
 }) {
 	const { t } = useLingui();
 	const items = choices ?? [];
@@ -348,7 +357,7 @@ function ChoicesControl({
 				<ComboboxList>
 					{(each: string) => (
 						<ComboboxItem key={each} value={each}>
-							{each}
+							{labels?.get(each) ?? each}
 						</ComboboxItem>
 					)}
 				</ComboboxList>

@@ -129,6 +129,7 @@ function description(token: string): ComponentTypeDescription {
 		},
 		fields: Object.entries(labels[token] ?? {}).map(([name, display]) => ({
 			...(template as NonNullable<typeof template>),
+			allowed_values: null,
 			name,
 			display_name: display,
 			curve: curves.includes(name)

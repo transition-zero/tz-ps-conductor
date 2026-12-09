@@ -4,6 +4,7 @@ import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import type { SetCellsColumn } from "@/components/set-cells-dialog";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import {
+	choiceLabel,
 	isTrueFalse,
 	parseTyped,
 	referenceTargets,
@@ -21,6 +22,7 @@ function kindOf(
 ): Kind {
 	if (field === undefined) return "text";
 	if (isTrueFalse(field)) return "bool";
+	if (field.allowed_values != null) return "choices";
 	if (referenceTargets(field.references, tokens).length > 0) return "choices";
 	return field.value_type === "float" || field.value_type === "int"
 		? "number"
@@ -105,6 +107,34 @@ function choicesColumn(
 	};
 }
 
+// Columns share a menu of allowed values only when they allow the same values.
+const allowedKey = (field: FieldDescription) =>
+	field.allowed_values?.map((each) => each.value).join("\n");
+
+function allowedColumn(
+	fields: readonly FieldDescription[],
+	i18n: I18n,
+): SetCellsColumn {
+	const allowed = fields[0]?.allowed_values ?? [];
+	const values = new Set(allowed.map((each) => each.value));
+	const needed = fields.find((field) => field.required === true);
+	const only = fields.length === 1 ? fields[0] : undefined;
+	const defaultText = only === undefined ? undefined : shownDefault(i18n, only);
+	return {
+		kind: "choices",
+		...(only !== undefined && { label: only.display_name }),
+		...(defaultText !== undefined && { defaultText }),
+		choices: allowed.map((each) => each.value),
+		labels: new Map(allowed.map((each) => [each.value, choiceLabel(each)])),
+		check: (text) => {
+			const trimmed = text.trim();
+			if (trimmed === "")
+				return needed === undefined ? undefined : requiredMessage(needed);
+			return values.has(trimmed) ? undefined : t`No value matches.`;
+		},
+	};
+}
+
 function oneColumn(
 	kind: Kind,
 	field: FieldDescription,
@@ -139,7 +169,8 @@ function manyColumns(
  * The control the selected columns need. One column takes its own type's control, and
  * several columns of one type share it, without the default of any one of them. None
  * where no one control fits, which stops the range being set at all: columns of more
- * than one type, and reference columns that name different types.
+ * than one type, reference columns that name different types, and columns that allow
+ * different values.
  */
 export function rangeColumn(
 	colIds: readonly string[],
@@ -160,6 +191,12 @@ export function rangeColumn(
 		(field): field is FieldDescription => field !== undefined,
 	);
 	if (described.length !== selected.length) return { kind: "text" };
+	if (kind === "choices" && described.some((field) => field.allowed_values)) {
+		const keys = new Set(described.map(allowedKey));
+		return keys.size === 1 && !keys.has(undefined)
+			? allowedColumn(described, i18n)
+			: undefined;
+	}
 	if (
 		kind === "choices" &&
 		referencedColumn(colIds, fields, tokens) === undefined
