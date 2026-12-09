@@ -119,6 +119,7 @@ from tz_ps_http.errors import (
     UnreadableWorkflowError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
+    WorkflowReportNotFoundError,
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.schemas import PROBLEM_JSON, LocatedError, PositionedError
@@ -514,6 +515,9 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
     ExportNotFoundError: Problem(404, "export-not-found", "Export not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
+    WorkflowReportNotFoundError: Problem(
+        404, "workflow-report-not-found", "Workflow report not found"
+    ),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"

@@ -103,6 +103,7 @@ from tz_ps_models import (
     SeriesIndex,
     StepPreview,
     StepRecord,
+    StepStatus,
     StorableText,
     StoredVersionInput,
     TimeWindow,
@@ -138,6 +139,8 @@ from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
     ProjectWorkflows,
+    Report,
+    ReportRow,
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
@@ -253,6 +256,7 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnconvertibleGraphError,
     UnsupportedMediaTypeError,
+    WorkflowReportNotFoundError,
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.framework_bodies import (
@@ -5240,6 +5244,49 @@ def list_workflow_run_steps(
     )
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/workflow-runs/{id}/report",
+    operation_id="get_workflow_report",
+    response_model=schemas.WorkflowReport,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=["workflow-runs"],
+    description=(
+        "The report that one collect step of the run made: one row for each branch of its "
+        "branches step, with the values it collected, its status and its reason. The step key "
+        "goes in the query, because a step key holds `/`. A step that holds no report, which a "
+        "collect step that has not ended does not, answers 404 `workflow-report-not-found`."
+    ),
+)
+def get_workflow_report(
+    run_id: WorkflowRunIdSegment, step: StepKeyQuery, store: WorkflowRunStoreDep
+) -> schemas.WorkflowReport:
+    record = store.find_report(run_id, step)
+    if record is None:
+        # A run that nobody created raises WorkflowRunNotFoundError before this.
+        raise WorkflowReportNotFoundError(
+            f"the workflow run {run_id!r} holds no report for the step {step!r}"
+        )
+    return _build_workflow_report(Report.model_validate_json(record.report_json))
+
+
+def _build_workflow_report(report: Report) -> schemas.WorkflowReport:
+    return schemas.WorkflowReport(
+        step_key=report.step_key,
+        columns=list(report.columns),
+        rows=[_build_workflow_report_row(row) for row in report.rows],
+    )
+
+
+def _build_workflow_report_row(row: ReportRow) -> schemas.WorkflowReportRow:
+    return schemas.WorkflowReportRow(
+        row_key=row.row_key,
+        status=StepStatus(row.status),
+        reason=row.reason,
+        given=dict(row.given),
+        values=dict(row.values),
+    )
 
 
 @router.get(
