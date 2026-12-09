@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model";
+import { BOXED } from "@/features/component-panel/constants";
+import { PanelRow } from "@/features/component-panel/panel-row";
 import { FieldHelp } from "@/features/forms/field-help";
-import { FloatingField } from "@/features/forms/floating-field";
 import { OptionControl } from "@/features/runs/option-control";
 import { OptionRows } from "@/features/runs/option-rows";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
@@ -109,35 +110,43 @@ export function SolveOptionField({
 			disabled={disabled}
 			aria-invalid={isInvalid}
 			aria-describedby={describedBy}
-			className={
-				top ? "w-full rounded-lg px-3 data-[size=default]:h-11.5" : "w-30"
-			}
+			className="w-30"
 		/>
 	);
 	if (top) {
 		return (
-			<FloatingField
-				htmlFor={id}
+			<PanelRow
+				id={id}
 				label={label}
-				end={
-					<>
-						<span className="truncate font-mono text-foreground-faint text-xs">
-							{option.name}
-						</span>
-						{help}
-					</>
-				}
-				invalid={isInvalid}
+				attribute={option.name}
+				description={option.description}
 				disabled={disabled}
-				below={
-					<>
-						{error}
-						{note}
-					</>
+				error={
+					isInvalid
+						? errors.map((each) => each?.message ?? "").join("\n")
+						: undefined
 				}
+				hint={blocked}
 			>
-				{control}
-			</FloatingField>
+				<OptionControl
+					id={id}
+					option={option}
+					value={value}
+					onValueChange={onValueChange}
+					onBlur={onBlur}
+					disabled={disabled}
+					aria-label={label}
+					aria-invalid={isInvalid}
+					aria-describedby={
+						isInvalid
+							? `${id}-error`
+							: blocked === undefined
+								? undefined
+								: `${id}-hint`
+					}
+					className={cn(BOXED, "w-full px-3 data-[size=default]:h-11.5")}
+				/>
+			</PanelRow>
 		);
 	}
 	if (controlOf(option) !== "rows") {

@@ -14,6 +14,7 @@ export function PanelRow({
 	unit,
 	plain = false,
 	required = false,
+	disabled = false,
 	error,
 	warning,
 	hint,
@@ -30,6 +31,7 @@ export function PanelRow({
 	// A label cannot point at a control that is not a form control.
 	plain?: boolean;
 	required?: boolean;
+	disabled?: boolean;
 	error?: string;
 	warning?: string;
 	hint?: string;
@@ -51,6 +53,7 @@ export function PanelRow({
 			plain={plain}
 			required={required}
 			invalid={error !== undefined}
+			disabled={disabled}
 			help={
 				hasFieldHelp({ description, unit }) ? (
 					<FieldHelp

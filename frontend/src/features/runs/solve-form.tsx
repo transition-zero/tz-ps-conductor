@@ -28,14 +28,14 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { BOXED } from "@/features/component-panel/constants";
+import { PanelRow } from "@/features/component-panel/panel-row";
 import {
 	holdHandover,
 	writeRefusal,
 	writesNetwork,
 } from "@/features/drafts/draft-lock";
 import { useWritesNetwork } from "@/features/drafts/use-writes-network";
-import { FieldHelp } from "@/features/forms/field-help";
-import { FloatingField } from "@/features/forms/floating-field";
 import {
 	claimRunEnd,
 	runEndProperties,
@@ -68,6 +68,7 @@ import {
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	DialogDescription,
@@ -1136,65 +1137,54 @@ function OptionsForm({
 					</>
 				) : (
 					<FieldGroup className="gap-4">
-						<FloatingField
-							htmlFor={`${uid}-method`}
-							label={t`Method`}
-							end={
-								<>
-									<span className="truncate font-mono text-foreground-faint text-xs">
-										{METHOD_KEY}
-									</span>
-									<FieldHelp
-										label={t`Method`}
-										attribute={METHOD_KEY}
-										description={method?.description}
-									/>
-								</>
-							}
-							invalid={unavailable !== undefined}
-							below={
-								<>
-									{unavailable !== undefined && (
-										<FieldError id={`${uid}-method-error`}>
-											{unavailable}
-										</FieldError>
-									)}
-									{warningLines}
-								</>
-							}
-						>
-							<ItemsSelect
+						<div className="flex flex-col gap-2">
+							<PanelRow
 								id={`${uid}-method`}
-								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
-								value={values.method}
-								disabled={locked}
-								items={offered.map((each) => ({
-									value: each.name,
-									label: each.label,
-								}))}
-								aria-invalid={unavailable !== undefined}
-								aria-describedby={
-									[
-										unavailable === undefined
-											? undefined
-											: `${uid}-method-error`,
-										warnings.length > 0 ? `${uid}-method-warnings` : undefined,
-									]
-										.filter((id) => id !== undefined)
-										.join(" ") || undefined
-								}
-								onChange={(next) => {
-									post.key = crypto.randomUUID();
-									post.unconfirmed = false;
-									setRefused(undefined);
-									setRefusals({});
-									form.reset(
-										{ method: next, params: choiceOf(next) },
-										{ keepDefaultValues: true },
-									);
-								}}
-							/>
-						</FloatingField>
+								label={t`Method`}
+								attribute={METHOD_KEY}
+								description={method?.description}
+								error={unavailable}
+							>
+								<ItemsSelect
+									id={`${uid}-method`}
+									className={cn(
+										BOXED,
+										"w-full px-3 data-[size=default]:h-11.5",
+									)}
+									aria-label={t`Method`}
+									value={values.method}
+									disabled={locked}
+									items={offered.map((each) => ({
+										value: each.name,
+										label: each.label,
+									}))}
+									aria-invalid={unavailable !== undefined}
+									aria-describedby={
+										[
+											unavailable === undefined
+												? undefined
+												: `${uid}-method-error`,
+											warnings.length > 0
+												? `${uid}-method-warnings`
+												: undefined,
+										]
+											.filter((id) => id !== undefined)
+											.join(" ") || undefined
+									}
+									onChange={(next) => {
+										post.key = crypto.randomUUID();
+										post.unconfirmed = false;
+										setRefused(undefined);
+										setRefusals({});
+										form.reset(
+											{ method: next, params: choiceOf(next) },
+											{ keepDefaultValues: true },
+										);
+									}}
+								/>
+							</PanelRow>
+							{warningLines}
+						</div>
 						{layout.top.map((option) => optionField(option, "top"))}
 					</FieldGroup>
 				)}
