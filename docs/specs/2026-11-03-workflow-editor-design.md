@@ -18,12 +18,11 @@ In scope:
   the step list over HTTP;
 - the step id and the parameter of each builder refusal, so a refusal can sit on its node;
 - a check of a workflow that writes nothing, with each refusal placed on its step;
-- the layout of the nodes, stored with each workflow version;
-- the editor page, with the palette, a graph a modeller can move and select in, a side
-  panel for the parameters of a node, a panel for the variables, an editor for conditions
-  and loop tests, an editor for an expression, a read-only view of the code, a draft with
-  Undo, Save, a Run dialog for the values of the variables, Cancel, and the status of each
-  node and each pass;
+- the editor page, with the step browser, a canvas of cards in one column, a pane for the
+  parameters of a node, a strip for the variables, an editor for conditions and loop tests,
+  an editor for an expression, a read-only view of the code, a draft with Undo, Save, a Run
+  dialog for the values of the variables, Cancel, and the status of each node and each
+  pass;
 - the node kinds of milestones 1 and 1c. A node kind that the graph view draws and the
   editor does not edit shows read-only;
 - the proving workflow of milestone 1, built in the editor.
@@ -99,8 +98,8 @@ step's module is imported.
 read with the `ETag` answers 304.
 
 The HTTP layer already answers a step description, keyed by step name, inside a run's graph
-read. `WorkflowStepDescription` grows the new fields, so the editor and the run page read
-one shape.
+read. `WorkflowStepDescription` grows the new fields, so every reader of a step reads one
+shape.
 
 The help text is always in the body. The editor is its main reader, so it is not a part
 that few readers need.
@@ -128,28 +127,19 @@ answer.
 
 ## The layout of the nodes
 
-The code is the source of truth. A layout document sits beside the code of each workflow
-version, keyed by step id, and holds the size of each group. The version records the hash of
-the layout object, as it records the hash of the code.
-
-The code wins:
-
-- a step with no place gets an automatic place, by the layout rule of milestone 1b;
-- a place with no step is dropped at the next save;
-- a save with moves only makes a version with the same code hash;
-- a restored version brings back its own layout.
-
-The place of a node inside a group counts from the top-left corner of that group. The module
-cannot hold the layout as a comment, because the next `write` removes every comment but the
-header.
+The code is the source of truth, and the editor stores no layout of its own. The canvas
+lays a workflow out from the order of its nodes, in one column, with a frame drawn around
+the body of each loop, condition and branches step. `buildColumn` in
+`features/workflows/layout.ts` does that work, and the modeller moves a step by moving it
+in the list, not by dragging it on a plane.
 
 ## The editor
 
 ### The draft
 
-The draft lives in `localStorage` by project and workflow, as the component draft of a
-network does, and it has Undo, as a network draft does. Run is not available while the draft
-holds a change, because a run uses the current version.
+The draft lives in `useWorkflowDraft`, a persisted store keyed by project and workflow, and
+it has Undo. It is not in the query cache: the cache holds the saved version, and a draft
+that read from the cache would lose every edit on a refetch.
 
 **The draft keeps the version it was built on, and Save sends that version.** A draft
 survives a reload, so another client can save a version while the draft waits in the
@@ -170,42 +160,40 @@ makes neither choice for the modeller:
 A save that is refused because the version moved under it shows the same banner, so the
 modeller never loses the draft to a refusal.
 
-### The graph
+### The canvas
 
-`FlowGraph`, the React Flow wrapper of milestone 1b, takes an optional editing prop: a place
-for each node, a report of a move, a report of a selection, and the accessible descriptions
-that a graph one can move in needs. A graph with no editing prop stays read-only, exactly as
-it is. `@xyflow/*` is imported only under `src/lib/flow/`, so both forms live in one
-directory.
-
-The editor's draft is a `WorkflowForm`, the JSON form that milestone 1b already draws with
-`buildWorkflowFlow`. So one builder draws the run page and the editor.
-
-A step id obeys `[a-z][a-z0-9]*(-[a-z0-9]+)*` and is unique across every level of a
-workflow. The editor makes ids that obey both rules.
+The canvas is plain HTML, not a graph library. Each step is a card in one column, and a
+loop, a condition or a branches step is a frame that holds its body. A node kind the
+contract adds needs a row in `FRAME_ICONS` and in `useFrameWords` before the canvas can
+draw and name it.
 
 ### An expression
 
-An expression field uses the syntax check of `src/lib/expressions`, in `derived` mode, and
-shows its refusal on the control through `FieldControl`. The modeller sees a syntax error as
-they type, and the check of the whole workflow confirms the shape.
+An expression on a node is the same `ExpressionEditor` the network pages use, in its
+`inline` variant on the node and its `block` variant in the larger box that Alt+Enter
+opens. The modeller sees a syntax error as they type, and the check of the whole workflow
+confirms the shape.
 
-**The field offers no completion.** `ConstraintEditor` on the network page completes a
-component type, a component name and an attribute by reading the network it edits. A
-workflow names a network variable, which a run pins to a network when it starts, so the
-editor has no network to read. A completion over a network therefore needs the modeller to
-choose one, which no milestone asks for.
+**The box takes a framework, not a network.** The network pages give the editor the network
+they edit, so it offers that network's component names. A workflow names a network
+variable, which a run pins to a network when it starts, so there is no network to read. The
+editor gives the box the framework of that variable instead, and the box then offers the
+framework's functions, measures and component types, but no component name. An input with
+no network chosen yet names no framework, and its boxes offer nothing.
 
 ### A run
 
-The editor starts a run of the current version through the route of milestone 5, then polls
-`GET /api/workflow-runs/{id}/nodes` and shows the strip of passes. The frontend keeps only
-its map from a status to a tone.
+The editor starts a run of the current version, then polls the run's nodes and shows the
+status of each step and each loop pass on the canvas. The frontend keeps only its map from
+a status to a tone and a word.
+
+**The dock is the one place that answers a run.** There is no separate run page. The dock
+lists the runs of the workflow, and for the run it shows gives the step that failed, its
+reason, and the date the run is kept until.
 
 An edit during a run makes a new version, and the run continues on its own version. While
 the open version is the run's version, the editor shows the statuses on its nodes. When it
-is not, the editor shows a banner with a link to the run page, and no statuses. A status
-then always belongs to the step that ran.
+is not, the editor marks the steps that changed and shows no status on them.
 
 ### No beta gate
 
@@ -220,19 +208,10 @@ that file. The Playwright journey builds the same workflow in the editor, saves 
 the stored code back, and asserts that it equals the same file. A change to either side
 fails one of the two tests.
 
-## What this milestone leaves to milestones 4 and 5
+## What this milestone leaves to a later one
 
-Milestone 4 (#1438) gives the store of workflow versions, the save with its guard, the
-translation of the JSON form into builder calls, and one form of generated code for each
-step call. Milestone 5 (#1439) gives the start and the cancel of a run of a stored workflow
-over HTTP. Both were open and unbuilt when this milestone started, so these parts of the
-design wait for them:
-
-- the layout on a workflow version;
-- the check route, and the open and the save of a stored workflow in the editor;
-- the Run dialog, Cancel and the statuses on the editor's nodes;
-- the proving journey and the proving notebook.
-
-The step description, the step list over HTTP, the place of a builder refusal, the graph a
-modeller can move in, the palette with a form for each parameter kind, and the editor's
-draft need neither milestone, and build first.
+- **A function**, which lets a workflow define a step once and call it from many places.
+  It needs a `call` node in the contract and in the workflow library.
+- **A picker of the component names of a network**, which needs the modeller to choose a
+  network for a variable that a run has not pinned yet.
+- **An edit of the Python text in the browser.**
