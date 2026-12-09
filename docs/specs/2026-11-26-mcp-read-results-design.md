@@ -94,6 +94,7 @@ The structured run state decides whether a run succeeded. The log text does not.
 - With `log_after`, it returns the first `log_limit` lines whose `seq` is greater.
 - `log_limit=0` returns no lines, for a status check that repeats.
 - `log_attempt` selects an earlier attempt, as a response named it. Left out, the read takes the attempt that wrote the most recent line. An attempt that holds no line is refused: a response names only an attempt that wrote one.
+- A response names an attempt by its job and its number alone (owner, 2026-12-09). The run store's count of an attempt's restarts is not answered: it counts only a restart that dropped lines, so it reads 0 after a recovery that dropped none. A line of the log says that the attempt restarted.
 
 `log_limit` is at most 200, and one log page holds at most 32 KiB of JSON.
 A line that is too long for the page keeps its start.

@@ -704,3 +704,19 @@ def test_the_instructions_tell_the_client_to_leave_a_solve_in_the_background(
     assert "a quit of Conductor stops the solve" in instructions
     assert "call get_run only when the user asks for the status" in instructions
     assert "get_run until its status" not in instructions
+
+
+def test_a_run_s_log_names_its_attempt_by_job_and_attempt_alone(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+
+    # Act
+    held = _content(call_tool("get_run", {"run_id": run_id}))["log"]["attempt"]
+    again = _content(call_tool("get_run", {"run_id": run_id, "log_attempt": held, "log_after": 0}))
+
+    # Assert
+    assert set(held) == {"job_id", "attempt"}
+    assert again["log"]["attempt"] == held
+    assert again["log"]["lines"]
