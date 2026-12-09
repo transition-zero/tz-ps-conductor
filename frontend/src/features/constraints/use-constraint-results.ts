@@ -135,7 +135,6 @@ export function useConstraintResults({
 		[byName],
 	);
 	const unread = !read || data === undefined;
-	const reading = read && data === undefined;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
@@ -150,7 +149,7 @@ export function useConstraintResults({
 									? "cells"
 									: sortValue(result, field);
 							},
-							reading,
+							unread,
 						),
 					]),
 				),
@@ -164,7 +163,7 @@ export function useConstraintResults({
 				}, unread),
 			},
 		}),
-		[resultOf, unread, reading],
+		[resultOf, unread],
 	);
 	const openCells = useRef(onOpenCells);
 	useEffect(() => {

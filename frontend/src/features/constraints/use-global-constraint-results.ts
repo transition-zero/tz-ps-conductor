@@ -128,7 +128,6 @@ export function useGlobalConstraintResults({
 		return { [BESIDE]: columns };
 	}, [t, ownResult, hints]);
 	const unread = !read || data === undefined;
-	const reading = read && data === undefined;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
@@ -138,7 +137,7 @@ export function useGlobalConstraintResults({
 						figureFilter(
 							field,
 							(row) => figureOf(ownResult(row), field),
-							reading,
+							unread,
 						),
 					]),
 				),
@@ -148,7 +147,7 @@ export function useGlobalConstraintResults({
 				}, unread),
 			},
 		}),
-		[ownResult, unread, reading],
+		[ownResult, unread],
 	);
 	const besideFields = useMemo(
 		() =>
