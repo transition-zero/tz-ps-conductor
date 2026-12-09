@@ -223,7 +223,7 @@ describe("the checklist", () => {
 		).toBeChecked();
 
 		// Act
-		await toggle(popover, "Series cells 1");
+		await toggle(popover, "Series: 1 cell");
 
 		// Assert
 		await shows("Z1 coal", "Z2 coal");
@@ -560,7 +560,7 @@ describe("the counts", () => {
 		expect(popover.getByText("0 of 6 rows")).toBeVisible();
 	});
 
-	test("the quick search still counts after a column is hidden", async () => {
+	test("the quick search still counts after a column is hidden, and after a sort that follows", async () => {
 		// Arrange
 		await open();
 		await userEvent.type(
@@ -583,7 +583,18 @@ describe("the counts", () => {
 		const popover = await openFilter("bus");
 
 		// Assert
-		expect(entries(popover)).toEqual(["Select all2", "Z11", "Z21", "Z30"]);
+		const counted = ["Select all2", "Z11", "Z21", "Z30"];
+		expect(entries(popover)).toEqual(counted);
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+		const header = await screen.findByRole("columnheader", { name: /^name/ });
+		await userEvent.click(within(header).getByText("name"));
+		await userEvent.click(within(header).getByText("name"));
+		await shows("Z2 wind", "Z1 wind");
+
+		// Assert
+		expect(entries(await openFilter("bus"))).toEqual(counted);
 	});
 
 	test("follow Changed, and leave out a struck row the filter still hides", async () => {

@@ -115,12 +115,15 @@ export const kindLabel = (kind: CellKind) =>
 	})[kind];
 
 /** Tells a kind apart from a value that reads the same, where its italics are not seen. */
-export const kindName = (kind: CellKind, count: string) =>
+export const kindName = (kind: CellKind, count: number) =>
 	({
-		default: t`Default cells ${count}`,
-		curve: t`Curve cells ${count}`,
-		series: t`Series cells ${count}`,
-		empty: t`Empty cells ${count}`,
+		default: plural(count, {
+			one: "Default: # cell",
+			other: "Default: # cells",
+		}),
+		curve: plural(count, { one: "Curve: # cell", other: "Curve: # cells" }),
+		series: plural(count, { one: "Series: # cell", other: "Series: # cells" }),
+		empty: plural(count, { one: "Empty: # cell", other: "Empty: # cells" }),
 	})[kind];
 
 /** Whether a cell shows under its column's filter. */
