@@ -165,7 +165,11 @@ async function chooseProject(
 const pathOf = (router: { history: { location: { pathname: string } } }) =>
 	decodeURIComponent(router.history.location.pathname);
 
-test("opening shows an empty name with a placeholder, the project updated last, and no time axis", async () => {
+test("opening shows an empty name with a placeholder, the project updated last, and a year of hourly steps", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-06-15T12:00:00Z"));
+
 	// Act
 	const { dialog } = await openDialog({ named: false });
 
@@ -175,9 +179,12 @@ test("opening shows an empty name with a placeholder, the project updated last, 
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 		"vn",
 	);
-	expect(dialog.getByRole("button", { name: "None" })).toHaveAttribute(
+	expect(dialog.getByRole("button", { name: "Define" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
+	);
+	expect(dialog.getByRole("status")).toHaveTextContent(
+		"8,760 steps · 2027-01-01 00:00 to 2027-12-31 23:00",
 	);
 	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
 });
@@ -228,7 +235,11 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 	);
 	expect(sent).toEqual({
 		project: "vn",
-		data: { name: "Zonal 2030", framework: "pypsa" },
+		data: {
+			name: "Zonal 2030",
+			framework: "pypsa",
+			timesteps: expect.any(Array),
+		},
 	});
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
@@ -375,7 +386,7 @@ test("a description is added from the link and sent trimmed", async () => {
 	expect(sent?.description).toBe("Coal exit");
 });
 
-test("Define sends the time axis as simplified ISO labels", async () => {
+test("Create sends the time axis it opens on as simplified ISO labels", async () => {
 	// Arrange
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date("2026-06-15T12:00:00Z"));
@@ -387,7 +398,6 @@ test("Define sends the time axis as simplified ISO labels", async () => {
 		}),
 	);
 	const { dialog, router } = await openDialog();
-	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
@@ -399,6 +409,29 @@ test("Define sends the time axis as simplified ISO labels", async () => {
 	expect(sent?.timesteps).toHaveLength(8760);
 	expect(sent?.timesteps?.[0]).toBe("2027-01-01 00:00");
 	expect(sent?.timesteps?.at(-1)).toBe("2027-12-31 23:00");
+});
+
+test("None sends no time axis", async () => {
+	// Arrange
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "None" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent).toBeDefined();
+	expect(sent?.timesteps).toBeUndefined();
 });
 
 test("Upload CSV sends the file's labels as the time axis", async () => {
@@ -453,7 +486,6 @@ test("a repeated label in the CSV keeps Create disabled", async () => {
 test("an invalid time axis keeps Create disabled", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
-	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
 
 	// Act
 	await userEvent.clear(dialog.getByRole("textbox", { name: "Length" }));
@@ -1148,18 +1180,18 @@ test("an imported file names the network until the name is edited", async () => 
 test("a chosen file and the time axis survive switching away and back", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
-	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
+	await userEvent.click(dialog.getByRole("button", { name: "None" }));
 	await switchTab(dialog, "Import file");
 	await userEvent.upload(fileInput(), new File(["netcdf"], "scigrid-de.nc"));
 
 	// Act
 	await switchTab(dialog, "Blank");
-	const defined = dialog.getByRole("button", { name: "Define" });
+	const none = dialog.getByRole("button", { name: "None" });
 	await switchTab(dialog, "Import file");
 
 	// Assert
-	expect(defined).toHaveAttribute("aria-pressed", "true");
-	await waitFor(() => expect(defined).not.toBeVisible());
+	expect(none).toHaveAttribute("aria-pressed", "true");
+	await waitFor(() => expect(none).not.toBeVisible());
 	expect(dialog.getByText("scigrid-de.nc")).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Replace" })).toBeVisible();
 });
