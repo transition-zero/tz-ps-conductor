@@ -616,7 +616,6 @@ export function MapTable({
 									scrollTo={reveal === null ? null : idOf(reveal)}
 									onScrolledTo={clearReveal}
 									compact
-									fillWidth
 									rowClasses={ROW_CLASSES}
 									noRows={addsRows ? undefined : null}
 								/>

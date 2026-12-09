@@ -111,7 +111,6 @@ export interface ComponentGridProps
 		| "scrollTo"
 		| "onScrolledTo"
 		| "compact"
-		| "fillWidth"
 		| "rowClasses"
 		| "foot"
 		| "clearOf"
@@ -1314,6 +1313,7 @@ export function ComponentGrid({
 												aria-label={label}
 												look="sheet"
 												fitContent
+												fillWidth
 												framed={false}
 												columns={columns}
 												rows={shownRows}
