@@ -121,8 +121,8 @@ class RefusalServer(MCPServer):
 
 
 def build_validation_text(failure: ValidationError) -> str:
-    """Each failure as its argument and what that argument takes. A validator's own
-    sentence stands alone, because it names its argument."""
+    """Each failure as its argument and what that argument takes. A sentence that starts
+    with its argument's name stands alone."""
     return "; ".join(
         _build_failure_text(error)
         for error in failure.errors(include_url=False, include_input=False, include_context=False)
@@ -130,11 +130,11 @@ def build_validation_text(failure: ValidationError) -> str:
 
 
 def _build_failure_text(error: Mapping[str, Any]) -> str:
-    message = str(error["msg"])
-    if message.startswith(_VALUE_ERROR_PREFIX):
-        return message.removeprefix(_VALUE_ERROR_PREFIX)
-    location = ".".join(str(part) for part in error["loc"])
-    return f"{location}: {message}" if location else message
+    message = str(error["msg"]).removeprefix(_VALUE_ERROR_PREFIX)
+    location = [str(part) for part in error["loc"]]
+    if not location or message.startswith(f"{location[-1]} "):
+        return message
+    return f"{'.'.join(location)}: {message}"
 
 
 class SavedVersion(TypedDict):

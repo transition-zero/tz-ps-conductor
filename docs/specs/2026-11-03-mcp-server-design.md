@@ -169,8 +169,9 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   `limit: Input should be less than or equal to 200`, joined by `; `. The SDK's own
   answer is pydantic's report, which names a model no client sent, repeats the input and
   links to pydantic's site; `RefusalServer.call_tool` writes the answer again from the
-  same failures. A validator's own sentence stands alone, because it names its argument:
-  `name must be non-empty`.
+  same failures. A validator's sentence that starts with its argument's name stands
+  alone, as `name must be non-empty`. Any other keeps its argument in front, as
+  `description: 'a\x00b' holds the NUL character, which no text may hold`.
 - A tool passes a framework or a method on as plain text. Its schema makes each an enum
   member, whose repr a refusal would print.
 - A refused series change names the cause of each of its first ten series, as
@@ -214,7 +215,8 @@ registers, read when the server is built.
   before it is parsed. A label named twice in `timesteps` is refused by name. A CSV
   column is refused when each of its cells is a number and one or more is not whole,
   because that is a column of values named as the timesteps by mistake; a column of whole
-  numbers, as 1, 2, 3, is an axis. A first cell of text above a column of numbers is a
+  numbers, as 1, 2, 3, is an axis. A file split by semicolons reads `0,5` as a number, as
+  the page does. A first cell of text above a column of numbers is a
   header, not a timestep (owner, 2026-12-08). It answers what `get_network` reads of the
   stored network, plus what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
