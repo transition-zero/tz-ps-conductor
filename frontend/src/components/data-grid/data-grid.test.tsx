@@ -2728,6 +2728,95 @@ test("Shift+click selects down a column whose id holds an apostrophe", async () 
 	expect(tinted("Tarifa")).toBe(true);
 });
 
+test("the range, or else the focused cell, is reported as it changes, and nothing after Escape until the focus moves", async () => {
+	// Arrange
+	const onCellRangeChange = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeChange={onCellRangeChange}
+		/>,
+	);
+	await user.click(await screen.findByText("Alqueva"));
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p1"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p1", "p2"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith(undefined),
+	);
+
+	// Act
+	await user.keyboard("{ArrowDown}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p3"],
+			colIds: ["name"],
+		}),
+	);
+});
+
+test("a focused cell whose row the new rows replace is reported as the row now there", async () => {
+	// Arrange
+	const onCellRangeChange = vi.fn();
+	const user = userEvent.setup();
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			cellRange
+			onCellRangeChange={onCellRangeChange}
+		/>
+	);
+	const { rerender } = render(grid(PLANTS));
+	await user.click(await screen.findByText("Alqueva"));
+	await user.keyboard("{ArrowDown}");
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p2"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	rerender(grid(PLANTS.map((plant) => ({ ...plant, id: `${plant.id}-next` }))));
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p2-next"],
+			colIds: ["name"],
+		}),
+	);
+});
+
 test("Delete straight after a Tab clears the cell moved to, not the one left", async () => {
 	// Arrange
 	const onCellRangeClear = vi.fn();
@@ -3089,6 +3178,82 @@ describe("a sheet", () => {
 		// Assert
 		const header = await screen.findByRole("columnheader", { name: "name" });
 		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test.each([
+		[true, "300px"],
+		[false, "100px"],
+	])(
+		"with fillWidth %s, a column narrower than the grid opens at %s",
+		async (fillWidth, width) => {
+			// Arrange
+			// AG Grid reads the body's computed width, which jsdom takes only from a stylesheet.
+			const style = document.createElement("style");
+			style.textContent = ".ag-root { width: 600px !important; }";
+			document.head.append(style);
+			onTestFinished(() => style.remove());
+
+			// Act
+			render(
+				<DataGrid
+					aria-label="Plants"
+					look="sheet"
+					fillWidth={fillWidth}
+					rowId={plantId}
+					columns={[
+						{ colId: "name", field: "name", headerName: "name", width: 100 },
+						{
+							colId: "technology",
+							field: "technology",
+							headerName: "technology",
+							width: 100,
+						},
+					]}
+					rows={PLANTS}
+				/>,
+			);
+
+			// Assert
+			const header = await screen.findByRole("columnheader", { name: "name" });
+			await waitFor(() => expect(header.style.width).toBe(width));
+		},
+	);
+
+	test("with fillWidth, a selectable sheet keeps its checkbox column at 44px", async () => {
+		// Arrange
+		const style = document.createElement("style");
+		style.textContent = ".ag-root { width: 600px !important; }";
+		document.head.append(style);
+		onTestFinished(() => style.remove());
+
+		// Act
+		const { container } = render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fillWidth
+				rowId={plantId}
+				columns={[
+					{ colId: "name", field: "name", headerName: "name", width: 100 },
+					{
+						colId: "technology",
+						field: "technology",
+						headerName: "technology",
+						width: 100,
+					},
+				]}
+				rows={PLANTS}
+				onSelectionChange={vi.fn()}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).toBe("278px"));
+		const checkbox = container.querySelector<HTMLElement>(
+			'.ag-header-cell[col-id="ag-Grid-SelectionColumn"]',
+		);
+		expect(checkbox?.style.width).toBe("44px");
 	});
 
 	test("a muted group's header is marked muted", async () => {

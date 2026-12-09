@@ -559,7 +559,7 @@ test("a row's right-click menu opens its inspector form, and reads Close inspect
 
 	// Assert
 	expect(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		await screen.findByRole("form", { name: "North" }),
 	).toBeInTheDocument();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 	const capital = await menuOf("Capital");
@@ -590,7 +590,9 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		(await menuOf()).getByRole("menuitem", { name: "Edit…" }),
 	);
 	const aside = within(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		(await screen.findByRole("form", { name: "North" })).closest(
+			"aside",
+		) as HTMLElement,
 	);
 	const voltage = await aside.findByRole("textbox", { name: /^v_nom$/ });
 	await userEvent.clear(voltage);
@@ -606,7 +608,7 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		await screen.findByRole("dialog", { name: "Discard your input?" }),
 	).toBeVisible();
 	expect(
-		screen.getByRole("complementary", { name: "Edit North", hidden: true }),
+		screen.getByRole("form", { name: "North", hidden: true }),
 	).toBeInTheDocument();
 
 	// Act
@@ -894,9 +896,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	expect(line).toHaveAttribute("aria-selected", "true");
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
-	expect(
-		await screen.findByRole("complementary", { name: "Edit n-c" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "n-c" })).toBeVisible();
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
@@ -2408,9 +2408,7 @@ describe("the draft", () => {
 		);
 
 		// Assert
-		expect(
-			await screen.findByRole("complementary", { name: "Edit n-c2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "n-c2" })).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 

@@ -4781,11 +4781,6 @@ msgstr "Earlier lines are hidden. Download the log to read all of it."
 msgid "Edit"
 msgstr "Edit"
 
-#. placeholder {0}: row.body.name
-#: src/features/component-panel/form-panel.tsx
-msgid "Edit {0}"
-msgstr "Edit {0}"
-
 #. placeholder {0}: first.attribute
 #: src/features/drafts/utils.ts
 msgid "edit {0} for {parts}"

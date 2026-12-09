@@ -195,6 +195,9 @@ function matches(text: string, query: string) {
 	return text.toLowerCase().includes(query.trim().toLowerCase());
 }
 
+const QUIET_CRUMB =
+	"flex h-9 min-w-0 items-center rounded-lg ps-2.5 pe-3 text-sm transition-colors hover:bg-accent hover:text-foreground";
+
 function Slash() {
 	return (
 		<span
@@ -238,14 +241,31 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 export function ProjectCrumb({
 	project,
 	inNetwork,
+	quiet = false,
 	container,
 }: {
 	project: string;
 	inNetwork: boolean;
+	// Full view's plain link, without the switcher.
+	quiet?: boolean;
 	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
+	if (quiet)
+		return (
+			<>
+				<Link
+					to="/projects/$project"
+					params={{ project }}
+					title={project}
+					className={cn(QUIET_CRUMB, "text-foreground-secondary")}
+				>
+					<span className="truncate">{project}</span>
+				</Link>
+				{inNetwork && <Slash />}
+			</>
+		);
 	return (
 		<>
 			<Switcher
@@ -326,16 +346,30 @@ function NetworkList({
 export function NetworkCrumb({
 	project,
 	name: inUrl,
+	quiet = false,
 	container,
 }: {
 	project: string;
 	name: string;
+	// Full view's plain link, without the switcher or the slash before the version.
+	quiet?: boolean;
 	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
 	const savingTo = useNameBeingSaved(project, inUrl);
 	const name = savingTo ?? inUrl;
+	if (quiet)
+		return (
+			<Link
+				to="/projects/$project/networks/$name"
+				params={{ project, name: inUrl }}
+				title={name}
+				className={cn(QUIET_CRUMB, "font-medium text-foreground")}
+			>
+				<span className="truncate">{name}</span>
+			</Link>
+		);
 	return (
 		<>
 			<Switcher
@@ -584,10 +618,13 @@ function DraftBlock({
 export function VersionBadge({
 	project,
 	name,
+	quiet = false,
 	container,
 }: {
 	project: string;
 	name: string;
+	// Full view's muted "v6" without a chip; a draft keeps its tint.
+	quiet?: boolean;
 	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
@@ -646,16 +683,19 @@ export function VersionBadge({
 					one: `# change drafted on v${staleOn}`,
 					other: `# changes drafted on v${staleOn}`,
 				})}`;
+	const plain = count === 0 && !stale;
 	const chip =
-		title !== undefined
-			? t`V${shown} · ${title}`
-			: stale
-				? staleOn === undefined
-					? t`Draft behind`
-					: t`V${staleOn} · Draft behind`
-				: count > 0
-					? t`V${shown} · Draft · ${short}`
-					: t`V${shown}`;
+		quiet && plain
+			? t`V${shown}`
+			: title !== undefined
+				? t`V${shown} · ${title}`
+				: stale
+					? staleOn === undefined
+						? t`Draft behind`
+						: t`V${staleOn} · Draft behind`
+					: count > 0
+						? t`V${shown} · Draft · ${short}`
+						: t`V${shown}`;
 
 	return (
 		<Switcher
@@ -677,11 +717,14 @@ export function VersionBadge({
 			container={container}
 			className={cn(
 				"ms-1.5 h-7 shrink-0 rounded-md ps-2.5 pe-2 font-medium",
-				stale
-					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
-					: count > 0
-						? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
-						: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
+				quiet && "ms-0 h-6 gap-1 rounded-md ps-1.5 pe-1 text-sm",
+				quiet && plain
+					? "text-muted-foreground"
+					: stale
+						? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
+						: count > 0
+							? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
+							: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
 			)}
 			trigger={
 				<>
@@ -690,7 +733,8 @@ export function VersionBadge({
 					<ChevronDownIcon
 						className={cn(
 							"size-4 shrink-0",
-							count === 0 && "text-foreground-secondary",
+							quiet && "size-3",
+							count === 0 && !quiet && "text-foreground-secondary",
 						)}
 					/>
 				</>

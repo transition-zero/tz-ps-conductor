@@ -101,6 +101,7 @@ import {
 	takesSeries,
 } from "@/features/series/series-set";
 import { usePastedText } from "@/features/series/use-pasted-text";
+import { useSelectionShade } from "@/features/series/use-selection-shade";
 import { useShownSeriesPage } from "@/features/series/use-shown-series-page";
 import { seriesColours } from "@/features/series/utils";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
@@ -1183,6 +1184,8 @@ function SeriesPageBoard({
 		grid.current?.scrollToRow(String(hovered.from));
 	}, [hovered, start, end]);
 
+	const { shade, onCellRangeChange } = useSelectionShade(start, end);
+
 	const one = rows.length === 1 ? rows[0] : undefined;
 	const beside = rows.length <= BESIDE;
 	const title =
@@ -1264,6 +1267,7 @@ function SeriesPageBoard({
 						timeWindowControl={false}
 						onWindowChange={onTimeWindow}
 						onHover={hover}
+						shade={shade}
 					/>
 				</Card>
 				<Card
@@ -1306,6 +1310,7 @@ function SeriesPageBoard({
 						names={names}
 						pastes={pastes}
 						{...(onTimedPaste && { onTimedPaste })}
+						onCellRangeChange={onCellRangeChange}
 					/>
 				</Card>
 			</div>

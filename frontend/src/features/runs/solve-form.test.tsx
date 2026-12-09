@@ -123,6 +123,10 @@ const METHODS = [
 			label: "Include objective constant",
 			default: false,
 		}),
+		option("transmission_losses", "integer", {
+			label: "Transmission losses",
+			default: 0,
+		}),
 	]),
 	method("pf", "Power flow", [
 		option("x_tol", "number", {
@@ -646,6 +650,29 @@ test("Advanced holds every option but the solver's choices, HiGHS's first with i
 	// Assert
 	expect(constant()).toBeVisible();
 	expect(dialog.queryByRole("textbox", { name: "Threads" })).toBeNull();
+});
+
+test("Advanced lists each group's boxes and menus first, then its switches, then its solver options", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	const follows = (first: HTMLElement, second: HTMLElement) =>
+		first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+	// Act
+	const gap = dialog.getByRole("textbox", { name: "MIP gap" });
+	const names = dialog.getByRole("switch", { name: "Pass names to solver" });
+	const add = dialog.getByRole("button", { name: "Add option" });
+	await userEvent.click(dialog.getByRole("button", { name: "PyPSA" }));
+	const losses = dialog.getByRole("textbox", { name: "Transmission losses" });
+	const constant = dialog.getByRole("switch", {
+		name: "Include objective constant",
+	});
+
+	// Assert
+	expect(follows(gap, names)).toBeTruthy();
+	expect(follows(names, add)).toBeTruthy();
+	expect(follows(losses, constant)).toBeTruthy();
 });
 
 test("an option's help opens on click and shows its name, key and description", async () => {
