@@ -39,6 +39,7 @@ from tz_ps_ports import (
     LoadFailureReason,
     NetworkFileFormat,
     NetworkLoadError,
+    ScheduledJobSubmitter,
 )
 
 from tz_ps_conductor.dependencies import get_network_file_formats
@@ -48,6 +49,7 @@ from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_ha
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_file_formats import get_importable_format
 from tz_ps_conductor.project import Project, ProjectFactory, run_in_project
+from tz_ps_conductor.query_answers import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +132,7 @@ class NetworkImports:
     store: ImportStore
     staging: ImportStagingSpace
     executor: ImportExecutor
+    jobs: ScheduledJobSubmitter
     # Process-local: a step in another process, or after a restart, reads the file again.
     _held_reads: dict[str, _HeldRead] = field(
         default_factory=dict, init=False, repr=False, compare=False
@@ -299,6 +302,14 @@ class NetworkImports:
         if recorded is RecordResult.CANCELLED:
             self._discard_network_of_cancelled(import_id, request)
         self.staging.discard(request.staged_file)
+        if outcome.status is ImportStatus.SUCCEEDED:
+            self._submit_the_jobs_the_new_version_leaves_due()
+
+    def _submit_the_jobs_the_new_version_leaves_due(self) -> None:
+        """The new version holds no stored answer and no aggregates file, so both jobs have
+        work. DBOS refuses a trigger in a workflow body, so this runs in the outcome step."""
+        self.jobs.submit_scheduled_job(QUERY_ANSWERS_JOB)
+        self.jobs.submit_scheduled_job(SERIES_AGGREGATES_JOB)
 
     def discard_cancelled_network(self, import_id: str) -> None:
         cancelled = self.store.get(import_id)

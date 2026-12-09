@@ -170,6 +170,7 @@ from tz_ps_conductor import (
     get_import_staging_space,
     get_import_store,
     get_runner,
+    get_scheduled_job_submitter,
     get_series_staging_space,
     get_warehouse,
 )
@@ -399,7 +400,7 @@ def build_network_imports_dependency(
     staging: ImportStagingSpaceDep,
     executor: ImportExecutorDep,
 ) -> NetworkImports:
-    return NetworkImports(projects, store, staging, executor)
+    return NetworkImports(projects, store, staging, executor, get_scheduled_job_submitter())
 
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]

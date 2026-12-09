@@ -16,6 +16,7 @@ from tz_ps_durable_runner.executor import (
     DbosExecutor,
     DbosExportExecutor,
     DbosImportExecutor,
+    DbosScheduledJobSubmitter,
     DbosWorkflowRunExecutor,
 )
 from tz_ps_durable_runner.runtime import (
@@ -43,6 +44,7 @@ __all__ = [
     "DbosExecutor",
     "DbosExportExecutor",
     "DbosImportExecutor",
+    "DbosScheduledJobSubmitter",
     "DbosStepRecorder",
     "DbosWorkflowRunExecutor",
     "DurableConfig",

@@ -30,6 +30,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_durable_runner import (
     DbosExportExecutor,
     DbosImportExecutor,
+    DbosScheduledJobSubmitter,
     DbosWorkflowRunExecutor,
     DurableConfig,
 )
@@ -43,6 +44,7 @@ from tz_ps_ports import (
     NetworkFileFormat,
     ObjectStore,
     ScheduledJobs,
+    ScheduledJobSubmitter,
     SolverDependencies,
     WorkflowRunExecutor,
     WorkflowRuns,
@@ -413,6 +415,12 @@ def get_import_executor() -> ImportExecutor:
     return DbosImportExecutor(get_import_store())
 
 
+def get_scheduled_job_submitter() -> ScheduledJobSubmitter:
+    # The submitter enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosScheduledJobSubmitter()
+
+
 def get_export_executor() -> ExportExecutor:
     # The executor enqueues into the durable runtime, which only get_runner() starts.
     get_runner()
@@ -606,6 +614,7 @@ def _build_import_steps() -> ImportSteps:
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
+        jobs=DbosScheduledJobSubmitter(),
     )
 
 

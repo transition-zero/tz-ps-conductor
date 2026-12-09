@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import logging
 from collections.abc import Callable, Mapping
 
 from dbos import DBOS, WorkflowStatusString
@@ -10,6 +11,7 @@ from tz_ps_ports import (
     Executor,
     ExportExecutor,
     ImportExecutor,
+    ScheduledJobSubmitter,
     WorkflowRunExecutor,
 )
 
@@ -25,6 +27,19 @@ from tz_ps_durable_runner.runtime import (
     solve_durably,
     submit_workflow_run,
 )
+
+logger = logging.getLogger(__name__)
+
+
+class DbosScheduledJobSubmitter(ScheduledJobSubmitter):
+    """DBOS refuses ``trigger_schedule`` in a workflow body and allows it in a step, so a
+    caller inside a durable workflow calls this from one of its steps."""
+
+    def submit_scheduled_job(self, name: str) -> None:
+        try:
+            DBOS.trigger_schedule(name)
+        except Exception:
+            logger.warning("a firing of scheduled job %r did not start", name, exc_info=True)
 
 
 class DbosExecutor(Executor):

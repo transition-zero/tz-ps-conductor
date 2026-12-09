@@ -31,3 +31,14 @@ class ScheduledJobs(Protocol):
         no harm. Raises UnknownScheduledJobError for a name ``list_scheduled_jobs`` does not
         answer."""
         ...
+
+
+class ScheduledJobSubmitter(Protocol):
+    """How work that leaves a job something to do asks for a firing now, rather than at the
+    job's next cron time."""
+
+    def submit_scheduled_job(self, name: str) -> None:
+        """Starts a firing of the job off the caller's thread and returns. The firing only
+        brings work forward, so an implementer that cannot start one logs it and returns,
+        and a caller needs no guard."""
+        ...
