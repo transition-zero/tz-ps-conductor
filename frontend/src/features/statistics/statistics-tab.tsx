@@ -241,7 +241,6 @@ function StatisticsTabBuiltIn({
 							</span>
 							<ToggleGroup
 								ref={groupBy}
-								size="xs"
 								className="max-w-full flex-wrap"
 								aria-label={t`Group by`}
 								value={[ready.shown]}
