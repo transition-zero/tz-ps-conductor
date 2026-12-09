@@ -58,6 +58,7 @@ import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredNumber,
+	byCarrier,
 	divides,
 	groupingsOf,
 	groupLabels,
@@ -198,7 +199,7 @@ export function TableCard({
 	const rows = useMemo((): TableRow[] => {
 		const key = answer?.keys[0];
 		if (!answer || !key) return [];
-		const labels = groupLabels(i18n, key, carriers);
+		const labels = groupLabels(i18n, key, byCarrier(carriers));
 		const values = card.columns.map(({ expression }) =>
 			columnValues(answer, expression),
 		);
@@ -468,7 +469,7 @@ export function TableCard({
 			ref={ref}
 			data-slot="table-card"
 			aria-labelledby={titleId}
-			className="@container flex size-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card"
+			className="@container flex size-full min-w-0 flex-col overflow-hidden rounded-lg border border-transparent bg-card"
 		>
 			<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
 				{handle}

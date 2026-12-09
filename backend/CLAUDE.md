@@ -73,6 +73,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
 | `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
+| `make member-lists` | Rewrite the lists in `pyproject.toml` and `mutation.toml` that name the packages under `libs/`. Run it after adding or removing one; the script's docstring says what a new framework still needs by hand. |
+| `make member-lists-check` | Verify those lists match `libs/`, as `tests/test_generate_member_lists.py` does. |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
@@ -202,6 +204,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
   point,** and nothing imports it by name. A kind of warehouse does the same under
   `tz_ps_datawarehouse.warehouses`.
+- **A framework's guide note (`Framework.guide`) describes that framework's own models,
+  and never names a Conductor screen, tool or limitation.** What Conductor cannot do is
+  said by Conductor's own code, such as a refusal or a `MethodPrecondition`'s
+  `unmet_detail`. `test_mcp_reference.py` fails on a note that names a tool, a prompt or
+  Conductor.
 - **The demo project a start-up writes lives in a package the `pypsa` extra of
   `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
   entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
@@ -220,7 +227,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   are then generic `ComponentModel`s. A load also keeps a component of an undeclared type,
   or one holding an undeclared attribute, as a generic `ComponentModel` with
   `UndeclaredComponentWarning`; building one is refused. A test that needs a framework
-  name no package owns uses the `register_stub_framework` fixture in `tests/conftest.py`.
+  name no package owns uses the `register_stub_framework` fixture of `tz_ps_testing`.
 - **Every registry read discovers first.** `tz_ps_models` loads no entry points, so
   importing `tz_ps_conductor.dependencies` installs discovery through
   `Framework.set_discovery`. The first registry read in a process therefore configures
@@ -233,8 +240,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **import-linter holds the boundaries** (`[tool.importlinter]` in `pyproject.toml`). The
   `layers` contract is the architecture, and each `forbidden` contract's comment says what
-  it protects. A new package needs a row in the layers contract and a place in each
-  hand-kept list; `tests/test_import_contracts.py` names what is missing.
+  it protects. A new package that is no framework's needs a row in the layers contract;
+  `make member-lists` writes the other lists.
 - **A contract lives with the package that owns the concept,** and is reached by
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
@@ -274,9 +281,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
   caller with its own instance goes through a factory holding it,
-  `Project.build_factory(warehouse, staging_space, evaluation_lock)`, which a `Network`
-  read through it keeps. Everything deeper takes what it needs as constructor arguments,
-  so a test never has to mutate process state.
+  `Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads,
+  read_limits)`, which a `Network` read through it keeps. Everything deeper takes what it
+  needs as constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner` requires each
   collaborator the root derives from config, and defaults only `solvers`, because an empty
   registry is a working one.
@@ -327,10 +334,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   rest, because every package depends on that one and none may import a sibling for an
   error type. The four a formula refuses with sit there: `ConstraintError`,
   `ConstraintSyntaxError`, `ConstraintCheckError` and `DivisionByZeroError`. The parser and
-  the engine in `tz_ps_expressions` raise the first three, and both `tz_ps_expressions` and
-  `tz_ps_datawarehouse` raise `DivisionByZeroError`, because a formula is worked out in
-  either place (owner, 2026-12-01). Callers catch them as one family, so they keep one base
-  class and the same `message`, `position` and `end`.
+  the checks in `tz_ps_expressions` raise the first three, and `tz_ps_datawarehouse` raises
+  `DivisionByZeroError`, because one statement works every formula out. Callers catch them
+  as one family, so they keep one base class and the same `message`, `position` and `end`.
 - **A library turns a third-party error into its own typed error,** as `Network` turns the
   framework's `pydantic.ValidationError` into `InvalidComponentAttributesError`. An error
   no transport maps is a 500.
@@ -630,8 +636,8 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
   no executor owns it. It also leaves an ended workflow as it is, so a run whose durable
   workflow ended while the store holds no end for it fails with the note `its durable
   workflow ended before the run recorded its end`.
-- **`record_steps` writes 100 rows in one statement on SQLite,** because a row binds 8
-  values and an old SQLite takes 999, and 4,000 on PostgreSQL, because asyncpg takes
+- **`record_steps` writes 99 rows in one statement on SQLite,** because a row binds 10
+  values and an old SQLite takes 999, and 3,000 on PostgreSQL, because asyncpg takes
   32,767.
 - **A step reports an infeasible outcome by answering a `FeasibilityReport`** whose
   `is_feasible` is False; its `StepRecord.detail` holds the reason. `SolveResult` is the
@@ -640,6 +646,15 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
   parser refuses a line `from M import ...` unless an entry point announces `M`, or
   `_WORKFLOW_NAMES` in `_import_parser.py` names `M`; a run refuses a step of any other
   module with `UnknownStepError`.
+- **A run recorded before the rows of passes has no pass row,** so `list_pass_statuses`
+  reads each of its passes as `not_started`.
+- **A run from a step names the objects of the earlier run, and copies none** (decision 9 of
+  `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
+  outputs, or of runs, must keep an output while a `reused` row of another run names it in
+  `reused_from_run_id`, or while another run names the run in its own `from_run_id`, which
+  holds it from the moment that run is created. A run from before `APPLICATION_VERSION` 28
+  kept no output of a pass or a loop, so `run_from` refuses a start that needs one: a start
+  after one of its loops, or in any pass but the first.
 - **A test of a name or a shape in an expression at `add_step` imports its framework
   package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
   import the order of the tests decides if the check reads more than the syntax.
@@ -751,6 +766,14 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   `WorkflowRuns.discard_unused_outputs` deletes them a cache time after their last use
   (`durable.step_output_days`, 7). It never lists a run that has not ended, whatever its
   age, so no replay loses an output it reads.
+- **The end of a run deletes no recorded network** (owner, 2026-12-03, decision 1 of
+  `docs/specs/2026-11-03-workflow-step-previews-design.md`). An earlier release kept the
+  network of a solve alone once a run ended, which left a run from a step with no input to
+  reuse. Only the sweep above deletes a recorded network now. A step still frees objects
+  under its own prefix while the run is live: the solve step frees its input once the solve
+  has an outcome, and a write that fails frees what it wrote.
+- **A read of a network a run no longer holds raises `StepOutputNotKeptError`,** which an
+  older run answers for every step but its solve.
 - **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
   deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
   case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.
@@ -892,9 +915,11 @@ test skips it (owner, 2026-10-23).
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `replay`. Each names an
 action of the domain, so it takes no row.
 
-**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
-of a function that has the `@step` decorator, and of no other function. A step that leads
-with a verb of the table keeps the meaning of that row.
+**Step verbs:** `check`, `tally`, `slice`. Each names a stage of a workflow, so it may lead
+the name of a function that has the `@step` decorator, and of no other function. A step that
+leads with a verb of the table keeps the meaning of that row. A `slice` step answers a new
+network that holds one part of the time axis of its input, and leaves the input as it is; it
+raises when that part holds no timestep.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
@@ -1027,7 +1052,7 @@ found nothing, which is every storage read: `NetworkNotFoundError`,
 `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
 `RunNotFoundError`.
 
-**The slug is the check on that pair.** A class in `_PROBLEM_BY_ERROR` named
+**The slug is the check on that pair.** A class in `PROBLEM_BY_ERROR` named
 `Unknown...` must not publish `...-not-found`, nor a `...NotFound...` class `unknown-...`.
 Other classes and slugs may use different words (`DuplicateComponentError` publishes
 `component-exists`). Do not fix a mismatch by changing the slug, which clients match on;
@@ -1130,6 +1155,9 @@ above and stand as they are.
 - **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
   raising. The name says the fallback, so no caller is surprised. Do not read it as
   licence for a second `get_` that answers `None`.
+- **`GroupPlan.get_group_or_zero` keeps `get_` for the same reason.** A series the plan
+  does not name goes in group 0, which the name says, and `find_group` beside it is the
+  one that answers `None`.
 - **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
   `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
   read it as licence for a second noun-named call.
@@ -1149,6 +1177,9 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`for_each` keeps its name.** A generated module calls it to run a loop over a list, as in
+  `for_each(years_pass, start=..., items=..., id="years")`, so it reads as part of the
+  workflow, as `loop_until` does. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 - **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
   `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
   `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,

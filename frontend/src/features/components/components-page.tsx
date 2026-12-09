@@ -135,7 +135,7 @@ import {
 } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { addSeries } from "@/features/series/add-series";
-import type { SeriesCardContext } from "@/features/series/series-hover-card";
+import type { SeriesHoverCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
@@ -612,7 +612,7 @@ export function ComponentsPageCard({
 			? undefined
 			: (rowsNetwork.results_run_id ?? null);
 	const hoverCard = useMemo(
-		(): SeriesCardContext | undefined =>
+		(): SeriesHoverCardContext | undefined =>
 			shownVersion === undefined
 				? undefined
 				: {

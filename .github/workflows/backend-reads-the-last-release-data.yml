@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -51,14 +51,9 @@ jobs:
       - name: Set up Python ${{ env.UV_PYTHON }}
         run: uv python install ${{ env.UV_PYTHON }}
 
-      # `--no-group registry` keeps the codegen-only pypsa pin, read by
-      # generate_registry.py, out of CI: installing it makes the solver look provisioned,
-      # silently skipping the tests that assert the un-provisioned path. `--no-group
-      # calliope-registry` does the same for the Calliope pin read by
-      # generate_calliope_registry.py.
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Fill a storage root with the last release, then read it with this build

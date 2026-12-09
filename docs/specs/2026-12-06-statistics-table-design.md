@@ -79,6 +79,9 @@ Settled with the owner on 6 December 2026. Each lists its options and the one ch
     - A: it is removed quietly with the statistics.
     - B: it opens with the identity columns alone.
     - C: it stays offered, disabled, with its reason.
+14. **The table while another grouping is read.** Chosen: **A** (owner, 2026-12-08).
+    - A: the table shown dims and is marked busy, with no note.
+    - B: it also says "Updating the table…".
 
 ## Changes by package
 

@@ -9,6 +9,7 @@ import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import RunRequest, SolveResult
 from tz_ps_models import (
+    HAS_RESULTS,
     OBJECTIVE,
     ComponentModel,
     ComponentType,
@@ -39,19 +40,29 @@ from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "precondition-fw"
 
+_SEALED = MethodPrecondition(name="sealed", unmet_detail="Seal this version first.")
+
+_REWORDED = MethodPrecondition(name="has_results", unmet_detail="Solve it first.")
+
 _METHODS = (
     RunMethod(name="solve", label="Solve", description="Solves the network."),
     RunMethod(
         name="refine",
         label="Refine",
         description="Starts from the results.",
-        preconditions=(MethodPrecondition.HAS_RESULTS,),
+        preconditions=(HAS_RESULTS,),
+    ),
+    RunMethod(
+        name="polish",
+        label="Polish",
+        description="Starts from the results, and says so its own way.",
+        preconditions=(_REWORDED,),
     ),
     RunMethod(
         name="operate",
         label="Operate",
-        description="Runs fixed capacities.",
-        preconditions=(MethodPrecondition.FIXED_CAPACITIES,),
+        description="Runs a sealed version.",
+        preconditions=(_SEALED,),
     ),
 )
 
@@ -77,13 +88,13 @@ class _UncheckingFramework(Framework):
 
 
 class _CheckingFramework(_UncheckingFramework):
-    def __init__(self, capacities_fixed: bool) -> None:
-        self.capacities_fixed = capacities_fixed
+    def __init__(self, is_sealed: bool) -> None:
+        self.is_sealed = is_sealed
         self.checked: list[tuple[MethodPrecondition, str]] = []
 
     def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
         self.checked.append((precondition, model.name))
-        return self.capacities_fixed
+        return self.is_sealed
 
 
 class _MethodRecordingSolver:
@@ -154,13 +165,29 @@ def test_a_method_needing_results_is_refused_on_a_version_holding_none_before_a_
     # Assert
     assert (refused.value.method, refused.value.reason) == (
         "refine",
-        MethodPrecondition.HAS_RESULTS,
+        HAS_RESULTS,
     )
     assert runner.list_runs() == []
 
 
-def test_a_method_needing_results_runs_on_a_version_holding_them(
+def test_a_method_rewording_has_results_is_refused_in_its_own_words(
     unchecking: _UncheckingFramework, build_durable_runner: BuildDurableRunner
+) -> None:
+    # Arrange
+    runner = _build_runner(build_durable_runner, _MethodRecordingSolver())
+    network = _save_unsolved()
+
+    # Act
+    with pytest.raises(MethodNotApplicableError) as refused:
+        network.solve(method="polish", runner=runner)
+
+    # Assert
+    assert refused.value.reason == _REWORDED
+
+
+@pytest.mark.parametrize("method", ["refine", "polish"])
+def test_a_method_needing_results_runs_on_a_version_holding_them(
+    unchecking: _UncheckingFramework, build_durable_runner: BuildDurableRunner, method: str
 ) -> None:
     # Arrange
     solver = _MethodRecordingSolver()
@@ -168,12 +195,12 @@ def test_a_method_needing_results_runs_on_a_version_holding_them(
     network = _save_solved()
 
     # Act
-    job = network.solve(method="refine", runner=runner)
+    job = network.solve(method=method, runner=runner)
     _settle(runner, job.run_id)
 
     # Assert
     assert runner.get_latest_job(job.run_id).outcome == Outcome.build_success()
-    assert solver.methods == ["refine"]
+    assert solver.methods == [method]
 
 
 def test_a_held_network_with_unsaved_edits_has_no_results_to_start_from(
@@ -189,14 +216,14 @@ def test_a_held_network_with_unsaved_edits_has_no_results_to_start_from(
         network.solve(method="refine", runner=runner)
 
     # Assert
-    assert refused.value.reason is MethodPrecondition.HAS_RESULTS
+    assert refused.value.reason == HAS_RESULTS
 
 
 def test_a_kind_the_components_answer_is_asked_of_the_framework(
     monkeypatch: pytest.MonkeyPatch, build_durable_runner: BuildDurableRunner
 ) -> None:
     # Arrange
-    framework = _CheckingFramework(capacities_fixed=False)
+    framework = _CheckingFramework(is_sealed=False)
     _register(monkeypatch, framework)
     runner = _build_runner(build_durable_runner, _MethodRecordingSolver())
     network = _save_unsolved()
@@ -206,8 +233,8 @@ def test_a_kind_the_components_answer_is_asked_of_the_framework(
         network.solve(method="operate", runner=runner)
 
     # Assert
-    assert refused.value.reason is MethodPrecondition.FIXED_CAPACITIES
-    assert framework.checked == [(MethodPrecondition.FIXED_CAPACITIES, "baseline")]
+    assert refused.value.reason == _SEALED
+    assert framework.checked == [(_SEALED, "baseline")]
 
 
 def test_a_kind_the_framework_does_not_check_is_not_met(
@@ -222,14 +249,14 @@ def test_a_kind_the_framework_does_not_check_is_not_met(
         network.solve(method="operate", runner=runner)
 
     # Assert
-    assert refused.value.reason is MethodPrecondition.FIXED_CAPACITIES
+    assert refused.value.reason == _SEALED
 
 
 def test_each_method_s_availability_on_the_held_version_is_listed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    _register(monkeypatch, _CheckingFramework(capacities_fixed=True))
+    _register(monkeypatch, _CheckingFramework(is_sealed=True))
     network = _save_unsolved()
 
     # Act
@@ -238,14 +265,22 @@ def test_each_method_s_availability_on_the_held_version_is_listed(
     # Assert
     assert [(held.method, held.is_available, held.reason) for held in listed] == [
         ("solve", True, None),
-        ("refine", False, MethodPrecondition.HAS_RESULTS),
+        ("refine", False, HAS_RESULTS),
+        ("polish", False, _REWORDED),
         ("operate", True, None),
     ]
     assert all(held.detail for held in listed)
 
 
+@pytest.mark.parametrize(
+    ("method", "detail"),
+    [("refine", HAS_RESULTS.unmet_detail), ("polish", _REWORDED.unmet_detail)],
+)
 def test_the_runner_fails_a_run_whose_version_no_longer_meets_its_method_as_invalid(
-    unchecking: _UncheckingFramework, build_durable_runner: BuildDurableRunner
+    unchecking: _UncheckingFramework,
+    build_durable_runner: BuildDurableRunner,
+    method: str,
+    detail: str,
 ) -> None:
     # Arrange
     solver = _MethodRecordingSolver()
@@ -256,7 +291,7 @@ def test_the_runner_fails_a_run_whose_version_no_longer_meets_its_method_as_inva
             network=NetworkRef(project="acme", name="baseline", version_id=network.version)
         ),
         target=NewVersionTarget(),
-        method="refine",
+        method=method,
     )
 
     # Act
@@ -267,6 +302,7 @@ def test_the_runner_fails_a_run_whose_version_no_longer_meets_its_method_as_inva
     outcome = runner.get_latest_job(run_id).outcome
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.INVALID
+    assert outcome.detail == detail
     assert solver.methods == []
 
 

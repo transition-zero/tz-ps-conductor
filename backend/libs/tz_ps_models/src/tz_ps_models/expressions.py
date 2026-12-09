@@ -147,6 +147,9 @@ class AttributeFacts:
     it itself. The type must declare it, with the variable's own ``is_over_time``, which
     the check and the cell limit read. A solved version takes ``is_money`` from the
     result."""
+    paired_input: str | None = None
+    """The input a result belongs beside. Where that is a variable, a constraint that
+    names the result is told to write the variable."""
 
 
 @dataclass(frozen=True)

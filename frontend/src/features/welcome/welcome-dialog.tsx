@@ -32,7 +32,6 @@ import {
 	RotateCwIcon,
 } from "@/ui/icons";
 import { Switch } from "@/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
 	DesktopWelcome,
@@ -41,6 +40,7 @@ import type {
 	WelcomeApply,
 	WelcomeChoices,
 } from "./desktop-bridge";
+import { useHighsName } from "./use-highs-name";
 
 const SOLVER = 1;
 const DATA = 2;
@@ -114,7 +114,6 @@ export function WelcomeDialog() {
 						welcome={bridge}
 						view={view}
 						onSkip={close}
-						onHome={goHome}
 						onApplied={() => {
 							hide();
 							void navigate({ to: "/" });
@@ -130,13 +129,11 @@ function DesktopSteps({
 	welcome,
 	view,
 	onSkip,
-	onHome,
 	onApplied,
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeChoices;
 	onSkip: () => void;
-	onHome: () => void;
 	onApplied: () => void;
 }) {
 	const { t } = useLingui();
@@ -212,8 +209,10 @@ function DesktopSteps({
 					[
 						"",
 						t`Settings › Solving`,
-						t`Settings › Storage`,
-						t`Settings › AI clients`,
+						view.usageData === undefined
+							? t`Settings › Storage`
+							: t`Settings › Storage and Diagnostics`,
+						t`Settings › AI Agents`,
 						t`Change any of these later in Settings.`,
 					][step]
 				}
@@ -230,13 +229,11 @@ function DesktopSteps({
 					<Button size="lg" disabled={busy} onClick={() => setStep(step + 1)}>
 						{t`Continue`}
 					</Button>
-				) : view.changes.length === 0 ? (
-					<Button size="lg" disabled={busy} onClick={onHome}>
-						{t`Go to Home`}
-					</Button>
 				) : (
 					<Button size="lg" disabled={busy} onClick={() => apply.mutate()}>
-						{t`Restart and go to Home`}
+						{view.changes.length === 0
+							? t`Go to Home`
+							: t`Restart and go to Home`}
 					</Button>
 				)}
 			</StepFooter>
@@ -255,7 +252,7 @@ function StepsHeader({ step }: { step: number | undefined }) {
 
 function Steps({ step }: { step: number }) {
 	const { t } = useLingui();
-	const names = [t`Welcome`, t`Solver`, t`Data`, t`AI clients`, t`Start`];
+	const names = [t`Welcome`, t`Solver`, t`Data`, t`AI agents`, t`Start`];
 	return (
 		<ol className="flex items-center gap-2 text-sm text-muted-foreground">
 			{names.map((name, index) => (
@@ -337,6 +334,7 @@ function WelcomeStep({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
+	const highs = useHighsName();
 	const features = [
 		{
 			icon: <MapIcon />,
@@ -352,17 +350,17 @@ function WelcomeStep({
 			? {
 					icon: <PlayIcon />,
 					title: t`Solve here, no cloud account`,
-					text: t`TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence.`,
+					text: t`${highs} comes with Conductor. Use Gurobi if you have a licence.`,
 				}
 			: {
 					icon: <PlayIcon />,
-					title: t`Solve with HiGHS or Gurobi`,
+					title: t`Solve with ${highs} or Gurobi`,
 					text: t`Whichever solvers your Conductor server offers.`,
 				},
 		{
 			icon: <BotIcon />,
-			title: t`Work with an AI client`,
-			text: t`Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP.`,
+			title: t`Work with an AI agent`,
+			text: t`Let an AI agent read networks, solve them and read results over MCP.`,
 		},
 	];
 	return (
@@ -434,6 +432,7 @@ function SolverStep({
 	view: WelcomeChoices;
 }) {
 	const { t, i18n } = useLingui();
+	const highs = useHighsName();
 	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<{
 		shown: GurobiProgress;
@@ -484,9 +483,9 @@ function SolverStep({
 							<CheckIcon className="size-4.5" />
 						</span>
 					}
-					name="TZ-HiGHS"
+					name={highs}
 					badge={t`Included`}
-					text={t`TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models.`}
+					text={t`Ready now, and fast enough for most models.`}
 					status={ready}
 				/>
 				<SolverRow
@@ -647,6 +646,28 @@ function DataStep({
 					{t`Git is not installed, so Conductor can't keep version history.`}
 				</p>
 			)}
+			{view.usageData !== undefined && (
+				<div className="flex gap-4">
+					<Switch
+						id="welcome-usage-data"
+						aria-describedby="welcome-usage-data-hint"
+						checked={view.usageData}
+						disabled={busy}
+						onCheckedChange={(on) =>
+							onChange(() => welcome.set({ usageData: on }))
+						}
+						className="mt-1"
+					/>
+					<div className="flex flex-col gap-0.5">
+						<label htmlFor="welcome-usage-data" className="font-medium">
+							{t`Share usage data with TransitionZero`}
+						</label>
+						<p id="welcome-usage-data-hint" className="text-muted-foreground">
+							{t`Help us improve Conductor, and see the occasional tip or survey.`}
+						</p>
+					</div>
+				</div>
+			)}
 		</>
 	);
 }
@@ -665,8 +686,8 @@ function AiClientsStep({
 	const url = view.mcpUrl;
 	return (
 		<>
-			<StepHeading title={t`Connect an AI client`}>
-				{t`An AI client on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on.`}
+			<StepHeading title={t`Work with an AI agent`}>
+				{t`An AI agent on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on.`}
 			</StepHeading>
 			<div className="flex gap-4 rounded-lg border p-4">
 				<Switch
@@ -680,22 +701,22 @@ function AiClientsStep({
 				/>
 				<div className="flex flex-col gap-0.5">
 					<label htmlFor="welcome-ai-clients" className="font-medium">
-						{t`Let AI clients connect`}
+						{t`Let AI agents connect`}
 					</label>
 					<p className="text-sm text-muted-foreground">
-						{t`Only apps on this computer can connect. Install your AI client before you turn this on.`}
+						{t`Only apps on this computer can connect. Install your AI agent before you turn this on.`}
 					</p>
 				</div>
 			</div>
 			{!view.aiClients ? (
 				<p className="text-sm text-muted-foreground">
-					{t`Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex.`}
+					{t`Turn it on to see the address and a prompt that sets up your agent.`}
 				</p>
 			) : (
 				<>
 					{!view.aiClientsSaved && (
 						<Note>
-							{t`Clients can connect once Conductor restarts its server, when you finish setup.`}
+							{t`Agents can connect once Conductor restarts its server, when you finish setup.`}
 						</Note>
 					)}
 					{url !== undefined && <McpConnect url={url} />}
@@ -707,38 +728,7 @@ function AiClientsStep({
 
 function McpConnect({ url }: { url: string }) {
 	const { t } = useLingui();
-	const clients = [
-		{
-			name: "Claude Code",
-			caption: t`Run in a terminal:`,
-			snippet: `claude mcp add --scope user --transport http conductor ${url}`,
-			after: t`Then ask Claude Code to list your Conductor networks.`,
-		},
-		{
-			name: "Cursor",
-			caption: t`Add to ~/.cursor/mcp.json:`,
-			snippet: JSON.stringify({ mcpServers: { conductor: { url } } }, null, 2),
-		},
-		{
-			name: "Claude Desktop",
-			caption: t`Add to claude_desktop_config.json (Settings → Developer → Edit Config). It needs Node.js for npx:`,
-			snippet: JSON.stringify(
-				{
-					mcpServers: {
-						conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
-					},
-				},
-				null,
-				2,
-			),
-		},
-		{
-			name: "Codex",
-			caption: t`Run in a terminal:`,
-			snippet: `codex mcp add conductor --url ${url}`,
-			after: t`Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks.`,
-		},
-	];
+	const prompt = t`Add an MCP server named \`conductor\` that uses the Streamable HTTP transport at ${url}, then list my Conductor projects.`;
 	const copy = (text: string) => void navigator.clipboard.writeText(text);
 	return (
 		<>
@@ -754,35 +744,23 @@ function McpConnect({ url }: { url: string }) {
 					</Button>
 				</div>
 			</div>
-			<Tabs defaultValue="Claude Code" className="gap-3">
-				<TabsList>
-					{clients.map(({ name }) => (
-						<TabsTrigger key={name} value={name}>
-							{name}
-						</TabsTrigger>
-					))}
-				</TabsList>
-				{clients.map(({ name, caption, snippet, after }) => (
-					<TabsContent key={name} value={name} className="flex flex-col gap-2">
-						<p className="text-sm text-muted-foreground">{caption}</p>
-						<div className="relative rounded-lg border bg-muted/50 p-4 pe-12">
-							<pre className="font-mono text-sm break-all whitespace-pre-wrap">
-								{snippet}
-							</pre>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								className="absolute top-3 end-3"
-								aria-label={t`Copy`}
-								onClick={() => copy(snippet)}
-							>
-								<CopyIcon />
-							</Button>
-						</div>
-						{after && <p className="text-sm text-muted-foreground">{after}</p>}
-					</TabsContent>
-				))}
-			</Tabs>
+			<div className="flex flex-col gap-2">
+				<p className="text-sm text-muted-foreground">{t`Prompt your agent:`}</p>
+				<div className="relative rounded-lg border bg-muted/50 p-4 pe-12">
+					<pre className="font-mono text-sm break-all whitespace-pre-wrap">
+						{prompt}
+					</pre>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="absolute top-3 end-3"
+						aria-label={t`Copy prompt`}
+						onClick={() => copy(prompt)}
+					>
+						<CopyIcon />
+					</Button>
+				</div>
+			</div>
 		</>
 	);
 }
@@ -799,18 +777,28 @@ function StartStep({
 	onEdit: (step: number) => void;
 }) {
 	const { t } = useLingui();
+	const highs = useHighsName();
 	const rows = [
 		{
 			name: t`Solvers`,
-			value: view.gurobi === "ready" ? "TZ-HiGHS, Gurobi" : "TZ-HiGHS",
+			value: view.gurobi === "ready" ? `${highs}, Gurobi` : highs,
 			step: SOLVER,
 		},
 		{ name: t`Data folder`, value: <code>{view.folder}</code>, step: DATA },
 		{
-			name: t`AI clients`,
+			name: t`AI agents`,
 			value: view.aiClients ? t`On` : t`Off`,
 			step: AI_CLIENTS,
 		},
+		...(view.usageData === undefined
+			? []
+			: [
+					{
+						name: t`Usage data`,
+						value: view.usageData ? t`On` : t`Off`,
+						step: DATA,
+					},
+				]),
 	];
 	return (
 		<>
