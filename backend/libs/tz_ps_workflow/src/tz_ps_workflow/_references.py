@@ -32,6 +32,11 @@ class LoopInput(Comparable):
 
 
 @dataclass(frozen=True)
+class LoopItem(Comparable):
+    """One member of the items of a loop over a list: each pass takes the next member."""
+
+
+@dataclass(frozen=True)
 class PassNumber(Comparable):
     """Counts from 1."""
 
@@ -51,6 +56,6 @@ class Previous(Comparable):
             )
 
 
-Reference: TypeAlias = Var | Output | LoopInput
+Reference: TypeAlias = Var | Output | LoopInput | LoopItem
 
 PassRead: TypeAlias = PassNumber | Previous

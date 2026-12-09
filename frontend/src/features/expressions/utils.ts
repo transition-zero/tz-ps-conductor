@@ -79,6 +79,7 @@ export function wordsOf(
 		kind: field.kind,
 		overTime: field.series_support !== "none",
 		references: targetOf(field),
+		pairedInput: field.paired_input ?? undefined,
 	};
 }
 

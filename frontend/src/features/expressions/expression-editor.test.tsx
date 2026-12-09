@@ -90,6 +90,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 		field("carrier", { value_type: "string" }),
 		variable("p", "Active power", "MW"),
 		variable("p_nom", "Nominal power", "MW"),
+		field("chosen_size", { pairedInput: "p_nom" }),
 		{
 			...field("p_max_pu"),
 			display_name: "Max power",
@@ -1486,6 +1487,26 @@ test("a measure of the framework is refused in a constraint before the server an
 	expect(
 		await screen.findByText(
 			"`heat_output` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("a result paired with a variable is refused in a constraint, naming the variable", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("Generator.chosen_size <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`Generator.chosen_size` is a result, which a constraint can't use. Write `Generator.p_nom`.",
 		),
 	).toBeVisible();
 });

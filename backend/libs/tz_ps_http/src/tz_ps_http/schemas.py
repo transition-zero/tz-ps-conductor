@@ -33,10 +33,10 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
-    MethodPrecondition,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    NumberRow,
     ObjectKey,
     OverTime,
     ParameterGroup,
@@ -937,6 +937,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    workflow_runs: Capability
     mcp_server: Capability
 
 
@@ -999,7 +1000,7 @@ class RunMethod(BaseModel):
     name: str
     label: str
     description: OptInDescription = None
-    preconditions: list[MethodPrecondition]
+    preconditions: list[str]
     writes: MethodWrites
     has_objective: bool
     options: list[SolveOption]
@@ -1012,7 +1013,7 @@ class RunMethodPage(BaseModel):
 class NetworkMethod(BaseModel):
     name: str
     is_available: bool
-    reason: MethodPrecondition | None
+    reason: str | None
     detail: str
 
 
@@ -1304,6 +1305,8 @@ class WorkflowRunStep(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     detail: str | None
+    item: JsonValue
+    reused_from_run_id: str | None
 
 
 class WorkflowRunStepPage(BaseModel):
@@ -1336,6 +1339,7 @@ class WorkflowRunPass(BaseModel):
     passes: list[int]
     status: NodeStatus
     detail: str | None
+    item: JsonValue
 
 
 class WorkflowRunNodes(BaseModel):
@@ -1650,6 +1654,8 @@ class GroupedSeries(BaseModel):
     @field_validator("values", "negative", mode="before")
     @classmethod
     def _encode_non_finite(cls, values: object) -> object:
+        if isinstance(values, NumberRow):
+            values = values.list_numbers()
         if not isinstance(values, list | tuple):
             return values
         return [normalise_extended_float(value) for value in values]
