@@ -965,6 +965,76 @@ test.each([
 	},
 );
 
+test("the address's filter on binding stays and hides nothing when the results cannot be read", async () => {
+	// Arrange
+	solved([WIND, BATTERY], SINGLE);
+	server.use(
+		getGetNetworkResultsMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/internal-error",
+					title: "Failed",
+					status: 500,
+					detail: "The store is down.",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: path });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Results could not be read. The store is down.",
+	);
+
+	// Act
+	// The grid filters its rows after the alert shows, and has done so once it sorts.
+	const header = screen.getByRole("columnheader", { name: /^name/i });
+	await userEvent.click(within(header).getByText("name"));
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+
+	// Assert
+	expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
+	expect(
+		screen.getByRole("button", { name: /^Remove the binding/ }),
+	).toBeVisible();
+	expect(router.history.location.href).toBe(path);
+});
+
+test("with no solve the binding column is still drawn, so a filter hiding its empty cells holds until its chip is removed", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+	const filter = { "result:binding": { notKind: ["empty"] } };
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
+	});
+
+	// Assert
+	const remove = await screen.findByRole("button", {
+		name: /^Remove the binding/,
+	});
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	await waitFor(() => expect(shownRows()).toEqual([]));
+
+	// Act
+	await userEvent.click(remove);
+
+	// Assert
+	await waitFor(() =>
+		expect(shownRows()).toEqual(["wind_share", "battery_ratio"]),
+	);
+	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
+});
+
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange
 	const hours = (values: number[]): CellValues => ({

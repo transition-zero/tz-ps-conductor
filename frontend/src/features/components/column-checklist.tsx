@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, use, useRef } from "react";
 import {
@@ -13,6 +14,7 @@ import {
 	type FilterEntry,
 	filterOf,
 	inReadingOrder,
+	kindName,
 	ticksOf,
 } from "@/features/components/column-filters";
 import { ColumnNumbers } from "@/features/components/column-numbers";
@@ -86,6 +88,7 @@ function Checklist({
 	colId: string;
 	column: FilterColumn;
 }) {
+	const { i18n } = useLingui();
 	const { label, field } = column;
 	const { project, name, version, filters } = source;
 	const ofCarriers = field !== undefined && namesCarrier(field);
@@ -103,29 +106,31 @@ function Checklist({
 		return colour === undefined ? undefined : cssColour(colour);
 	};
 	const filter = filterOf(filters, colId);
-	const entries = source.entriesOf(colId);
-	// Sorted again only for a new entry: a column of 20,000 values takes most of a second.
-	const order = useRef<ReadonlyMap<string, number>>(new Map());
-	if (entries.some(({ id }) => !order.current.has(id)))
-		order.current = new Map(
-			inReadingOrder(column, entries).map(({ id }, at) => [id, at]),
+	const held = new Map(source.entriesOf(colId).map((each) => [each.id, each]));
+	// Every entry since the checklist opened, as ticking a value no row holds would otherwise
+	// remove its own box. Sorted again only for a new entry: a column of 20,000 values takes
+	// most of a second.
+	const listed = useRef<ReadonlyMap<string, FilterEntry>>(new Map());
+	if ([...held.keys()].some((id) => !listed.current.has(id)))
+		listed.current = new Map(
+			inReadingOrder(column, [
+				...new Map([...listed.current, ...held]).values(),
+			]).map((each) => [each.id, each]),
 		);
-	const at = ({ id }: FilterEntry) => order.current.get(id) ?? 0;
 	return (
 		<ColumnFilterChecklist
 			label={label}
-			options={entries
-				.sort((a, b) => at(a) - at(b))
-				.map((entry) => ({
-					value: entry.id,
-					label: entry.label,
-					count: entry.count,
-					swatch:
-						entry.cell.kind === "value"
-							? swatchOf(entry.cell.value)
-							: undefined,
-					special: entry.cell.kind !== "value",
-				}))}
+			options={[...listed.current.values()].map(({ id, cell, label }) => {
+				const count = held.get(id)?.count ?? 0;
+				return {
+					value: id,
+					label,
+					count,
+					...(cell.kind === "value"
+						? { swatch: swatchOf(cell.value) }
+						: { name: kindName(cell.kind, i18n.number(count)), special: true }),
+				};
+			})}
 			shown={source.shown}
 			total={source.total}
 			ticked={ticksOf(filter)}

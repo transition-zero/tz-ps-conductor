@@ -127,7 +127,7 @@ export function useGlobalConstraintResults({
 		);
 		return { [BESIDE]: columns };
 	}, [t, ownResult, hints]);
-	const pending = data === undefined && loading;
+	const pending = read && data === undefined;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {

@@ -218,11 +218,12 @@ describe("the checklist", () => {
 			"Curve1",
 			"Series1",
 		]);
+		expect(
+			popover.getByRole("checkbox", { name: /^Series ?1$/ }),
+		).toBeChecked();
 
 		// Act
-		await userEvent.click(
-			popover.getAllByRole("checkbox", { name: /^Series/ })[1] as HTMLElement,
-		);
+		await toggle(popover, "Series cells 1");
 
 		// Assert
 		await shows("Z1 coal", "Z2 coal");
@@ -285,8 +286,8 @@ describe("the checklist", () => {
 
 	test("a value an edit adds after a filter was set shows", async () => {
 		// Arrange
-		await open(withFilter({ carrier: { not: ["coal"] } }));
-		await shows("Z1 wind", "Z2 wind", "Z2 solar", "Z3 none");
+		await open(withFilter({ bus: { not: ["Z1"] } }));
+		await shows("Z2 wind", "Z2 solar", "Z3 none");
 		const user = userEvent.setup();
 		await user.click(screen.getByTestId(gridTestId.cell("Z3 none", "bus")));
 
@@ -296,7 +297,37 @@ describe("the checklist", () => {
 		// Assert
 		const popover = await openFilter("bus");
 		expect(popover.getByRole("checkbox", { name: /^Z9/ })).toBeChecked();
+		expect(popover.getByText("3 of 5 rows")).toBeVisible();
 		expect(shownNames()).toContain("Z3 none");
+	});
+
+	test("a value no row holds stays listed once ticked, until the checklist closes", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["gone", "wind"] } }));
+		const popover = await openFilter("carrier");
+
+		// Act
+		await toggle(popover, /^gone/);
+
+		// Assert
+		const box = popover.getByRole("checkbox", { name: /^gone/ });
+		expect(box).toBeChecked();
+		expect(box).toHaveFocus();
+		expect(entries(popover)).toEqual([
+			"Select all5",
+			"coal1",
+			"gone0",
+			"solar1",
+			"wind2",
+			"Empty1",
+		]);
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(box).not.toBeInTheDocument());
+
+		// Assert
+		expect(entries(await openFilter("carrier"))).not.toContain("gone0");
 	});
 
 	test("the icon is reached with Tab and opened with Enter, without sorting", async () => {
@@ -416,6 +447,27 @@ describe("the checklist", () => {
 		expect(router.history.location.search).toBe("");
 	});
 
+	test("Clear filter lists every value again after Only selected, and keeps focus", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["wind"] } }));
+		const popover = await openFilter("carrier");
+		const only = popover.getByRole("button", { name: "Only selected" });
+		await userEvent.click(only);
+		expect(popover.queryByRole("checkbox", { name: /^wind/ })).toBeNull();
+		const clear = popover.getByRole("button", { name: "Clear filter" });
+		act(() => clear.focus());
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		await shows(...ALL);
+		expect(popover.getByRole("checkbox", { name: /^wind/ })).toBeChecked();
+		expect(only).toHaveAttribute("aria-pressed", "false");
+		expect(clear).toHaveAttribute("aria-disabled", "true");
+		expect(clear).toHaveFocus();
+	});
+
 	test("a carrier shows its colour beside its name", async () => {
 		// Arrange
 		await open();
@@ -473,6 +525,11 @@ describe("the checklist", () => {
 describe("the counts", () => {
 	test("follow the quick search, Only and the other columns' filters, not the column's own", async () => {
 		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [...GENERATORS, generator("Z1 gas", { carrier: "gas" })],
+			},
+		});
 		await open(
 			withFilter(
 				{ carrier: { not: ["wind"] }, committable: { not: ["true"] } },
@@ -493,12 +550,13 @@ describe("the counts", () => {
 			expect(entries(popover)).toEqual([
 				"Select all1",
 				"coal0",
+				"gas0",
 				"solar0",
 				"wind1",
 				"Empty0",
 			]),
 		);
-		expect(popover.getByText("0 of 5 rows")).toBeVisible();
+		expect(popover.getByText("0 of 6 rows")).toBeVisible();
 	});
 
 	test("the quick search still counts after a column is hidden", async () => {

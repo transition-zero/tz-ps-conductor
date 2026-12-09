@@ -669,7 +669,7 @@ describe("a quick chip", () => {
 		expect(quick(popover, "Zero")).toHaveAttribute("aria-pressed", "false");
 		expect(
 			popover.getByRole("button", { name: "Clear filter" }),
-		).toBeDisabled();
+		).toHaveAttribute("aria-disabled", "true");
 	});
 
 	test("takes the place of a range, and a range the place of a chip", async () => {
