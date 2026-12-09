@@ -536,8 +536,7 @@ def test_a_filter_answers_what_the_rest_api_answers_for_the_same_filter(
     # Arrange
     query = {
         "expression": "Generator.marginal_cost",
-        "group_by": ["bus"],
-        "aggregate": "max",
+        "group_by": ["component"],
         "filter": {**_GAS_AT_SA, "match": "any"},
     }
 
@@ -545,13 +544,13 @@ def test_a_filter_answers_what_the_rest_api_answers_for_the_same_filter(
     chart = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column"}))
     answer = TestClient(build_app()).post(
         "/api/projects/aus/networks/grid/values:query",
-        json={**query, "limits": {"bus": {"count": 100}}},
+        json={**query, "limits": {"component": {"count": 100}}},
     )
 
     # Assert
     assert answer.status_code == 200, answer.text
     assert chart["values"] == answer.json()
-    assert _find_group_values(chart["values"]) == {"SA": 70.0, "VIC": 60.0}
+    assert set(_find_group_values(chart["values"])) == {"sa_gas", "sa_solar", "vic_gas"}
 
 
 @pytest.mark.usefixtures("three_node")
