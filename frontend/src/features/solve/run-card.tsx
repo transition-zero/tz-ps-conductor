@@ -222,7 +222,7 @@ function RunCardBody({
 					) : next?.kind === "open" ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).overview}
-							className={buttonVariants()}
+							className={buttonVariants({ variant: "outline" })}
 						>
 							{next.number === undefined
 								? t`Open the version it wrote`
@@ -232,7 +232,7 @@ function RunCardBody({
 					) : next !== undefined ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).components}
-							className={buttonVariants()}
+							className={buttonVariants({ variant: "outline" })}
 						>
 							<CustomResults />
 							{t`View results`}

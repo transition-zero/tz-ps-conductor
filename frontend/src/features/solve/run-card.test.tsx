@@ -1194,7 +1194,7 @@ test.each([
 			),
 	],
 ])(
-	"while the version a fix run wrote %s, the card offers to open it by name, and Solve is secondary",
+	"while the version a fix run wrote %s, the card offers to open it by name, and Solve stays primary",
 	async (_, answer) => {
 		// Arrange
 		server.use(
@@ -1216,29 +1216,28 @@ test.each([
 			outcome.getByRole("link", { name: "the version it wrote" }),
 		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
 		const panel = within(screen.getByRole("region", { name: "Solver" }));
-		await waitFor(() =>
-			expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-				"bg-primary",
-			),
+		expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+			"bg-primary",
 		);
 	},
 );
 
-test("the page's Solve is secondary while the card offers Open vN", async () => {
+test("the page's Solve stays primary while the card offers Open vN, which is not", async () => {
 	// Arrange
 	listed = [
 		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
 	];
 
 	// Act
-	await openCard();
+	const card = await openCard();
 
 	// Assert
+	expect(await card.findByRole("link", { name: /^Open v/ })).toHaveClass(
+		"border-border-strong",
+	);
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
-	await waitFor(() =>
-		expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-			"bg-primary",
-		),
+	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+		"bg-primary",
 	);
 });
 

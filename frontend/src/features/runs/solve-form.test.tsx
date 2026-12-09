@@ -280,13 +280,10 @@ async function pick(
 	await userEvent.click(await screen.findByRole("option", { name: value }));
 }
 
-test("Solve asks which version it solves, and solving with the defaults sends no options and shows the run queued", async () => {
+test("solving with the defaults sends no options and shows the run queued", async () => {
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	expect(
-		await dialog.findByText("This solves v5, the current version of zonal."),
-	).toBeVisible();
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
@@ -409,9 +406,6 @@ test("a network saved since the dialog opened is not solved, and Solve again sol
 		"zonal changed since you opened this, so nothing was solved.",
 	);
 	expect(networkReads).toBeGreaterThan(before);
-	expect(
-		await dialog.findByText("This solves v6, the current version of zonal."),
-	).toBeVisible();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
@@ -484,11 +478,10 @@ test("a method the server says cannot run shows its reason and cannot be solved"
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
 
-test("a network refetched while the dialog is open still solves the version it named", async () => {
+test("a network refetched while the dialog is open still solves the version it opened on", async () => {
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await dialog.findByText("This solves v5, the current version of zonal.");
 
 	// Act
 	versionId = "id6";
@@ -536,6 +529,11 @@ test("Method cannot be changed while its run is being sent", async () => {
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Method" })).toBeDisabled(),
 	);
+	expect(
+		dialog
+			.getByRole("combobox", { name: "Method" })
+			.closest("[data-slot=field]"),
+	).toHaveAttribute("data-disabled", "true");
 });
 
 test("a solver option is named from the server's list and sent with its value", async () => {
@@ -960,14 +958,32 @@ test("why an option is disabled shows under it", async () => {
 test("Enter on an option's ⓘ opens its help card", async () => {
 	// Arrange
 	const dialog = await openSolve();
-	dialog.getByRole("button", { name: "About Method" }).focus();
+	dialog.getByRole("button", { name: "About Optimize" }).focus();
 
 	// Act
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	const help = within(await screen.findByRole("dialog", { name: "Optimize" }));
 	expect(help.getByText("Optimize the network.")).toBeVisible();
+});
+
+test("the ⓘ in the Method box describes the method chosen", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await pick(dialog, "Method", "Power flow");
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "About Power flow" }),
+	);
+
+	// Assert
+	const help = within(
+		await screen.findByRole("dialog", { name: "Power flow" }),
+	);
+	expect(help.getByText("Power flow the network.")).toBeVisible();
+	expect(help.getByText("pf")).toBeVisible();
 });
 
 test.each([
@@ -1344,10 +1360,9 @@ test("a run that solved it since the dialog opened stops the solve on submit", a
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
 
-test("a network solved elsewhere since the dialog opened leaves the version it named unsolved", async () => {
+test("a network solved elsewhere since the dialog opened leaves the version it opened on unsolved", async () => {
 	// Arrange
 	const dialog = await openSolve();
-	await dialog.findByText("This solves v5, the current version of zonal.");
 
 	// Act
 	versionId = "id7";
@@ -1840,7 +1855,7 @@ test("the form opens on the first offered method when the last run's method is n
 	);
 });
 
-test("the options After the solve are tick boxes above Advanced, each with its key, and a tick is sent", async () => {
+test("the options After the solve are tick boxes above Advanced, and a tick is sent", async () => {
 	// Arrange
 	runsAnswer(queued);
 	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
@@ -1859,7 +1874,8 @@ test("the options After the solve are tick boxes above Advanced, each with its k
 	expect(
 		within(after).getByRole("checkbox", { name: "Fix optimal dispatch" }),
 	).not.toBeChecked();
-	expect(within(after).getByText("fix_optimal_capacities")).toBeVisible();
+	expect(within(after).queryByText("fix_optimal_capacities")).toBeNull();
+	expect(dialog.queryByText("solver")).toBeNull();
 	expect(
 		after.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
