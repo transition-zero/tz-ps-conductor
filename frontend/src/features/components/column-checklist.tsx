@@ -38,12 +38,13 @@ export interface ColumnChecklistSource {
 	total: number;
 	onTick: (colId: string, ids: readonly string[], on: boolean) => void;
 	onClear: (colId: string) => void;
-	// Undefined removes the filter; `replace` adds no step of Back.
+	// Undefined removes the filter; `replace` adds no step of Back. Settles once the page
+	// shows the URL it wrote.
 	onSet: (
 		colId: string,
 		filter: ColumnFilter | undefined,
 		replace: boolean,
-	) => void;
+	) => Promise<void>;
 }
 
 // Read by each header rather than by the columns, which the grid would otherwise build

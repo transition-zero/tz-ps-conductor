@@ -2,7 +2,11 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	type FilterCell,
+	filterSummary,
+} from "@/features/components/column-filters";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -288,6 +292,188 @@ describe("the handles", () => {
 		expect(router.history.location.state.__TSR_index).toBe(1);
 	});
 
+	test("after Back the popover shows the table's filter, and the next move starts from it and is its own step", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { max: 699 } }),
+		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows(...ALL);
+		expect(popover.getByText("7 of 7 rows")).toBeVisible();
+		expect(handle(popover, "Maximum")).toHaveAttribute("aria-valuenow", "700");
+		expect(bound(popover, /^Maximum/)).toHaveValue("");
+
+		// Act
+		await userEvent.keyboard("{ArrowLeft}");
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { max: 699 } }),
+		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows(...ALL);
+		expect(router.history.location.search).toBe("");
+	});
+
+	test("Back drops a move still under way", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		await type(popover, /^Maximum/, "650");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { max: 650 } }),
+		);
+		act(() => handle(popover, "Maximum").focus());
+		const user = userEvent.setup();
+		await user.keyboard("{ArrowLeft>}");
+		expect(handle(popover, "Maximum")).toHaveAttribute("aria-valuenow", "649");
+
+		// Act
+		act(() => router.history.back());
+		await shows(...ALL);
+		await user.keyboard("{/ArrowLeft}");
+
+		// Assert
+		expect(handle(popover, "Maximum")).toHaveAttribute("aria-valuenow", "700");
+		expect(popover.getByText("7 of 7 rows")).toBeVisible();
+		expect(router.history.location.search).toBe("");
+	});
+
+	test("a move from an older step that holds the last move's filter is a step of its own", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ limit: { max: 649 } }));
+		const popover = await openFilter("limit");
+		const at = (max: number, step: number) =>
+			waitFor(() => {
+				expect(filterIn(router)).toEqual({ limit: { max } });
+				expect(router.history.location.state.__TSR_index).toBe(step);
+				expect(bound(popover, /^Maximum/)).toHaveValue(String(max));
+			});
+		await type(popover, /^Maximum/, "650");
+		await at(650, 1);
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}");
+		await at(649, 2);
+		act(() => router.history.back());
+		await at(650, 1);
+		act(() => router.history.back());
+		await at(649, 0);
+
+		// Act
+		await userEvent.keyboard("{ArrowLeft}");
+
+		// Assert
+		await at(648, 1);
+	});
+
+	test("a run that ends where it began leaves the next move a step of its own", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		act(() => handle(popover, "Maximum").focus());
+		await userEvent.keyboard("{ArrowLeft}{ArrowRight}");
+		await waitFor(() => expect(router.history.location.search).toBe(""));
+		act(() => router.history.back());
+		await waitFor(() =>
+			expect(router.history.location.state.__TSR_index).toBe(0),
+		);
+
+		// Act
+		await userEvent.keyboard("{ArrowLeft}");
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { max: 699 } }),
+		);
+		expect(router.history.location.state.__TSR_index).toBe(1);
+	});
+
+	test.each([
+		[
+			"Maximum",
+			"{Home}",
+			{ min: 0.12345678901234 },
+			{ min: 0.12345678901234, max: 0.12345678901234 },
+		],
+		[
+			"Minimum",
+			"{End}",
+			{ max: 600.1234567896 },
+			{ min: 600.1234567896, max: 600.1234567896 },
+		],
+		["Minimum", "{End}", { max: 9000 }, { min: 700, max: 9000 }],
+	])(
+		"%s sent by %s to the other end of %o gives %o",
+		async (name, key, filter, met) => {
+			// Arrange
+			const { router } = await open(withFilter({ limit: filter }));
+			const popover = await openFilter("limit");
+			act(() => handle(popover, name).focus());
+
+			// Act
+			await userEvent.keyboard(key);
+
+			// Assert
+			await waitFor(() => expect(filterIn(router)).toEqual({ limit: met }));
+		},
+	);
+
+	test("a handle reads a bound past the scale as it was typed", async () => {
+		// Arrange
+		await open(withFilter({ limit: { min: -50, max: 9000 } }));
+
+		// Act
+		const popover = await openFilter("limit");
+
+		// Assert
+		expect(handle(popover, "Minimum")).toHaveAttribute(
+			"aria-valuetext",
+			"-50 MW",
+		);
+		expect(handle(popover, "Maximum")).toHaveAttribute(
+			"aria-valuetext",
+			"9,000 MW",
+		);
+	});
+
+	test("two tied outliers in 100 fold, and a bound typed at the fold reads as itself", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: Array.from({ length: 100 }, (_, at) =>
+					generator(`g${at}`, { limit: at < 98 ? at : 100_000 }),
+				),
+			},
+		});
+		await open();
+		const popover = await openFilter("limit");
+		expect(handle(popover, "Maximum")).toHaveAttribute(
+			"aria-valuetext",
+			"97+ MW",
+		);
+
+		// Act
+		await type(popover, /^Maximum/, "97");
+
+		// Assert
+		expect(handle(popover, "Maximum")).toHaveAttribute(
+			"aria-valuetext",
+			"97 MW",
+		);
+	}, 20_000);
+
 	test("a handle back at its end opens that end, and keeps the other as typed", async () => {
 		// Arrange
 		const { router } = await open(
@@ -319,10 +505,10 @@ describe("the handles", () => {
 		});
 		const { router } = await open();
 		const popover = await openFilter("limit");
-		expect(bound(popover, /^Maximum/)).toHaveAttribute("placeholder", "98+");
+		expect(bound(popover, /^Maximum/)).toHaveAttribute("placeholder", "97+");
 		expect(handle(popover, "Maximum")).toHaveAttribute(
 			"aria-valuetext",
-			"98+ MW",
+			"97+ MW",
 		);
 
 		// Act
@@ -330,8 +516,8 @@ describe("the handles", () => {
 		await userEvent.keyboard("{End}");
 
 		// Assert
-		await shows("g98", "outlier");
-		expect(filterIn(router)).toEqual({ limit: { min: 98 } });
+		await shows("g97", "g98", "outlier");
+		expect(filterIn(router)).toEqual({ limit: { min: 97 } });
 	}, 20_000);
 
 	test.each([
@@ -393,6 +579,25 @@ describe("the bars", () => {
 		expect(bars()).toEqual(["lit", "grey", "grey", "grey"]);
 	});
 
+	test("draw a value that rounds to just under the scale", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [
+					generator("a", { limit: 0.29999999999999993 }),
+					generator("b", { limit: 0.4 }),
+				],
+			},
+		});
+		await open();
+
+		// Act
+		await openFilter("limit");
+
+		// Assert
+		expect(bars()).toEqual(["lit", "lit"]);
+	});
+
 	test("are one for a column of one value, which both handles read", async () => {
 		// Arrange
 		arrangeGenerators({
@@ -447,6 +652,25 @@ describe("a quick chip", () => {
 			await shows(...ALL);
 		},
 	);
+
+	test("is let go by Back, in the popover as in the table", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		await userEvent.click(quick(popover, "Zero"));
+		await shows("zero");
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows(...ALL);
+		expect(popover.getByText("7 of 7 rows")).toBeVisible();
+		expect(quick(popover, "Zero")).toHaveAttribute("aria-pressed", "false");
+		expect(
+			popover.getByRole("button", { name: "Clear filter" }),
+		).toBeDisabled();
+	});
 
 	test("takes the place of a range, and a range the place of a chip", async () => {
 		// Arrange
@@ -650,4 +874,25 @@ describe("the address", () => {
 		// Assert
 		expect((await chip("limit"))?.textContent).toBe(`limit${text}`);
 	});
+});
+
+test("a chip of numbers alone is written without reading the rows", () => {
+	// Arrange
+	const cell = vi.fn((): FilterCell => ({ kind: "empty" }));
+	const column = {
+		label: "limit",
+		cell,
+		valueLabel: (value: string) => value,
+		numbers: { unit: "MW", kinds: true },
+	};
+	const rows = [
+		{ key: "a", body: generator("a"), status: undefined, changed: [] },
+	];
+
+	// Act
+	const text = filterSummary(column, rows, { min: 50 });
+
+	// Assert
+	expect(text).toBe("≥ 50 MW");
+	expect(cell).not.toHaveBeenCalled();
 });

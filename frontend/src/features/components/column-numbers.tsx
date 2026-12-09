@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	ColumnFilterClear,
 	ColumnFilterTitle,
@@ -51,13 +51,9 @@ export function ColumnNumbers({
 	const { t, i18n } = useLingui();
 	const { label, field } = column;
 	const held = filterOf(source.filters, colId);
-	// A handle's move, or a change on its way to the URL, until `over` is replaced there.
-	const [ahead, setAhead] = useState<{
-		filter: ColumnFilter | undefined;
-		over: ColumnFilter | undefined;
-	}>();
-	const filter =
-		ahead !== undefined && ahead.over === held ? ahead.filter : held;
+	// `held`, and ahead of it while a handle moves or a change is on its way to the URL.
+	const [filter, setFilter] = useState(held);
+	const [writes, setWrites] = useState(0);
 	// Not read again as a handle moves, which renders this alone.
 	const cells = useMemo(() => source.cellsOf(colId), [source, colId]);
 	const entries = useMemo(
@@ -86,12 +82,29 @@ export function ColumnNumbers({
 		return Object.keys(all).length === 0 ? undefined : all;
 	};
 	const set = (next: ColumnFilter | undefined, replace = false) => {
-		setAhead({ filter: next, over: held });
-		source.onSet(colId, next, replace);
+		setFilter(next);
+		setWrites((count) => count + 1);
+		written.current = next;
+		void source
+			.onSet(colId, next, replace)
+			.finally(() => setWrites((count) => count - 1));
 	};
-	// What the handles' last move left, so the next one is the same step of Back.
-	const settled = useRef<{ filter: ColumnFilter | undefined }>(undefined);
+	const written = useRef(held);
+	// Where the handles' run of moves began and is now; the run is one step of Back.
+	const run = useRef<{
+		from: ColumnFilter | undefined;
+		to: ColumnFilter | undefined;
+	}>(undefined);
 	const before = useRef<{ filter: ColumnFilter | undefined }>(undefined);
+	// Back, or any change made elsewhere, ends the run and drops a move under way. Before
+	// paint, so the popover never shows the filter Back removed.
+	useLayoutEffect(() => {
+		if (writes > 0 || same(held, written.current)) return;
+		written.current = held;
+		run.current = undefined;
+		before.current = undefined;
+		setFilter(held);
+	}, [held, writes]);
 
 	const ticked = ticksOf(filter);
 	const fallback = field && shownDefault(i18n, field);
@@ -157,19 +170,18 @@ export function ColumnNumbers({
 						bounds={filter ?? {}}
 						onMove={(bounds) => {
 							before.current ??= { filter };
-							setAhead({ filter: withNumbers(bounds), over: held });
+							setFilter(withNumbers(bounds));
 						}}
 						onSettle={(bounds) => {
 							const next = withNumbers(bounds);
 							const start = before.current;
 							before.current = undefined;
-							if (same(start?.filter, next)) return;
-							set(
-								next,
-								settled.current !== undefined &&
-									same(start?.filter, settled.current.filter),
-							);
-							settled.current = { filter: next };
+							if (start === undefined || same(start.filter, next)) return;
+							const last = run.current;
+							const goesOn = last !== undefined && same(start.filter, last.to);
+							const from = goesOn ? last.from : start.filter;
+							run.current = same(from, next) ? undefined : { from, to: next };
+							set(next, goesOn);
 						}}
 						onType={(bounds) => set(withNumbers(bounds))}
 					/>

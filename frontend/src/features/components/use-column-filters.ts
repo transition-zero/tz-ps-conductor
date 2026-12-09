@@ -125,11 +125,7 @@ export function useColumnFilters({
 							{
 								key,
 								label: column.label,
-								text: filterSummary(
-									column,
-									filterEntries(column, filter, rows, () => false),
-									filter,
-								),
+								text: filterSummary(column, rows, filter),
 							},
 						];
 			}),
@@ -142,7 +138,7 @@ export function useColumnFilters({
 	) => {
 		// Written back as text: the router would turn a typed `1e3` into `1000`.
 		const only = readOnlyNames(router.history.location.search);
-		void navigate({
+		return navigate({
 			to: ".",
 			search: ({ filter, ...rest }: Record<string, unknown>) => {
 				const kept = readColumnFilters(next(readColumnFilters(filter) ?? {}));

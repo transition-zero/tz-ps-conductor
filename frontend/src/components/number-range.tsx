@@ -57,7 +57,7 @@ function scaleOf(numbers: readonly number[]): Scale {
 	const sorted = Float64Array.from(numbers).sort();
 	const least = sorted[0];
 	const largest = sorted.at(-1);
-	const most = sorted[Math.floor(sorted.length * MOST)];
+	const most = sorted[Math.ceil(sorted.length * MOST) - 1];
 	if (
 		least === undefined ||
 		largest === undefined ||
@@ -74,9 +74,10 @@ function scaleOf(numbers: readonly number[]): Scale {
 	if (to <= from) return stillScale(numbers);
 	const bins = emptyBins();
 	const binOf = numbers.map((each) => {
-		const at = Math.min(
-			BINS - 1,
-			Math.floor(((each - from) / (to - from)) * BINS),
+		// A value can round to just under `from`.
+		const at = Math.max(
+			0,
+			Math.min(BINS - 1, Math.floor(((each - from) / (to - from)) * BINS)),
 		);
 		const bin = bins[at];
 		if (bin !== undefined) bin.count += 1;
@@ -132,10 +133,19 @@ export function NumberRange({
 		onSettle(moved.current);
 		moved.current = undefined;
 	};
+	// A handle that meets the other takes its bound as it is, which `tidy` could cross.
+	const metMax = (min: number) =>
+		bounds.max === value[1] && Math.max(min, tidy(min)) >= bounds.max
+			? bounds.max
+			: tidy(min);
+	const metMin = (max: number) =>
+		bounds.min === value[0] && Math.min(max, tidy(max)) <= bounds.min
+			? bounds.min
+			: tidy(max);
 	const move = ([min = from, max = to]: readonly number[]) => {
 		const next = boundsOf(
-			min === value[0] ? bounds.min : min <= from ? undefined : tidy(min),
-			max === value[1] ? bounds.max : max >= to ? undefined : tidy(max),
+			min === value[0] ? bounds.min : min <= from ? undefined : metMax(min),
+			max === value[1] ? bounds.max : max >= to ? undefined : metMin(max),
 		);
 		moved.current = next;
 		onMove(next);
@@ -173,15 +183,11 @@ export function NumberRange({
 				disabled={!moves}
 				thumbCollisionBehavior="none"
 				getAriaLabel={(index) => (index === 0 ? t`Minimum` : t`Maximum`)}
-				getAriaValueText={(_, shown, index) =>
-					withUnit(
-						shown === from
-							? least
-							: index === 1 && shown === to
-								? largest
-								: format(shown),
-					)
-				}
+				getAriaValueText={(_, __, index) => {
+					const bound = index === 0 ? bounds.min : bounds.max;
+					const open = index === 0 ? least : largest;
+					return withUnit(bound === undefined ? open : format(bound));
+				}}
 				onValueChange={move}
 				// A key held down commits at each repeat, so a key's move settles on release.
 				onValueCommitted={(_, { reason }) => {

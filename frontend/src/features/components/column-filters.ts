@@ -291,12 +291,18 @@ const NAMED = 2;
 /** What a chip says of its filter, such as "coal, wind", "50–600 MW" or both parts. */
 export const filterSummary = (
 	column: FilterColumn,
-	entries: readonly FilterEntry[],
+	rows: readonly DraftRow[],
 	filter: ColumnFilter,
 ): string =>
 	[
 		...(hiddenIds(filter).length > 0
-			? [entriesSummary(column, entries, filter)]
+			? [
+					entriesSummary(
+						column,
+						filterEntries(column, filter, rows, () => false),
+						filter,
+					),
+				]
 			: []),
 		...(filtersNumbers(filter)
 			? [numberSummary(filter, column.numbers?.unit ?? null)]
