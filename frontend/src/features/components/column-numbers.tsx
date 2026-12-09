@@ -82,9 +82,11 @@ export function ColumnNumbers({
 		};
 		return Object.keys(all).length === 0 ? undefined : all;
 	};
-	// Any change but a handle's move ends the run of moves.
+	// Any change but a handle's move ends the run of moves. A press on the track blurs a box,
+	// which writes what it held mid-move, so the move is dropped too.
 	const set = (next: ColumnFilter | undefined, replace = false) => {
 		run.current = undefined;
+		before.current = undefined;
 		setFilter(next);
 		setWrites((count) => count + 1);
 		written.current = next;

@@ -289,6 +289,42 @@ test("a number filter dragged by its handle, then a text filter, survive a reloa
 	).toHaveCount(2);
 });
 
+test("a bound typed in a box, then a press on the slider's track, sets both ends", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 10, (index) => ({
+		p_nom: index * 100,
+	}));
+	await page.goto(`${base}/components/generators`);
+	const grid = page.getByRole("grid", { name: "Generators" });
+	const rows = grid.locator('.ag-cell[col-id="name"]');
+	await expect(rows).toHaveCount(10);
+	await grid.locator('.ag-header-cell[col-id="p_nom"]').hover();
+	await page.getByRole("button", { name: "Filter p_nom", exact: true }).click();
+	const popover = page.getByRole("dialog", { name: "Filter p_nom" });
+	const track = await box(popover.locator("[data-slot=slider-track]"));
+	const minimum = popover.getByRole("textbox", { name: /^Minimum/ });
+	const maximum = popover.getByRole("textbox", { name: /^Maximum/ });
+	await minimum.fill("250");
+
+	// Act
+	await page.mouse.move(track.x + track.width * 0.75, track.y + 1);
+	await page.mouse.down();
+	await expect(maximum).not.toHaveValue("");
+	await page.mouse.up();
+
+	// Assert
+	await expect(minimum).toHaveValue("250");
+	await expect(maximum).not.toHaveValue("");
+	await expect
+		.poll(() =>
+			JSON.parse(new URL(page.url()).searchParams.get("filter") ?? "null"),
+		)
+		.toEqual({ p_nom: { min: 250, max: expect.any(Number) } });
+});
+
 test("an editor whose cell scrolls out of the grid hides rather than draw over the header, and a key brings its cell back", async ({
 	page,
 	request,

@@ -503,6 +503,29 @@ describe("the handles", () => {
 		await waitFor(() => expect(filterIn(router)).toEqual({ limit: { min } }));
 	});
 
+	test("a step along a scale of large whole numbers keeps every digit", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [
+					generator("low", { limit: 1_000_000_000_000 }),
+					generator("high", { limit: 1_000_000_000_020 }),
+				],
+			},
+		});
+		const { router } = await open();
+		const popover = await openFilter("limit");
+		act(() => handle(popover, "Minimum").focus());
+
+		// Act
+		await userEvent.keyboard("{ArrowRight}");
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ limit: { min: 1_000_000_000_001 } }),
+		);
+	});
+
 	test("values too far apart for a scale have handles that do not move and read each end, and boxes that filter", async () => {
 		// Arrange
 		arrangeGenerators({
@@ -563,14 +586,14 @@ describe("the handles", () => {
 		[
 			"Maximum",
 			"{Home}",
-			{ min: 0.12345678901234 },
-			{ min: 0.12345678901234, max: 0.12345678901234 },
+			{ min: 0.12345678901234543 },
+			{ min: 0.12345678901234543, max: 0.12345678901234543 },
 		],
 		[
 			"Minimum",
 			"{End}",
-			{ max: 600.1234567896 },
-			{ min: 600.1234567896, max: 600.1234567896 },
+			{ max: 600.1234567896126 },
+			{ min: 600.1234567896126, max: 600.1234567896126 },
 		],
 		["Minimum", "{End}", { max: 9000 }, { min: 700, max: 9000 }],
 	])(
@@ -689,6 +712,10 @@ describe("the handles", () => {
 			],
 		],
 		["no number", [generator("a"), generator("b")]],
+		[
+			"values closer than a handle can step",
+			[0, 1e-13, 2e-13, 4e-13].map((limit) => generator(`${limit}`, { limit })),
+		],
 	])(
 		"a column of %s has handles that do not move, and its boxes still filter",
 		async (_, generators) => {

@@ -18,7 +18,7 @@ const MOST = 0.98;
 const FAR = 1.5;
 
 // Drops the binary noise of a multiple of a decimal step.
-const tidy = (value: number) => Number(value.toPrecision(12));
+const tidy = (value: number) => Number(value.toPrecision(15));
 
 interface Scale {
 	// The least and largest values, which a still scale shows as its ends.
@@ -81,7 +81,8 @@ function scaleOf(numbers: readonly number[]): Scale {
 	const step = numbers.every(Number.isInteger) ? Math.max(1, round) : round;
 	const from = tidy(Math.floor(tidy(least / step)) * step);
 	const to = tidy(Math.ceil(tidy(end / step)) * step);
-	if (!Number.isFinite(to - from) || to <= from)
+	// Base UI rounds a value to at most 12 decimals.
+	if (step < 1e-12 || !Number.isFinite(to - from) || to <= from)
 		return stillScale(numbers, least, largest);
 	const bins = emptyBins();
 	const binOf = numbers.map((each) => {
