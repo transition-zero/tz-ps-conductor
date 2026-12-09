@@ -237,7 +237,7 @@ function ComponentRows({
 			</ul>
 			{hides && (
 				<Button
-					variant="link"
+					variant="ghost"
 					size="xs"
 					onClick={() => setExpanded((shown) => !shown)}
 				>
