@@ -130,7 +130,7 @@ export function ColumnFilterChecklist({
 										: undefined,
 								)
 							}
-							className="font-normal text-foreground-secondary hover:bg-accent data-pressed:bg-accent data-pressed:shadow-none"
+							className="font-normal text-foreground-secondary hover:bg-accent data-pressed:bg-foreground/10 data-pressed:shadow-none"
 						>
 							{t`Only selected`}
 						</Toggle>
