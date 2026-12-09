@@ -29,20 +29,20 @@ from tz_ps_ports import UnknownScheduledJobError, build_log_context
 # only if another test imported it first.
 from tz_ps_pypsa import PyPSAFramework  # noqa: F401
 
-import tz_ps_conductor.query_answers as job_parts
+import tz_ps_conductor.tidy_up_jobs as job_parts
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_conductor.errors import ReadBudgetFullError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
-from tz_ps_conductor.query_answers import (
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
+from tz_ps_conductor.tidy_up_jobs import (
     _LOWEST_PRIORITY,
     QUERY_ANSWERS_JOB,
     SERIES_AGGREGATES_JOB,
     MissingAnswer,
-    QueryAnswers,
+    TidyUpJobs,
     TidyUpPace,
 )
-from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
@@ -122,8 +122,8 @@ def _build_job(
     projects: ProjectFactory,
     pace: TidyUpPace | None = None,
     budget: ReadBudget | None = None,
-) -> QueryAnswers:
-    return QueryAnswers(
+) -> TidyUpJobs:
+    return TidyUpJobs(
         projects,
         ReadBudget(ReadLimits().budget_bytes) if budget is None else budget,
         TidyUpPace() if pace is None else pace,
@@ -621,10 +621,10 @@ def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
         projects, TidyUpPace(firing_seconds=10.0, pause_multiple=4.0, read_seconds=clock)
     )
 
-    def fail(self: QueryAnswers) -> object:
+    def fail(self: TidyUpJobs) -> object:
         raise RuntimeError("the walk failed")
 
-    monkeypatch.setattr(QueryAnswers, "find_next_missing_answer", fail)
+    monkeypatch.setattr(TidyUpJobs, "find_next_missing_answer", fail)
     with pytest.raises(RuntimeError):
         job.run_scheduled_job(QUERY_ANSWERS_JOB)
     monkeypatch.undo()
@@ -645,7 +645,7 @@ def one_network_of_hourly_snapshots(isolated_home: object) -> ProjectFactory:
     return Project.build_factory(get_warehouse(), get_series_staging_space())
 
 
-def _list_every_missing_answer(job: QueryAnswers) -> list[MissingAnswer]:
+def _list_every_missing_answer(job: TidyUpJobs) -> list[MissingAnswer]:
     found: list[MissingAnswer] = []
     while (answer := job.find_next_missing_answer()) is not None:
         found.append(answer)

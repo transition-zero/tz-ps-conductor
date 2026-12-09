@@ -74,8 +74,8 @@ from tz_ps_conductor.figures_backfill import FIGURES_JOB
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
 from tz_ps_conductor.measures_backfill import MEASURES_JOB
 from tz_ps_conductor.project import Project
-from tz_ps_conductor.query_answers import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
+from tz_ps_conductor.tidy_up_jobs import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 
 _THREAD_COUNT = 8
 

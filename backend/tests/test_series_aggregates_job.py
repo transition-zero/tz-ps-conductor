@@ -34,13 +34,13 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.errors import ReadBudgetFullError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
-from tz_ps_conductor.query_answers import (
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
+from tz_ps_conductor.tidy_up_jobs import (
     QUERY_ANSWERS_JOB,
     SERIES_AGGREGATES_JOB,
-    QueryAnswers,
+    TidyUpJobs,
     TidyUpPace,
 )
-from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
@@ -77,8 +77,8 @@ def _build_budget() -> ReadBudget:
 
 def _build_job(
     projects: ProjectFactory, aggregates_writer: SeriesAggregatesWriter | None = None
-) -> QueryAnswers:
-    return QueryAnswers(projects, _build_budget(), TidyUpPace(), aggregates_writer)
+) -> TidyUpJobs:
+    return TidyUpJobs(projects, _build_budget(), TidyUpPace(), aggregates_writer)
 
 
 class _RecordingBudget(ReadBudget):
@@ -199,7 +199,7 @@ def test_a_part_answers_false_once_the_firing_has_spent_its_time(
 ) -> None:
     # Arrange
     _create_a_network_saved_before_the_means_file(projects)
-    job = QueryAnswers(projects, _build_budget(), TidyUpPace(firing_seconds=0.0))
+    job = TidyUpJobs(projects, _build_budget(), TidyUpPace(firing_seconds=0.0))
 
     # Act, Assert
     assert job.run_scheduled_job(SERIES_AGGREGATES_JOB) is False
@@ -225,7 +225,7 @@ def test_a_part_reserves_duckdbs_cap_while_it_groups_a_version(projects: Project
     budget = _RecordingBudget()
 
     # Act
-    QueryAnswers(projects, budget, TidyUpPace()).run_scheduled_job(SERIES_AGGREGATES_JOB)
+    TidyUpJobs(projects, budget, TidyUpPace()).run_scheduled_job(SERIES_AGGREGATES_JOB)
 
     # Assert
     assert budget.reserved == [ReadLimits().duckdb_memory_limit_bytes]
@@ -240,7 +240,7 @@ def test_a_firing_stops_and_writes_nothing_while_the_read_budget_is_full(
     _create_a_network_saved_before_the_means_file(projects)
 
     # Act
-    answered = QueryAnswers(projects, _FullBudget(), TidyUpPace()).run_scheduled_job(
+    answered = TidyUpJobs(projects, _FullBudget(), TidyUpPace()).run_scheduled_job(
         SERIES_AGGREGATES_JOB
     )
 
@@ -277,7 +277,7 @@ def test_each_job_works_in_a_window_of_its_own(projects: ProjectFactory) -> None
         pause_multiple=4.0,
         read_seconds=_build_clock([0.0, 1.0, 100.0, 101.0, 3.0]),
     )
-    job = QueryAnswers(projects, _build_budget(), pace)
+    job = TidyUpJobs(projects, _build_budget(), pace)
 
     # Act, Assert
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True

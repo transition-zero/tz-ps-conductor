@@ -49,7 +49,7 @@ from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_ha
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_file_formats import get_importable_format
 from tz_ps_conductor.project import Project, ProjectFactory, run_in_project
-from tz_ps_conductor.query_answers import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
+from tz_ps_conductor.tidy_up_jobs import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 
 logger = logging.getLogger(__name__)
 

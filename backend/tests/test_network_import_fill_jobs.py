@@ -13,7 +13,7 @@ from tz_ps_models import (
 
 from tests.support.job_submitters import RecordingJobSubmitter
 from tz_ps_conductor.network_imports import NetworkImports
-from tz_ps_conductor.query_answers import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
+from tz_ps_conductor.tidy_up_jobs import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 
 _REQUEST = ImportRequest(
     project="acme",

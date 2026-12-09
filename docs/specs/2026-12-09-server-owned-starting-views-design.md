@@ -6,7 +6,7 @@ A network that nobody has arranged a dashboard on holds no saved view. The Visua
 tab draws the starting views, which the browser composes and does not save
 (`use-dashboards.ts`, `served`). The job that fills stored query answers reads the panels
 of the first saved view, so for such a network it finds none and writes nothing
-(`query_answers.py`, `_list_first_view_panels`).
+(`tidy_up_jobs.py`, `_list_first_view_panels`).
 
 So the first dashboard load of a freshly imported network computes every chart. On the
 PyPSA-EUR `elec.nc` network each chart over a year of hourly values costs 0.60 s. The

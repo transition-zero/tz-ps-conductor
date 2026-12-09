@@ -142,8 +142,9 @@ class _Firing[T]:
         return self._walk
 
 
-class QueryAnswers:
-    """``tz_ps_ports.ScheduledJobs`` over the panels of each network's first view."""
+class TidyUpJobs:
+    """``tz_ps_ports.ScheduledJobs`` over the two jobs above: the panels of each network's
+    first view, and the series aggregates of each network's current version."""
 
     def __init__(
         self,

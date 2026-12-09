@@ -408,7 +408,7 @@ nothing there. Its Map read needs measuring before anyone designs one.
 
 ### `tz_ps_conductor`
 
-- `query_answers.py`: the tidy-up job's `ScheduledJobs`, its two kinds of part, the
+- `tidy_up_jobs.py`: the tidy-up job's `ScheduledJobs`, its two kinds of part, the
   pacing, and the time budget.
 - `dependencies.py`: joins the conductor's scheduled jobs to the warehouse's.
 - `compute_config.py`: `tidy_up_pause_multiple` and `tidy_up_seconds`.
