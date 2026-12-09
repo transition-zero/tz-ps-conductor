@@ -356,7 +356,8 @@ regenerates it and fails on any difference, so drift is caught rather than trust
 ### Adding a framework
 
 A framework, such as PyPSA or Calliope, is three packages under `backend/libs/`. No shared
-package imports them: Conductor finds each one by the entry points it declares.
+package imports them. Conductor finds each package by its entry points. `<name>` is the
+framework's short name, such as `calliope`.
 
 | Package | Holds | Entry point groups |
 | --- | --- | --- |
@@ -364,8 +365,8 @@ package imports them: Conductor finds each one by the entry points it declares.
 | `tz_ps_files_<name>` | One class for each file format it reads or writes | `tz_ps_conductor.network_file_formats`, `tz_ps_conductor.library_loggers` |
 | `tz_ps_solver_<name>` | The `Solver` class and one solve | `tz_ps_runner.solvers`, `tz_ps_conductor.solve_runtimes`, `tz_ps_conductor.library_loggers` |
 
-Name the `tz_ps_runner.solvers` and `tz_ps_conductor.solve_runtimes` entry points with the
-framework's name: a solve process loads only the entries that match it.
+Give the `tz_ps_runner.solvers` and `tz_ps_conductor.solve_runtimes` entry points the
+framework's name. A solve process loads only the entries with that name.
 
 [Propose the framework](#proposing-a-change) before you write it. Then add the packages one
 at a time: the description first, then files, then the solver. After each one:
@@ -374,15 +375,15 @@ at a time: the description first, then files, then the solver. After each one:
    `backend/mutation.toml` that names the package, and the framework's extras.
 2. Run `uv lock` in `backend/`, then `make -C backend release-manifest`.
 
-These stay by hand:
+Add these by hand:
 
 - an import-linter contract that keeps the framework's library out of `tz_ps_<name>`;
 - the framework's extra in `backend/libs/tz_ps_http/pyproject.toml`;
 - the `uv sync` line in `backend/scripts/serve.sh` that installs it;
 - its version pins in `backend/pyproject.toml`, and their rule in `.github/dependabot.yml`;
-- `released = false` in each package's `pyproject.toml` to keep it out of the wheel, and
-  what `backend/tests/test_release_manifest.py` pins;
-- a CI shard, if its tests need one.
+- `released = false` in each package's `pyproject.toml`, to keep the framework out of the
+  wheel, and the matching entry in `backend/tests/test_release_manifest.py`;
+- a CI shard for its tests, if they need one.
 
 [Adding a framework](https://github.com/transition-zero/tz-ps-conductor/wiki/Adding-a-Framework)
 on the wiki has the whole procedure, with skeleton code and the contracts.
