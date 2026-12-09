@@ -101,7 +101,8 @@ export interface EditScope {
 	coloursInUse: (draft?: Draft) => ReadonlySet<string>;
 	// Appends a component named `<base> N`, N free, with what `start` gives for that
 	// name over the draft the write runs on, as one draft change, and answers its name
-	// at once; none when the draft took no create.
+	// at once; none when the draft took no create. A `color` from `start` is the one
+	// picked for the name, which follows the row's name until someone changes it.
 	addRow: (
 		base: string,
 		start?: (name: string, draft: Draft | undefined) => Attributes,

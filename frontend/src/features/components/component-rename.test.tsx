@@ -29,7 +29,13 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
+import {
+	cellOf,
+	findBoolEditor,
+	findCellOf,
+	queryBoolEditor,
+	queryCellOf,
+} from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	deleteInIndexedDb,
@@ -3379,7 +3385,7 @@ test("a switch Tab opens before a rename lands writes each flip to the renamed r
 	await userEvent.keyboard("{Tab} ");
 
 	// Assert
-	const opened = await screen.findByRole("switch", { name: "Active of Z4" });
+	const opened = await findBoolEditor("Active of Z4");
 	expect(opened).toHaveFocus();
 	expect(created("c4", "name")).toHaveTextContent("Z4");
 
@@ -3401,9 +3407,7 @@ test("a switch Tab opens before a rename lands writes each flip to the renamed r
 		{ ...CREATED_Z4, name: "Z5", body: { v_nom: 1, active: false } },
 		{ ...naming, patch: { idx: "Z5" } },
 	]);
-	expect(
-		screen.getByRole("switch", { name: "Active of Z5" }),
-	).not.toBeChecked();
+	expect(queryBoolEditor("Active of Z5")).not.toBeChecked();
 });
 
 test("Tab from a rename of a create the old app wrote without an id edits the next cell of that row", async () => {

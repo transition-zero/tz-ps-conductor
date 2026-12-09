@@ -439,7 +439,10 @@ test("an editor whose cell scrolls sideways under the pinned columns hides, and 
 	const base = await networkWith(request, 0, 1);
 	await page.goto(`${base}/components/generators`);
 	const grid = page.getByRole("grid", { name: "Generators" });
-	const name = grid.getByRole("gridcell", { name: "generator 01" });
+	const name = grid.getByRole("gridcell", {
+		name: "generator 01",
+		exact: true,
+	});
 	const cell = grid.locator('.ag-row .ag-cell[col-id="p_nom"]');
 	await cell.dblclick();
 	const editor = page.locator(".ag-popup-editor");
@@ -674,7 +677,7 @@ for (const way of ["Clear all in it", "Back"] as const) {
 		await page.setViewportSize({ width: 390, height: 900 });
 		await page.goto(`${base}/components/generators`);
 		await expect(
-			page.getByRole("gridcell", { name: "generator 01" }),
+			page.getByRole("gridcell", { name: "generator 01", exact: true }),
 		).toBeVisible();
 		// Every filter in one step, so one Back takes them all off.
 		await page.evaluate(
@@ -775,7 +778,7 @@ test("the empty grid's Clear filters is reached with Tab, and Enter on it shows 
 
 	// Assert
 	await expect(
-		page.getByRole("gridcell", { name: "generator 01" }),
+		page.getByRole("gridcell", { name: "generator 01", exact: true }),
 	).toBeFocused();
 });
 
@@ -801,7 +804,10 @@ test("a row above an open editor that goes and comes back leaves its text, selec
 	await page.goto(
 		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify(shown))}`,
 	);
-	const first = page.getByRole("gridcell", { name: "generator 01" });
+	const first = page.getByRole("gridcell", {
+		name: "generator 01",
+		exact: true,
+	});
 	const row = page.locator('.ag-row[row-id="generator 03"]');
 	await row.locator('[col-id="p_nom"]').dblclick();
 	const input = page.getByRole("textbox", { name: / of generator 03$/ });
@@ -862,7 +868,10 @@ test("an open editor stays as it was when the first filter goes on and Back take
 	// Arrange
 	const base = await networkWith(request, 0, 4);
 	await page.goto(`${base}/components/generators`);
-	const first = page.getByRole("gridcell", { name: "generator 01" });
+	const first = page.getByRole("gridcell", {
+		name: "generator 01",
+		exact: true,
+	});
 	const row = page.locator('.ag-row[row-id="generator 03"]');
 	await row.locator('[col-id="p_nom"]').dblclick();
 	const input = page.getByRole("textbox", { name: / of generator 03$/ });
@@ -963,7 +972,7 @@ test("a row above an open reference list that goes leaves its search and list, a
 	await expect(input).toHaveCount(0);
 });
 
-test("a row above an open switch that goes leaves the switch focused, and Space flips it for its own row", async ({
+test("a row above an open true/false editor that goes leaves it focused, and Space flips it for its own row", async ({
 	page,
 	request,
 }) => {
@@ -975,7 +984,10 @@ test("a row above an open switch that goes leaves the switch focused, and Space 
 	const cellOf = (name: string) =>
 		page.locator(`.ag-row[row-id="${name}"] [col-id="p_nom_extendable"]`);
 	await cellOf("generator 03").dblclick();
-	const control = page.getByRole("switch", { name: / of generator 03$/ });
+	// A cell draws its own box under the editor's.
+	const control = page
+		.getByRole("checkbox", { name: / of generator 03$/ })
+		.and(page.locator(':not([role="gridcell"] [role="checkbox"])'));
 	await expect(control).toBeFocused();
 
 	// Act

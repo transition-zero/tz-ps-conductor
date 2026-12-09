@@ -29,3 +29,20 @@ export const queryCellOf = (name: string, column: string) =>
 
 export const checkboxOf = (name: string) =>
 	screen.getByTestId(gridTestId.selectionColumnCheckbox(rowIdOf(name)));
+
+// A true/false cell draws a box named as its editor's is, and the header a select-all box;
+// the editor's sits outside both.
+export const queryBoolEditor = (name?: string) =>
+	screen
+		.queryAllByRole("checkbox", name === undefined ? {} : { name })
+		.find(
+			(each) =>
+				each.closest('[role="gridcell"], [role="columnheader"]') === null,
+		) ?? null;
+
+export const findBoolEditor = (name?: string) =>
+	waitFor(() => {
+		const editor = queryBoolEditor(name);
+		if (editor === null) throw new Error("No true/false editor is open");
+		return editor;
+	});
