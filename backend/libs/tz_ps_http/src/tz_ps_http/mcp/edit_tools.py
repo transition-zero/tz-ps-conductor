@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
@@ -346,9 +347,9 @@ def _build_constraints_after_edit(
     """Names are compared ignoring case, as ``validate_distinct_constraint_names`` does."""
     written = [CustomConstraint.model_validate(constraint) for constraint in to_set]
     named = [*(constraint.name for constraint in written), *to_remove]
-    folded = [name.lower() for name in named]
+    name_counts = Counter(name.lower() for name in named)
     for name in named:
-        if folded.count(name.lower()) > 1:
+        if name_counts[name.lower()] > 1:
             raise ConstraintNamedTwiceError(name)
     held_names = [constraint.name for constraint in held]
     held_folded = {name.lower() for name in held_names}

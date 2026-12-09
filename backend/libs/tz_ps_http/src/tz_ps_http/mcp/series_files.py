@@ -11,8 +11,6 @@ from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_http.mcp.errors import SeriesCsvError
 from tz_ps_http.mcp.time_axis import normalise_cell, read_csv_rows
 
-_UNIT_SUFFIX = re.compile(r"^(.*?)\s*\[([^\]]*)\]$")
-"""As ``UNIT_SUFFIX`` in ``frontend/src/features/series/csv.ts``."""
 _NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 _NAMED_COLUMNS = 10
 
@@ -86,11 +84,13 @@ def _validate_labels(body: Sequence[tuple[int, list[str]]], labels: Sequence[str
 
 
 def _build_columns_by_name(header: Sequence[str], unit: str | None) -> dict[str, int]:
+    suffix = f"[{unit}]" if unit is not None else None
     columns: dict[str, int] = {}
     for index, cell in enumerate(header[1:], start=1):
         text = normalise_cell(cell.strip())
-        named = _UNIT_SUFFIX.match(text)
-        name = named.group(1) if named is not None and named.group(2) == unit else text
+        name = text
+        if suffix is not None and text.endswith(suffix):
+            name = text.removesuffix(suffix).rstrip()
         if name in columns:
             raise SeriesCsvError(f"The file holds more than one column for {name!r}.")
         if name:

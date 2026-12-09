@@ -395,6 +395,18 @@ def test_read_series_csv_reads_a_component_whose_name_ends_in_the_unit(
     assert series == {"solar [MW]": [1.0, 2.0]}
 
 
+def test_read_series_csv_keeps_a_newline_in_a_component_name(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text('timestep,"solar\nwest [MW]"\nt1,1\n', encoding="utf-8")
+
+    # Act
+    series = read_series_csv(file, ["t1"], None, "MW", list_held_names=lambda names: ())
+
+    # Assert
+    assert series == {"solar\nwest": [1.0]}
+
+
 def test_read_series_csv_keeps_names_that_share_a_prefix(tmp_path: Path) -> None:
     # Arrange
     file = tmp_path / "series.csv"
