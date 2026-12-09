@@ -1557,7 +1557,7 @@ function AddCardBox({
 			/>
 			<h2 className="mt-1.5 font-semibold text-base">{heading}</h2>
 			{children}
-			<AddCardMenu variant="default" kinds={KINDS} onPick={onPick} />
+			<AddCardMenu variant="default" size="lg" kinds={KINDS} onPick={onPick} />
 		</div>
 	);
 }
