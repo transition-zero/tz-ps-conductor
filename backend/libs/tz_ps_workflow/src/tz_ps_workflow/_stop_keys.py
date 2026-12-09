@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 
 from tz_ps_workflow._graph import (
+    BranchesStep,
     ConditionStep,
     ForEachStep,
     LoopStep,
@@ -11,7 +12,11 @@ from tz_ps_workflow._graph import (
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
-from tz_ps_workflow.errors import StepKeyNotFoundError, TypeMismatchError
+from tz_ps_workflow.errors import (
+    StepKeyInBranchError,
+    StepKeyNotFoundError,
+    TypeMismatchError,
+)
 
 
 def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
@@ -46,9 +51,21 @@ def _holds_row(steps: Iterable[Step], parts: Sequence[str]) -> bool:
         return False
     if not rest:
         return True
+    _validate_not_inside_a_branch(step, rest)
     if not isinstance(step, LoopStep | ForEachStep) or not is_pass_number(rest[0]):
         return False
     return len(rest) == 1 or _holds_row(step.steps, rest[1:])
+
+
+def _validate_not_inside_a_branch(step: Step, rest: Sequence[str]) -> None:
+    """A branch runs in parallel with the others, so a run cannot start or stop part way
+    through one; it reuses or runs the whole branches step (decision 3 of #1437)."""
+    if isinstance(step, BranchesStep) and is_pass_number(rest[0]):
+        raise StepKeyInBranchError(
+            f"the key names the branch {rest[0]!r} of the branches step {step.step_id!r}, and a "
+            f"run starts or stops at the whole branches step {step.step_id!r}, never inside one "
+            "of its branches"
+        )
 
 
 def _find_step_with_row(steps: Iterable[Step], step_id: str) -> Step | None:

@@ -601,6 +601,12 @@ working, and every key stays a safe path. By Claude, on the owner's instruction.
   - The run ends `partially_succeeded` when it reaches its end and one or more branches did
     not succeed. It ends `failed` when no branch succeeded, after the report is made. A
     later step that fails ends the run `failed`, as today.
+  - A run started at or after a branches step reuses that step whole: no branch runs, every
+    branch row reads `reused`, and the rules above read none of them, so such a run ends
+    `succeeded`. The reused `BranchResults` still holds the outcome of each branch, so a
+    collect step after it makes the same report. A branches step that ended
+    `partially_succeeded` can be reused this way, because it recorded its results. One that
+    ended `failed`, where no branch succeeded, cannot: no run continues after a failed row.
   - A cancel starts no new branch. A running branch stops before its next step. The run ends
     `cancelled`.
 - **Option B: as A, but when no branch succeeded, the branches step fails at once.** Cost:

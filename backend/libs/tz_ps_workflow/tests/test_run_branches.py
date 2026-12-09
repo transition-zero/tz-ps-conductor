@@ -13,6 +13,7 @@ from tz_ps_workflow import (
     BranchStart,
     BranchValue,
     Output,
+    StepKeyInBranchError,
     Var,
     Workflow,
     WorkflowRun,
@@ -389,3 +390,84 @@ def test_a_cancel_inside_a_branch_starts_no_later_branch_and_ends_the_run_cancel
     assert statuses.count(StepStatus.SUCCEEDED) == 1
     assert statuses.count(StepStatus.CANCELLED) == 3
     assert branch_steps.read_cancel_count() == 1
+
+
+def test_a_run_from_the_step_after_the_branches_reuses_every_branch_and_runs_none(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _build_sweep(branch_steps, "tally_at_once", after="add_prices")
+    earlier = _run(workflow)
+    branch_steps.restart_the_tally()
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "total"))
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert branch_steps.read_highest_at_once() == 0
+    assert _list_branch_rows(again) == [
+        ("sweep/1", StepStatus.REUSED),
+        ("sweep/2", StepStatus.REUSED),
+        ("sweep/3", StepStatus.REUSED),
+        ("sweep/4", StepStatus.REUSED),
+    ]
+
+
+def test_a_run_from_after_branches_that_did_not_all_succeed_reuses_them_and_succeeds(
+    branch_steps: types.ModuleType,
+) -> None:
+    """The second run ran no branch, so none of it could fail. The reused outcomes still hold
+    what each branch did, so a collect step after it makes the same report."""
+    # Arrange
+    workflow = _build_sweep(branch_steps, "refuse_a_high_price", after="add_prices")
+    earlier = _run(workflow)
+    assert earlier.get_status().status is WorkflowRunStatus.PARTIALLY_SUCCEEDED
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "total"))
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert [row[1] for row in _list_branch_rows(again)] == [StepStatus.REUSED] * len(_PRICES)
+    results = again.get_step_output("sweep")
+    assert isinstance(results, BranchResults)
+    assert [outcome.output for outcome in results.outcomes] == [81.0, 121.0, None, None]
+
+
+def test_a_run_from_the_step_after_the_branches_reads_the_earlier_outcomes(
+    branch_steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _build_sweep(branch_steps, "tally_at_once", after="add_prices")
+    earlier = _run(workflow)
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "total"))
+
+    # Assert
+    assert again.get_step_output("total") == sum(1.0 + price for price in _PRICES)
+    reused = next(row for row in again.list_step_statuses() if row.step_key == "sweep")
+    assert (reused.status, reused.reused_from_run_id) == (StepStatus.REUSED, earlier.run_id)
+
+
+@pytest.mark.parametrize("step_key", ["sweep/3", "sweep/3/price-step"])
+def test_a_run_from_a_step_inside_a_branch_is_refused_before_anything_runs(
+    branch_steps: types.ModuleType, step_key: str
+) -> None:
+    # Arrange
+    workflow = _build_sweep(branch_steps, "tally_at_once")
+    earlier = _run(workflow)
+    branch_steps.restart_the_tally()
+
+    # Act / Assert
+    with pytest.raises(StepKeyInBranchError, match="never inside one of its branches"):
+        workflow.run_from(earlier, step_key)
+    assert branch_steps.read_highest_at_once() == 0
+
+
+def test_a_run_up_to_a_step_inside_a_branch_is_refused(branch_steps: types.ModuleType) -> None:
+    workflow = _build_sweep(branch_steps, "tally_at_once")
+
+    with pytest.raises(StepKeyInBranchError, match="never inside one of its branches"):
+        workflow.run(project=RUN_PROJECT, base=1.0, up_to="sweep/2")
