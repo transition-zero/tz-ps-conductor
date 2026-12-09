@@ -32,6 +32,9 @@ function Layout({
 	className?: string;
 	children: ReactNode;
 }) {
+	const message =
+		problemOf(error)?.detail ??
+		(error instanceof Error ? error.message : undefined);
 	return (
 		<Empty role="alert" className={className}>
 			<EmptyHeader className="max-w-lg">
@@ -50,10 +53,9 @@ function Layout({
 			<EmptyContent className="flex-row justify-center">
 				{children}
 			</EmptyContent>
-			{error !== undefined && (
+			{message && (
 				<code className="max-w-xl break-words font-mono text-foreground-secondary text-xs">
-					{problemOf(error)?.detail ??
-						(error instanceof Error ? error.message : String(error))}
+					{message}
 				</code>
 			)}
 		</Empty>
@@ -103,14 +105,19 @@ export function ErrorPageWindow({ error }: ErrorComponentProps) {
 	if (isNotFound(error)) throw error;
 	const { t } = useLingui();
 	return (
-		<Layout
-			title={t`Conductor ran into a problem`}
-			description={t`Part of the app itself broke, so this window can't carry on. Your drafts are kept and come back when you reload.`}
-			error={error}
-			className="min-h-svh"
-		>
-			<Reload />
-		</Layout>
+		<div className="flex min-h-svh flex-col">
+			<div className="flex h-12 shrink-0 items-center border-b border-border/55 bg-card px-4 font-medium text-sm">
+				{t`Conductor`}
+			</div>
+			<Layout
+				title={t`Conductor ran into a problem`}
+				description={t`Part of the app itself broke, so this window can't carry on. Your drafts are kept and come back when you reload.`}
+				error={error}
+				className="flex-1"
+			>
+				<Reload />
+			</Layout>
+		</div>
 	);
 }
 
@@ -121,7 +128,7 @@ export function ErrorPageCodeLoad() {
 		<Layout
 			title={t`Part of Conductor couldn't be loaded`}
 			description={t`Reload to continue. Your drafts are kept.`}
-			className="min-h-svh"
+			className="fixed inset-0 z-50 bg-background"
 		>
 			<Reload />
 		</Layout>

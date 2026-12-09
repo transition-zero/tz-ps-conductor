@@ -20,7 +20,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -55,6 +55,7 @@ import {
 import {
 	act,
 	fireEvent,
+	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
@@ -62,6 +63,18 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { holdElsewhere } from "@/test/web-locks";
+
+const drawing = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/features/map/use-map-drawing", async (actual) => {
+	const { useMapDrawing } =
+		await actual<typeof import("@/features/map/use-map-drawing")>();
+	return {
+		useMapDrawing: (...args: Parameters<typeof useMapDrawing>) => {
+			if (drawing.broken) throw new TypeError("clustering broke");
+			return useMapDrawing(...args);
+		},
+	};
+});
 
 const MAP = networkMap({
 	buses: [
@@ -2760,4 +2773,22 @@ test("an earlier version's table shows its rows when the framework's types canno
 		await screen.findByTestId(gridTestId.cell("n-c", "s_nom")),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a throw in the map's drawing stays in the map, and the table still works", async () => {
+	// Arrange
+	drawing.broken = true;
+	onTestFinished(() => {
+		drawing.broken = false;
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The map could not be drawn",
+	);
+	await userEvent.click(tab(/^Buses/));
+	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
 });

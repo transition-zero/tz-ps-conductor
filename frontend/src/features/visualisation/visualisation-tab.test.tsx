@@ -7299,3 +7299,21 @@ test("a chart over time whose page window holds no values says so, and keeps the
 		),
 	).toBe(true);
 });
+
+test("an editor address for a deleted card closes on an empty dashboard", async () => {
+	// Arrange
+	serve([]);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/gone`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "No cards yet" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+});

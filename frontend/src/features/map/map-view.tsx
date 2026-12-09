@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type RefObject,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	ErrorBoundary,
 	ErrorBoundaryFallback,
@@ -93,7 +100,6 @@ export function MapView({
 	const map = useRef<MapRef | null>(null);
 	// Set by the Split toggle; the pane has its new height only at the map's next resize.
 	const refit = useRef(false);
-	const [zoom, setZoom] = useState(0);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
 	const drawnSelection = useMemo(() => {
@@ -114,14 +120,6 @@ export function MapView({
 		selected,
 		selection,
 	);
-	const { index, drawn } = useMapDrawing({
-		network,
-		zoom,
-		hidden: kindsOff,
-		selection: drawnSelection,
-		filterFade,
-		tabType: split ? type : null,
-	});
 	const { pane, attachPane, inspect, inspecting, inspected, followVersion } =
 		useMapInspect({
 			project,
@@ -151,23 +149,7 @@ export function MapView({
 			revealSelection(encoded, tableAt({ project, name, version: pinned }));
 			if (encoded !== selected) onSelect(encoded);
 		});
-	const pointer = useMapPointer({
-		map,
-		pane,
-		network,
-		drawn,
-		lit: filterFade?.lit ?? null,
-		onEmpty: () => {
-			if (selected !== undefined) onSelect(undefined);
-		},
-		onChoose: (hit) => {
-			const next = keyOf(hit);
-			if (split) pick(next);
-			else if (`${next.type}/${next.name}` === selected && inspected())
-				onSelect(undefined);
-			else inspect(next);
-		},
-	});
+	const [menuOpen, setMenuOpen] = useState(false);
 	const chip = bus !== null && (
 		<MapFilterChip
 			bus={bus}
@@ -262,118 +244,106 @@ export function MapView({
 			name={name}
 			full={full}
 			split={split}
-			menuOpen={pointer.menu.open}
+			menuOpen={menuOpen}
 			section={section}
 			attachPane={attachPane}
 			table={mapTable}
 			onExitFull={exitFull}
 		>
-			<ContextMenu
-				open={pointer.menu.open}
-				onOpenChange={pointer.onMenuOpenChange}
+			<ErrorBoundary
+				fallback={(error, reset) => (
+					<ErrorBoundaryFallback
+						title={t`The map could not be drawn`}
+						hint={t`Try again, or switch to another tab.`}
+						error={error}
+						onRetry={reset}
+						className="absolute inset-0 bg-background"
+					/>
+				)}
 			>
-				<ContextMenuTrigger
-					render={<div className="absolute inset-0" />}
-					onTouchStart={pointer.onTouchStart}
-				>
-					<ErrorBoundary
-						fallback={(error, reset) => (
-							<ErrorBoundaryFallback
-								title={t`The map could not be drawn`}
-								hint={t`Try again, or switch to another tab.`}
-								error={error}
-								onRetry={reset}
-								className="bg-background"
-							/>
-						)}
-					>
-						<MapCanvas
-							map={map}
-							basemap={basemap}
-							bounds={bounds}
-							fitOptions={fitOptions}
-							drawn={drawn}
-							live={pointer.live}
-							cursor={pointer.cursor}
-							mapEvents={pointer.mapEvents}
-							onZoom={setZoom}
-							onResize={() => {
-								if (!refit.current) return;
-								refit.current = false;
-								if (bounds) map.current?.fitBounds(bounds, fitOptions());
-							}}
-							onIdle={() => {
-								followVersion();
-								pointer.rehover();
-							}}
-							onLoad={() => {
-								const linked = parseSelected(selected);
-								if (basemap.attempt === 0 && !basemap.loaded && linked)
-									inspect(linked);
-								setBasemap((was) => ({ ...was, loaded: true }));
-							}}
-							onError={(event: ErrorEvent) => {
-								if (event.error?.name === "GPUInitializationError") {
-									setNoWebGL(true);
-									return;
-								}
-								const url = (event.error as Partial<AJAXError> | undefined)
-									?.url;
-								const styleFailed = Object.values(BASEMAP_STYLE).some(
-									(style) => style === url,
-								);
-								if (basemap.failed) return;
-								if (basemap.loaded && !styleFailed) {
-									if (url?.startsWith(BASEMAP_ORIGIN))
-										setBasemap((was) => ({ ...was, tilesFailed: true }));
-									return;
-								}
-								if (section.current?.contains(document.activeElement))
-									section.current.focus();
-								setBasemap((was) => ({ ...was, failed: true }));
-							}}
-						/>
-					</ErrorBoundary>
-				</ContextMenuTrigger>
-				<MapMenu
-					menu={pointer.menu.target}
-					finalFocus={() =>
-						useInspector
-							.getState()
-							.target?.container.querySelector<HTMLElement>("aside") ??
-						section.current
-					}
-					container={section}
-					project={project}
-					name={name}
-					pinned={pinned}
-					onInspect={(hit) => inspect(keyOf(hit))}
-					onShowInTable={(hit) =>
-						useInspector.getState().guard(() => {
-							const next = keyOf({ type: "buses", name: hit });
-							pick(next);
-							setFilter(next.name);
-							useMapLayout.setState({ split: true });
-						})
-					}
-					onSelect={(hit) =>
-						useInspector.getState().guard(() => {
-							const next = keyOf(hit);
-							useInspector.getState().close();
-							if (split) pick(next);
-							else onSelect(`${next.type}/${next.name}`);
-						})
-					}
-				/>
-			</ContextMenu>
-			{pointer.live && (
-				<MapTooltip
-					hover={pointer.live}
+				<MapViewDrawing
 					network={network}
-					index={index}
-					container={pane}
+					hidden={kindsOff}
+					selection={drawnSelection}
+					filterFade={filterFade}
+					tabType={split ? type : null}
+					map={map}
+					pane={pane}
+					onEmpty={() => {
+						if (selected !== undefined) onSelect(undefined);
+					}}
+					onChoose={(hit) => {
+						const next = keyOf(hit);
+						if (split) pick(next);
+						else if (`${next.type}/${next.name}` === selected && inspected())
+							onSelect(undefined);
+						else inspect(next);
+					}}
+					onMenuOpen={setMenuOpen}
+					canvas={{
+						basemap,
+						bounds,
+						fitOptions,
+						onResize: () => {
+							if (!refit.current) return;
+							refit.current = false;
+							if (bounds) map.current?.fitBounds(bounds, fitOptions());
+						},
+						onIdle: followVersion,
+						onLoad: () => {
+							const linked = parseSelected(selected);
+							if (basemap.attempt === 0 && !basemap.loaded && linked)
+								inspect(linked);
+							setBasemap((was) => ({ ...was, loaded: true }));
+						},
+						onError: (event: ErrorEvent) => {
+							if (event.error?.name === "GPUInitializationError") {
+								setNoWebGL(true);
+								return;
+							}
+							const url = (event.error as Partial<AJAXError> | undefined)?.url;
+							const styleFailed = Object.values(BASEMAP_STYLE).some(
+								(style) => style === url,
+							);
+							if (basemap.failed) return;
+							if (basemap.loaded && !styleFailed) {
+								if (url?.startsWith(BASEMAP_ORIGIN))
+									setBasemap((was) => ({ ...was, tilesFailed: true }));
+								return;
+							}
+							if (section.current?.contains(document.activeElement))
+								section.current.focus();
+							setBasemap((was) => ({ ...was, failed: true }));
+						},
+					}}
+					menu={{
+						finalFocus: () =>
+							useInspector
+								.getState()
+								.target?.container.querySelector<HTMLElement>("aside") ??
+							section.current,
+						container: section,
+						project,
+						name,
+						pinned,
+						onInspect: (hit) => inspect(keyOf(hit)),
+						onShowInTable: (hit) =>
+							useInspector.getState().guard(() => {
+								const next = keyOf({ type: "buses", name: hit });
+								pick(next);
+								setFilter(next.name);
+								useMapLayout.setState({ split: true });
+							}),
+						onSelect: (hit) =>
+							useInspector.getState().guard(() => {
+								const next = keyOf(hit);
+								useInspector.getState().close();
+								if (split) pick(next);
+								else onSelect(`${next.type}/${next.name}`);
+							}),
+					}}
 				/>
-			)}
+			</ErrorBoundary>
 			<MapControls
 				network={network}
 				split={split}
@@ -428,5 +398,91 @@ export function MapView({
 				onFit={() => bounds && map.current?.fitBounds(bounds, fitOptions())}
 			/>
 		</MapPane>
+	);
+}
+
+// The map's own drawing, under the boundary, so a throw in it leaves the table and controls.
+function MapViewDrawing({
+	network,
+	hidden,
+	selection,
+	filterFade,
+	tabType,
+	map,
+	pane,
+	onEmpty,
+	onChoose,
+	onMenuOpen,
+	canvas,
+	menu,
+}: Omit<Parameters<typeof useMapDrawing>[0], "zoom"> & {
+	map: RefObject<MapRef | null>;
+	pane: RefObject<HTMLDivElement | null>;
+	onEmpty: () => void;
+	onChoose: (next: Selection) => void;
+	onMenuOpen: (open: boolean) => void;
+	canvas: Omit<
+		ComponentProps<typeof MapCanvas>,
+		"map" | "drawn" | "live" | "cursor" | "mapEvents" | "onZoom"
+	>;
+	menu: Omit<ComponentProps<typeof MapMenu>, "menu">;
+}) {
+	const [zoom, setZoom] = useState(0);
+	const { index, drawn } = useMapDrawing({
+		network,
+		zoom,
+		hidden,
+		selection,
+		filterFade,
+		tabType,
+	});
+	const pointer = useMapPointer({
+		map,
+		pane,
+		network,
+		drawn,
+		lit: filterFade?.lit ?? null,
+		onEmpty,
+		onChoose,
+	});
+	useEffect(
+		() => onMenuOpen(pointer.menu.open),
+		[onMenuOpen, pointer.menu.open],
+	);
+	return (
+		<>
+			<ContextMenu
+				open={pointer.menu.open}
+				onOpenChange={pointer.onMenuOpenChange}
+			>
+				<ContextMenuTrigger
+					render={<div className="absolute inset-0" />}
+					onTouchStart={pointer.onTouchStart}
+				>
+					<MapCanvas
+						{...canvas}
+						map={map}
+						drawn={drawn}
+						live={pointer.live}
+						cursor={pointer.cursor}
+						mapEvents={pointer.mapEvents}
+						onZoom={setZoom}
+						onIdle={() => {
+							canvas.onIdle?.();
+							pointer.rehover();
+						}}
+					/>
+				</ContextMenuTrigger>
+				<MapMenu {...menu} menu={pointer.menu.target} />
+			</ContextMenu>
+			{pointer.live && (
+				<MapTooltip
+					hover={pointer.live}
+					network={network}
+					index={index}
+					container={pane}
+				/>
+			)}
+		</>
 	);
 }

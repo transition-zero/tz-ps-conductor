@@ -87,3 +87,19 @@ test("a not-found passes on to the router's own page", () => {
 	expect(screen.getByText("not found")).toBeInTheDocument();
 	expect(screen.queryByRole("alert")).toBeNull();
 });
+
+function ThrowsObject(): ReactNode {
+	throw { reason: "not an Error" };
+}
+
+test("a thrown value with no message draws no message line", () => {
+	// Act
+	render(
+		<Panel>
+			<ThrowsObject />
+		</Panel>,
+	);
+
+	// Assert
+	expect(screen.getByRole("alert")).not.toHaveTextContent("[object Object]");
+});

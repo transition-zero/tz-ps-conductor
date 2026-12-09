@@ -734,6 +734,9 @@ function VisualisationTabCharts({
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
+				{editing && (
+					<VisualisationTabLeave key={editing.card} onLeave={closeEditor} />
+				)}
 			</AddCardBox>,
 		);
 	if (failed.length > 0)

@@ -16,6 +16,7 @@ import { widthName } from "@/features/visualisation/grid";
 import type { ChartCardCols } from "@/features/visualisation/model";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 
 // While a card is resized its content lays out again once the card is this many pixels
 // from the size it was last laid out at, or once the pointer rests this many ms.
@@ -157,23 +158,28 @@ export function CardFrame({
 									{broken.menu}
 								</div>
 							</header>
-							<ErrorBoundaryFallback
-								title={t`This card could not be drawn`}
-								hint={t`The other cards are fine. Try it again, change its settings, or remove it.`}
-								error={error}
-								onRetry={reset}
-								className="min-h-0 flex-1 justify-center-safe overflow-auto"
+							<ScrollArea
+								className="min-h-0 flex-1"
+								viewportClassName="*:flex *:min-h-full"
 							>
-								{broken.onEdit && (
-									<Button
-										variant="outline"
-										size="sm"
-										onClick={() => broken.onEdit?.()}
-									>
-										{t`Customise`}
-									</Button>
-								)}
-							</ErrorBoundaryFallback>
+								<ErrorBoundaryFallback
+									title={t`This card could not be drawn`}
+									hint={t`The other cards are fine. Try it again, change its settings, or remove it.`}
+									error={error}
+									onRetry={reset}
+									className="h-auto flex-1"
+								>
+									{broken.onEdit && (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => broken.onEdit?.()}
+										>
+											{t`Customise`}
+										</Button>
+									)}
+								</ErrorBoundaryFallback>
+							</ScrollArea>
 						</section>
 					)}
 				>

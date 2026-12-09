@@ -27,7 +27,11 @@ function RootComponent() {
 		<QueryClientProvider client={queryClient}>
 			<ThemeProvider>
 				<TooltipProvider>
-					{codeLoadFailed ? <ErrorPageCodeLoad /> : <Outlet />}
+					{/* Kept mounted under the reload page, so a failed hover preload loses nothing. */}
+					<div className="contents" inert={codeLoadFailed}>
+						<Outlet />
+					</div>
+					{codeLoadFailed && <ErrorPageCodeLoad />}
 					<ProductTips />
 					<RunEndTracking />
 				</TooltipProvider>

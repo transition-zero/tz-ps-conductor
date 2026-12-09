@@ -68,9 +68,11 @@ export function ErrorBoundaryFallback({
 				</Button>
 				{children}
 			</div>
-			<code className="mt-1 max-w-full break-words font-mono text-foreground-secondary text-xs">
-				{error instanceof Error ? error.message : String(error)}
-			</code>
+			{error instanceof Error && (
+				<code className="mt-1 max-w-full break-words font-mono text-foreground-secondary text-xs">
+					{error.message}
+				</code>
+			)}
 		</div>
 	);
 }

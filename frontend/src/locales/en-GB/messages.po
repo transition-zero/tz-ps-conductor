@@ -3574,6 +3574,7 @@ msgid "Components removed"
 msgstr "Components removed"
 
 #: src/features/map/map-pane.tsx
+#: src/features/shell/error-page.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"

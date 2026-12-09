@@ -75,7 +75,7 @@ test("a throw in the shell itself fills the window and offers Reload", async () 
 	await waitFor(() => expect(reload).toHaveBeenCalledOnce());
 });
 
-test("a code file that fails to load asks for a reload in place of the app, and a module that throws does not", async () => {
+test("a code file that fails to load asks for a reload over the app, keeping it, and a module that throws does not", async () => {
 	// Arrange
 	broken.page = false;
 	broken.shell = false;
@@ -108,5 +108,5 @@ test("a code file that fails to load asks for a reload in place of the app, and 
 	expect(alert).toHaveTextContent("Part of Conductor couldn't be loaded");
 	expect(alert).toHaveTextContent("Reload to continue. Your drafts are kept.");
 	expect(within(alert).getByRole("button", { name: "Reload" })).toBeVisible();
-	expect(screen.queryByText("Networks drawn")).toBeNull();
+	expect(screen.getByText("Networks drawn").closest("[inert]")).not.toBeNull();
 });
