@@ -58,7 +58,7 @@ export interface ConstraintResultsOptions {
 const NOTHING = () => undefined;
 
 // What a sort and a filter read: a constraint's figure, or the summary its row shows of
-// its cells.
+// its cells, but for how many there are.
 function sortValue(result: ShownResult | undefined, field: Figure) {
 	if (result?.kind === "one") return result.figures[field];
 	if (result?.kind !== "cells") return null;
@@ -134,7 +134,7 @@ export function useConstraintResults({
 				: byName(row.key),
 		[byName],
 	);
-	const pending = data === undefined && loading;
+	const pending = read && data === undefined;
 	const filterColumns = useMemo(
 		() => ({
 			[BESIDE]: {
@@ -143,7 +143,12 @@ export function useConstraintResults({
 						columnOf(field),
 						figureFilter(
 							field,
-							(row) => sortValue(resultOf(row), field),
+							(row) => {
+								const result = resultOf(row);
+								return field === "value" && result?.kind === "cells"
+									? "cells"
+									: sortValue(result, field);
+							},
 							pending,
 						),
 					]),

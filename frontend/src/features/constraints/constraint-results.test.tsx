@@ -904,7 +904,6 @@ test.each([
 	["value", { max: 2000 }, ["battery_ratio"]],
 	["slack", { is: "zero" }, ["wind_share", "gas_per_zone"]],
 	["dual", { max: -40 }, ["gas_per_zone"]],
-	["value", { is: "empty" }, ["gas_per_zone"]],
 ])(
 	"the address's filter on %s keeps %o, a per-cell constraint by the least it shows",
 	async (figure, filter, rows) => {
@@ -918,6 +917,34 @@ test.each([
 
 		// Assert
 		await waitFor(() => expect(shownRows()).toEqual(rows));
+	},
+);
+
+test.each([
+	[{ is: "empty" }, ["battery_ratio"]],
+	[{ is: "zero" }, ["wind_share"]],
+	[{ is: "not_zero" }, ["gas_total"]],
+	[{ min: -1e9 }, ["wind_share", "gas_total"]],
+])(
+	"the address's filter on value keeps %o, and a constraint that shows its cell count is neither a number nor Empty",
+	async (filter, rows) => {
+		// Arrange
+		solved(
+			[WIND, BATTERY, PER_ZONE, { ...WIND, name: "gas_total" }],
+			[
+				{ ...(SINGLE[0] as ConstraintResult), value: 0 },
+				CELLS,
+				{ ...(SINGLE[0] as ConstraintResult), name: "gas_total" },
+			],
+		);
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:value": filter }))}`;
+
+		// Act
+		const { router } = await renderWithRouter({ initialLocation: path });
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(rows));
+		expect(router.history.location.href).toBe(path);
 	},
 );
 
@@ -965,6 +992,94 @@ test.each([
 		// Assert
 		await waitFor(() => expect(shownRows()).toEqual(["wind_share"]));
 		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+	["dual", { max: 0 }],
+])(
+	"the address's filter on %s stays and hides nothing when the results cannot be read",
+	async (figure, filter) => {
+		// Arrange
+		solved([WIND, BATTERY], SINGLE);
+		server.use(
+			getGetNetworkResultsMockHandler(() => {
+				throw HttpResponse.json(
+					{
+						type: "/problems/internal-error",
+						title: "Failed",
+						status: 500,
+						detail: "The store is down.",
+					},
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}),
+		);
+		const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+
+		// Act
+		const { router } = await renderWithRouter({ initialLocation: path });
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Results could not be read. The store is down.",
+		);
+
+		// Act
+		// The grid filters its rows after the alert shows, and has done so once it sorts.
+		const header = screen.getByRole("columnheader", { name: /^name/i });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+
+		// Assert
+		expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
+		expect(
+			screen.getByRole("button", { name: `Remove the ${figure} filter` }),
+		).toBeVisible();
+		expect(router.history.location.href).toBe(path);
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+	["dual", { max: 0 }],
+])(
+	"with no solve the %s column is still drawn, so a filter hiding its empty cells holds until its chip is removed",
+	async (figure, hides) => {
+		// Arrange
+		arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+		const filter = { [`result:${figure}`]: hides };
+
+		// Act
+		await renderWithRouter({
+			initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
+		});
+
+		// Assert
+		const remove = await screen.findByRole("button", {
+			name: `Remove the ${figure} filter`,
+		});
+		await waitFor(() => expect(leafColumns()).toContain(`result:${figure}`));
+		await waitFor(() => expect(shownRows()).toEqual([]));
+
+		// Act
+		await userEvent.click(remove);
+
+		// Assert
+		await waitFor(() =>
+			expect(shownRows()).toEqual(["wind_share", "battery_ratio"]),
+		);
+		expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 	},
 );
 

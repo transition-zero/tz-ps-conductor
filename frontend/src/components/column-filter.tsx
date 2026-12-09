@@ -122,8 +122,9 @@ export function ColumnFilterClear({
 			variant="ghost"
 			size="sm"
 			disabled={disabled}
+			focusableWhenDisabled
 			onClick={onClick}
-			className="font-normal"
+			className="font-normal aria-disabled:pointer-events-none aria-disabled:opacity-50"
 		>
 			<XIcon />
 			{t`Clear filter`}
@@ -187,7 +188,13 @@ export function ColumnFilterChecklist({
 						>
 							{t`Only selected`}
 						</Toggle>
-						<ColumnFilterClear disabled={!filtered} onClick={onClear} />
+						<ColumnFilterClear
+							disabled={!filtered}
+							onClick={() => {
+								setOnly(undefined);
+								onClear();
+							}}
+						/>
 					</div>
 				}
 			/>

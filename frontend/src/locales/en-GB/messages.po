@@ -4103,6 +4103,10 @@ msgstr "curve · {0, plural, one {# point} other {# points}}"
 msgid "Curve · {0, plural, one {# point} other {# points}}"
 msgstr "Curve · {0, plural, one {# point} other {# points}}"
 
+#: src/features/components/column-filters.ts
+msgid "Curve cells {count}"
+msgstr "Curve cells {count}"
+
 #. placeholder {0}: listOf(curves)
 #: src/features/component-panel/form-panel.tsx
 msgid "Curves are not copied: {0}."
@@ -4265,6 +4269,10 @@ msgstr "Default ({fallback})"
 #: src/features/runs/option-control.tsx
 msgid "default {defaultText}"
 msgstr "default {defaultText}"
+
+#: src/features/components/column-filters.ts
+msgid "Default cells {count}"
+msgstr "Default cells {count}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
@@ -4815,6 +4823,10 @@ msgstr "empty"
 #: src/features/series/import-sheet-columns.tsx
 msgid "Empty"
 msgstr "Empty"
+
+#: src/features/components/column-filters.ts
+msgid "Empty cells {count}"
+msgstr "Empty cells {count}"
 
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
@@ -8415,6 +8427,10 @@ msgstr "Series added"
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
+#: src/features/components/column-filters.ts
+msgid "Series cells {count}"
+msgstr "Series cells {count}"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
@@ -8443,6 +8459,10 @@ msgstr "Set"
 #: src/features/components/column-numbers.tsx
 msgid "Set (one number)"
 msgstr "Set (one number)"
+
+#: src/features/components/column-filters.ts
+msgid "Set cells {count}"
+msgstr "Set cells {count}"
 
 #: src/components/set-cells-dialog.tsx
 msgid "Set selected cells"

@@ -10,6 +10,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 export interface ValueChecklistOption {
 	value: string;
 	label: string;
+	// The checkbox's accessible name in place of the label and count, both of which it holds.
+	name?: string;
 	count?: number;
 	// A CSS colour drawn as a dot before the label.
 	swatch?: string;
@@ -36,7 +38,7 @@ const ROW = "cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
 const COUNT = "ms-auto text-muted-foreground tabular-nums";
 
 export function ValueOption({
-	option: { label, count, swatch, special },
+	option: { label, name, count, swatch, special },
 	ticked,
 	onTick,
 }: {
@@ -47,7 +49,11 @@ export function ValueOption({
 	const { i18n } = useLingui();
 	return (
 		<Label className={ROW}>
-			<Checkbox checked={ticked} onCheckedChange={(next) => onTick(next)} />
+			<Checkbox
+				aria-label={name}
+				checked={ticked}
+				onCheckedChange={(next) => onTick(next)}
+			/>
 			{swatch !== undefined && (
 				<span
 					aria-hidden

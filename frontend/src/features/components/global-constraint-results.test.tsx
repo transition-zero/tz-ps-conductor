@@ -796,25 +796,90 @@ test("the address's filter on binding reads a constraint not applied as Empty", 
 	).toBeVisible();
 });
 
-test("the address's filter on binding is dropped from a version with no solve", async () => {
-	// Arrange
-	arrange({
-		fields: { global_constraints: FIELDS },
-		rows: { global_constraints: ROWS },
-	});
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+])(
+	"the address's filter on %s stays and hides nothing when the results cannot be read",
+	async (figure, filter) => {
+		// Arrange
+		solved();
+		server.use(
+			getGetNetworkResultsMockHandler(() => {
+				throw HttpResponse.json(
+					{
+						type: "/problems/internal-error",
+						title: "Failed",
+						status: 500,
+						detail: "The store is down.",
+					},
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}),
+		);
 
-	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: filteredOn(),
-	});
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: filteredOn(figure, filter),
+		});
 
-	// Assert
-	await waitFor(() => {
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Results could not be read. The store is down.",
+		);
+
+		// Act
+		// The grid filters its rows after the alert shows, and has done so once it sorts.
+		const header = screen.getByRole("columnheader", { name: /^name/i });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+
+		// Assert
+		// Not the grid's live region, which can say so while the grid starts.
+		expect(
+			screen.queryByText("No matching rows", { selector: "span" }),
+		).toBeNull();
 		expect(cell("co2_limit", "name")).toBeVisible();
 		expect(cell("gas_cap", "name")).toBeVisible();
-	});
-	expect(router.history.location.search).toBe("");
-});
+		expect(
+			screen.getByRole("button", { name: `Remove the ${figure} filter` }),
+		).toBeVisible();
+		expect(router.history.location.href).toBe(filteredOn(figure, filter));
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+])(
+	"the address's filter on %s is dropped from a version with no solve",
+	async (figure, filter) => {
+		// Arrange
+		arrange({
+			fields: { global_constraints: FIELDS },
+			rows: { global_constraints: ROWS },
+		});
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: filteredOn(figure, filter),
+		});
+
+		// Assert
+		await waitFor(() => {
+			expect(cell("co2_limit", "name")).toBeVisible();
+			expect(cell("gas_cap", "name")).toBeVisible();
+		});
+		expect(router.history.location.search).toBe("");
+	},
+);
 
 test.each([
 	["shown", showMu],

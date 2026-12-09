@@ -172,6 +172,16 @@ export const kindLabel = (kind: CellKind) =>
 		empty: t`Empty`,
 	})[kind];
 
+/** Tells a kind apart from a value that reads the same, where its italics are not seen. */
+export const kindName = (kind: CellKind, count: string) =>
+	({
+		set: t`Set cells ${count}`,
+		default: t`Default cells ${count}`,
+		curve: t`Curve cells ${count}`,
+		series: t`Series cells ${count}`,
+		empty: t`Empty cells ${count}`,
+	})[kind];
+
 /** Whether a cell shows under its column's filter. */
 export function filterKeeps({ not, notKind, ...numbers }: ColumnFilter) {
 	const values = new Set(not);
@@ -291,12 +301,18 @@ const NAMED = 2;
 /** What a chip says of its filter, such as "coal, wind", "50–600 MW" or both parts. */
 export const filterSummary = (
 	column: FilterColumn,
-	entries: readonly FilterEntry[],
+	rows: readonly DraftRow[],
 	filter: ColumnFilter,
 ): string =>
 	[
 		...(hiddenIds(filter).length > 0
-			? [entriesSummary(column, entries, filter)]
+			? [
+					entriesSummary(
+						column,
+						filterEntries(column, filter, rows, () => false),
+						filter,
+					),
+				]
 			: []),
 		...(filtersNumbers(filter)
 			? [numberSummary(filter, column.numbers?.unit ?? null)]
