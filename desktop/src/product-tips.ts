@@ -46,10 +46,10 @@ export function isUserpilotUrl(url: string): boolean {
 	}
 }
 
-type Choices = Pick<Preferences, "productTips" | "productTipsNoticeShown">;
+type Choices = Pick<Preferences, "productTips">;
 
-/** Userpilot loads only with a token, the setting on, and the first-run notice
- * dismissed. `onChange` hears each change to that. */
+/** Userpilot loads only with a token and the setting on. `onChange` hears each change
+ * to that. */
 export class ProductTips {
 	readonly #token: string | undefined;
 	readonly #choices: Choices;
@@ -70,37 +70,22 @@ export class ProductTips {
 		return this.#choices.productTips;
 	}
 
+	get hasToken(): boolean {
+		return this.#token !== undefined;
+	}
+
 	get token(): string | undefined {
-		return !this.#stopped &&
-			this.#choices.productTips &&
-			this.#choices.productTipsNoticeShown
+		return !this.#stopped && this.#choices.productTips
 			? this.#token
 			: undefined;
 	}
 
-	get needsNotice(): boolean {
-		return (
-			this.#token !== undefined &&
-			this.#choices.productTips &&
-			!this.#choices.productTipsNoticeShown
-		);
-	}
-
-	/** A choice in Settings stands in for the notice, which then never shows. */
 	choose(on: boolean): void {
-		this.#update(() => {
-			this.#choices.productTips = on;
-			this.#choices.productTipsNoticeShown = true;
-		});
-	}
-
-	dismissNotice(turnOff: boolean): void {
-		this.#update(() => {
-			if (turnOff) {
-				this.#choices.productTips = false;
-			}
-			this.#choices.productTipsNoticeShown = true;
-		});
+		const before = this.token;
+		this.#choices.productTips = on;
+		if (this.token !== before) {
+			this.#onChange(this.token);
+		}
 	}
 
 	/** Leaves the page alone: it has an SDK it must not reach Userpilot with, and a
@@ -111,13 +96,5 @@ export class ProductTips {
 
 	allows(url: string): boolean {
 		return this.token !== undefined || !isUserpilotUrl(url);
-	}
-
-	#update(change: () => void): void {
-		const before = this.token;
-		change();
-		if (this.token !== before) {
-			this.#onChange(this.token);
-		}
 	}
 }

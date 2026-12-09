@@ -54,7 +54,7 @@
  */
 
 export interface Framework {
-  /** The framework's declared spelling, e.g. `PyPSA`. */
+  /** The framework's name, as it declares it. */
   name: string;
   /**
      * The version of the framework this deployment describes, e.g. `1.3.0`, or null for a framework that declares none.

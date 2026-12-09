@@ -271,7 +271,12 @@ export function NetworksTableSkeleton({
 	className?: string;
 }) {
 	return (
-		<div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+		<div
+			className={cn(
+				"overflow-hidden rounded-xl border border-transparent bg-card",
+				className,
+			)}
+		>
 			{PLACEHOLDERS.slice(0, rows).map((key) => (
 				<div
 					key={key}
