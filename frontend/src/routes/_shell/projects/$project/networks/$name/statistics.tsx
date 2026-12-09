@@ -1,27 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
-import { ShellPending } from "#/features/shell/shell-pending";
-import {
-	loadStatisticsPage,
-	readStatisticsSearch,
-	StatisticsPage,
-} from "#/features/statistics/statistics-page";
+import { StatisticsTab } from "@/features/statistics/statistics-tab";
+import { validateStatisticsSearch } from "@/features/statistics/utils";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/statistics",
 )({
-	validateSearch: readStatisticsSearch,
-	loader: ({ context, params }) =>
-		loadStatisticsPage(context.queryClient, params.project, params.name),
-	component: StatisticsRoute,
-	pendingComponent: ShellPending,
-	errorComponent: ShellError,
-	notFoundComponent: ShellNotFound,
+	validateSearch: validateStatisticsSearch,
+	component: function Statistics() {
+		const { project, name } = Route.useParams();
+		const search = Route.useSearch();
+		const navigate = Route.useNavigate();
+		return (
+			<StatisticsTab
+				project={project}
+				name={name}
+				search={search}
+				onSearchChange={(change, replace) =>
+					navigate({
+						search: (previous) => ({ ...previous, ...change }),
+						replace,
+						resetScroll: false,
+					})
+				}
+			/>
+		);
+	},
 });
-
-function StatisticsRoute() {
-	const { project, name } = Route.useParams();
-	const search = Route.useSearch();
-	return <StatisticsPage project={project} name={name} search={search} />;
-}

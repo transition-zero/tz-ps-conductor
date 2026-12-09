@@ -1,8 +1,8 @@
-# Build from the repository root: docker build -t tz-ps-composer .
+# Build from the repository root: docker build -t tz-ps-conductor .
 # DATABASE chooses the warehouse's database: --build-arg DATABASE=postgresql.
 # VERSION is stamped into the wheel; CI passes --build-arg VERSION=0.0.0+pr<number>.<sha>.
 
-FROM node:24-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS frontend
+FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -17,7 +17,7 @@ COPY frontend frontend
 RUN make -C frontend install
 RUN make bundle
 
-FROM ghcr.io/astral-sh/uv:0.13.1-python3.13-trixie-slim@sha256:7dd72af08bdef012fdf433082190d2b5133a96b6a43aca0bb71c2aa793e47e20 AS wheel
+FROM ghcr.io/astral-sh/uv:0.13.13-python3.13-trixie-slim@sha256:9e39bc6371dd6bbbff46f98f7228ad4aa0ba50a4082055908b4344f205c49e00 AS wheel
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -25,6 +25,9 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /src
 COPY backend backend
+# The staged release project takes a copy of each, so the wheel carries them all.
+COPY LICENSE NOTICE ./
+COPY LICENSES/MIT.txt LICENSES/MIT.txt
 COPY --from=frontend /src/backend/libs/tz_ps_app/src/tz_ps_app/static backend/libs/tz_ps_app/src/tz_ps_app/static
 # `make release` reaches the backend through `uv run`, which would rewrite a stale lock
 # rather than fail on it.
@@ -33,9 +36,10 @@ RUN make -C backend release-manifest-check
 ARG VERSION=0.0.0+local
 RUN make -C backend release VERSION="$VERSION"
 
-FROM python:3.13-slim-trixie@sha256:8296499feed1c18bd8064c279d45e2a1b4b6be586f8b9e16dcf2aaf843480d88
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 # The warehouse's database, and the only one the image installs: git (the default) or
-# postgresql. A postgresql image runs only with a config that names its warehouse_url.
+# postgresql. A postgresql image runs only with a config that names its
+# storage.warehouse_settings.url.
 ARG DATABASE=git
 RUN case "$DATABASE" in \
         git | postgresql) ;; \
@@ -55,8 +59,8 @@ RUN if [ "$DATABASE" = git ]; then \
         && git config --system --add safe.directory '/data/*'; \
     fi
 # A fixed UID, so a host folder mounted at /data can be given to it (chown 10001).
-RUN groupadd --system --gid 10001 composer \
-    && useradd --system --uid 10001 --gid 10001 --create-home composer \
+RUN groupadd --system --gid 10001 conductor \
+    && useradd --system --uid 10001 --gid 10001 --create-home conductor \
     && mkdir /data \
     && chown 10001:10001 /data
 COPY --from=wheel /src/backend/build/release/dist/ /tmp/dist/
@@ -66,7 +70,14 @@ RUN extra=""; \
     pip install --no-cache-dir --disable-pip-version-check "$(ls /tmp/dist/*.whl)$extra" \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
-ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.${DATABASE}.json \
+COPY LICENSE NOTICE /app/
+# Read from the environment just installed, so it lists what this DATABASE variant holds.
+RUN --mount=type=bind,source=backend/ci_scripts,target=/tmp/ci_scripts \
+    --mount=type=bind,from=frontend,source=/src/frontend/dist,target=/tmp/frontend \
+    python -I /tmp/ci_scripts/write_third_party_notices.py \
+        --output /app/THIRD_PARTY_NOTICES.txt \
+        --include /tmp/frontend/THIRD_PARTY_NOTICES.txt
+ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]
 USER 10001:10001
@@ -75,4 +86,5 @@ RUN if [ "$DATABASE" = postgresql ]; then \
         python -c "import duckdb; duckdb.connect().execute('INSTALL postgres')"; \
     fi
 EXPOSE 8080
+EXPOSE 8081
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

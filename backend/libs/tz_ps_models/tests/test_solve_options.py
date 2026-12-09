@@ -3,13 +3,21 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_models import (
     InvalidSolveParamsError,
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
+    SolveOptionGroup,
     SolveOptions,
     SolveOptionType,
 )
+
+
+def _choices(*values: str) -> tuple[SolveOptionChoice, ...]:
+    return tuple(SolveOptionChoice(value=value) for value in values)
+
 
 _OPTIONS = SolveOptions(
     options=(
@@ -18,13 +26,13 @@ _OPTIONS = SolveOptions(
             value_type=SolveOptionType.STRING,
             default="highs",
             description="The solver.",
-            allowed_values=("highs", "gurobi"),
+            allowed_values=_choices("highs", "gurobi"),
         ),
         SolveOption(
             name="method",
             value_type=SolveOptionType.STRING,
             description="The HiGHS method.",
-            allowed_values=("simplex", "ipm"),
+            allowed_values=_choices("simplex", "ipm"),
             applies_when=(SolveOptionCondition(option="solver", values=("highs",)),),
         ),
         SolveOption(
@@ -118,15 +126,61 @@ def test_a_param_the_options_do_not_offer_is_refused_at_its_location(
 
 
 def test_narrowing_a_choice_keeps_only_the_values_offered() -> None:
-    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs", "scip"])
+    narrowed = _OPTIONS.build_with_allowed_values("solver", _choices("highs", "scip"))
 
-    assert narrowed.get_option("solver").allowed_values == ("highs",)
+    assert narrowed.get_option("solver").list_allowed_values() == ("highs",)
+    assert narrowed.get_option("solver").default == "highs"
+
+
+def test_narrowing_a_choice_takes_the_label_the_caller_offers() -> None:
+    offered = (SolveOptionChoice(value="highs", label="TZ-HiGHS"),)
+
+    narrowed = _OPTIONS.build_with_allowed_values("solver", offered)
+
+    assert narrowed.get_option("solver").allowed_values == offered
+
+
+def test_a_choice_declares_no_label_unless_one_is_given() -> None:
+    assert _OPTIONS.get_option("solver").allowed_values == _choices("highs", "gurobi")
+    assert all(
+        choice.label is None for choice in _OPTIONS.get_option("solver").allowed_values or ()
+    )
+
+
+def test_an_open_choice_takes_every_offered_value_in_the_order_given() -> None:
+    offered = _choices("gurobi", "highs")
+
+    narrowed = _OPTIONS.build_with_allowed_values("threads", offered)
+
+    assert narrowed.get_option("threads").allowed_values == offered
+
+
+def test_narrowing_drops_a_default_the_machine_does_not_offer() -> None:
+    narrowed = _OPTIONS.build_with_allowed_values("solver", _choices("gurobi"))
+
+    assert narrowed.get_option("solver").list_allowed_values() == ("gurobi",)
+    assert narrowed.get_option("solver").default is None
 
 
 def test_the_revision_moves_when_an_option_changes() -> None:
-    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
+    narrowed = _OPTIONS.build_with_allowed_values("solver", _choices("highs"))
 
     assert narrowed.revision != _OPTIONS.revision
+
+
+def test_the_revision_moves_when_only_a_label_changes() -> None:
+    narrowed = _OPTIONS.build_with_allowed_values(
+        "solver", (SolveOptionChoice(value="highs", label="TZ-HiGHS"),)
+    )
+    relabelled = _OPTIONS.build_with_allowed_values(
+        "solver", (SolveOptionChoice(value="highs", label="HiGHS"),)
+    )
+
+    assert narrowed.revision != relabelled.revision
+
+
+def test_an_option_that_admits_any_value_lists_no_allowed_value() -> None:
+    assert _OPTIONS.get_option("threads").list_allowed_values() == ()
 
 
 @pytest.mark.parametrize(
@@ -160,3 +214,29 @@ def test_merged_params_take_each_default_the_chosen_params_leave_out(
     defaults: dict[str, Any], chosen: dict[str, Any], merged: dict[str, Any]
 ) -> None:
     assert _OPTIONS.build_merged_params(defaults, chosen) == merged
+
+
+def test_an_option_built_without_a_group_is_listed_under_other() -> None:
+    # Act
+    option = SolveOption(name="threads", value_type=SolveOptionType.INTEGER, description="Threads.")
+
+    # Assert
+    assert option.group == SolveOptionGroup(slug="other", label="Other")
+
+
+@pytest.mark.parametrize("slug", ["highs", "pypsa", "gurobi", "a", "copt-2"])
+def test_a_group_takes_any_slug_a_framework_names(slug: str) -> None:
+    # Act
+    group = SolveOptionGroup(slug=slug, label="Label")
+
+    # Assert
+    assert group.slug == slug
+
+
+@pytest.mark.parametrize(
+    "slug", ["", "HiGHS", "2opt", "-highs", "highs_mip", "highs mip", "highs\n"]
+)
+def test_a_group_refuses_a_slug_that_is_not_slug_shaped(slug: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError):
+        SolveOptionGroup(slug=slug, label="Label")

@@ -1,0 +1,76 @@
+# Bound to tests/steps/mcp_server.py and run by tests/test_features.py.
+#
+# An AI client reaches Conductor's MCP server through the MCP SDK's in-memory client, so
+# these scenarios exercise the tools and not the transport. The API they read and solve
+# through runs in the same process, on the same storage.
+
+Feature: Reading and building networks through the MCP server
+
+  Scenario: An AI client finds every tool, and the read tools change nothing
+    When an MCP client lists the tools
+    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, remove_components, restore_version, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, show_chart, summarise_series" are read-only and publish their output shape
+
+  Scenario: An AI client lists the projects a modeller keeps
+    Given the MCP storage holds project "gb" with network "zonal"
+    And the MCP storage holds project "fr" with no network
+    When an MCP client calls "list_projects"
+    Then the MCP answer lists projects "fr, gb"
+    And the MCP answer says project "gb" holds 1 network
+
+  Scenario: An AI client reads one network
+    Given the MCP storage holds project "gb" with network "zonal"
+    When an MCP client calls "get_network" for network "zonal" of "gb"
+    Then the MCP answer names network "zonal" of project "gb"
+
+  Scenario: A network an AI client builds is read and solved through the API
+    Given a running API against an empty warehouse
+    When an MCP client builds the three-node network "grid" in project "aus"
+    Then the API reads network "grid" of "aus" with 13 components
+    And a solve of network "grid" of "aus" through the API succeeds
+
+  Scenario: An AI client imports a network file from the import folder
+    Given the MCP import folder holds the network file "baseline.nc"
+    And the MCP storage holds project "gb" with no network
+    When an MCP client imports "baseline.nc" as network "baseline" of "gb" and waits for it
+    Then the MCP import has succeeded
+    And network "baseline" of "gb" is at version 1
+
+  Scenario: An AI client cannot import a file from outside the import folder
+    Given a network file beside the MCP import folder that cannot be read
+    And the MCP storage holds project "gb" with no network
+    When an MCP client imports "../outside.nc" as network "baseline" of "gb"
+    Then the MCP call is refused because the file "is not inside the import folder"
+    And the MCP storage holds no network "baseline" in project "gb"
+
+  Scenario: An AI client's batch of edits is one new version
+    Given the MCP storage holds project "gb" with network "zonal"
+    When an MCP client changes 3 components of network "zonal" of "gb" in one call
+    And an MCP client calls "list_versions" for network "zonal" of "gb"
+    Then the MCP answer lists 2 versions
+
+  Scenario: An AI client cannot write over an edit made in the UI meanwhile
+    Given the MCP storage holds project "gb" with network "zonal"
+    And an MCP client has read network "zonal" of "gb"
+    And network "zonal" of "gb" is edited in the UI
+    When an MCP client changes 3 components of network "zonal" of "gb" from the version it read
+    Then the MCP call is refused naming the current version of network "zonal" of "gb"
+    And network "zonal" of "gb" is at version 2
+
+  Scenario: An AI client solves a network and follows the solve to its end
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client solves network "grid" of "aus" and waits for the run
+    Then the MCP run has succeeded and wrote a version of network "grid" of "aus" that holds results
+
+  Scenario: An AI client reads a solve's results as a summary and in pages
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client solves network "grid" of "aus" and waits for the run
+    And an MCP client calls "get_results_summary" for network "grid" of "aus"
+    Then the MCP summary names the version the run wrote, and holds an objective
+    And the MCP output "p" of generator "sa_solar" of network "grid" of "aus" reads whole in pages of 2 timesteps
+
+  Scenario: An AI client exports a solved version into the export folder
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client solves network "grid" of "aus" and waits for the run
+    And an MCP client exports the version the run wrote and waits for the file
+    Then the MCP export folder holds that file and no other

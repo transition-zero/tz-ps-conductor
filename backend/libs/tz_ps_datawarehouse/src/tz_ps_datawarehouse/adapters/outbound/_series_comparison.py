@@ -43,10 +43,12 @@ def read_series_comparison(
     reader: ValidatedSeriesReader,
     held_apart: StoredSeries | None,
     removed_series: frozenset[SeriesIdentity],
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> SeriesComparison:
     """``document`` is the stored document the change builds on, and ``held_apart`` its
-    parquet. A removal also drops a component's own field for that attribute, so one
-    that finds a field changes the version though no series was held."""
+    parquet, where a series of ``sources`` is held under the series it names. A removal
+    also drops a component's own field for that attribute, so one that finds a field
+    changes the version though no series was held."""
     parameters = {
         build_parameter_identity(parameter): parameter
         for parameter in document.get(_PARAMETERS) or []
@@ -68,7 +70,9 @@ def read_series_comparison(
     unchanged |= _list_equal_inline(reader, inline, held)
     apart = sorted(identity for identity, parameter in held.items() if is_held_apart(parameter))
     if apart and held_apart is not None:
-        unchanged |= read_unchanged_series(held_apart, reader.parquet, apart, reader.reader.limits)
+        unchanged |= read_unchanged_series(
+            held_apart, reader.parquet, apart, reader.reader.limits, sources
+        )
     named = set(reader.lengths) | removed_series
     return SeriesComparison(frozenset(named - unchanged), frozenset(unchanged))
 

@@ -24,7 +24,7 @@ Pin the app's user journeys in a real browser against the real backend, so a cha
   - a save the server refuses;
   - add a component;
   - delete with a cascade;
-  - re-apply a stale draft;
+  - move a draft behind the latest version to it;
 - failure modes;
 - visual snapshots of each main screen in light and dark;
 - local and CI runs.
@@ -152,7 +152,7 @@ Pin the app's user journeys in a real browser against the real backend, so a cha
   - wait on visible outcomes such as a toast, a heading or a row, never on a timeout.
 - **Structure:**
   - one spec file per area: `shell`, `projects`, `networks`, `frameworks`, `component-browse`, `component-draft`, `component-structure`, `component-rebase`, `failures`;
-  - a journey that needs two users (the stale draft) uses two browser contexts against one server.
+  - a journey that needs two users (the draft behind the latest version) uses two browser contexts against one server.
 - **Visual snapshots:**
   - live with their journey, at the moment the screen is in the designed state;
   - the toast is waited out first;
@@ -238,7 +238,7 @@ Each journey is pinned by its spec. (V) marks a visual snapshot in light and dar
     - after the save every removed component is gone, and the toast reconciles the result against the preview.
   - **Delete with only advisory referrers** shows a plain confirm.
 - `component-rebase.spec.ts`:
-  - **Two contexts:** A drafts an edit while B saves a conflicting one. A sees the stale bar, the rebase flags the field, and Keep mine saves against the new version. (V of the rebase dialog)
+  - **Two contexts:** A drafts an edit while B saves a conflicting one. A sees the Draft behind bar, the rebase flags the field, and Keep mine saves against the new version. (V of the rebase dialog)
   - A field nobody else changed carries over.
 
 **Failures** (`failures.spec.ts`)

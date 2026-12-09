@@ -18,6 +18,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
+from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow.steps import Add, Scale, load, save, solve, update_component
 
 _PASS_HEAD = "def years_pass(loop_input: Network, loop_item: int, load_growth: float) -> Network:\n"
@@ -41,8 +42,8 @@ _RAISE_2032 = (
         "    if loop_item == 2032:\n"
         "        if_2032_output = update_component(\n"
         "            cut_year_output,\n"
-        '            "Load",\n'
-        '            "demand",\n'
+        '            component_type="Load",\n'
+        '            name="demand",\n'
         "            p_set=Scale(1.2),\n"
         '            id="raise-2032",\n'
         "        )\n"
@@ -160,7 +161,11 @@ def test_the_proving_workflow_reads_back_to_its_graph_and_generates_an_equal_fil
 
     loaded = Workflow.load_module(tmp_path / "ten_years.py")
 
-    assert loaded._graph == ten_years._graph
+    # A call given by position and the same call given by keyword are written one way
+    # (#1438 decision 14), so two graphs compare by the module each one writes.
+    assert build_module_text(loaded._graph, "ten_years.py") == build_module_text(
+        ten_years._graph, "ten_years.py"
+    )
     loaded.write(tmp_path / "ten_years.py")
     assert (tmp_path / "ten_years.py").read_text(encoding="utf-8") == first
 
@@ -174,7 +179,12 @@ def test_each_loop_over_a_list_reads_back_to_the_graph_that_it_was_written_from(
     first, second = _write_twice(tmp_path, workflow, file_name)
 
     assert second == first
-    assert Workflow.load_module(tmp_path / file_name)._graph == workflow._graph
+    # A call given by position and the same call given by keyword are written one way
+    # (#1438 decision 14), so two graphs compare by the module each one writes.
+    loaded = Workflow.load_module(tmp_path / file_name)
+    assert build_module_text(loaded._graph, file_name) == build_module_text(
+        workflow._graph, file_name
+    )
 
 
 def _apply_edits(text: str, edits: tuple[tuple[str, str], ...]) -> str:
@@ -197,7 +207,11 @@ def test_load_module_reads_a_hand_edit_of_a_pass_inside_the_grammar_into_the_sam
     loaded = Workflow.load_module(tmp_path / "ten_years.py")
 
     # Assert
-    assert loaded._graph == expected._graph
+    # A call given by position and the same call given by keyword are written one way
+    # (#1438 decision 14), so two graphs compare by the module each one writes.
+    assert build_module_text(loaded._graph, "ten_years.py") == build_module_text(
+        expected._graph, "ten_years.py"
+    )
 
 
 @dataclass(frozen=True)
@@ -250,7 +264,7 @@ _REFUSED: dict[str, _Edit] = {
     "the item outside a pass": _Edit(
         _FOR_EACH,
         _FOR_EACH.replace("start=load_output", "start=loop_item"),
-        "loop_item,\n",
+        "loop_item,\n        items=",
         "loop_item names no variable",
     ),
 }

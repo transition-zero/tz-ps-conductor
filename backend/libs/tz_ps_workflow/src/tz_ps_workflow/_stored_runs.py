@@ -14,7 +14,7 @@ from tz_ps_workflow._condition_names import (
     build_module_filename,
 )
 from tz_ps_workflow._graph import StepCall, WorkflowGraph, iterate_steps
-from tz_ps_workflow._module_parser import parse_generated_text
+from tz_ps_workflow._module_parser import parse_stored_text
 from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._run_values import parse_run_values
@@ -49,9 +49,9 @@ class StoredRun:
 
 
 def load_stored_run(record: WorkflowRunRecord, object_store: ObjectStore) -> StoredRun:
-    """Accepts the stored module only when it is the exact text that the generator writes, so
-    no other Python from storage runs. Raises StoredModuleNotFoundError,
-    StoredModuleChangedError or NotGeneratedCodeError."""
+    """Accepts the stored module only when it is the exact text that the generator writes for
+    its graph, in either call form, so no other Python from storage runs. Raises
+    StoredModuleNotFoundError, StoredModuleChangedError or NotGeneratedCodeError."""
     code = _load_stored_code(record, object_store)
     values = parse_run_values(code.graph, record.request.values)
     return StoredRun(record, code.graph, code.text, values, record.request.solve_params)
@@ -80,7 +80,7 @@ class _StoredCode:
 
 def _load_stored_code(record: WorkflowRunRecord, object_store: ObjectStore) -> _StoredCode:
     text = read_module_text(object_store, record.request.code_hash)
-    return _StoredCode(text, parse_generated_text(text))
+    return _StoredCode(text, parse_stored_text(text))
 
 
 def build_output_types(graph: WorkflowGraph) -> OutputTypes:

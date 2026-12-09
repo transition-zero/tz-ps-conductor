@@ -7,13 +7,17 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    Measure,
+    MethodPrecondition,
     NetworkModel,
+    RunMethod,
     SolveOptions,
 )
-from tz_ps_models.errors import Inconsistency
+from tz_ps_models.errors import Inconsistency, InvalidNetworkFileError
 from tz_ps_models.framework import Framework
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
+from tz_ps_calliope.capacities import has_cyclic_storage, is_every_capacity_fixed
 from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
 from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.constraints import (
@@ -23,6 +27,8 @@ from tz_ps_calliope.constraints import (
 )
 from tz_ps_calliope.derived_values import ValueLookup
 from tz_ps_calliope.import_network import import_read_model
+from tz_ps_calliope.measures import MEASURES, MONEY_UNIT
+from tz_ps_calliope.methods import CALLIOPE_METHODS, FIXED_CAPACITIES, NO_CYCLIC_STORAGE
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
@@ -47,6 +53,10 @@ class CalliopeFramework(Framework):
         return CALLIOPE_SOLVE_OPTIONS
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return CALLIOPE_METHODS
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 
@@ -57,6 +67,14 @@ class CalliopeFramework(Framework):
     @property
     def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
         return MEASURE_KEYS
+
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        return MEASURES
+
+    @property
+    def money_unit(self) -> str:
+        return MONEY_UNIT
 
     def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup:
         return ValueLookup(network)
@@ -70,18 +88,29 @@ class CalliopeFramework(Framework):
             component_type = component_type.name
             data = {**data, "component_type": component_type}
         if not isinstance(component_type, str):
-            raise ValueError("`component_type` must be a string or ComponentType")
+            raise InvalidNetworkFileError(
+                detail="`component_type` must be a string or ComponentType"
+            )
         declared = self.find_component_type(component_type) or self.get_component_type(
             component_type
         )
         return _build_component_class(declared.name).model_validate(data)
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        if precondition.name == FIXED_CAPACITIES.name:
+            return is_every_capacity_fixed(model)
+        if precondition.name == NO_CYCLIC_STORAGE.name:
+            return not has_cyclic_storage(model)
+        return super().is_precondition_met(precondition, model)
 
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         return list_network_problems(model)
 
     def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         if not isinstance(network, ReadModel):
-            raise TypeError(f"a Calliope network is imported from a ReadModel, not {network!r}")
+            raise InvalidNetworkFileError(
+                detail=f"a Calliope network is imported from a ReadModel, not {network!r}"
+            )
         return import_read_model(network, self.build_component, name=name)
 
 

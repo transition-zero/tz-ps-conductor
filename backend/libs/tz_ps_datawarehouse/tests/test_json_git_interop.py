@@ -452,10 +452,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
         assert not json_projects.exists("acme")
 
-    def test_materializing_the_unassigned_project_writes_its_record(self, tmp_path: Path) -> None:
+    def test_creating_the_unassigned_project_writes_its_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
 
-        git.projects.get("")
+        git.projects.create(ProjectModel(name=""))
 
         assert build_project_record_path(tmp_path, "").exists()
 
@@ -585,7 +585,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     ) -> None:
         git = GitJsonNetworkWarehouse(tmp_path)
 
-        def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
+        def rejected(root: Path, updates: list[_git.RefUpdate], **_: object) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         monkeypatch.setattr(_git, "update_refs", rejected)
@@ -657,10 +657,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         record = build_network_record_path(tmp_path, KEY.project, KEY.name)
         assert record.exists()
 
-        def fails(self: JsonNetworkWarehouse, key: NetworkKey) -> None:
+        def fails(self: JsonNetworkWarehouse, path: Path, key: NetworkKey) -> None:
             raise RuntimeError("disk full")
 
-        monkeypatch.setattr(JsonNetworkWarehouse, "delete", fails)
+        monkeypatch.setattr(JsonNetworkWarehouse, "_delete_held_record", fails)
         with pytest.raises(RuntimeError):
             git.networks.delete(KEY)
         monkeypatch.undo()

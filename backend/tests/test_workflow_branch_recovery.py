@@ -19,7 +19,7 @@ from tz_ps_workflow import WorkflowRun, get_workflow_run
 
 from tests.support import workflow_branch_child
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 
 @dataclass(frozen=True)

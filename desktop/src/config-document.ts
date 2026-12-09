@@ -9,11 +9,12 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
-export const CONFIG_VARIABLE = "TZ_PS_COMPOSER_CONFIG";
-export const DEFAULT_ROOT = "~/tz-ps-composer";
+export const CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG";
+export const DEFAULT_ROOT = "~/tz-ps-conductor";
 const DEFAULT_CONFIG_FILE = "config.json";
-const MAPPING_SECTIONS = ["storage", "http_server"];
+const MAPPING_SECTIONS = ["storage", "http_server", "mcp"];
 const GIB = 1024 ** 3;
 // The backend's SOLVE_LIMIT_FLOOR_BYTES, SMALLEST_DERIVED_SOLVE_LIMIT_BYTES,
 // MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT and
@@ -51,7 +52,7 @@ export type ConfigSource =
 export interface OwnedSettings {
 	readonly "storage.root_path": string;
 	readonly "storage.warehouse_kind": "GIT" | "NON_VERSIONED";
-	readonly "storage.git_path": string | undefined;
+	readonly "storage.warehouse_settings.git_path": string | undefined;
 	readonly "compute.solve_memory_fraction": number;
 	readonly "compute.solve_memory_limit_bytes": number | undefined;
 	readonly "compute.solve_memory_unlimited": boolean;
@@ -65,6 +66,10 @@ export interface OwnedSettings {
 	readonly "logging.file.level": string;
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
+	readonly "mcp.enabled": boolean;
+	/** `null` is the document's own, which the backend refuses. */
+	readonly "gurobi.package_path": string | null | undefined;
+	readonly "gurobi.licence_file": string | null | undefined;
 }
 
 export type OwnedKey = keyof OwnedSettings;
@@ -72,11 +77,11 @@ export type OwnedKey = keyof OwnedSettings;
 export const DEFAULT_SETTINGS: OwnedSettings = {
 	"storage.root_path": DEFAULT_ROOT,
 	"storage.warehouse_kind": "GIT",
-	"storage.git_path": undefined,
+	"storage.warehouse_settings.git_path": undefined,
 	"compute.solve_memory_fraction": 0.8,
 	"compute.solve_memory_limit_bytes": undefined,
-	"compute.solve_memory_unlimited": false,
-	"durable.worker_concurrency": 2,
+	"compute.solve_memory_unlimited": true,
+	"durable.worker_concurrency": 1,
 	"durable.max_attempts": 3,
 	"durable.backoff_seconds": 2,
 	"durable.backoff_rate": 2,
@@ -84,14 +89,31 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"logging.file.level": "INFO",
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
+	"mcp.enabled": false,
+	"gurobi.package_path": undefined,
+	"gurobi.licence_file": undefined,
 };
 
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
 // The backend reads a missing `storage.warehouse_kind` as GIT only when git is
 // installed, and otherwise falls back to NON_VERSIONED; a written GIT never falls back.
+// A missing no limit reads as `readOwnedSettings` derives it, not as its default.
+// A written `mcp.enabled: false` keeps the `mcp` section when AI agents are turned off.
 const WRITTEN_AT_DEFAULT: ReadonlySet<OwnedKey> = new Set([
 	"storage.warehouse_kind",
+	"compute.solve_memory_unlimited",
+	"mcp.enabled",
 ]);
+const MEMORY_DERIVED_FROM: readonly OwnedKey[] = [
+	"durable.worker_concurrency",
+	"compute.solve_memory_fraction",
+	"compute.solve_memory_limit_bytes",
+];
+// The backend's own defaults are two solves, each with a share of memory.
+const LAID_OVER_BACKEND: readonly OwnedKey[] = [
+	"durable.worker_concurrency",
+	"compute.solve_memory_unlimited",
+];
 
 export interface Machine {
 	readonly cpus: number;
@@ -105,7 +127,7 @@ export interface SolveMemory {
 	readonly overcommitted: boolean;
 }
 
-/** `TZ_PS_COMPOSER_CONFIG` is inline when it parses as JSON, and otherwise a path. */
+/** `TZ_PS_CONDUCTOR_CONFIG` is inline when it parses as JSON, and otherwise a path. */
 export function readConfigSource(
 	env: NodeJS.ProcessEnv,
 	home: string,
@@ -120,7 +142,10 @@ export function readConfigSource(
 		}
 		const error = findShapeError(inline);
 		return error === undefined
-			? { kind: "inline", document: inline as ConfigDocument }
+			? {
+					kind: "inline",
+					document: moveRetiredKeys(inline as ConfigDocument),
+				}
 			: { kind: "inline", error };
 	}
 	const file = path.join(expandHome(DEFAULT_ROOT, home), DEFAULT_CONFIG_FILE);
@@ -129,18 +154,69 @@ export function readConfigSource(
 		: { kind: "file", path: file, document: {} };
 }
 
+/** Writes the file back once `moveRetiredKeys` changes it, so the backend run from a shell
+ * reads the new shape. Remove with `moveRetiredKeys` on or after 2027-02-11 (issue #1850). */
+export function saveMovedConfigFile(
+	env: NodeJS.ProcessEnv,
+	home: string,
+): void {
+	const source = readConfigSource(env, home);
+	if (source.kind !== "file" || !existsSync(source.path)) {
+		return;
+	}
+	if (!isDeepStrictEqual(readStoredDocument(source.path), source.document)) {
+		writeConfigDocument(source.path, source.document);
+	}
+}
+
 function readFile(file: string): ConfigSource {
 	let document: unknown;
 	try {
-		const text = readFileSync(file, "utf8");
-		document = text.trim() === "" ? {} : JSON.parse(text);
+		document = readStoredDocument(file);
 	} catch (error) {
 		return { kind: "unreadable", path: file, error: (error as Error).message };
 	}
 	const error = findShapeError(document);
 	return error === undefined
-		? { kind: "file", path: file, document: document as ConfigDocument }
+		? {
+				kind: "file",
+				path: file,
+				document: moveRetiredKeys(document as ConfigDocument),
+			}
 		: { kind: "unreadable", path: file, error };
+}
+
+/** The new place wins when the document holds both. A `warehouse_settings` that is not an
+ * object, or a git path beside a kind other than GIT, is left for the backend to report. */
+export function moveRetiredKeys(document: ConfigDocument): ConfigDocument {
+	const moved = structuredClone(document);
+	const storage = moved.storage;
+	if (!isMapping(storage) || !Object.hasOwn(storage, "git_path")) {
+		return moved;
+	}
+	const settings = storage.warehouse_settings;
+	if (settings !== undefined && !isMapping(settings)) {
+		return moved;
+	}
+	const gitPath = storage.git_path;
+	if (gitPath === null) {
+		delete storage.git_path;
+		return moved;
+	}
+	if (
+		storage.warehouse_kind !== undefined &&
+		storage.warehouse_kind !== "GIT"
+	) {
+		return moved;
+	}
+	delete storage.git_path;
+	storage.warehouse_settings = { git_path: gitPath, ...settings };
+	return moved;
+}
+
+function readStoredDocument(file: string): unknown {
+	const text = readFileSync(file, "utf8");
+	return text.trim() === "" ? {} : JSON.parse(text);
 }
 
 function findShapeError(document: unknown): string | undefined {
@@ -161,23 +237,57 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 	for (const key of OWNED_KEYS) {
 		const value = readAt(document, key.split("."));
 		settings[key] =
-			key === "logging.file"
+			key === "logging.file" || isGurobiKey(key)
 				? value === null
 					? null
-					: undefined
+					: key === "logging.file"
+						? undefined
+						: (value ?? undefined)
 				: (value ?? DEFAULT_SETTINGS[key]);
+	}
+	if (readAt(document, ["compute", "solve_memory_unlimited"]) == null) {
+		settings["compute.solve_memory_unlimited"] =
+			readAt(document, ["compute", "solve_memory_limit_bytes"]) == null &&
+			readAt(document, ["compute", "solve_memory_fraction"]) == null &&
+			settings["durable.worker_concurrency"] === 1;
 	}
 	return settings as unknown as OwnedSettings;
 }
 
+/** The document the backend is given: the app's defaults written where it has none. */
+export function withAppDefaults(document: ConfigDocument): ConfigDocument {
+	const settings = readOwnedSettings(document);
+	const filled = structuredClone(document);
+	for (const key of LAID_OVER_BACKEND) {
+		const keys = key.split(".");
+		const section = readAt(filled, keys.slice(0, -1));
+		if (
+			section === undefined ||
+			(isMapping(section) && section[keys.at(-1) as string] == null)
+		) {
+			writeAt(filled, keys, settings[key]);
+		}
+	}
+	return filled;
+}
+
 /** Only the keys in `changes` are touched, so one the user left alone keeps what the
  * document says, even its default. A change back to the default removes the key, except
- * for the version history's kind. */
+ * for the version history's kind and no limit. A share of memory that the document
+ * leaves to be derived is written once a change could derive no limit from it. */
 export function applyChanges(
 	document: ConfigDocument,
 	changes: Partial<OwnedSettings>,
 ): ConfigDocument {
 	const changed = structuredClone(document);
+	if (
+		!Object.hasOwn(changes, "compute.solve_memory_unlimited") &&
+		MEMORY_DERIVED_FROM.some((key) => Object.hasOwn(changes, key)) &&
+		readAt(document, ["compute", "solve_memory_unlimited"]) == null &&
+		!readOwnedSettings(document)["compute.solve_memory_unlimited"]
+	) {
+		writeAt(changed, ["compute", "solve_memory_unlimited"], false);
+	}
 	for (const key of OWNED_KEYS) {
 		if (!Object.hasOwn(changes, key)) {
 			continue;
@@ -196,7 +306,7 @@ export function applyChanges(
 		}
 	}
 	if (changes["storage.warehouse_kind"] === "NON_VERSIONED") {
-		removeAt(changed, ["storage", "git_path"]);
+		removeAt(changed, ["storage", "warehouse_settings"]);
 	}
 	return changed;
 }
@@ -267,6 +377,7 @@ export function describeSolvesRange(machine: Machine): string {
 export function validateSettings(
 	settings: OwnedSettings,
 	machine: Machine,
+	platform: NodeJS.Platform = process.platform,
 ): Partial<Record<OwnedKey, string>> {
 	const errors: Partial<Record<OwnedKey, string>> = {};
 	const fraction = settings["compute.solve_memory_fraction"];
@@ -326,13 +437,68 @@ export function validateSettings(
 	if (settings["telemetry.enabled"] === true && endpoint === undefined) {
 		errors["telemetry.enabled"] = "Set an endpoint under Advanced first";
 	}
+	if (typeof settings["mcp.enabled"] !== "boolean") {
+		errors["mcp.enabled"] = "Use true or false";
+	}
 	if (
-		settings["storage.git_path"] !== undefined &&
+		settings["storage.warehouse_settings.git_path"] !== undefined &&
 		settings["storage.warehouse_kind"] !== "GIT"
 	) {
-		errors["storage.git_path"] = "Used only with version history on";
+		errors["storage.warehouse_settings.git_path"] =
+			"Used only with version history on";
+	}
+	for (const key of GUROBI_KEYS) {
+		const error = checkGurobiPath(settings, key, platform);
+		if (error !== undefined) {
+			errors[key] = error;
+		}
 	}
 	return errors;
+}
+
+const GUROBI_KEYS = ["gurobi.package_path", "gurobi.licence_file"] as const;
+
+function isGurobiKey(key: OwnedKey): key is (typeof GUROBI_KEYS)[number] {
+	return (GUROBI_KEYS as readonly string[]).includes(key);
+}
+
+/** The backend refuses one key without the other, a null, and a path that is not
+ * absolute once `~` is expanded. Python's rules differ by platform: on Windows `\foo` has
+ * no drive, so it is not absolute, and `~\` expands. */
+function checkGurobiPath(
+	settings: OwnedSettings,
+	key: (typeof GUROBI_KEYS)[number],
+	platform: NodeJS.Platform,
+): string | undefined {
+	const value = settings[key];
+	const other =
+		settings[GUROBI_KEYS.find((name) => name !== key) as typeof key];
+	if (value === undefined) {
+		return other === undefined
+			? undefined
+			: key === "gurobi.package_path"
+				? "Set the Gurobi folder too, or remove the licence file"
+				: "Set the licence file too, or remove the Gurobi folder";
+	}
+	return typeof value === "string" &&
+		!value.includes("\0") &&
+		isAbsoluteConfigPath(value, platform)
+		? undefined
+		: "Use an absolute path";
+}
+
+function isAbsoluteConfigPath(
+	value: string,
+	platform: NodeJS.Platform,
+): boolean {
+	if (platform === "win32") {
+		return (
+			/^~([\\/]|$)/.test(value) ||
+			/^[A-Za-z]:[\\/]/.test(value) ||
+			/^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/.test(value)
+		);
+	}
+	return value.startsWith("/") || value === "~" || value.startsWith("~/");
 }
 
 /** Never repeats the endpoint, which can carry a password. */
@@ -366,7 +532,7 @@ export function isProgram(file: string): boolean {
 }
 
 /** That `folder` exists or can be created, can be written to, and does not nest with
- * `previous`. A lock another Composer holds is not checked: the rollback catches it. */
+ * `previous`. A lock another Conductor holds is not checked: the rollback catches it. */
 export function checkStorageFolder(
 	folder: string,
 	previous: string,
@@ -472,8 +638,16 @@ export function isMapping(value: unknown): value is ConfigDocument {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function expandHome(value: string, home: string): string {
-	return value === "~" || value.startsWith("~/")
-		? path.join(home, value.slice(1))
+/** `~\` expands too on Windows, as Python's `expanduser` does. */
+export function expandHome(
+	value: string,
+	home: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const windows = platform === "win32";
+	return value === "~" ||
+		value.startsWith("~/") ||
+		(windows && value.startsWith("~\\"))
+		? (windows ? path.win32 : path.posix).join(home, value.slice(1))
 		: value;
 }

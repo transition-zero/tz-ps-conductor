@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_duckdb_filesystem.connection_settings import build_connection_settings
 from tz_ps_duckdb_filesystem.stored_object_filesystem import (
     PARQUET_COPY_OPTIONS,
     PROTOCOL,
@@ -15,6 +16,7 @@ from tz_ps_duckdb_filesystem.stored_object_filesystem import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "build_connection_settings",
     "PROTOCOL",
     "StoredObjectFileSystem",
     "TOPOLOGY_URL",

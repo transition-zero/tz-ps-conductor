@@ -366,7 +366,7 @@ class TestAuthoringTheVersionASolveProduced:
         build_solved_handover: Callable[..., Any],
     ) -> None:
         # An edit can remove a component while the solve runs, so the handover names one
-        # the parent has not got. _restore_parameters raises on such a parameter, so
+        # the parent has not got. _add_parameters raises on such a parameter, so
         # publishing it makes every later read of the version fail.
         stale = {
             "component_type": "generator",
@@ -519,10 +519,11 @@ class TestAParentThatKeepsItsNumbersInParquet:
             rows: Any,
             copy_from_update: Any = None,
             copy_from_previous_version: Any = None,
+            group_plan: Any = None,
         ) -> None:
             written["rows"] = list(rows)
             written["copy_from_previous_version"] = copy_from_previous_version
-            original(dataset, rows, copy_from_update, copy_from_previous_version)
+            original(dataset, rows, copy_from_update, copy_from_previous_version, group_plan)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         solved = build_solved_handover(

@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class ScheduledJob:
+    name: str
+    cron: str
+    """Six fields, seconds first: ``"0 */5 * * * *"`` runs at the start of every fifth minute."""
+
+
+class ScheduledJobs(Protocol):
+    """The jobs a storage backend needs run on a schedule, reached by name, because a durable
+    runner records the name and runs the job again after a restart."""
+
+    def list_scheduled_jobs(self) -> list[ScheduledJob]: ...
+
+    def run_scheduled_job(self, name: str) -> bool:
+        """Runs one bounded part of the job, so a stopped run loses only that part, and
+        answers False once it found nothing left to do. A part that runs a second time does
+        no harm. Raises UnknownScheduledJobError for a name ``list_scheduled_jobs`` does not
+        answer."""
+        ...

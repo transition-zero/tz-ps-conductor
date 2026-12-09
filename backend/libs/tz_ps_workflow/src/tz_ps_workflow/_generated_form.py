@@ -135,13 +135,25 @@ def _iterate_node_differences(
 def _iterate_list_differences(
     given: list[object], expected: list[object], anchor: _Difference
 ) -> Iterator[_Difference]:
-    for given_element, expected_element in zip(given, expected, strict=False):
-        yield from _iterate_differences(given_element, expected_element, anchor)
+    inside = _list_element_differences(given, expected, anchor)
+    yield from inside
     if len(given) > len(expected):
         extra = given[len(expected)]
         yield _Difference(extra, None) if isinstance(extra, POSITIONED_NODES) else anchor
-    elif len(given) < len(expected):
+    elif len(given) < len(expected) and not inside:
+        # A missing element has no place of its own, so it reports at the parent, whose place
+        # sorts before every difference inside it.
         yield replace(anchor, expected=expected[len(given)])
+
+
+def _list_element_differences(
+    given: list[object], expected: list[object], anchor: _Difference
+) -> list[_Difference]:
+    return [
+        difference
+        for given_element, expected_element in zip(given, expected, strict=False)
+        for difference in _iterate_differences(given_element, expected_element, anchor)
+    ]
 
 
 def _build_position_key(difference: _Difference) -> tuple[int, int]:
