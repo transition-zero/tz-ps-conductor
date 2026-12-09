@@ -1,5 +1,6 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type { ReactNode, Ref } from "react";
+import { cn } from "@/lib/utils";
 import { ArrowRight, ChevronRight } from "@/ui/icons";
 
 export function OverviewList({
@@ -21,14 +22,23 @@ export function OverviewList({
 
 export function OverviewListSection({
 	label,
+	headingClassName,
 	children,
 }: {
 	label: string;
+	headingClassName?: string;
 	children: ReactNode;
 }) {
 	return (
 		<div className="flex flex-col gap-1.5">
-			<h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
+			<h3
+				className={cn(
+					"text-xs font-medium text-muted-foreground",
+					headingClassName,
+				)}
+			>
+				{label}
+			</h3>
 			{children}
 		</div>
 	);
