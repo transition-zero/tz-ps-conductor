@@ -602,25 +602,18 @@ def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folde
     assert "more than one investment period" in problem["message"]
 
 
-def _import_file(call_tool: CallTool, path: str) -> Any:
+def _import_file(call_tool: CallTool, call_until_ended: CallTool, path: str) -> Any:
     started = _content(
         call_tool(
             "import_network_file",
             {"project": "iberia", "name": "imported", "path": path, "framework": "PyPSA"},
         )
     )
-    ended = started
-    for _ in range(10):
-        ended = _content(
-            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
-        )
-        if ended["status"] not in ("queued", "running"):
-            break
-    return ended
+    return _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
 
 def test_the_import_of_a_solved_file_says_that_its_results_are_left_out(
-    call_tool: CallTool, import_folder: Path
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
 ) -> None:
     # Arrange
     import pandas as pd
@@ -636,7 +629,7 @@ def test_the_import_of_a_solved_file_says_that_its_results_are_left_out(
     network.export_to_netcdf(import_folder / "solved.nc")
 
     # Act
-    ended = _import_file(call_tool, "solved.nc")
+    ended = _import_file(call_tool, call_until_ended, "solved.nc")
 
     # Assert
     assert ended["status"] == "succeeded", ended["detail"]
@@ -651,7 +644,7 @@ def test_the_import_of_a_solved_file_says_that_its_results_are_left_out(
 
 
 def test_the_import_of_values_that_are_not_finite_keeps_them_and_counts_them(
-    call_tool: CallTool, import_folder: Path
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
 ) -> None:
     # Arrange
     import pandas as pd
@@ -667,7 +660,7 @@ def test_the_import_of_values_that_are_not_finite_keeps_them_and_counts_them(
     network.export_to_netcdf(import_folder / "odd.nc")
 
     # Act
-    ended = _import_file(call_tool, "odd.nc")
+    ended = _import_file(call_tool, call_until_ended, "odd.nc")
 
     # Assert
     assert ended["status"] == "succeeded", ended["detail"]
