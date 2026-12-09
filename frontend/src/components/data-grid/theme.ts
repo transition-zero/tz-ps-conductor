@@ -120,7 +120,21 @@ const sheetOverrides = createPart({
 .ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
 });
 
-export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
+// Shown while DataGrid marks its root scrolled: a shadow on the pinned columns' edge
+// once columns pass under them, and under the header once rows do. Black in both
+// themes, as the design draws it. AG Grid draws on the pinned cells' own ::before and
+// ::after and clips what overflows them.
+const scrollEdges = createPart({
+	feature: "scrollEdges",
+	css: `.ag-row > .ag-grid-pinned-left-cells { overflow: visible; }
+.ag-has-left-pinned-cols :is(.ag-row, .ag-header-row-column) > .ag-grid-pinned-left-cells > .ag-grid-container-wrapper::after { content: ""; position: absolute; top: 0; bottom: -1px; left: 100%; width: 10px; pointer-events: none; background: linear-gradient(to right, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)); opacity: 0; transition: opacity 0.2s ease; }
+.ag-header::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 12px; pointer-events: none; background: linear-gradient(to bottom, rgb(0 0 0 / 0.07), rgb(0 0 0 / 0)); opacity: 0; transition: opacity 0.2s ease; }
+.ag-has-left-pinned-cols:is([data-scrolled-x] *) :is(.ag-row, .ag-header-row-column) > .ag-grid-pinned-left-cells > .ag-grid-container-wrapper::after, .ag-header:is([data-scrolled-y] *)::after { opacity: 1; }`,
+});
+
+const sheetBase = gridTheme.withPart(scrollEdges);
+
+export const sheetGridTheme = sheetBase.withPart(sheetOverrides).withParams({
 	fontSize: 13,
 	headerFontSize: 12.5,
 	headerBackgroundColor: "var(--background)",
