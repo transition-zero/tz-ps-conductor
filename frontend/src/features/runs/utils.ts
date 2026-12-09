@@ -218,13 +218,23 @@ export function layOutOptions(options: readonly SolveOption[]) {
 		return { top: [], rest: [...options], advanced: false };
 	}
 	const rest = options.filter((option) => !isTop(option));
-	const isRows = (option: SolveOption) => controlOf(option) === "rows";
+	const groups = optionGroups(rest).map(({ slug }) => slug);
+	const group = (option: SolveOption) => groups.indexOf(option.group.slug);
+	const rank = (option: SolveOption) => CONTROL_RANK[controlOf(option)];
 	return {
 		top: options.filter(isTop),
-		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
+		rest: [...rest].sort((a, b) => group(a) - group(b) || rank(a) - rank(b)),
 		advanced: true,
 	};
 }
+
+const CONTROL_RANK: Record<Control, number> = {
+	text: 0,
+	number: 0,
+	select: 0,
+	switch: 1,
+	rows: 2,
+};
 
 /**
  * The groups the options are listed under, in the order they first appear.
