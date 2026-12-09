@@ -20,6 +20,10 @@ from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import build_answer_key, parse_stored_grouped_values
 from tz_ps_models.query_body import GroupLimit, TimeWindow
 
+# Discovery is off in the test process, so without this import the framework is registered
+# only if another test imported it first.
+from tz_ps_pypsa import PyPSAFramework
+
 from tests.steps.api_client import (
     NETWORK,
     PROJECT,
@@ -265,6 +269,40 @@ def test_the_limit_and_not_the_answer_size_keeps_an_answer_out_of_the_store(
 
     assert answered.status_code == 200, answered.text
     assert _find_stored_answer(_BARE_QUERY, answered.json()["version_id"], _NO_RUN_VALUES) is None
+
+
+def test_each_starting_panel_reads_back_the_answer_its_live_request_gave(
+    api_client: TestClient, formula_reads: list[PlannedValues]
+) -> None:
+    """The join the prefill job rests on: for every panel a new network opens with, the
+    answer the store gives is the answer the formula gives. A panel whose numbers a stored
+    answer could not carry, such as a window or a limit the codec drops, would show one set
+    of numbers before the job ran and another after."""
+    # Arrange
+    _create_a_network_with_series(api_client)
+    compared = 0
+
+    for panel in _list_starting_panels():
+        # Act
+        body = _build_sent_body(panel)
+        live = api_client.post(_QUERY_PATH, json=body)
+        if live.status_code != 200:
+            continue
+        formula_reads.clear()
+        stored = api_client.post(_QUERY_PATH, json=body)
+
+        # Assert
+        assert not formula_reads, f"{panel.expression} was worked out again, not read back"
+        assert stored.json() == live.json(), f"{panel.expression} reads back other numbers"
+        compared += 1
+
+    assert compared >= 10, f"only {compared} starting panels were answered on this network"
+
+
+def _list_starting_panels() -> list[PanelQuery]:
+    """Every panel of every starting view PyPSA ships, as a client saves it."""
+    views = PyPSAFramework().starting_views.build_for_timesteps(_TIMESTEPS)
+    return [panel.query for view in views for panel in view.panels if panel.query is not None]
 
 
 _WIND_ONLY = [{"key": "carrier", "operator": "in", "values": ["wind"]}]

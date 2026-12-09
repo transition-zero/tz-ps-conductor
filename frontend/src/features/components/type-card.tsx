@@ -3,8 +3,10 @@ import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model"
 import {
 	type ComponentProps,
 	type ReactNode,
+	type Ref,
 	useContext,
 	useEffect,
+	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
@@ -19,13 +21,34 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Skeleton } from "@/ui/skeleton";
 
-export function TypeCard({ className, ...props }: ComponentProps<typeof Card>) {
+// Ends after its last row, up to the space it has, unless it `fill`s it. Below 48rem the
+// grid stacks over its side panel, so the card's height is its flex basis, not its
+// alignment.
+export function TypeCard({
+	fill = false,
+	className,
+	...props
+}: ComponentProps<typeof Card> & { fill?: boolean }) {
 	return (
-		<Card className={cn("min-h-0 min-w-0 flex-1", className)} {...props} />
+		<Card
+			className={cn(
+				"min-h-0 min-w-0",
+				fill ? "flex-1" : "flex-initial md:max-h-full md:flex-1 md:self-start",
+				className,
+			)}
+			{...props}
+		/>
 	);
 }
 
+export interface TypeCardHeaderHandle {
+	// The row filter, or the button that opens it where the bar has folded it away.
+	focusFilter: () => void;
+	filterHasFocus: () => boolean;
+}
+
 export interface TypeCardHeaderProps {
+	ref?: Ref<TypeCardHeaderHandle>;
 	titleId: string;
 	project: string;
 	name: string;
@@ -33,6 +56,8 @@ export interface TypeCardHeaderProps {
 	type: string;
 	declared: readonly ComponentTypeSummary[];
 	counts: Readonly<Record<string, number>>;
+	// The rows a filter leaves, while it hides any.
+	shown?: number;
 	quickFilter: string;
 	onQuickFilterChange: (filter: string) => void;
 	// Full view covers the components list, so the type needs its own menu.
@@ -44,6 +69,7 @@ export interface TypeCardHeaderProps {
 }
 
 export function TypeCardHeader({
+	ref,
 	titleId,
 	project,
 	name,
@@ -51,6 +77,7 @@ export function TypeCardHeader({
 	type,
 	declared,
 	counts,
+	shown,
 	quickFilter,
 	onQuickFilterChange,
 	listCovered = false,
@@ -61,6 +88,20 @@ export function TypeCardHeader({
 	const container = useContext(PopupContainer);
 	const toolbar = useRef<HTMLDivElement>(null);
 	const searchButton = useRef<HTMLButtonElement>(null);
+	const inlineFilter = useRef<HTMLInputElement>(null);
+	useImperativeHandle(ref, () => {
+		const hasFocus = (element: HTMLElement | null) =>
+			element !== null && element === document.activeElement;
+		return {
+			focusFilter: () => {
+				// Does nothing on an input the fold hides.
+				inlineFilter.current?.focus();
+				if (!hasFocus(inlineFilter.current)) searchButton.current?.focus();
+			},
+			filterHasFocus: () =>
+				hasFocus(inlineFilter.current) || hasFocus(searchButton.current),
+		};
+	}, []);
 	const [searchOpen, setSearchOpen] = useState(false);
 	// A toolbar that widens past the fold shows the inline filter and hides the
 	// pop-out's button, which would leave the pop-out hanging from nothing.
@@ -82,6 +123,7 @@ export function TypeCardHeader({
 				<SearchIcon />
 			</InputGroupAddon>
 			<InputGroupInput
+				ref={autoFocus ? undefined : inlineFilter}
 				type="search"
 				autoFocus={autoFocus}
 				value={quickFilter}
@@ -101,9 +143,11 @@ export function TypeCardHeader({
 	return (
 		<div
 			ref={toolbar}
-			className="@container/toolbar flex min-h-12 shrink-0 items-center gap-3 border-b px-3 py-2"
+			className="@container/toolbar flex min-h-12 shrink-0 items-center gap-3 gap-y-2 border-b px-3 py-2 has-data-[slot=column-filters]:flex-wrap"
 		>
-			<div className="-ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1">
+			{/* Beside column filters the basis is the room every control needs with them folded,
+			so the actions wrap below only where that does not fit. */}
+			<div className="group/filters -ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1 has-data-[slot=column-filters]:basis-auto">
 				<div
 					className={cn(
 						"flex items-center gap-3 self-stretch max-lg:hidden",
@@ -137,10 +181,13 @@ export function TypeCardHeader({
 						type={type}
 						declared={declared}
 						counts={counts}
+						{...(shown !== undefined && { shown })}
 						listCovered={listCovered}
 					/>
 				</h1>
-				{filter("w-auto min-w-40 shrink basis-55 @max-4xl/toolbar:hidden")}
+				{filter(
+					"w-auto min-w-40 shrink basis-55 group-has-data-[slot=column-filters]/filters:w-40 group-has-data-[slot=column-filters]/filters:basis-auto @max-4xl/toolbar:hidden",
+				)}
 				<Popover open={searchOpen} onOpenChange={setSearchOpen}>
 					<PopoverTrigger
 						render={

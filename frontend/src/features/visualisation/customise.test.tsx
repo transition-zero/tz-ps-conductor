@@ -94,6 +94,7 @@ function field(
 		default_rank: null,
 		group: "basics",
 		paired_input: null,
+		allowed_values: null,
 		...change,
 	};
 }

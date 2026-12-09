@@ -3704,11 +3704,16 @@ components:
     SolveOptionChoice:
       type: object
       required: [value]
-      description: One value an option may take.
+      description: >-
+        One value a client may choose, for a solve option or for a field that
+        allows only some values. A field reuses the solve option's type on
+        purpose, so a client draws both with one control.
       properties:
         value:
           type: string
-          description: What a run's `solve_params` holds to choose it.
+          description: >-
+            What the client sends to choose it: what a run's `solve_params`
+            holds for an option, or a component body holds for a field.
         label:
           type: [string, 'null']
           description: >-
@@ -4086,6 +4091,7 @@ components:
         - default_rank
         - group
         - paired_input
+        - allowed_values
       properties:
         name:
           type: string
@@ -4149,6 +4155,14 @@ components:
             For an output, the `name` of the input of the same component type
             that it sits after and shares a group with; null for an input, and
             for an output with no such input.
+        allowed_values:
+          type: [array, 'null']
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
+          description: >-
+            The choices for a string field: the only values it may hold, in the
+            order the framework declares them, each with what a client shows for
+            it. A component body holds the choice's `value` as a string. Null
+            where the field may hold any value of its type.
 
     RunNetwork:
       type: object

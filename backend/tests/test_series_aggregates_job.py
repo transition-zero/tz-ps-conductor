@@ -1,5 +1,5 @@
 """The second job of the tidy-up provider, over the current version of each network. A
-version saved before #2820 holds no file of its series aggregates, so a read that asks for
+version saved by an earlier release holds no file of its series aggregates, so a read that asks for
 one groups every stored value; the job works that file out and stores it behind the
 version."""
 
@@ -121,7 +121,7 @@ def _create_a_network_with_series(projects: ProjectFactory, name: str = KEY.name
 
 
 def _create_a_network_saved_before_the_means_file(projects: ProjectFactory) -> NetworkKey:
-    """The save of a release before #2820, which wrote no aggregates file into the
+    """The save of an earlier release, which wrote no aggregates file into the
     version's commit."""
     with pytest.MonkeyPatch.context() as before_the_means_file:
         before_the_means_file.setattr(_git, "write_stored_aggregates", _a_writer_that_fails)

@@ -115,6 +115,41 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 	);
 }
 
+/**
+ * The record with an id on every create, as the old app wrote creates without one. Each
+ * is named by its place in the record, so every read of the same record agrees, and the
+ * next write stores it.
+ */
+export function withCreateIds(record: DraftRecord): DraftRecord {
+	const named = (entries: readonly DraftEntry[], part: string) => {
+		if (!entries.some((each) => each.op === "create" && each.id === undefined))
+			return entries;
+		const held = new Set(
+			entries.flatMap((each) =>
+				each.op === "create" && each.id !== undefined ? [each.id] : [],
+			),
+		);
+		return entries.map((each, at) => {
+			if (each.op !== "create" || each.id !== undefined) return each;
+			let id = `${part}-create-${at}`;
+			for (let again = 1; held.has(id); again += 1)
+				id = `${part}-create-${at}-${again}`;
+			held.add(id);
+			return { ...each, id };
+		});
+	};
+	const entries = named(record.entries, "component");
+	const constraints =
+		record.constraints && named(record.constraints, "constraint");
+	return entries === record.entries && constraints === record.constraints
+		? record
+		: {
+				...record,
+				entries,
+				...(constraints === undefined ? {} : { constraints }),
+			};
+}
+
 // Each part's draft stays its own base; a series part on another base than the
 // components is kept, flagged by `seriesBaseVersion`. The constraints rest on the
 // components' base whenever both hold changes.

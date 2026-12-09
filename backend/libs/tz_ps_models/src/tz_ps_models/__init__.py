@@ -236,6 +236,7 @@ from tz_ps_models.run_method import (
     RunMethod,
 )
 from tz_ps_models.run_result import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
     RESULTS_RUN_ID,
@@ -536,6 +537,7 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
+    "DUALS_NOT_REPORTED",
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",

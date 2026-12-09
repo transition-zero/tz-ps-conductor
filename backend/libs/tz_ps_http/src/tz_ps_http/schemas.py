@@ -48,6 +48,7 @@ from tz_ps_models import (
     RunLogLine,
     RunWarning,
     SeriesSupport,
+    SolveOptionChoice,
     SolveOptionGroup,
     StepStatus,
     StorableText,
@@ -1062,6 +1063,7 @@ class FieldDescription(BaseModel):
     default_rank: int | None
     group: ParameterGroup | None
     paired_input: str | None
+    allowed_values: list[SolveOptionChoice] | None
 
 
 class PortFamily(BaseModel):

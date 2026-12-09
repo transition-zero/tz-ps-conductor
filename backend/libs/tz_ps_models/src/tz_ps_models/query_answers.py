@@ -84,6 +84,17 @@ def parse_stored_grouped_values(held: str) -> GroupedValues | None:
         return None
 
 
+def is_readable_stored_answer(held: str) -> bool:
+    """Whether a reader gets an answer out of ``held``. A text an earlier ``ANSWER_FORMAT``
+    wrote reads as nothing, so a caller that counts the answers a version holds must not
+    count it."""
+    try:
+        stored = json.loads(held)
+    except ValueError:
+        return False
+    return isinstance(stored, dict) and _is_answer_format(stored.get("format"))
+
+
 def _is_answer_format(held: object) -> bool:
     return type(held) is int and held == ANSWER_FORMAT
 

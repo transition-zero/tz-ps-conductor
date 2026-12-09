@@ -44,6 +44,7 @@ import { ArrowRight, ChevronRight } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const SHOWN = 5;
+const SUB_HEADING = "ps-3 text-sm font-semibold text-foreground";
 
 function text(value: unknown) {
 	return typeof value === "string" && value !== "" ? value : null;
@@ -155,7 +156,14 @@ function GlobalRow({
 						<span className="font-medium wrap-anywhere text-foreground">
 							{constraint.name}
 						</span>
-						{type && <Badge variant="outline">{type}</Badge>}
+						{type && (
+							<Badge
+								variant="outline"
+								className="rounded-full border-transparent bg-muted"
+							>
+								{type}
+							</Badge>
+						)}
 					</span>
 					<span className="truncate text-foreground-secondary tabular-nums">
 						{words}
@@ -266,7 +274,7 @@ export function ConstraintsCard({
 		<div
 			role="status"
 			aria-label={label}
-			className="flex flex-col gap-3 rounded-lg bg-background px-3 py-3"
+			className="flex flex-col gap-3 rounded-inset bg-background px-3 py-3"
 		>
 			<Skeleton className="h-4 w-40 bg-foreground/8" />
 			<Skeleton className="h-4 w-56 bg-foreground/8" />
@@ -337,7 +345,7 @@ export function ConstraintsCard({
 					</CardAction>
 				)}
 			</CardHeader>
-			<CardContent className="flex flex-col gap-4">
+			<CardContent className="flex flex-col gap-4 p-4">
 				{pending && (customPending || noCustom) ? (
 					skeleton(t`Loading constraints`)
 				) : noCustom && noGlobal ? (
@@ -347,6 +355,7 @@ export function ConstraintsCard({
 						{customBody !== null && (
 							<OverviewListSection
 								label={t({ message: "Custom", context: "constraints" })}
+								headingClassName={SUB_HEADING}
 							>
 								{customBody}
 							</OverviewListSection>
@@ -356,6 +365,7 @@ export function ConstraintsCard({
 							: globalBody !== null && (
 									<OverviewListSection
 										label={t({ message: "Global", context: "constraints" })}
+										headingClassName={SUB_HEADING}
 									>
 										{globalBody}
 									</OverviewListSection>

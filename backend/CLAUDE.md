@@ -78,6 +78,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
+| `make release-metadata-check` | Check with twine that the metadata of the wheel and sdist `make release` built is what PyPI accepts. twine does not render a Markdown README. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
@@ -127,6 +128,13 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
+- **A test that lowers a timeout constant to run quickly keeps the value at or above one
+  second, whenever the call under test must answer within it** (Claude, 2026-12-09). A few
+  milliseconds is not enough time to start a worker thread or a child process on a loaded
+  CI machine, so the call is refused and the test fails for a reason its name does not
+  give. `_CAP_SECONDS` in `libs/tz_ps_http/tests/test_solve_networks.py` holds such a
+  value. A test of the refusal itself can use any value, because the work it waits on
+  never ends inside the test.
 - **A client of a server `start_server` started is built with `build_server_client`**
   (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx2's own client
   or its module calls (`httpx2.get`, `httpx2.request`), whose five-second default fails a

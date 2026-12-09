@@ -677,7 +677,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         writer: SeriesAggregatesWriter | None = None,
     ) -> bool:
         """Each aggregate of the version's series, worked out where its commit holds none
-        and pointed at by its ref, as a version saved before #2820 needs. True where the
+        and pointed at by its ref, as a version whose commit holds none needs. True where the
         version held none and this answered it: a version with nothing to group writes an
         empty blob, so no later call works that version out again."""
         commit_sha = self._get_commit_sha(key, version_id)

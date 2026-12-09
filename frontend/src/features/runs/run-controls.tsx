@@ -21,6 +21,7 @@ import {
 	runQueryOptions,
 } from "@/features/runs/utils";
 import { LogsSheet } from "@/features/solve/logs-sheet";
+import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { CustomSavePlay, PlayIcon, SaveIcon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -29,9 +30,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 export function RunControls({
 	project,
 	name,
+	quiet = false,
 }: {
 	project: string;
 	name: string;
+	// Full view's status, at the regular weight.
+	quiet?: boolean;
 }) {
 	const { t } = useLingui();
 	const { data } = useQuery(recentRunsQueryOptions(project, name));
@@ -80,7 +84,10 @@ export function RunControls({
 					<Button
 						ref={holdPill}
 						variant="ghost"
-						className="rounded-full aria-pressed:bg-accent aria-pressed:text-foreground"
+						className={cn(
+							"rounded-full aria-pressed:bg-accent aria-pressed:text-foreground",
+							quiet && "font-normal",
+						)}
 						aria-pressed={logsFor?.id === run.id}
 						title={
 							logsFor?.id === run.id
@@ -97,10 +104,10 @@ export function RunControls({
 						ref={holdPill}
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
-						className={buttonVariants({
-							variant: "ghost",
-							className: "rounded-full",
-						})}
+						className={cn(
+							buttonVariants({ variant: "ghost", className: "rounded-full" }),
+							quiet && "font-normal",
+						)}
 					>
 						{run ? (
 							<>
@@ -154,8 +161,12 @@ export function RunControls({
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button disabled={!writer} onClick={() => setSolving(true)}>
-					<PlayIcon className="fill-current" />
+				<Button
+					disabled={!writer}
+					onClick={() => setSolving(true)}
+					className="gap-2 pe-3"
+				>
+					<PlayIcon className="size-3.5 fill-current" />
 					{t`Solve`}
 				</Button>
 			)}

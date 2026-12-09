@@ -57,6 +57,7 @@ export interface SeriesChartProps {
 	timeWindowControl?: boolean;
 	compactReadout?: boolean;
 	onReading?: ChartProps["onReading"];
+	shade?: ChartProps["shade"];
 }
 
 const EDITED = "var(--warning)";
@@ -83,6 +84,7 @@ export function SeriesChart({
 	timeWindowControl,
 	compactReadout,
 	onReading,
+	shade,
 }: SeriesChartProps) {
 	const { t } = useLingui();
 	// The window is read from the store the chart uses, so a chart mounted under a store
@@ -294,6 +296,7 @@ export function SeriesChart({
 						onWindowChange={onWindowChange}
 						compactReadout={compactReadout}
 						onReading={onReading}
+						shade={shade}
 						zeroRows
 					/>
 				</ChartStoreContext>

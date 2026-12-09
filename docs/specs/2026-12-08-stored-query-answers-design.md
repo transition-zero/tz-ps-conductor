@@ -35,8 +35,9 @@ height any faster.
   and the request that produced it. The server stores and reads numbers; it draws nothing,
   so the stored thing is named for the request and not for the chart.
 
-A new PyPSA network starts with two views, from
-`frontend/src/features/visualisation/starting-layouts.json`:
+A new PyPSA network starts with two views, from the framework's own
+`starting_views.json` (`backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/`), which the server
+answers and the client draws:
 
 - "Overview", 12 panels. It reads input data, so it draws on any network.
 - "Results", 17 panels. It is hidden until the network is solved.
@@ -72,9 +73,11 @@ second database, and a copy of the storage root alone would not carry the answer
 Rejected: a cache in memory. A restart loses every answer, and the desktop app restarts
 often, so the first load after each restart would be slow again.
 
-**A stored answer needs no invalidation.** Its key holds the version id, and a version and
-its results never change. A delete of a version deletes its answers, which the git ref and
-the PostgreSQL foreign key both give.
+**A stored answer is invalidated by its key, not by a sweep.** The key holds the version
+revision and the revision of the version's run values, so a measures write, which keeps the
+version and its id, puts every later reader on a key the old answers are not stored under.
+`update_run_values` also discards them, after it writes the values. A delete of a version
+deletes its answers, which the git ref and the PostgreSQL foreign key both give.
 
 **What is stored is a JSON codec of `GroupedValues`, under a format marker.** The stored
 form belongs to the domain type, not to the HTTP response.
@@ -104,11 +107,13 @@ a Python object for each number by design, which `backend/CLAUDE.md` records. A 
 answer is therefore no more expensive to answer than a live one, and it skips the storage
 read and the formula.
 
-### 2. The key is the SHA-256 of the normalised value query
+### 2. The key is the SHA-256 of the version, its run values and the normalised query
 
-The warehouse stores an answer under one digest, which `hash_value_query`
-(`tz_ps_models.grouped_values`) works out from the parsed `ValueQuery`. It is the SHA-256
-of that query serialised in a canonical form, in hex.
+The warehouse stores an answer under one digest, which `build_answer_key`
+(`tz_ps_models.query_answers`) works out as the SHA-256, in hex, of three parts: the
+version revision, the revision of the version's run values, and `hash_value_query` of the
+parsed `ValueQuery`. The version revision parts two networks created under one name; the
+run values revision parts the values before a measures write from the values after it.
 
 The digest covers the whole request, `page_conditions` and the time window included. So a
 request under a page filter, or over a different window, has a different digest and finds
@@ -219,14 +224,16 @@ by the time steps in its window, and a window of one week of hourly data is 168 
 about 200,000 numbers in the worst case. The limit therefore stores every case a saved
 panel produces and refuses a window the user widened past the opening one.
 
-There is no limit for each version. Decision 3 already bounds how many answers a version
-holds, at the panel count of one view. No constant fits this: `MAX_FIGURE_ROWS` is 64 rows,
-which is for a headline figure.
+A version holds at most `MAX_STORED_ANSWERS_FOR_A_VERSION` (40) answers, and the oldest
+write is dropped first. The number is `MAXIMUM_PANELS`, so one view's panels never evict
+each other. An answer the route stores can still evict one the job stored; eviction by
+origin is a later ticket.
 
 ### 6. The work runs as a scheduled tidy-up job, paced so it uses spare capacity
 
-The job is not started by a write. Nothing in a write path reaches it. It runs on the
-scheduled-job seam, `ScheduledJobs` (`tz_ps_ports.scheduled_jobs`), which the durable
+The job runs on a clock, not on a write, with one exception: an import triggers both
+prefill jobs once it ends, so a new network is warm before its first page load. It runs on
+the scheduled-job seam, `ScheduledJobs` (`tz_ps_ports.scheduled_jobs`), which the durable
 runner already drives:
 
 - `run_scheduled_job` is a DBOS workflow. It runs one bounded part, then enqueues the next

@@ -5,6 +5,8 @@ import {
 	TICKED_CELL_CLASS,
 } from "@/components/data-grid/cell-range";
 
+export const HEADER_END_ON_HOVER_CLASS = "column-header-end-on-hover";
+
 // No literal colours and no second theme for dark: the tokens switch on `.dark`.
 // AG Grid mirrors a right-aligned header, which puts its filter button at the left
 // edge, beside the previous column's; keep it at the right edge like every other.
@@ -19,7 +21,9 @@ const overrides = createPart({
 .ag-right-aligned-header .column-header-name { text-align: right; }
 .column-header-badge { order: 1; display: flex; flex: none; margin-inline: 6px auto; }
 .ag-cell-label-container:has(.column-header-badge) .column-header-name { flex: 0 1 auto; }
+.column-header-filter { order: 2; display: flex; flex: none; margin-inline: 6px 0; }
 .column-header-help { order: 3; display: flex; flex: none; margin-inline-start: 6px; }
+.ag-header-cell:is(.${HEADER_END_ON_HOVER_CLASS} *):not(:hover):not(:focus-within):not(:has([data-popup-open])) .column-header-help { width: 0; margin: 0; overflow: hidden; opacity: 0; }
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 4; margin-inline: 6px 0; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 5; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-icon:not(.ag-hidden) { margin-inline-start: 6px; }
@@ -116,6 +120,7 @@ const sheetOverrides = createPart({
 .ag-header-cell .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 2; }
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: 0; margin: 0; overflow: hidden; }
 :is(.ag-header-cell:hover, .ag-header-cell:focus-within) .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
+.ag-header-cell:not(:hover):not(:focus-within):not(:has([data-popup-open])) .column-header-filter:not(:has([data-filtered])) { width: 0; margin-inline-start: 0; overflow: hidden; opacity: 0; }
 .ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
 .ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
 });

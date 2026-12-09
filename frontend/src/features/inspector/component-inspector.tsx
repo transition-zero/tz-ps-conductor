@@ -35,7 +35,11 @@ import {
 	type TypeSeries,
 	withSeries,
 } from "@/features/components/utils";
-import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import {
+	type DraftRow,
+	overlayRows,
+	withoutShadowed,
+} from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
 import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
@@ -188,7 +192,9 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		() =>
 			items === undefined || componentType === undefined
 				? undefined
-				: overlayRows(draft, target.type, componentType, items, references),
+				: withoutShadowed(
+						overlayRows(draft, target.type, componentType, items, references),
+					),
 		[draft, target.type, componentType, items, references],
 	);
 	const row = useMemo(() => {
@@ -312,12 +318,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	if (reads && editRow !== undefined) setEditRow(undefined);
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
 	const liveRowOf = (edited: DraftRow) =>
-		overlayRows(
-			readDraft(target.project, target.name),
-			target.type,
-			componentType ?? "",
-			items ?? [],
-			references,
+		withoutShadowed(
+			overlayRows(
+				readDraft(target.project, target.name),
+				target.type,
+				componentType ?? "",
+				items ?? [],
+				references,
+			),
 		).find((each) => each.key === edited.key);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const asking = useInspector((state) => state.asking !== null);
@@ -508,6 +516,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					series={held}
 					colours={colours}
 					headingId={title}
+					typeName={typeName}
 					onClose={target.onClose}
 					closeContainer={target.container}
 					bodyKey={state}

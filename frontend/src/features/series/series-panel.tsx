@@ -18,6 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { ChartWindow } from "@/components/chart";
 import {
 	type CellRange,
 	DataGrid,
@@ -70,6 +71,7 @@ import {
 	type SeriesValueRow,
 } from "@/features/series/series-value-editor";
 import { useNarrow } from "@/features/series/use-narrow";
+import { useSelectionShade } from "@/features/series/use-selection-shade";
 import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import {
@@ -128,7 +130,8 @@ export interface SeriesPanelProps {
 	// Why the time axis at `version` could not be read.
 	axisError?: unknown;
 	onAxisRetry?: () => void;
-	// While a save lands, until the version it wrote is read.
+	// While a save lands, until the version it wrote is read, or while the row waits for
+	// a saved row of its name. It takes no writes meanwhile.
 	landing?: boolean;
 	// Why the page's own read failed; the panel shows it rather than values the page no
 	// longer stands behind.
@@ -213,7 +216,7 @@ export function SeriesPanel({
 		network,
 		readOnly ? version : undefined,
 	);
-	const writable = !locked && compatible && kept;
+	const writable = !locked && compatible && kept && !landing;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 
 	const createId = createIdOf(record, description.url_token, component);
@@ -819,6 +822,11 @@ export function SeriesPanelContent({
 	useEffect(() => {
 		if (hovered !== null) grid.current?.scrollToRow(String(hovered));
 	}, [hovered, grid]);
+	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
+	const { shade, onCellRangeChange } = useSelectionShade(
+		timeWindow?.offset ?? 0,
+		timeWindow ? timeWindow.offset + timeWindow.length : labels.length,
+	);
 	const viewport = useRef<HTMLDivElement>(null);
 	const above = useRef<HTMLDivElement>(null);
 	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
@@ -856,10 +864,12 @@ export function SeriesPanelContent({
 						series={chartSeries}
 						height={200}
 						compactReadout
-						onWindowChange={(window) =>
-							grid.current?.scrollToRow(String(window?.offset ?? 0))
-						}
+						onWindowChange={(window) => {
+							setTimeWindow(window);
+							grid.current?.scrollToRow(String(window?.offset ?? 0));
+						}}
 						onHover={hover}
+						shade={shade}
 					/>
 				</div>
 				<div style={{ height: gridHeight }} className="flex flex-col">
@@ -876,6 +886,7 @@ export function SeriesPanelContent({
 						focusCell={goTo}
 						onFocusCellUsed={() => setGoTo(undefined)}
 						hovered={hovered}
+						onCellRangeChange={onCellRangeChange}
 					/>
 				</div>
 			</div>
@@ -899,6 +910,7 @@ export function SeriesPanelValues({
 	focusCell,
 	onFocusCellUsed,
 	hovered = null,
+	onCellRangeChange,
 	ref,
 }: {
 	field: SeriesField;
@@ -916,6 +928,7 @@ export function SeriesPanelValues({
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	hovered?: number | null;
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
@@ -1141,6 +1154,7 @@ export function SeriesPanelValues({
 					focusCell={focusCell}
 					onFocusCellUsed={onFocusCellUsed}
 					cellRange
+					onCellRangeChange={onCellRangeChange}
 					{...(editing && {
 						onCellRangeClear: (range: CellRange) => {
 							if (clearText !== undefined)
