@@ -125,7 +125,7 @@ test("a treemap card reads back as a treemap", () => {
 	const card = presetCard("generation-share", { type: "treemap" });
 
 	// Act
-	const read = readPanel(writePanel(card));
+	const read = readPanel(panelOf(card));
 
 	// Assert
 	expect(read).toEqual(card);
@@ -885,6 +885,37 @@ test("a metric card saves no window and no limits", () => {
 	expect(panel.query?.time).toBeUndefined();
 	expect(panel.query?.limits).toEqual({});
 	expect(panel.query?.split_by_sign).toBe(false);
+});
+
+test("a chart saved with a number the user typed as 1,000 saves the 1000 its request sends", () => {
+	// Arrange
+	const card = presetCard("dispatch", {
+		filter: {
+			component_type: "Generator",
+			match: "all",
+			conditions: [
+				{ key: "p_nom", operator: ">", values: ["1,000"] },
+				{ key: "p_nom", operator: "<", values: [""] },
+			],
+		},
+	});
+
+	// Act
+	const saved = panelOf(card, HOURLY_YEAR).query?.filter;
+	const sent = valueQuery(settingsOf(card), "pypsa").filter;
+
+	// Assert
+	expect(saved?.conditions?.[0]).toEqual({
+		key: "p_nom",
+		operator: ">",
+		values: ["1000"],
+	});
+	expect(saved?.conditions?.[0]).toEqual(sent?.conditions?.[0]);
+	expect(saved?.conditions?.[1]).toEqual({
+		key: "p_nom",
+		operator: "<",
+		values: [""],
+	});
 });
 
 test("a saved chart panel holds the three parts the card's own request sends", () => {
