@@ -111,6 +111,11 @@ export interface ChartProps extends PanelProps {
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	onHover?: (position: number | null) => void;
 	/**
+	 * Snapshots `from` up to `to`, indexes into the whole period, that a time chart
+	 * shades behind its lines.
+	 */
+	shade?: { from: number; to: number };
+	/**
 	 * Set, the chart draws no readout of its own and hands the compact one's reading here
 	 * instead, for a host to show beside the chart; null once nothing is hovered.
 	 */

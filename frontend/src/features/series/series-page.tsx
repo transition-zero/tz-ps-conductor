@@ -23,7 +23,7 @@ import {
 	type ChartWindow,
 	createChartStore,
 } from "@/components/chart";
-import type { DataGridHandle } from "@/components/data-grid";
+import type { CellRange, DataGridHandle } from "@/components/data-grid";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
@@ -1167,6 +1167,16 @@ function SeriesPageBoard({
 			setHovered(from === null ? null : { from, to: to ?? from + 1 }),
 		[],
 	);
+	const [selected, setSelected] = useState<{ from: number; to: number }>();
+	const select = useCallback((range: CellRange | undefined) => {
+		let from = Number.POSITIVE_INFINITY;
+		let last = -1;
+		for (const id of range?.rowIds ?? []) {
+			from = Math.min(from, Number(id));
+			last = Math.max(last, Number(id));
+		}
+		setSelected(last < 0 ? undefined : { from, to: last + 1 });
+	}, []);
 	const grid = useRef<DataGridHandle>(null);
 	// Before the grid takes columns without editors, which an open editor would outlive.
 	useLayoutEffect(() => {
@@ -1182,6 +1192,12 @@ function SeriesPageBoard({
 		grid.current?.scrollToRow(String(Math.min(hovered.to, end) - 1));
 		grid.current?.scrollToRow(String(hovered.from));
 	}, [hovered, start, end]);
+
+	// As the design does, a selection of the whole window shades nothing.
+	const shade =
+		selected && (selected.from > start || selected.to < end)
+			? selected
+			: undefined;
 
 	const one = rows.length === 1 ? rows[0] : undefined;
 	const beside = rows.length <= BESIDE;
@@ -1264,6 +1280,7 @@ function SeriesPageBoard({
 						timeWindowControl={false}
 						onWindowChange={onTimeWindow}
 						onHover={hover}
+						shade={shade}
 					/>
 				</Card>
 				<Card
@@ -1306,6 +1323,7 @@ function SeriesPageBoard({
 						names={names}
 						pastes={pastes}
 						{...(onTimedPaste && { onTimedPaste })}
+						onCellRangeChange={select}
 					/>
 				</Card>
 			</div>

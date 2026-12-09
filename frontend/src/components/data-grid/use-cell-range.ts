@@ -248,6 +248,7 @@ interface CellRangeOptions<TRow> {
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
 	onSpace: ((range: CellRange) => boolean) | undefined;
+	onChange?: ((range: CellRange | undefined) => void) | undefined;
 	detailRow?: (row: TRow) => boolean;
 }
 
@@ -278,6 +279,7 @@ export function useCellRange<TRow>({
 	onClear,
 	onFillDown,
 	onSpace,
+	onChange,
 	detailRow,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() =>
@@ -292,6 +294,7 @@ export function useCellRange<TRow>({
 		onClear,
 		onFillDown,
 		onSpace,
+		onChange,
 		detailRow,
 	});
 	useLayoutEffect(() => {
@@ -301,6 +304,7 @@ export function useCellRange<TRow>({
 			onClear,
 			onFillDown,
 			onSpace,
+			onChange,
 			detailRow,
 		};
 	});
@@ -320,6 +324,11 @@ export function useCellRange<TRow>({
 		let attached: HTMLElement | undefined;
 		let pointerY: number | undefined;
 		let frame: number | undefined;
+		let told = "";
+		// Escape ends the range but leaves the focused cell, which would otherwise be
+		// reported in its place.
+		let escaped = false;
+		let focusedAt = "";
 
 		function shown(): Shown | undefined {
 			if (cached === null) {
@@ -359,6 +368,7 @@ export function useCellRange<TRow>({
 				const grid = api();
 				if (grid === undefined || grid.isDestroyed()) return;
 				grid.refreshCells({ force: true });
+				report();
 				const at = shown();
 				const lit = at === undefined || at.allColumns ? NO_HEADS : at.colIds;
 				if (lit.join("\n") !== litHeads) {
@@ -429,7 +439,22 @@ export function useCellRange<TRow>({
 
 		function changed(moved: boolean) {
 			pending = undefined;
-			if (moved) repaint();
+			if (moved) {
+				escaped = false;
+				repaint();
+			}
+		}
+
+		function report() {
+			const grid = api();
+			const tell = latest.current.onChange;
+			if (tell === undefined || grid === undefined || grid.isDestroyed())
+				return;
+			const range = escaped ? undefined : reported(grid, shown());
+			const key = range === undefined ? "" : JSON.stringify(range);
+			if (key === told) return;
+			told = key;
+			tell(range);
 		}
 
 		function extendBy(grid: GridApi<TRow>, step: Step): boolean {
@@ -922,6 +947,10 @@ export function useCellRange<TRow>({
 					)
 						event.preventDefault();
 					changed(store.clear());
+					if (event.key === "Escape") {
+						escaped = true;
+						report();
+					}
 				}
 				return;
 			}
@@ -967,6 +996,12 @@ export function useCellRange<TRow>({
 				) {
 					changed(store.clear());
 				}
+				const now = focused === undefined ? "" : JSON.stringify(focused);
+				if (now !== focusedAt) {
+					focusedAt = now;
+					escaped = false;
+				}
+				report();
 			},
 			copy(headers: boolean) {
 				const grid = api();
