@@ -11,6 +11,7 @@ from tz_ps_models import (
     HeldSeries,
     SeriesIdentity,
     SeriesSelection,
+    TimestepWindow,
     build_results_only_document,
     document_without_results,
     list_input_parameters,
@@ -18,6 +19,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
@@ -26,12 +28,13 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _build_previous_version_rows_query,
     _create_wanted_sources_table,
     build_version_to_write,
+    build_window_clause,
     is_a_series,
     open_series_connection,
     read_series_length,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 
@@ -40,11 +43,17 @@ def write_selected_series(
     selected: dict[str, Any],
     stored: StoredSeries,
     limits: DuckdbLimits,
-) -> None:
-    """``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
+    window: TimestepWindow,
+) -> tuple[HeldSeries, ...]:
+    """Copy the series ``selected`` keeps into ``target``, and answer each of them with its
+    own length.
+
+    ``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
     for the stored network document, and ``stored`` the parquet that same version owns,
-    holding at least the partitions ``selected`` names. A series held inline passes through
-    Python, as a handover's does.
+    holding at least the files of the series ``selected`` names. A series held inline
+    passes through Python, as a handover's does. ``window`` keeps the rows of those
+    timestep indexes alone, so a series the window empties is answered with no row in
+    ``target``.
 
     A write through the bridge commits when its stream closes, so a failure part way
     discards ``target`` before it raises.
@@ -53,12 +62,13 @@ def write_selected_series(
     try:
         with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
-            query = f"SELECT * FROM {SERIES_VIEW}"
-            if kept and stored.list_files():
+            query = f"SELECT * FROM {SERIES_VIEW}" + build_window_clause(window, "timestep_index")
+            files = stored.list_files_holding(read_parquet_series_lengths(selected)) if kept else []
+            if files:
                 copy = SeriesToCopy(stored, list(kept))
                 _create_wanted_sources_table(connection, copy, _WANTED_FROM_THE_PREVIOUS_VERSION)
                 query += " UNION ALL BY NAME " + _build_previous_version_rows_query(
-                    stored, _WANTED_FROM_THE_PREVIOUS_VERSION
+                    stored, _WANTED_FROM_THE_PREVIOUS_VERSION, files=files, window=window
                 )
             connection.execute(
                 f"COPY ({query}) TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
@@ -66,6 +76,7 @@ def write_selected_series(
     except Exception:
         target.discard()
         raise
+    return tuple(sorted(_list_held_series(selected.get("parameters") or [])))
 
 
 def list_held_inputs(document: dict[str, Any]) -> list[HeldSeries]:

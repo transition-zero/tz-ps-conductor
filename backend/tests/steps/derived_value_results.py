@@ -20,7 +20,7 @@ from tests.steps.api_client import (
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 
 def _find_derived_value(context: LifecycleContext, name: str) -> dict[str, Any]:

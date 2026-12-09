@@ -5,10 +5,51 @@ from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
+    from tz_ps_models.network_import import LocatedMessage
     from tz_ps_models.references import UnresolvedReference
+    from tz_ps_models.run_method import MethodPrecondition
+    from tz_ps_models.snapshot_weightings import WeightingProblem
 
 
 class ModelsError(ValueError): ...
+
+
+class ConstraintError(ModelsError): ...
+
+
+class ConstraintSyntaxError(ConstraintError):
+    """``position`` is the 0-based offset of the character at fault in the expression text,
+    counted in Python characters (code points). ``end``, counted the same way, is just past
+    what starts there: a token, or the call, reference, filter or condition the refusal
+    names. A refusal anchored on an operator marks the operator alone."""
+
+    def __init__(self, message: str, position: int, end: int) -> None:
+        super().__init__(f"{message} (at position {position})")
+        self.message = message
+        self.position = position
+        self.end = end
+
+
+class ConstraintCheckError(ConstraintError):
+    """A constraint that parses but that its kinds or shapes refuse. ``position`` and
+    ``end`` count code points, as ``ConstraintSyntaxError``'s do."""
+
+    def __init__(self, message: str, position: int, end: int) -> None:
+        super().__init__(f"{message} (at position {position})")
+        self.message = message
+        self.position = position
+        self.end = end
+
+
+class DivisionByZeroError(ConstraintError):
+    """A division whose divisor is zero in a cell that holds a value. ``position`` and
+    ``end`` mark the operator, counted as ``ConstraintSyntaxError``'s are."""
+
+    def __init__(self, position: int, end: int) -> None:
+        super().__init__(f"This divides by zero. (at position {position})")
+        self.message = "This divides by zero."
+        self.position = position
+        self.end = end
 
 
 class UnknownComponentTypeError(ModelsError): ...
@@ -20,10 +61,23 @@ class AttachedComponentRenameError(ModelsError): ...
 class UnknownFrameworkError(ModelsError): ...
 
 
+class UnknownMethodError(ModelsError): ...
+
+
+class MethodNotApplicableError(ModelsError):
+    def __init__(self, method: str, reason: MethodPrecondition) -> None:
+        super().__init__(f"method {method!r} cannot run on this version: {reason.unmet_detail}")
+        self.method = method
+        self.reason = reason
+
+
 class UnsupportedFrameworkWarning(UserWarning): ...
 
 
 class UndeclaredComponentWarning(UserWarning): ...
+
+
+class PartYearInvestmentWarning(UserWarning): ...
 
 
 class ValueCountError(ModelsError):
@@ -81,6 +135,9 @@ class PartialNetworkError(ModelsError):
 class InvalidComponentSelectionError(ModelsError): ...
 
 
+class InvalidTimestepWindowError(ModelsError): ...
+
+
 class UnknownAttributeError(ModelsError): ...
 
 
@@ -93,10 +150,22 @@ class NulCharacterError(ModelsError): ...
 class MalformedParameterError(ModelsError): ...
 
 
+class MalformedPreviewError(ModelsError): ...
+
+
 class SeriesLengthMismatchError(ModelsError): ...
 
 
+class StructuredTimestepsError(ModelsError):
+    """A time axis whose label is itself several labels, such as a pandas MultiIndex of
+    an investment period and a timestep."""
+
+
 class GroupOrderError(ModelsError): ...
+
+
+class UndeclarableFigureError(ModelsError):
+    """A framework declares a figure this release cannot store."""
 
 
 class Inconsistency(NamedTuple):
@@ -157,6 +226,41 @@ class InvalidNetworkValuesError(ModelsError):
         return (type(self), (self.problems,))
 
 
+class InvalidNetworkFileError(ModelsError):
+    """A file read, and its content was refused. Each problem carries its own ``type``
+    slug. A reader that locates no problem yet raises it with ``detail`` alone, and the
+    import then answers that text and an empty list."""
+
+    def __init__(self, problems: Iterable[LocatedMessage] = (), detail: str = "") -> None:
+        self.problems = tuple(problems)
+        self.detail = detail
+        super().__init__(detail or self._build_listing())
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"the file holds {count} problem{'' if count == 1 else 's'}"
+
+    def _build_listing(self) -> str:
+        return f"{self.summary}: {build_located_listing(self.problems)}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidNetworkFileError], tuple[tuple[LocatedMessage, ...], str]]:
+        return (type(self), (self.problems, self.detail))
+
+
+def build_located_listing(problems: Iterable[LocatedMessage]) -> str:
+    """Each message after the place it is about."""
+    # Each message is a sentence of its own, so a colon holds the place apart from it.
+    return "; ".join(
+        f"{problem.location}: {problem.message}" if problem.location else problem.message
+        for problem in problems
+    )
+
+
 class InvalidConstraintsError(ModelsError):
     def __init__(self, problems: Iterable[ConstraintProblem]) -> None:
         self.problems = tuple(problems)
@@ -199,6 +303,28 @@ class InvalidDerivedValuesError(ModelsError):
         self,
     ) -> tuple[type[InvalidDerivedValuesError], tuple[tuple[ConstraintProblem, ...]]]:
         return (type(self), (self.problems,))
+
+
+class InvalidSnapshotWeightingsError(ModelsError):
+    """``unlisted`` counts the problems left out of ``problems``, which the message names
+    so that a caller does not fix the listed ones only to be refused again."""
+
+    def __init__(self, problems: Iterable[WeightingProblem], unlisted: int = 0) -> None:
+        self.problems = tuple(problems)
+        self.unlisted = unlisted
+        if not self.problems:
+            raise ValueError("an InvalidSnapshotWeightingsError needs at least one problem")
+        listed = "; ".join(f"{problem.location}: {problem.message}" for problem in self.problems)
+        if unlisted > 0:
+            listed += f"; and {unlisted} more"
+        super().__init__(f"snapshot weightings refused: {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidSnapshotWeightingsError], tuple[tuple[WeightingProblem, ...], int]]:
+        return (type(self), (self.problems, self.unlisted))
 
 
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:

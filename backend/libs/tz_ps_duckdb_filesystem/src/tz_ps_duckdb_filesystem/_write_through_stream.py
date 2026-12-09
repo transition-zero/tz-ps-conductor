@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, cast, override
 
@@ -19,9 +20,17 @@ class _WriteThroughStream(io.RawIOBase):
     the port intends; a local file answers ``True`` and they pass through.
     """
 
-    def __init__(self, writing: AbstractContextManager[WritableBinaryStream]) -> None:
+    def __init__(
+        self,
+        writing: AbstractContextManager[WritableBinaryStream],
+        on_close: Callable[[], None] | None = None,
+    ) -> None:
         self._writing = writing
+        # Taken up only once the stream is open, because a caller releases a write that
+        # never opened, and this object is finalised and closed after that.
+        self._on_close: Callable[[], None] | None = None
         self._stream = writing.__enter__()
+        self._on_close = on_close
 
     @override
     def writable(self) -> bool:
@@ -54,4 +63,8 @@ class _WriteThroughStream(io.RawIOBase):
             try:
                 self._writing.__exit__(None, None, None)
             finally:
-                super().close()
+                try:
+                    if self._on_close is not None:
+                        self._on_close()
+                finally:
+                    super().close()

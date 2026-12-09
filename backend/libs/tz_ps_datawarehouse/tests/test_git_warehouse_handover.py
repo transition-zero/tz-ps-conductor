@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
+    _mirrored_series,
     _selected_series,
     git_json_network_warehouse,
 )
@@ -77,8 +78,10 @@ ATTEMPT = "job-1"
 
 CAPABLE = frozenset({"p", "p_max_pu", "p_min_pu"})
 
-LONG = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
-"""One value longer than the limit, so the version keeps this series as parquet."""
+LONG = tuple(float(index + 1) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+"""One value longer than the limit, so the version keeps this series as parquet. Never
+zero: the limit is 0, and a multiple of ``(0.0,)`` is the same partition, which git keeps
+as one blob."""
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -163,6 +166,19 @@ def _handover(
         topology=ObjectKey(f"{prefix}/topology.json"),
         series=ObjectKey(f"{prefix}/series.parquet"),
     )
+
+
+def _fail_once_the_topology_is_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both places the handover is written from call ``write_both_objects`` under their
+    own module's name, so a patch of one of the two reaches only one of them."""
+
+    def _fail(written: NetworkHandover, *args: Any, **kwargs: Any) -> None:
+        with written.open_topology_for_write() as stream:
+            stream.write(b'{"half": "a document"}')
+        raise RuntimeError("the disk went away")
+
+    for module in (git_json_network_warehouse, _mirrored_series):
+        monkeypatch.setattr(module, "write_both_objects", _fail)
 
 
 def _handover_values(handover: NetworkHandover) -> list[float]:
@@ -255,10 +271,12 @@ class TestWritingTheInputHandover:
         stored.update(KEY, _input_network(LONG), "the input the solve reads")
         real_read = _git.read_blob_at_path
 
-        def _refuse_a_partition(root: Path, commit_sha: str, entry_name: str) -> bytes:
+        def _refuse_a_partition(
+            root: Path, commit_sha: str, entry_name: str, **named: Any
+        ) -> bytes:
             if entry_name.startswith(f"{_git.SERIES_DIRECTORY}/"):
                 raise AssertionError(f"{entry_name} was read into memory")
-            return real_read(root, commit_sha, entry_name)
+            return real_read(root, commit_sha, entry_name, **named)
 
         monkeypatch.setattr(_git, "read_blob_at_path", _refuse_a_partition)
         handover = _handover(InMemoryObjectStore())
@@ -288,20 +306,29 @@ class TestWritingTheInputHandover:
         """A write through the handover commits when its stream closes, so the object
         this leaves behind would otherwise read as a whole one."""
         store = InMemoryObjectStore()
-
-        def _fail_once_the_topology_is_written(
-            written: NetworkHandover, *args: Any, **kwargs: Any
-        ) -> None:
-            with written.open_topology_for_write() as stream:
-                stream.write(b'{"half": "a document"}')
-            raise RuntimeError("the disk went away")
-
-        monkeypatch.setattr(
-            git_json_network_warehouse, "write_both_objects", _fail_once_the_topology_is_written
-        )
+        _fail_once_the_topology_is_written(monkeypatch)
 
         with pytest.raises(RuntimeError):
             stored.write_handover(KEY, _handover(store), VersionId.LATEST)
+
+        assert not store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
+        assert not store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
+
+    def test_a_write_of_an_earlier_version_that_raises_leaves_no_object_behind(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An earlier version is extracted out of git, which is the other of the two
+        places this handover is written from."""
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _input_network((0.3, 0.4)), "an edit of its own")
+        store = InMemoryObjectStore()
+        _fail_once_the_topology_is_written(monkeypatch)
+
+        with pytest.raises(RuntimeError):
+            stored.write_handover(KEY, _handover(store), first)
 
         assert not store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
         assert not store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
@@ -313,12 +340,25 @@ def _discard_partition_blobs(root: Path, commit_sha: str, attribute: str) -> Non
     prefix = f"{_git.SERIES_DIRECTORY}/component_type=generator/attribute={attribute}"
     paths = _git.list_paths_under(root, commit_sha, prefix)
     assert paths
+    blobs = _list_blobs(root, commit_sha)
     for path in paths:
-        blob = _git._run_git(["rev-parse", f"{commit_sha}:{path}"], cwd=root).decode().strip()
+        blob = blobs[path]
+        shared = [other for other, sha in blobs.items() if sha == blob and other not in paths]
+        assert not shared, f"{path} is the same blob as {shared}, so both would go"
         loose = root / ".git" / "objects" / blob[:2] / blob[2:]
         assert loose.is_file()
         os.chmod(loose, stat.S_IWRITE)
         loose.unlink()
+
+
+def _list_blobs(root: Path, commit_sha: str) -> dict[str, str]:
+    listing = _git._run_git(["ls-tree", "-r", "-z", commit_sha], cwd=root).decode()
+    blobs = {}
+    for entry in listing.split("\0"):
+        if entry:
+            header, path = entry.split("\t", 1)
+            blobs[path] = header.split()[2]
+    return blobs
 
 
 def _read_staged_lengths(target: StoredObject, root: Path) -> dict[SeriesIdentity, int]:

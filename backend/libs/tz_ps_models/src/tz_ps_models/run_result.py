@@ -23,9 +23,8 @@ from tz_ps_models.series_table import SolvedSeriesFile
 
 OBJECTIVE = "objective"
 OBJECTIVE_CONSTANT = "objective_constant"
-"""PyPSA's fixed part of the objective, which ``OBJECTIVE`` leaves out when the run sets
-``include_objective_constant``; their sum is the total. Zero otherwise, as ``OBJECTIVE``
-then already holds the total. A solver whose framework has none writes no key."""
+"""What to add to ``OBJECTIVE`` for the total, where the solver holds part of it apart. Zero
+or no key means ``OBJECTIVE`` is the total."""
 SOLVE_TIME = "solve_time"
 RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;

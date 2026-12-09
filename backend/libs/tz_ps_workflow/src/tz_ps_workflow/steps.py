@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
 from tz_ps_models import (
     AuthoringStep,
     ComponentKey,
@@ -22,8 +23,9 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
+from tz_ps_runner import RunFinishedError, RunWritingResultsError, SolveRun
 
-from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_conductor import ComponentHandle, Network, Project
 from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._constraints import (
@@ -33,15 +35,26 @@ from tz_ps_workflow._constraints import (
     get_bound,
     get_constraint_index,
 )
-from tz_ps_workflow._engine import get_active_report_recorder, get_current_step
+from tz_ps_workflow._engine import (
+    CurrentStep,
+    RunCancelledError,
+    get_active_report_recorder,
+    get_current_step,
+    run_in_a_thread,
+)
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._reports import Report
 from tz_ps_workflow._reports import build_report as build_report_of
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
+from tz_ps_workflow._solve_handovers import (
+    SolveHandovers,
+    build_solve_handovers,
+    discard_solve_handover,
+)
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._step_saves import SaveTarget, record_step_save, save_step_network
 from tz_ps_workflow._year_steps import (
     build_carried_copies,
     build_network_copy,
@@ -56,13 +69,17 @@ from tz_ps_workflow.errors import (
     DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
-    SaveTargetError,
     SolveFailedError,
     UnreadableResultError,
     UnsetAttributeError,
 )
 
+logger = logging.getLogger(__name__)
+
 _SAVE_TITLE: Final = "workflow save"
+
+# How often a solve step looks for a cancel of its run while it waits.
+_CANCEL_POLL_SECONDS: Final = 1.0
 
 
 @dataclass(frozen=True)
@@ -327,17 +344,34 @@ async def solve(
     unchosen takes the run's solve params for the network's framework."""
     current = get_current_step()
     handovers = build_solve_handovers(current)
-    solve_params = await asyncio.to_thread(
-        build_step_solve_params, current.solve_params, net.framework_name, params or {}
+    solve_params = await run_in_a_thread(
+        functools.partial(
+            build_step_solve_params, current.solve_params, net.framework_name, params or {}
+        ),
     )
-    run_id, outcome = await _run_solve(net, handovers, solve_params)
-    return await asyncio.to_thread(
-        _build_solve_result, run_id, outcome, handovers.target, on_infeasible
-    )
+    run_id, outcome = await _run_solve(net, handovers, solve_params, current)
+    try:
+        result = await run_in_a_thread(
+            functools.partial(
+                _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+            ),
+        )
+    except SolveFailedError:
+        # Only a failed solve: a replay of any other error reads the target of a solve that ran.
+        await run_in_a_thread(
+            functools.partial(discard_solve_handover, handovers.target, current.object_store),
+        )
+        raise
+    finally:
+        # A replay gets the same solve run through the idempotency key, so it needs no input.
+        await run_in_a_thread(
+            functools.partial(discard_solve_handover, handovers.input, current.object_store),
+        )
+    return result
 
 
 async def _run_solve(
-    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue], current: CurrentStep
 ) -> tuple[str, Outcome]:
     submit = functools.partial(
         net.solve_into_handover,
@@ -346,11 +380,23 @@ async def _run_solve(
         idempotency_key=handovers.idempotency_key,
     )
     try:
-        run = await asyncio.to_thread(submit, target=handovers.target)
+        run = await run_in_a_thread(functools.partial(submit, target=handovers.target))
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
-        run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
-    outcome = (await run).find_outcome()
+        run = await run_in_a_thread(
+            functools.partial(submit, target=handovers.target_without_run_values),
+        )
+    try:
+        await _solve_unless_cancelled(run, current)
+    except RunCancelledError:
+        # Frees the input now rather than at the step output sweep, as the path that
+        # answers does: the runner's own cancel frees the objects under `handover/` alone,
+        # and a cancelled job's publish writes no target.
+        await run_in_a_thread(
+            functools.partial(discard_solve_handover, handovers.input, current.object_store),
+        )
+        raise
+    outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     return run.run_id, outcome
@@ -398,7 +444,10 @@ def build_report(results: BranchResults[dict[str, float]]) -> Report:
     version=1,
     label="Save",
     group="Storage",
-    description="Saves the network as a new version of a network, or as a new network.",
+    description=(
+        "Writes the network to a project. Name exactly one of as_new_version_of, a network "
+        "the project holds, and as_new_network, a network it does not."
+    ),
 )
 def save(
     net: Network,
@@ -411,11 +460,89 @@ def save(
     only while the version it names is still current. Answers the version it saved."""
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
-    if as_new_version_of is not None and as_new_network is None:
-        return _save_as_new_version(net, as_new_version_of, title, authored_by)
-    if as_new_network is not None and as_new_version_of is None:
-        return _save_as_new_network(net, as_new_network, title, authored_by)
-    raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+    target = SaveTarget(as_new_version_of, as_new_network, title)
+    saved = save_step_network(net, target, authored_by, Project.build_default_factory())
+    _record_the_save_of_a_step(saved, authored_by, current.workflow_run_store)
+    return saved
+
+
+def _record_the_save_of_a_step(
+    saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowRunStore
+) -> None:
+    """A row that cannot be written is logged, never raised: the version is already in the
+    warehouse, and a failed step would leave that version with a save that nothing can
+    record afterwards."""
+    try:
+        record_step_save(saved, authored_by, store)
+    except Exception as error:
+        logger.warning(
+            "the workflow run %s saved %r with no recorded save: %s",
+            authored_by.workflow_run_id,
+            saved.name,
+            error,
+        )
+
+
+async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
+    solving = asyncio.ensure_future(run)
+    try:
+        while True:
+            await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
+            if solving.done():
+                await solving
+                return
+            if not await run_in_a_thread(functools.partial(_is_cancel_requested, current)):
+                continue
+            await _cancel_the_solve(solving, run, current)
+    finally:
+        # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
+        # outside, such as a take-over, would leave the solve task polling the runner.
+        solving.cancel()
+
+
+def _is_cancel_requested(current: CurrentStep) -> bool:
+    """The read reaches the workflow run store, so a failed read answers False: a store that
+    cannot answer must not fail a step whose solve still runs, because the solve would then
+    run on with nothing to take its result. The next poll reads the cancel again."""
+    try:
+        return current.is_cancel_requested()
+    except Exception:
+        logger.warning(
+            "could not read whether the run of the step %r is cancelled",
+            current.step_key,
+            exc_info=True,
+        )
+        return False
+
+
+async def _cancel_the_solve(
+    solving: Awaitable[SolveRun], run: SolveRun, current: CurrentStep
+) -> None:
+    """Raises RunCancelledError when the network run takes the cancel. It raises nothing when
+    the run refuses the cancel and keeps its result, nor when the store could not record the
+    cancel: the solve runs on, and the caller's next poll waits for its result or asks again.
+    A raise there would end the run as failed while its solve kept running."""
+    step_key = current.step_key
+    try:
+        await run_in_a_thread(run.cancel)
+    except (RunWritingResultsError, RunFinishedError) as refusal:
+        logger.info("the run refused the cancel, so its result stands: %s", refusal)
+        await solving
+        return
+    except Exception:
+        logger.warning("could not cancel the run of the step %r", step_key, exc_info=True)
+        return
+    await _run_the_cancelled_solve_to_its_end(solving, step_key)
+    raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
+
+
+async def _run_the_cancelled_solve_to_its_end(solving: Awaitable[SolveRun], step_key: str) -> None:
+    """The cancel is recorded and stands, so a failure to read the end of the cancelled run
+    must not end the step, and the run, as failed."""
+    try:
+        await solving
+    except Exception:
+        logger.exception("the cancelled solve of the step %r did not report its end", step_key)
 
 
 def _build_solve_result(
@@ -528,30 +655,3 @@ def _find_float(value: object) -> float | None:
         return float(value)
     except OverflowError:
         return None
-
-
-def _save_as_new_version(
-    net: Network, base: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if base.version_id is None:
-        raise UnpinnedNetworkError(
-            f"as_new_version_of names {base.name!r} with no version, so the save has no version "
-            "to build on"
-        )
-    info = Project.get(base.project).save_step_version(
-        net, base.name, parent_version_id=base.version_id, title=title, authored_by=authored_by
-    )
-    return base.model_copy(update={"version_id": info.version_id})
-
-
-def _save_as_new_network(
-    net: Network, target: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if target.version_id is not None:
-        raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has none"
-        )
-    info = Project.get(target.project).save_network_as(
-        net, target.name, title=title, authored_by=authored_by
-    )
-    return target.model_copy(update={"version_id": info.version_id})

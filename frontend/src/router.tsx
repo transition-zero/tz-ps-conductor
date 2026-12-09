@@ -1,34 +1,20 @@
-import { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
 	createRouter as createTanStackRouter,
 	parseSearchWith,
 	type RouterHistory,
-	stringifySearchWith,
 } from "@tanstack/react-router";
-import { isClientError } from "#/lib/client-error";
-import { routeTree } from "./routeTree.gen";
+import { createQueryClient } from "@/lib/query-client";
+import { routeTree } from "@/routeTree.gen";
 
-export function createQueryClient() {
-	return new QueryClient({
-		defaultOptions: {
-			queries: {
-				staleTime: 30_000,
-				retry: (failureCount, error) =>
-					!isClientError(error) && failureCount < 2,
-			},
-		},
-	});
-}
+const parseJson = parseSearchWith(JSON.parse);
 
-// Throws on anything but a quoted string, which leaves a bare value as typed:
-// JSON.parse would round an all-digit id above Number.MAX_SAFE_INTEGER.
-function parseQuotedString(value: string): string {
-	const parsed: unknown = JSON.parse(value);
-	if (typeof parsed !== "string") {
-		throw new TypeError("not a quoted string");
-	}
-	return parsed;
-}
+const parseSearch = (text: string) => {
+	const query: Record<string, unknown> = parseJson(text);
+	const raw = new URLSearchParams(text).get("search");
+	if (raw !== null && typeof query.search !== "string") query.search = raw;
+	return query;
+};
 
 export function getRouter(
 	queryClient: QueryClient = createQueryClient(),
@@ -38,16 +24,12 @@ export function getRouter(
 		routeTree,
 		context: { queryClient },
 		history,
-		parseSearch: parseSearchWith(parseQuotedString),
-		stringifySearch: stringifySearchWith(JSON.stringify, parseQuotedString),
+		parseSearch,
 		basepath: import.meta.env.BASE_URL,
 		scrollRestoration: true,
 		defaultPreload: "intent",
 		defaultPreloadStaleTime: 0,
-		// At the defaults (1000 and 500) a first load is a blank page until every
-		// matched loader settles or a second passes.
-		defaultPendingMs: 0,
-		defaultPendingMinMs: 0,
+		defaultPendingMs: 300,
 	});
 
 	return router;

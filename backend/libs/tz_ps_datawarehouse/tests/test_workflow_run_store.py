@@ -1,21 +1,38 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    EmptyIdempotencyKeyError,
+    ExecutorHeartbeatStore,
+    IdempotencyConflictError,
+    IdempotencyKeyTooLongError,
+    SavedProjectSpan,
+    SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
 )
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    IDEMPOTENCY_KEY_BYTES,
+)
 from tz_ps_models import (
+    NetworkRef,
     NulCharacterError,
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     StepStatus,
+    VersionId,
+    WorkflowKey,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
@@ -926,3 +943,905 @@ def test_a_report_that_holds_the_nul_character_is_refused(store: WorkflowRunStor
         store.record_report(_RUN, "table", _REPORT + "\x00")
 
     assert store.find_report(_RUN, "table") is None
+
+
+_STORED = _REQUEST.model_copy(
+    update={"project": "Demo", "workflow_name": "raise-gas", "workflow_version_id": "c41d07"}
+)
+
+
+def _create_stored(store: WorkflowRunStore, run_id: str, **fields: object) -> None:
+    store.create(run_id, _STORED.model_copy(update=fields), executor_id="executor-1")
+
+
+def test_a_created_run_reads_back_the_workflow_version_it_runs(store: WorkflowRunStore) -> None:
+    # Act
+    _create_stored(store, _RUN)
+
+    # Assert
+    assert store.get(_RUN).request.workflow_version_id == "c41d07"
+
+
+def test_a_second_live_run_of_one_stored_workflow_is_refused(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        _create_stored(store, "second")
+
+    # Assert
+    assert refused.value.run_id == "first"
+    assert refused.value.key == WorkflowKey("Demo", "raise-gas")
+
+
+def test_a_second_live_run_of_one_stored_workflow_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError):
+        _create_stored(store, "second")
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get("second")
+
+
+def test_a_run_of_a_stored_workflow_is_refused_while_the_first_one_runs(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.mark_running("first")
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError):
+        _create_stored(store, "second")
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        WorkflowRunStatus.SUCCEEDED,
+        WorkflowRunStatus.FAILED,
+        WorkflowRunStatus.CANCELLED,
+        WorkflowRunStatus.NOT_CONVERGED,
+    ],
+)
+def test_a_run_frees_its_workflow_in_the_write_that_ends_it(
+    store: WorkflowRunStore, status: WorkflowRunStatus
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_outcome("first", "executor-1", status)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_of_another_workflow_of_the_project_is_not_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(store, "second", workflow_name="price-check")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_of_the_same_workflow_name_in_another_project_is_not_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(store, "second", project="Other")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_run_that_names_no_workflow_version_takes_no_guard(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "first", workflow_version_id=None)
+
+    # Act
+    _create_stored(store, "second", workflow_version_id=None)
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_two_creates_at_one_time_for_one_stored_workflow_make_one_run(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    started = threading.Barrier(2)
+
+    def create(run_id: str) -> str | None:
+        started.wait()
+        try:
+            _create_stored(store, run_id)
+        except WorkflowRunInProgressError:
+            return None
+        return run_id
+
+    # Act
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        created = [answer for answer in pool.map(create, ("first", "second")) if answer]
+
+    # Assert
+    assert len(created) == 1
+    assert [run.run_id for run in store.list(_DEMO)] == created
+
+
+_RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
+
+
+def test_the_runs_of_one_workflow_are_listed_newest_first_and_no_run_of_another(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row({**_build_workflow_row("elsewhere", "raise-gas", 1), "project": "Other"})
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 2))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 3))
+    write_workflow_run_row(_build_workflow_row("unnamed", None, 4))
+
+    # Act
+    listed = store.list(_RAISE_GAS_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["raise-2", "raise-1"]
+
+
+def test_the_count_of_the_runs_of_one_workflow_holds_every_window(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 1))
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 2))
+
+    # Act
+    count = store.read_count(_RAISE_GAS_IN_DEMO)
+
+    # Assert
+    assert count == 2
+    assert [run.run_id for run in store.list(_RAISE_GAS_IN_DEMO, offset=1, limit=1)] == ["raise-1"]
+
+
+def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
+    store: WorkflowRunStore,
+) -> None:
+    """The run id is the first thing checked: the store's contract names that refusal, and
+    the live-run guard must not take it over."""
+    # Arrange
+    _create_stored(store, _RUN)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunAlreadyExistsError):
+        _create_stored(store, _RUN)
+
+
+def test_a_run_that_names_a_version_without_a_project_is_refused(store: WorkflowRunStore) -> None:
+    """The guard's index is on (project, workflow_name), and a unique index treats a NULL as
+    distinct, so such a row could never be guarded."""
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(workflow_version_id="c41d07", code_hash=_REQUEST.code_hash, values={})
+
+
+def test_a_run_that_names_a_version_without_a_workflow_name_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(
+            project="Demo",
+            workflow_version_id="c41d07",
+            code_hash=_REQUEST.code_hash,
+            values={},
+        )
+
+
+def test_a_run_that_names_no_version_needs_neither_a_project_nor_a_workflow_name() -> None:
+    """A notebook's ``Workflow.run`` of a builder no project stores names neither."""
+    request = WorkflowRunRequest(code_hash=_REQUEST.code_hash, values={})
+
+    assert (request.project, request.workflow_name, request.workflow_version_id) == (
+        None,
+        None,
+        None,
+    )
+
+
+_KEY = "0b7e2f4a-run-1"
+
+
+def test_a_run_created_under_a_key_is_answered_again_by_a_retry(store: WorkflowRunStore) -> None:
+    # Arrange
+    created = store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act
+    retried = store.create("another", _REQUEST, executor_id="executor-2", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+    assert [run.run_id for run in store.list()] == [_RUN]
+
+
+def test_a_retry_under_a_key_answers_the_first_run_however_it_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.FAILED)
+
+    # Act
+    retried = store.create("another", _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert (retried.run_id, retried.status) == (_RUN, WorkflowRunStatus.FAILED)
+
+
+def test_a_key_used_for_another_request_is_refused(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"code_hash": "other"}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
+def test_a_retry_whose_value_is_1_does_not_match_a_run_created_with_true(
+    store: WorkflowRunStore,
+) -> None:
+    """Python compares ``True`` equal to ``1``, so comparing the requests themselves would
+    answer the boolean run for a numeric retry. The stored JSON keeps the two apart."""
+    # Arrange
+    store.create(
+        _RUN,
+        _REQUEST.model_copy(update={"values": {"input": True}}),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"values": {"input": 1}}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
+def test_a_retry_that_lists_its_keys_in_another_order_answers_the_first_run(
+    store: WorkflowRunStore,
+) -> None:
+    """The comparison read the serialised JSON, which keeps the order a caller wrote its keys
+    in, so a retry of the same request was refused for writing them in another order."""
+    # Arrange
+    first = store.create(
+        _RUN,
+        _REQUEST.model_copy(
+            update={"solve_params": {"pypsa": {"solver_name": "highs", "threads": 4}}}
+        ),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Act
+    retried = store.create(
+        "another",
+        _REQUEST.model_copy(
+            update={"solve_params": {"pypsa": {"threads": 4, "solver_name": "highs"}}}
+        ),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_an_idempotency_key_the_index_cannot_hold_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    """A PostgreSQL btree index row holds 2704 bytes, so a longer key failed the write with a
+    database error that the ``create`` contract does not name, while SQLite took it."""
+    # Act, Assert
+    with pytest.raises(IdempotencyKeyTooLongError):
+        store.create(
+            _RUN,
+            _REQUEST,
+            executor_id="executor-1",
+            idempotency_key="k" * (IDEMPOTENCY_KEY_BYTES + 1),
+        )
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_an_empty_idempotency_key_is_refused_and_writes_nothing(store: WorkflowRunStore) -> None:
+    # Act, Assert
+    with pytest.raises(EmptyIdempotencyKeyError):
+        store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="")
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_an_idempotency_key_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act, Assert
+    with pytest.raises(NulCharacterError):
+        store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key="a\x00b")
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
+
+
+def test_a_run_created_under_no_key_is_never_answered_again(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.create("another", _REQUEST, executor_id="executor-1")
+
+    # Assert
+    assert {run.run_id for run in store.list()} == {_RUN, "another"}
+
+
+def test_two_creates_at_one_time_under_one_key_make_one_run(store: WorkflowRunStore) -> None:
+    # Arrange
+    started = threading.Barrier(2)
+
+    def create(run_id: str) -> str:
+        started.wait()
+        return store.create(run_id, _REQUEST, executor_id="executor-1", idempotency_key=_KEY).run_id
+
+    # Act
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answered = set(pool.map(create, ("first", "second")))
+
+    # Assert
+    assert len(answered) == 1
+    assert [run.run_id for run in store.list()] == list(answered)
+
+
+def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_guard(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    created = store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act
+    retried = store.create("another", _STORED, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+
+
+_NOW = 1_800_000_000.0
+
+_TAKEOVER_SECONDS = 300.0
+
+_SINCE = _NOW - _TAKEOVER_SECONDS
+
+# Before any run of this suite, so the end of a cancelled run moves the last use forward.
+_LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def test_a_cancel_of_a_run_a_live_process_holds_marks_it_and_leaves_it_running(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    """The step too: the process that holds the run is the one that ends its steps, so a
+    cancel that ended them would show a step as cancelled while it still runs."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+    store.record_steps(_RUN, [_build_running("solve")])
+    heartbeat_store.record_beat("executor-1", _NOW)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.RUNNING, True)
+    assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.RUNNING]
+
+
+def test_a_cancel_of_a_run_no_live_process_holds_ends_it_as_cancelled(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    heartbeat_store.record_beat("executor-1", _SINCE - 1.0)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.CANCELLED, True)
+    assert read.finished_at is not None
+
+
+def test_a_cancel_of_a_run_whose_executor_never_beat_ends_it_as_cancelled(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert store.get(_RUN).status is WorkflowRunStatus.CANCELLED
+
+
+def test_a_cancel_of_an_unheld_run_ends_its_running_steps(
+    store: WorkflowRunStore,
+) -> None:
+    """The run ends at once because no live process holds it, so no process is left to end
+    the step; a reader would otherwise see a running step on an ended run."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("solve")])
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.CANCELLED]
+
+
+def test_the_store_writes_no_step_of_a_run_that_ended(
+    store: WorkflowRunStore,
+) -> None:
+    """A process that stalled past its beat writes its steps after a cancel ended its run.
+    The cancel ends the steps the store holds, so a step added after it would be the one
+    step left running, and no take-over of an ended run would end it."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_cancel(_RUN, _SINCE)
+
+    # Act
+    recorded = store.record_steps(_RUN, [_build_running("solve")])
+
+    # Assert
+    assert recorded is RecordResult.CONFLICT
+    assert store.list_steps(_RUN) == []
+
+
+def test_a_step_write_of_a_live_run_is_applied(store: WorkflowRunStore) -> None:
+    """The engine reads this answer to learn that it may run the step."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    recorded = store.record_steps(_RUN, [_build_running("solve")])
+
+    # Assert
+    assert recorded is RecordResult.APPLIED
+
+
+def test_a_cancel_of_an_unheld_run_frees_its_workflow(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_cancel("first", _SINCE)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_cancel_of_an_unheld_run_clears_the_note_it_waited_under(
+    store: WorkflowRunStore,
+) -> None:
+    """A run that no process can run carries the note that it waits for one, which is the
+    run this cancel ends. A reader of the cancelled run must not still read that it waits."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_note(_RUN, "executor-1", "waiting for a process with step package 'costs'")
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert store.get(_RUN).note is None
+
+
+def test_a_cancel_of_an_unheld_run_starts_the_cache_of_its_outputs(
+    store: WorkflowRunStore,
+) -> None:
+    """The end of a run is the first use of its outputs, as it is when a held run ends.
+    Without it, a run whose outputs were last read before the limit is swept at once."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outputs_used(_RUN, _LONG_AGO)
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    listed = store.list_runs_with_unused_outputs(_LONG_AGO + timedelta(seconds=1))
+    assert [record.run_id for record in listed] == []
+
+
+def test_a_cancel_of_a_run_that_has_ended_changes_nothing(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.CONFLICT
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.SUCCEEDED, False)
+
+
+def test_a_cancel_of_a_run_that_nobody_created_is_not_found(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_cancel(_RUN, _SINCE)
+
+
+def _end_run(store: WorkflowRunStore, run_id: str = _RUN) -> None:
+    store.create(run_id, _REQUEST, executor_id="executor-1")
+    store.record_outcome(run_id, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+
+def test_the_end_of_a_run_is_the_first_use_of_its_outputs(store: WorkflowRunStore) -> None:
+    _end_run(store)
+
+    record = store.get(_RUN)
+
+    assert record.outputs_used_at is not None
+    assert record.outputs_deleted_at is None
+
+
+def test_a_recorded_use_moves_the_time_of_the_last_use(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+
+    assert store.record_outputs_used(_RUN, first + timedelta(days=1)) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == first + timedelta(days=1)
+
+
+def test_a_run_whose_outputs_nobody_used_since_the_limit_is_listed(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+
+    listed = store.list_runs_with_unused_outputs(used_at + timedelta(seconds=1))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_live_run_is_never_listed_as_unused_whatever_its_age(store: WorkflowRunStore) -> None:
+    """A run can wait any time for a process with its step package, and a read of its
+    preview while it waits must not make it a candidate."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outputs_used(_RUN, _STARTED)
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert listed == []
+
+
+def test_an_ended_run_with_no_recorded_use_is_listed_from_its_end(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    """A process of the previous release ends a run without a use, and the backfill reaches
+    only the rows it had already written, so the end of the run counts as the last use."""
+    # Arrange
+    write_workflow_run_row(
+        {
+            **_build_run_row(_RUN, _STARTED),
+            "status": WorkflowRunStatus.SUCCEEDED.value,
+            "finished_at": _STARTED,
+        }
+    )
+
+    # Act
+    listed = store.list_runs_with_unused_outputs(_STARTED + timedelta(seconds=1))
+
+    # Assert
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    unused_since = datetime(2099, 1, 1, tzinfo=UTC)
+
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    assert store.list_runs_with_unused_outputs(unused_since) == []
+    assert store.get(_RUN).outputs_deleted_at is not None
+
+
+def _start_from_a_step_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    """The reader is created and nothing of it has run, as a run waiting in the queue is."""
+    _end_run(store, earlier)
+    store.create(reader, _REQUEST.model_copy(update={"from_run_id": earlier}), executor_id="e-1")
+
+
+def _reuse_the_outputs_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    """The reader has ended, and one of its steps reused an output of the earlier run. The
+    reused row goes in before the end, because the store writes no step of a run that ended."""
+    _end_run(store, earlier)
+    store.create(reader, _REQUEST, executor_id="executor-1")
+    store.record_steps(
+        reader, [_build_ended("load", StepStatus.REUSED, reused_from_run_id=earlier)]
+    )
+    store.record_outcome(reader, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+
+def test_a_run_whose_outputs_another_run_reads_is_not_listed(store: WorkflowRunStore) -> None:
+    """A run from a step reads the outputs of the run it continues where they are, and its
+    start moves no use of that run, so the clock alone would take them from it."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_run_is_listed_again_once_the_run_that_reads_it_loses_its_own_outputs(
+    store: WorkflowRunStore,
+) -> None:
+    """Each run of a chain of runs from a step holds the run below it until its own outputs
+    go, so the chain goes from its newest run down."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+    used_at = store.get(_RUN).outputs_used_at
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == ["run-0"]
+
+
+def test_a_run_that_only_names_the_earlier_run_in_its_start_still_holds_it(
+    store: WorkflowRunStore,
+) -> None:
+    """A run from a step writes no reused row until a step reuses an output, and it can wait
+    in the queue for a long time first, so its start is what holds the earlier run."""
+    _start_from_a_step_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert listed == []
+
+
+def test_a_run_that_starts_from_a_step_after_the_listing_refuses_the_deletion(
+    store: WorkflowRunStore,
+) -> None:
+    """The sweep marks after it lists, so a run from a step that starts in between must
+    refuse the mark rather than lose the outputs that it reads."""
+    _end_run(store, "run-0")
+    used_at = store.get("run-0").outputs_used_at
+    store.create(_RUN, _REQUEST.model_copy(update={"from_run_id": "run-0"}), executor_id="e-1")
+
+    assert store.mark_outputs_deleted("run-0", used_at) is RecordResult.CONFLICT
+
+    assert store.get("run-0").outputs_deleted_at is None
+
+
+def test_a_use_the_sweep_did_not_read_refuses_the_deletion(store: WorkflowRunStore) -> None:
+    """The read wins, or it raises; never half a run."""
+    _end_run(store)
+    read_by_the_sweep = store.get(_RUN).outputs_used_at
+    assert read_by_the_sweep is not None
+    store.record_outputs_used(_RUN, read_by_the_sweep + timedelta(days=1))
+
+    assert store.mark_outputs_deleted(_RUN, read_by_the_sweep) is RecordResult.CONFLICT
+
+    assert store.get(_RUN).outputs_deleted_at is None
+
+
+def test_a_recorded_use_after_the_deletion_conflicts(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    store.mark_outputs_deleted(_RUN, used_at)
+
+    result = store.record_outputs_used(_RUN, datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert result is RecordResult.CONFLICT
+
+
+def test_a_limit_in_another_zone_lists_the_same_runs_as_the_limit_in_utc(
+    store: WorkflowRunStore,
+) -> None:
+    """A text column compares as text, so a limit written with another offset must reach the
+    store as the same instant in UTC."""
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+    limit = used_at + timedelta(seconds=1)
+
+    behind = timezone(timedelta(hours=-5))
+    listed = store.list_runs_with_unused_outputs(limit.astimezone(behind))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_use_that_arrives_out_of_order_leaves_the_later_use_stored(
+    store: WorkflowRunStore,
+) -> None:
+    """Two reads can take their times in one order and write them in the other, and a sweep
+    whose limit falls between the two would then delete outputs that the later read used."""
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+    later = first + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    assert store.record_outputs_used(_RUN, first) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == later
+
+
+def test_the_end_of_a_run_leaves_a_later_use_that_a_read_already_wrote(
+    store: WorkflowRunStore,
+) -> None:
+    """A read can write its use between the moment the end's statement is built and the
+    moment it runs, and the end must not take the last use back."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    later = datetime.now(UTC) + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    assert store.get(_RUN).outputs_used_at == later
+
+
+def _build_save(step_key: str, name: str, run_id: str = _RUN) -> SavedStepOutput:
+    return SavedStepOutput(
+        workflow_run_id=run_id,
+        step_key=step_key,
+        project="Demo",
+        workflow_name="grid-price-sweep",
+        network=NetworkRef(project="Demo", name=name, version_id=VersionId("3f2c")),
+        saved_at=_STARTED,
+    )
+
+
+def test_a_recorded_save_reads_back_with_its_run_its_step_and_its_version(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+
+    store.record_saved_step_output(saved)
+
+    assert store.list_saved_step_outputs(SavedStepOutputFilter(workflow_run_id=_RUN)) == [saved]
+
+
+def test_one_save_written_twice_is_one_row(store: WorkflowRunStore) -> None:
+    """A replay of the ``save`` step, or a second ``save_step_output`` of one output to one
+    name, writes the row again."""
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+
+    store.record_saved_step_output(saved.model_copy(update={"saved_at": _ENDED}))
+
+    assert store.list_saved_step_outputs() == [saved]
+
+
+def test_a_save_that_answers_another_version_moves_the_row_to_it(
+    store: WorkflowRunStore,
+) -> None:
+    """The warehouse answers a new version for one output and one name after a delete and a
+    second save, and on a NON_VERSIONED warehouse, and the list must answer the live one."""
+    # Arrange
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+    again = saved.model_copy(
+        update={
+            "network": saved.network.model_copy(update={"version_id": VersionId("9d1b")}),
+            "saved_at": _ENDED,
+        }
+    )
+
+    # Act
+    store.record_saved_step_output(again)
+
+    # Assert
+    assert store.list_saved_step_outputs() == [again]
+
+
+def test_a_save_is_listed_only_under_the_project_of_its_own_run(
+    store: WorkflowRunStore,
+) -> None:
+    """Two projects can run a workflow of one name, and each project's list answers its own
+    saves alone."""
+    # Arrange
+    _end_run(store)
+    _end_run(store, "run-elsewhere")
+    here = _build_save("solve", "data-centre-160")
+    elsewhere = _build_save("solve", "data-centre-160", run_id="run-elsewhere").model_copy(
+        update={"project": "Other"}
+    )
+    store.record_saved_step_output(here)
+    store.record_saved_step_output(elsewhere)
+
+    # Act
+    listed = [
+        store.list_saved_step_outputs(
+            SavedStepOutputFilter(project=project, workflow_name="grid-price-sweep")
+        )
+        for project in ("Demo", "Other")
+    ]
+
+    # Assert
+    assert listed == [[here], [elsewhere]]
+
+
+def test_a_span_keeps_the_saves_of_its_project_inside_its_window(
+    store: WorkflowRunStore,
+) -> None:
+    """A project that took its name in a rename holds only the saves written after it: the
+    earlier ones belong to whatever project held that name then."""
+    # Arrange
+    _end_run(store)
+    early = _build_save("early", "data-centre-160")
+    late = _build_save("late", "data-centre-180").model_copy(update={"saved_at": _ENDED})
+    store.record_saved_step_output(early)
+    store.record_saved_step_output(late)
+
+    # Act
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(spans=(SavedProjectSpan(project="Demo", saved_from=_ENDED),))
+    )
+
+    # Assert
+    assert listed == [late]
+
+
+def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_saved_step_output(_build_save("solve", "data-centre-160"))
+
+
+def test_the_saves_of_one_workflow_leave_out_another_workflow(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    mine = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(mine)
+    store.record_saved_step_output(
+        mine.model_copy(update={"workflow_name": "another", "step_key": "solve"})
+    )
+
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(project="Demo", workflow_name="grid-price-sweep")
+    )
+
+    assert listed == [mine]

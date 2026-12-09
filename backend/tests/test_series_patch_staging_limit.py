@@ -15,8 +15,8 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
-from tz_ps_composer import Project, SeriesStagingSpace
-from tz_ps_composer.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor import Project, SeriesStagingSpace
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 
 pytestmark = pytest.mark.slow
 

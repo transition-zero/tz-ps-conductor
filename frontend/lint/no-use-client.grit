@@ -1,0 +1,13 @@
+// What: no "use client" or "use server" directive.
+// Why: they are Next.js directives and do nothing in this Vite SPA. The shadcn CLI writes
+//   "use client" into the components it adds.
+// Fails: "use client";
+// Passes: (no directive)
+// Scope: src/, set in biome.json
+
+language js
+
+JsDirective() as $directive where {
+	$directive <: or { contains `"use client"`, contains `"use server"` },
+	register_diagnostic(span=$directive, message="Next.js directives do nothing in this Vite SPA: remove it.")
+}

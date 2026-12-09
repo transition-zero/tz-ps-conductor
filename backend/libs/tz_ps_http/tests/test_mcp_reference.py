@@ -1,0 +1,334 @@
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp import Client, MCPError
+from mcp.types import TextContent, TextResourceContents
+from tz_ps_http.app import build_app
+from tz_ps_models import Framework, FrameworkGuide
+from tz_ps_runner import Runner
+
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_runner
+
+Ask = Callable[[Callable[[Client], Awaitable[Any]]], Any]
+
+
+def _read_json(ask_mcp: Ask, uri: str) -> Any:
+    async def read(client: Client) -> Any:
+        [content] = (await client.read_resource(uri)).contents
+        assert isinstance(content, TextResourceContents)
+        return json.loads(content.text)
+
+    return ask_mcp(read)
+
+
+@pytest.mark.parametrize("spelling", ["generators", "Generator"])
+def test_a_component_type_resource_is_the_described_component_type_route(
+    ask_mcp: Ask, spelling: str
+) -> None:
+    # Arrange
+    route = TestClient(build_app()).get(
+        "/api/frameworks/pypsa/component-types/generators", params={"descriptions": "true"}
+    )
+
+    # Act
+    resource = _read_json(ask_mcp, f"conductor://frameworks/PyPSA/component-types/{spelling}")
+
+    # Assert
+    assert route.status_code == 200
+    assert resource == route.json()
+
+
+@pytest.mark.parametrize(
+    ("resource", "route"),
+    [
+        ("component-types", "component-types?descriptions=true"),
+        ("component-types/lines/standard-types", "component-types/lines/standard-types"),
+        ("constraint-vocabulary", "constraint-vocabulary"),
+    ],
+)
+def test_a_framework_resource_is_its_route(ask_mcp: Ask, resource: str, route: str) -> None:
+    # Arrange
+    expected = TestClient(build_app()).get(f"/api/frameworks/pypsa/{route}").json()
+
+    # Act
+    read = _read_json(ask_mcp, f"conductor://frameworks/PyPSA/{resource}")
+
+    # Assert
+    assert read == expected
+
+
+def test_the_methods_resource_is_the_described_methods_route(
+    ask_mcp: Ask, make_client: Callable[[Runner], TestClient]
+) -> None:
+    # Arrange
+    route = make_client(get_runner()).get(
+        "/api/frameworks/pypsa/methods", params={"descriptions": "true"}
+    )
+
+    # Act
+    read = _read_json(ask_mcp, "conductor://frameworks/PyPSA/methods")
+
+    # Assert
+    assert route.status_code == 200
+    assert read == route.json()
+
+
+def test_the_guide_resource_is_the_framework_s_own_guide(ask_mcp: Ask) -> None:
+    # Act
+    guide = _read_json(ask_mcp, "conductor://frameworks/PyPSA/guide")
+
+    # Assert
+    assert guide == Framework.get("PyPSA").guide.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    ("uri", "named"),
+    [
+        ("conductor://frameworks/Nonesuch/component-types", "framework 'Nonesuch'"),
+        ("conductor://frameworks/PyPSA/component-types/Nonesuch", "component type 'Nonesuch'"),
+    ],
+)
+def test_a_resource_of_an_unknown_framework_or_type_is_refused_naming_it(
+    ask_mcp: Ask, uri: str, named: str
+) -> None:
+    # Arrange
+    async def read(client: Client) -> str:
+        try:
+            await client.read_resource(uri)
+        except MCPError as refused:
+            return refused.error.message
+        return "read"
+
+    # Act
+    message = ask_mcp(read)
+
+    # Assert
+    assert named in message
+
+
+def test_the_prompts_are_listed_with_their_arguments(ask_mcp: Ask) -> None:
+    # Arrange
+    async def list_prompts(client: Client) -> dict[str, list[tuple[str, bool]]]:
+        return {
+            prompt.name: [
+                (argument.name, bool(argument.required)) for argument in prompt.arguments or []
+            ]
+            for prompt in (await client.list_prompts()).prompts
+        }
+
+    # Act
+    listed = ask_mcp(list_prompts)
+
+    # Assert
+    assert listed == {
+        "build_network_from_csvs": [("files", True), ("framework", True), ("project", False)],
+        "explain_solve": [("project", True), ("network", True), ("version_id", False)],
+        "import_network_file_prompt": [("file", True), ("framework", True), ("project", True)],
+    }
+
+
+def _render(ask_mcp: Ask, prompt: str, arguments: dict[str, str]) -> str:
+    async def render(client: Client) -> str:
+        [message] = (await client.get_prompt(prompt, arguments)).messages
+        assert isinstance(message.content, TextContent)
+        return message.content.text
+
+    return str(ask_mcp(render))
+
+
+def _save_empty_network(project: str, network: str, framework: str) -> None:
+    Project.create(project).save_network(
+        Network(name=network, framework=framework), title="create network"
+    )
+
+
+def _list_every_note(framework: Framework) -> list[str]:
+    return [note for notes in framework.guide.notes.values() for note in notes]
+
+
+_WORKFLOW_PROMPTS = [
+    ("build_network_from_csvs", "building", {"files": "a.csv", "framework": "acme-fw"}),
+    ("explain_solve", "solving", {"project": "GB", "network": "zonal"}),
+    (
+        "import_network_file_prompt",
+        "importing",
+        {"file": "a.acme", "framework": "acme-fw", "project": "GB"},
+    ),
+]
+
+
+@pytest.mark.parametrize(("prompt", "workflow", "arguments"), _WORKFLOW_PROMPTS)
+def test_a_prompt_ends_with_the_framework_s_notes_for_its_own_workflow_alone(
+    ask_mcp: Ask,
+    register_stub_framework: Callable[..., Framework],
+    prompt: str,
+    workflow: str,
+    arguments: dict[str, str],
+) -> None:
+    # Arrange
+    notes = {"building": "Acme builds.", "solving": "Acme solves.", "importing": "Acme imports."}
+    register_stub_framework(
+        "acme-fw",
+        FrameworkGuide(notes={name: (note,) for name, note in notes.items()}),
+    )
+    _save_empty_network("GB", "zonal", "acme-fw")
+
+    # Act
+    text = _render(ask_mcp, prompt, arguments)
+
+    # Assert
+    assert all(value in text for value in arguments.values())
+    assert text.endswith(notes[workflow])
+    assert [note for name, note in notes.items() if note in text] == [notes[workflow]]
+
+
+def test_the_solve_prompt_adds_the_notes_of_the_version_it_names(
+    ask_mcp: Ask, register_stub_framework: Callable[..., Framework]
+) -> None:
+    # Arrange
+    register_stub_framework("acme-fw", FrameworkGuide(notes={"solving": ("Acme solves.",)}))
+    register_stub_framework("zeta-fw", FrameworkGuide(notes={"solving": ("Zeta solves.",)}))
+    project = Project.create("GB")
+    network = Network(name="zonal", framework="acme-fw")
+    solved_on_acme = project.save_network(network, title="create network")
+    network.framework_name = "zeta-fw"
+    project.save_network_version(network, title="move to zeta")
+
+    # Act
+    text = _render(
+        ask_mcp,
+        "explain_solve",
+        {"project": "GB", "network": "zonal", "version_id": str(solved_on_acme.version_id)},
+    )
+
+    # Assert
+    assert text.endswith("Acme solves.")
+
+
+@pytest.mark.calliope
+@pytest.mark.parametrize(
+    ("prompt", "arguments"),
+    [
+        (
+            "build_network_from_csvs",
+            {"files": "techs.csv", "framework": "Calliope", "project": "GB"},
+        ),
+        ("explain_solve", {"project": "GB", "network": "national"}),
+        (
+            "import_network_file_prompt",
+            {"file": "model.yaml", "framework": "Calliope", "project": "GB"},
+        ),
+    ],
+)
+def test_a_prompt_about_a_network_on_another_framework_holds_nothing_of_pypsa(
+    ask_mcp: Ask, prompt: str, arguments: dict[str, str]
+) -> None:
+    # Arrange
+    _save_empty_network("GB", "national", "Calliope")
+
+    # Act
+    text = _render(ask_mcp, prompt, arguments)
+
+    # Assert
+    assert all(value in text for value in arguments.values())
+    assert not [note for note in _list_every_note(Framework.get("PyPSA")) if note in text]
+    assert "pypsa" not in text.casefold()
+
+
+@pytest.mark.parametrize(
+    ("prompt", "arguments", "named"),
+    [
+        (
+            "build_network_from_csvs",
+            {"files": "buses.csv", "framework": "Nonesuch"},
+            "framework 'Nonesuch'",
+        ),
+        ("explain_solve", {"project": "Nowhere", "network": "zonal"}, "Nowhere"),
+    ],
+)
+def test_a_prompt_about_an_unknown_framework_or_network_is_refused_naming_it(
+    ask_mcp: Ask, prompt: str, arguments: dict[str, str], named: str
+) -> None:
+    # Arrange
+    async def render(client: Client) -> str:
+        try:
+            await client.get_prompt(prompt, arguments)
+        except MCPError as refused:
+            return refused.error.message
+        return "rendered"
+
+    # Act
+    message = ask_mcp(render)
+
+    # Assert
+    assert named in message
+
+
+def test_the_instructions_send_the_client_to_the_resources_and_hold_no_framework_s_notes(
+    ask_mcp: Ask,
+) -> None:
+    # Arrange
+    async def read(client: Client) -> str:
+        return client.instructions or ""
+
+    # Act
+    instructions = ask_mcp(read)
+
+    # Assert
+    assert "conductor://frameworks/<framework>/component-types" in instructions
+    assert "conductor://frameworks/<framework>/guide" in instructions
+    assert not [note for note in _list_every_note(Framework.get("PyPSA")) if note in instructions]
+
+
+def test_no_framework_s_guide_names_a_conductor_tool_prompt_or_resource(ask_mcp: Ask) -> None:
+    # Arrange
+    async def list_names(client: Client) -> set[str]:
+        tools = (await client.list_tools()).tools
+        prompts = (await client.list_prompts()).prompts
+        return {tool.name for tool in tools} | {prompt.name for prompt in prompts}
+
+    surfaces = {*ask_mcp(list_names), "Conductor", "conductor://", "Show advanced types"}
+
+    # Act
+    named = [
+        (framework_name, note, surface)
+        for framework_name in Framework.list_framework_names()
+        for note in _list_every_note(Framework.get(framework_name))
+        for surface in surfaces
+        if surface in note
+    ]
+
+    # Assert
+    assert named == []
+
+
+def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: Ask) -> None:
+    # Arrange
+    async def read(client: Client) -> tuple[str, list[str]]:
+        templates = (await client.list_resource_templates()).resource_templates
+        return client.instructions or "", [template.uri_template for template in templates]
+
+    instructions, templates = ask_mcp(read)
+    prompt = _render(ask_mcp, "build_network_from_csvs", {"files": "a.csv", "framework": "PyPSA"})
+    served = [
+        re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(template)) + "$")
+        for template in templates
+    ]
+
+    # Act
+    named = {
+        uri.rstrip(".,;:")
+        for text in (instructions, prompt)
+        for uri in re.findall(r"conductor://[^\s]+", text)
+    }
+
+    # Assert
+    assert named
+    assert [uri for uri in named if not any(pattern.match(uri) for pattern in served)] == []

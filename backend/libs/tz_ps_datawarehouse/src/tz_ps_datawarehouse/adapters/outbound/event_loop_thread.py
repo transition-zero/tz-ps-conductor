@@ -26,38 +26,46 @@ class EventLoopThread:
     def __init__(self, stop_seconds: float = 10.0, call_seconds: float | None = None) -> None:
         self._stop_seconds = stop_seconds
         self._call_seconds = call_seconds
-        self._loop = asyncio.new_event_loop()
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._thread = threading.Thread(target=self._run, name="tz-ps-warehouse-loop", daemon=True)
         self._lock = threading.Lock()
         self._waiting: set[concurrent.futures.Future[Any]] = set()
-        self._is_abandoned = False
+        self._is_ending = False
 
     @property
     def stop_seconds(self) -> float:
         return self._stop_seconds
 
     def __enter__(self) -> Self:
+        self._loop = asyncio.new_event_loop()
         self._thread.start()
         return self
 
     def __exit__(self, *exception: object) -> None:
-        """Leaves a loop that a call still blocks to end with the process, since the thread
-        is a daemon, and cancels each caller that waits for it, since a caller thread need not
-        be a daemon."""
-        if self._thread.is_alive():
+        """Leaves a loop that a call still blocks to close once that call ends, or with the
+        process, since the thread is a daemon, and cancels each caller that waits for it,
+        since a caller thread need not be a daemon."""
+        # Refused from here on: a call made while the loop cancels and closes would be left
+        # pending on a closed loop, and its caller would wait for it forever.
+        with self._lock:
+            self._is_ending = True
+        if self._loop is not None and self._thread.is_alive():
             self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join(timeout=self._stop_seconds)
         if self._thread.is_alive():
             logger.warning("the warehouse event loop is still busy, so it ends with the process")
             self._cancel_waiting_calls()
-            return
-        if not self._loop.is_closed():
-            self._loop.close()
 
     def _run(self) -> None:
-        self._loop.run_forever()
-        self._loop.run_until_complete(_cancel_running_calls())
-        self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+        # The loop closes on its own thread: a loop left to the garbage collector closes on
+        # whichever thread collects it, and on Windows that close can wait forever.
+        assert self._loop is not None
+        try:
+            self._loop.run_forever()
+            self._loop.run_until_complete(_cancel_running_calls())
+            self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+        finally:
+            self._loop.close()
 
     def run_until_complete(
         self, coroutine: Coroutine[Any, Any, _Answer], timeout: float | None = None
@@ -78,7 +86,7 @@ class EventLoopThread:
         self, coroutine: Coroutine[Any, Any, _Answer]
     ) -> concurrent.futures.Future[_Answer]:
         with self._lock:
-            if self._is_abandoned or not self._thread.is_alive():
+            if self._loop is None or self._is_ending or not self._thread.is_alive():
                 coroutine.close()
                 raise RuntimeError(
                     "a warehouse call outside the loop's with block would never finish"
@@ -94,7 +102,6 @@ class EventLoopThread:
 
     def _cancel_waiting_calls(self) -> None:
         with self._lock:
-            self._is_abandoned = True
             waiting, self._waiting = self._waiting, set()
         # Outside the lock: cancel runs _discard_waiting_call, which takes it.
         for future in waiting:

@@ -1,4 +1,4 @@
-# TZ Power System Composer
+# Conductor
 
 **A `CLAUDE.md` holds only a rule, trap or constraint that no code, test, docstring,
 comment or config file in the repo states.** A design goes in `docs/specs/`. A contract
@@ -10,12 +10,12 @@ as Layout does below.
 ## Layout
 
 ```
-tz-ps-composer/
+tz-ps-conductor/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
-  frontend-sdk/  # the API SDK both frontends depend on (pnpm + Orval). See
-                 # frontend-sdk/CLAUDE.md: how it is generated and refreshed.
-  frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.
+  frontend-sdk/  # the API SDK and expression language the frontend depends on (pnpm +
+                 # Orval + antlr-ng). See frontend-sdk/CLAUDE.md: how it is generated
+                 # and refreshed.
   desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md:
                  # its traps and dependency rule.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
@@ -36,13 +36,20 @@ and delegates to them; a target for one stack goes in that stack's `Makefile`.
 
 ## Pre-commit
 
-**The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
-there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
-and every commit in every worktree then fails with "No module named pre_commit". Three
-syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make -C backend
-serve` and the root `make dev` run the first and the last, in `backend/scripts/serve.sh`. Run
-`make -C backend install` in the main checkout to put it back. Do not judge a commit by filtering its output for
-`Failed` alone; check that the commit exists.
+**Install the hook only from the main checkout; every worktree runs it from that
+checkout's `backend/.venv`.** A sync there that leaves out the `dev` group of
+`backend/pyproject.toml` removes `pre-commit`, and every commit in every worktree then
+fails with "No module named pre_commit". Three syncs do that: `--no-dev`,
+`--only-group`, and `--package <member>`. `backend/scripts/serve.sh`, which `make -C
+backend serve` and the root `make dev` run, does the first and the last in
+`backend/.venv-serve` for that reason; keep it there. `make install` or `make
+-C backend install` run in a worktree repoints the hook at that worktree's venv
+instead, and removing that worktree can then block commits in every checkout. Run
+`make -C backend install` in the main checkout to put it back. Do not judge a commit by
+filtering its output for `Failed` alone; check that the commit exists.
+
+**In a worktree, install with `uv sync --all-packages --all-extras` in `backend/`, then
+`make -C <dir> install` for `frontend-sdk`, `frontend` and `desktop`.**
 
 ## Secrets
 
@@ -54,11 +61,10 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
 
 ## Conventions
 
+- **A change must pass `make check` at the root.**
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/`, `frontend/` or `desktop/`.
 - Branch off `main`; open PRs against `main`.
-- **Move a stack's rungs with `/stack`** (`.claude/skills/stack/SKILL.md`), which says
-  which rungs are rebased and which take their parent by merge.
 - **Resolve a stack's conflicts yourself, and keep both sides.** The parent's side often
   carries a review fix the child never saw. Never settle a conflict with `-X theirs` or
   `-X ours`. Do not stop to ask unless both sides changed the same logic and keeping
@@ -76,8 +82,8 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
 - **Push a PR once all its open comments are answered,** not fix by fix, and cascade a
   stack once per round.
 - **Merge a stack bottom-up** as soon as a rung has a person's approval, at least one
-  CodeRabbit review, green CI and no open threads, then move the next rung with `/stack`.
-  Work the stack as one queue until every rung is merged.
+  CodeRabbit review, green CI and no open threads, then move the next rung. Work the
+  stack as one queue until every rung is merged.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
@@ -88,6 +94,11 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
   scoped to the vulnerable range only, with a comment beside it saying why and when to
   remove it. Remove it once every parent's own range allows the fixed version (owner,
   2026-11-08).
+- **A client shows the label a solve option's choice carries, and holds no name of its
+  own** (owner, 2026-12-08). A framework declares a label for each value it knows, and its
+  solver replaces the label with the name of the build the machine installs, so `highs`
+  reads "TZ-HiGHS" where TransitionZero's build of HiGHS is installed and "HiGHS" where it
+  is not. A new mapping of a value to a name in the frontend undoes this.
 - **A fix for a layer the work does not reach is a note, not a change.** A review often
   finds work in another package, such as an HTTP error mapping for an error type no
   endpoint raises yet. Record it against the work that first reaches that package, and do
@@ -149,8 +160,7 @@ points at a deleted file is worse than no comment.
 
 ### A feature larger than one PR is an epic
 
-`/epic` (`.claude/skills/epic/`) runs the process, and `epic-body.md` there is the shape
-of an epic's body. **Create no sub-issues until the owner approves the epic.**
+**Create no sub-issues until the owner approves the epic.**
 
 ## Capabilities
 
@@ -159,12 +169,16 @@ shape of another response or from the config.
 
 - **A capability is named for what the user can do** (`network_history`), not for the
   adapter behind it.
-- **Each is `{is_available, reason, detail}`.** `reason` is a fixed slug the frontend
-  matches on, as it matches a problem's `type`, and a new reason is a contract change.
+- **Each is `{is_available, reason, detail}`. A capability may also carry the list of
+  choices it offers,** as `network_files` carries `formats`. `reason` is a fixed slug the
+  frontend matches on, as it matches a problem's `type`, and a new reason is a contract
+  change.
   `detail` is a sentence a page may show, chiefly as the remedy, and may be reworded; the
   page writes its own context around it.
-- **The capability types live in `backend/src/tz_ps_composer/capabilities.py`,** not in
+- **The capability types live in `backend/src/tz_ps_conductor/capabilities.py`,** not in
   `tz_ps_models`: they describe the server, not the domain.
+- **Exception: chart filters are gated on the network's `framework`, PyPSA only,** until
+  a capability for them exists.
 
 ## Decisions
 

@@ -12,11 +12,11 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 269
+ALLOW_LIST_LENGTH = 227
 
-# A property, a fixture, a route and an override take their names from elsewhere: a noun
-# by the naming rules, the route's `operation_id` in the contract, and the overridden
-# library method.
+# A property, a fixture, a route, an MCP tool and an override take their names from
+# elsewhere: a noun by the naming rules, the route's `operation_id` in the contract, the
+# tool name an MCP client calls, and the overridden library method.
 _NOUN_DECORATORS = frozenset({"property", "cached_property", "computed_field", "fixture"})
 _OVERRIDE_DECORATOR = "override"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
@@ -111,6 +111,13 @@ def _takes_its_name_elsewhere(function: ast.FunctionDef | ast.AsyncFunctionDef) 
             and target.value.id == "router"
         ):
             return True
+        if (
+            name == "tool"
+            and isinstance(target, ast.Attribute)
+            and isinstance(target.value, ast.Name)
+            and target.value.id == "server"
+        ):
+            return True
     return False
 
 
@@ -139,9 +146,10 @@ def _iterate_named_functions(
         if isinstance(node, ast.ClassDef):
             yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            is_dunder = node.name.startswith("__") and node.name.endswith("__")
+            # A dunder: Python names it, not us.
+            is_python_hook = node.name.startswith("__") and node.name.endswith("__")
             if not (
-                is_dunder
+                is_python_hook
                 or node.name.startswith(_FOREIGN_PREFIXES)
                 or _takes_its_name_elsewhere(node)
             ):
@@ -327,6 +335,28 @@ def test_a_method_marked_override_keeps_the_library_s_name(tmp_path: Path) -> No
     assert problems == [
         "pkg.mod:Handler.handle: `handle` is not a verb in the table. Add it to the table "
         "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+    ]
+
+
+def test_an_mcp_tool_keeps_the_name_it_publishes(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(
+        tmp_path,
+        "def get_tools(server):\n"
+        "    @server.tool()\n"
+        "    def restore_version(): ...\n"
+        "    def compare_versions(): ...\n",
+    )
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        _list_functions(tmp_path), _read_verbs(tmp_path / "CLAUDE.md"), []
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:get_tools.compare_versions: `compare` is not a verb in the table. Add it to "
+        "the table under '### The verbs' in backend/CLAUDE.md, or rename the function."
     ]
 
 

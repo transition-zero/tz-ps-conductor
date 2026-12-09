@@ -18,7 +18,7 @@ from tz_ps_models import (
 )
 from tz_ps_runner import HandoverSpace, Runner
 
-from tests.steps.api_client import build_client, get, network_url, post
+from tests.steps.api_client import build_client, build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _object_store, _start
 from tests.support.solve_process_stand_in import (
     ATTEMPTS,
@@ -26,8 +26,8 @@ from tests.support.solve_process_stand_in import (
     build_stand_in_settings_builder,
 )
 from tests.support.waits import stops_growing, wait_until
-from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
 
 # Longer than a solve process takes to start, so one that was going to start has.
 _NO_START_SECONDS = 3.0
@@ -47,10 +47,11 @@ def cancel_context() -> CancelContext:
 def _start_with_stand_in(
     context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
+    default_storage: Mapping[str, object],
     mode: str,
     durable: Mapping[str, object],
 ) -> None:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": dict(durable)}))
+    monkeypatch.setenv(ENV_VAR, json.dumps(build_config(default_storage, {"durable": durable})))
     clear_dependencies()
     build_stand_in_settings = build_stand_in_settings_builder(mode)
     monkeypatch.setattr(dependencies, "build_solve_process_settings", build_stand_in_settings)
@@ -111,13 +112,23 @@ def _assert_cancelled(run: Any) -> None:
 
 
 @given("a running API whose solves run until they are stopped")
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
-    _start_with_stand_in(lifecycle_context, monkeypatch, "endless", {})
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+) -> None:
+    _start_with_stand_in(lifecycle_context, monkeypatch, default_storage, "endless", {})
 
 
 @given("a running API that solves one run at a time, whose solves run until they are stopped")
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
-    _start_with_stand_in(lifecycle_context, monkeypatch, "endless", {"worker_concurrency": 1})
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+) -> None:
+    _start_with_stand_in(
+        lifecycle_context, monkeypatch, default_storage, "endless", {"worker_concurrency": 1}
+    )
 
 
 @given(
@@ -130,10 +141,11 @@ def _(
     lifecycle_context: LifecycleContext,
     cancel_context: CancelContext,
     monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
     seconds: int,
 ) -> None:
     durable = {"max_attempts": 3, "backoff_seconds": seconds, "backoff_rate": 1.0}
-    _start_with_stand_in(lifecycle_context, monkeypatch, "transient", durable)
+    _start_with_stand_in(lifecycle_context, monkeypatch, default_storage, "transient", durable)
     cancel_context.retry_wait_seconds = seconds
 
 

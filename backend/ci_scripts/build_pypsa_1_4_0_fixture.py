@@ -19,7 +19,7 @@ WRITER_VERSION = "1.4.0"
 OUTPUT = (
     Path(__file__).resolve().parents[1]
     / "libs"
-    / "tz_ps_reader_pypsa"
+    / "tz_ps_files_pypsa"
     / "tests"
     / "fixtures"
     / "written_by_pypsa_1_4_0.nc"

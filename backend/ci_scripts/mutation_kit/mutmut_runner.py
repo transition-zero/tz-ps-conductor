@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import tomllib
@@ -12,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
-from .processes import Finished, run_until
+from .processes import Finished, inherit_environment, run_until
 from .settings import Package, Settings, SettingsError
 
 _SECTION = "mutmut"
@@ -84,7 +83,7 @@ def run_mutmut(package: Package, settings: Settings, deadline: float) -> Finishe
     command = [str(mutmut), "run", "--max-children", str(settings.limits.workers)]
     _discard_copied_tests(package)
     with configure_mutmut(package, settings):
-        return run_until(command, cwd=package.path, env=os.environ, deadline=deadline)
+        return run_until(command, cwd=package.path, env=inherit_environment(), deadline=deadline)
 
 
 def generate_mutants(package: Package, settings: Settings) -> None:
