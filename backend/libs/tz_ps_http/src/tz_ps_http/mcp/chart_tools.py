@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import asdict
-from typing import Annotated, Any, Literal, TypedDict, TypeVar, get_args
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, replace
+from typing import Annotated, Any, Literal, NamedTuple, TypedDict, TypeVar, get_args
 
 import anyio
+import numpy as np
+import numpy.typing as npt
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
@@ -18,8 +20,10 @@ from tz_ps_models import (
     FilterOperator,
     Framework,
     GroupedValues,
+    GroupKey,
     GroupLimit,
     NetworkRecord,
+    NumberRow,
     OverTime,
     PanelQuery,
     TimeWindow,
@@ -32,6 +36,7 @@ from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_read_budget
+from tz_ps_conductor.errors import QueryTooLargeError
 from tz_ps_conductor.value_queries import PlannedValues
 from tz_ps_http import schemas
 from tz_ps_http.mcp.errors import McpError
@@ -78,6 +83,19 @@ class ChartLook(TypedDict):
     label: str | None
 
 
+_GroupNames = tuple[str | None, ...]
+_Maxima = dict[_GroupNames, list[float | None]]
+
+
+class _ChartPlan(NamedTuple):
+    owner: Project
+    record: NetworkRecord
+    planned: PlannedValues
+    maxima: PlannedValues | None = None
+    """The same query with a number for each timestep, where ``planned`` holds buckets."""
+    unread_maxima: str | None = None
+
+
 class ChartData(TypedDict):
     project: str
     name: str
@@ -85,6 +103,7 @@ class ChartData(TypedDict):
     group_by: list[str]
     values: dict[str, Any]
     bucket_labels: list[str] | None
+    bucket_maxima: list[list[float | None]] | None
     looks: list[ChartLook]
     notes: list[str]
     client_shows_view: bool
@@ -148,6 +167,10 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         point is not a peak: a bucket of means hides the highest timestep in it. The buckets
         split the timesteps by count, so they cover unequal spans of time when the snapshot
         weightings differ. ``bucket_labels`` holds the timestep each bucket starts at.
+        ``bucket_maxima`` holds, for each series of ``values`` in order, the highest value
+        its group takes at one timestep of each bucket: read a peak there. The groups
+        reach their maxima at different timesteps, so never add them; for the peak of a
+        total, chart the total with ``time`` as the only key.
 
         ``filter`` keeps only the components of its ``component_type`` that meet its
         ``conditions``, every one of them, or any one where ``match`` is ``any``; every
@@ -184,7 +207,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         limited key: say so.
         """
 
-        def read_plan() -> tuple[Project, NetworkRecord, PlannedValues]:
+        def read_plan() -> _ChartPlan:
             held = as_version_id(version_id)
             by_time = bool(group_by) and group_by[0] == TIME_KEY
             if chart_type in _PART_OF_WHOLE and (len(group_by) != 1 or by_time):
@@ -204,12 +227,20 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 split_by_sign=chart_type in _STACKED and aggregate == "sum",
                 filter=None if filter is None else _build_filter(filter),
             )
-            planned = owner.read_value_plan(network, query, version_id=record.version.version_id)
-            return owner, record, planned
+            version = record.version.version_id
+            planned = owner.read_value_plan(network, query, version_id=version)
+            if query.time.bucket_starts is None:
+                return _ChartPlan(owner, record, planned)
+            every_timestep = replace(query, over_time=None, time=TimeWindow(), split_by_sign=False)
+            try:
+                maxima = owner.read_value_plan(network, every_timestep, version_id=version)
+            except QueryTooLargeError as refusal:
+                return _ChartPlan(owner, record, planned, unread_maxima=str(refusal))
+            return _ChartPlan(owner, record, planned, maxima)
 
-        def build_chart(
-            owner: Project, record: NetworkRecord, grouped: GroupedValues
-        ) -> CallToolResult:
+        def build_chart(plan: _ChartPlan, maxima: _Maxima | None) -> CallToolResult:
+            owner, record = plan.owner, plan.record
+            grouped = owner.read_planned_values(plan.planned)
             data: ChartData = {
                 "project": owner.name,
                 "name": network,
@@ -217,8 +248,9 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 "group_by": list(group_by),
                 "values": _serialize_grouped_values(grouped),
                 "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
+                "bucket_maxima": None if maxima is None else _list_maxima(grouped, maxima),
                 "looks": _list_looks(owner, network, record.framework_name, grouped),
-                "notes": _list_notes(grouped),
+                "notes": _list_notes(grouped, plan.unread_maxima),
                 "client_shows_view": has_view and client_supports_apps(ctx),
             }
             size = calculate_response_bytes(data)
@@ -231,11 +263,17 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
 
         # Async, so the chart waits for its read's bytes holding no thread.
         with raise_refusals_as_tool_errors():
-            owner, record, planned = await anyio.to_thread.run_sync(read_plan)
+            plan = await anyio.to_thread.run_sync(read_plan)
+            budget = get_read_budget()
+            maxima = None
+            if plan.maxima is not None:
+                # Reduced under the read's bytes, so no number of a timestep outlives them.
+                maxima = await budget.run_read(
+                    plan.maxima.reservation_bytes, lambda: _read_bucket_maxima(plan)
+                )
             # The chart is built under the read's bytes, because it holds every number again.
-            return await get_read_budget().run_read(
-                planned.reservation_bytes,
-                lambda: build_chart(owner, record, owner.read_planned_values(planned)),
+            return await budget.run_read(
+                plan.planned.reservation_bytes, lambda: build_chart(plan, maxima)
             )
 
 
@@ -327,6 +365,40 @@ def _list_bucket_labels(grouped: GroupedValues, timesteps: tuple[str, ...]) -> l
     return [timesteps[index] for index in grouped.time.starts]
 
 
+def _read_bucket_maxima(plan: _ChartPlan) -> _Maxima:
+    assert plan.maxima is not None
+    starts = plan.planned.query.time.bucket_starts
+    assert starts is not None
+    buckets = np.asarray(starts, dtype=np.int64)
+    whole = plan.owner.read_planned_values(plan.maxima)
+    maxima: _Maxima = {}
+    for series in whole.series:
+        with np.errstate(all="ignore"):
+            highest = np.fmax.reduceat(_as_numbers(series.values), buckets)
+        maxima[_list_group_names(whole.keys, series.groups)] = [
+            number if np.isfinite(number) else None for number in highest.tolist()
+        ]
+    return maxima
+
+
+def _as_numbers(row: Sequence[float | None]) -> npt.NDArray[np.float64]:
+    if isinstance(row, NumberRow):
+        return np.where(row.held, row.numbers, np.nan)
+    return np.asarray([np.nan if number is None else number for number in row], dtype=np.float64)
+
+
+def _list_maxima(grouped: GroupedValues, maxima: _Maxima) -> list[list[float | None]]:
+    bucket_count = len(grouped.time.starts or ()) if grouped.time is not None else 0
+    return [
+        maxima.get(_list_group_names(grouped.keys, series.groups), [None] * bucket_count)
+        for series in grouped.series
+    ]
+
+
+def _list_group_names(keys: tuple[GroupKey, ...], groups: tuple[int, ...]) -> _GroupNames:
+    return tuple(key.values[code] for key, code in zip(keys, groups, strict=True))
+
+
 def _list_looks(
     owner: Project, network: str, framework_name: str, grouped: GroupedValues
 ) -> list[ChartLook]:
@@ -355,13 +427,16 @@ def _list_looks(
     return looks
 
 
-def _list_notes(grouped: GroupedValues) -> list[str]:
-    return [
+def _list_notes(grouped: GroupedValues, unread_maxima: str | None) -> list[str]:
+    notes = [
         f"no component holds a value of {key.by!r}, so it gives one group; group by "
         "another key to split the values"
         for key in grouped.keys
         if key.values == (None,)
     ]
+    if unread_maxima is not None:
+        notes.append(f"the highest timestep of each bucket was not read: {unread_maxima}")
+    return notes
 
 
 def _find_text(body: dict[str, Any], attribute: str) -> str | None:

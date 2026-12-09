@@ -39,6 +39,7 @@ The server draws nothing: the tool answers numbers, and the view decides the pix
 - A `pie` takes one key that is not `time`, as the Visualisation tab offers. Any other `group_by` is refused, because the chart system draws a pie's slices from its first key alone.
 - `aggregate` is `sum`, `mean`, `max` or `min`. The tool's schema offers no `count`, because no chart draws it.
 - With `time` first, the period is cut into at most `max_points` buckets (default 120, at most 500). Each bucket is reduced by `over_time`. The buckets split the timesteps by count, so they cover unequal spans of time when the snapshot weightings differ.
+- A bucket of means hides a peak: on the test network, weekly means showed about 135 GW where the hourly peak is 159.2 GW. So a bucketed chart reads the same query a second time with a number for each timestep, and answers the highest of each bucket as `bucket_maxima` (owner, 2026-12-09). The second read takes no split by sign, so a maximum is of the group's whole value. The REST contract does not change: `over_time` stays `sum` or `mean`. The groups reach their maxima at different timesteps, so the description tells the model not to add them. When the second read is too large to make, the chart answers without the maxima and a note says why.
 - The first key, when it is not `time`, keeps its 100 largest groups, and a panel key its 12 largest. The colour key takes no limit. These are the limits of the Visualisation tab's own query.
 - `filter` keeps only the components of one type that meet its conditions, as the Visualisation tab's filter does (#3194). It is the `filter` of the REST API's value query: a `component_type`, a `match` of `all` or `any`, and `conditions` of a `key`, an `operator` and `values`. The conductor refuses a key the type does not hold.
 - `version_id` omitted reads the current version. A formula that reads a result needs a version with results, and the conductor's refusal says so.
@@ -53,6 +54,7 @@ The structured content holds everything the model and the view need:
 | `chart_type`, `group_by` | What the model asked for. |
 | `values` | The `GroupedValues`, written through the schema of the REST API's response. |
 | `bucket_labels` | The label of the timestep each bucket starts at, or null with no time axis. |
+| `bucket_maxima` | For each series of `values` in order, the highest value its group takes at one timestep of each bucket. Null where the period is not cut into buckets. |
 | `looks` | The colour and label of a key's values, for the keys the framework's `group_looks` declares. A value that names no component has no row, and either field may be null. |
 | `notes` | What the user must know to read the chart. |
 | `client_shows_view` | True when the server holds a view and the client declared MCP Apps. |
@@ -160,7 +162,9 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 
 ## Left to a later part
 
-- Calendar buckets, or the maximum of each bucket. A bucket of means hides a peak: on the test network, weekly means showed about 135 GW where the hourly peak is 159.2 GW. The tool's description warns the model.
+- Calendar buckets.
+- The maximum of each bucket in the view. The answer holds `bucket_maxima`, and the view draws the buckets only.
+- A maximum over time in the value query itself (`over_time: "max"`), which the REST API and the Visualisation tab could then use.
 - A link, in the answer and in the view, to the same chart on the Visualisation tab. The tab's route takes no chart from its URL yet. The link is built from the address of the UI, not of MCP, and is absent when the server serves no UI.
 - A chart file over MCP. A tool can write the CSV that the tab's Show data table exports, with every group and timestep. A PNG or an SVG is drawn in the browser, so it needs an Export menu in the view that sends the file to a tool.
 - A smaller view. The view holds the frontend's whole message catalogue, 8% of the script, and uses a small part of it. The expression parser is about 13% of the script before minification, and can leave when the server answers the title's words.

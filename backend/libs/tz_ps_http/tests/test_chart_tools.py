@@ -15,12 +15,22 @@ from mcp.types import CallToolResult, TextContent, TextResourceContents, Tool
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
-from tz_ps_models import Aggregate, Framework, GroupLook, Measure, OverTime, PanelQuery, ViewPreset
+from tz_ps_models import (
+    Aggregate,
+    Framework,
+    GroupLook,
+    Measure,
+    OverTime,
+    PanelQuery,
+    ValueQuery,
+    ViewPreset,
+)
 from tz_ps_models.query_body import ValueFilter
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 from tz_ps_conductor import Network, Project, dependencies
 from tz_ps_conductor.dependencies import get_read_limits
+from tz_ps_conductor.errors import QueryTooLargeError
 from tz_ps_conductor.read_limits import ReadBudget
 
 CallTool = Callable[..., CallToolResult]
@@ -96,6 +106,7 @@ def test_an_input_is_grouped_by_the_first_key(call_tool: CallTool) -> None:
     assert chart["values"]["results_run_id"] is None
     assert _find_group_values(chart["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
     assert chart["bucket_labels"] is None
+    assert chart["bucket_maxima"] is None
     assert chart["notes"] == []
 
 
@@ -175,6 +186,104 @@ def test_a_period_no_longer_than_max_points_keeps_every_timestep(call_tool: Call
     (series,) = chart["values"]["series"]
     assert series["values"] == [80.0, 120.0, 80.0]
     assert chart["bucket_labels"] == list(THREE_NODE_TIMESTEPS)
+    assert chart["bucket_maxima"] is None
+
+
+_LOAD_IN_TWO_BUCKETS = {
+    **_NETWORK,
+    "expression": "Load.p_set",
+    "chart_type": "line",
+    "over_time": "mean",
+    "max_points": 2,
+}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_bucketed_chart_answers_the_highest_timestep_of_each_bucket(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["values"] == [80.0, 100.0]
+    assert chart["bucket_maxima"] == [[80.0, 120.0]]
+
+
+@pytest.mark.usefixtures("three_node")
+def test_the_bucket_maxima_are_in_the_order_of_the_series(call_tool: CallTool) -> None:
+    # Act
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time", "bus"]}))
+
+    # Assert
+    (buses,) = chart["values"]["keys"]
+    maxima = {
+        buses["values"][series["groups"][0]]: highest
+        for series, highest in zip(chart["values"]["series"], chart["bucket_maxima"], strict=True)
+    }
+    assert maxima == {"VIC": [50.0, 80.0], "SA": [30.0, 40.0]}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_the_bucket_maxima_of_a_stacked_sum_are_of_the_whole_value(call_tool: CallTool) -> None:
+    # Arrange
+    arguments = {
+        **_LOAD_IN_TWO_BUCKETS,
+        "expression": "Load.p_set - 60",
+        "chart_type": "stacked-area",
+        "over_time": "sum",
+        "group_by": ["time"],
+    }
+
+    # Act
+    chart = _content(call_tool("show_chart", arguments))
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["negative"] is not None
+    assert chart["bucket_maxima"] == [[-40.0, 0.0]]
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_bucketed_chart_reserves_a_read_for_its_maxima_too(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    limits = get_read_limits()
+    budget = _RecordedBudget(limits.budget_bytes)
+    monkeypatch.setattr(dependencies, "_read_budget", budget)
+
+    # Act
+    _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+
+    # Assert
+    assert len(budget.reserved) == 2
+
+
+@pytest.mark.usefixtures("three_node")
+def test_maxima_too_large_to_read_are_left_out_and_a_note_says_so(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    read_value_plan = Project.read_value_plan
+
+    def refuse_every_timestep(self: Project, name: str, query: ValueQuery, **named: Any) -> Any:
+        if query.time.bucket_starts is None:
+            raise QueryTooLargeError("the answer holds too many numbers")
+        return read_value_plan(self, name, query, **named)
+
+    monkeypatch.setattr(Project, "read_value_plan", refuse_every_timestep)
+
+    # Act
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["values"] == [80.0, 100.0]
+    assert chart["bucket_maxima"] is None
+    (note,) = chart["notes"]
+    assert "the answer holds too many numbers" in note
 
 
 def test_a_result_is_read_from_the_version_named_not_the_current_one(
