@@ -638,7 +638,7 @@ test("a failed section shows an alert, and Try again reads that section again", 
 	const alert = await (await section("Projects")).findByRole("alert");
 
 	// Assert
-	expect(alert).toHaveTextContent("Could not load the projects");
+	expect(alert).toHaveTextContent("Could not load this section");
 	expect(alert).toHaveTextContent("The warehouse is down.");
 
 	// Act

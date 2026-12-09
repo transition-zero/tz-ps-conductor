@@ -43,11 +43,9 @@ export function HomeSectionContent({
 }
 
 export function HomeSectionError({
-	title,
 	error,
 	onRetry,
 }: {
-	title: string;
 	error: unknown;
 	onRetry: () => void;
 }) {
@@ -60,7 +58,7 @@ export function HomeSectionError({
 		>
 			<CircleAlertIcon className="size-4 shrink-0" />
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<p className="font-semibold">{title}</p>
+				<p className="font-semibold">{t`Could not load this section`}</p>
 				{detail && <p>{detail}</p>}
 			</div>
 			<Button variant="outline" size="sm" onClick={onRetry}>

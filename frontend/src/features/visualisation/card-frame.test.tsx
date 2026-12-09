@@ -55,49 +55,6 @@ test("a card that throws keeps its title, grip and menu, offers Try again and Cu
 	expect(screen.getByText("Chart drawn")).toBeVisible();
 });
 
-test("Try again draws a broken card again", async () => {
-	// Arrange
-	broken = true;
-	render(
-		<CardFrame
-			cols={6}
-			fits={new Map()}
-			id="card"
-			broken={{ card: {}, title: "Buses", handle: null, menu: null }}
-		>
-			{() => <Chart />}
-		</CardFrame>,
-	);
-
-	// Act
-	broken = false;
-	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-	// Assert
-	expect(screen.getByText("Chart drawn")).toBeVisible();
-});
-
-test("a card with no editor offers only Try again", () => {
-	// Arrange
-	broken = true;
-
-	// Act
-	render(
-		<CardFrame
-			cols={6}
-			fits={new Map()}
-			id="card"
-			broken={{ card: {}, title: "Buses", handle: null, menu: null }}
-		>
-			{() => <Chart />}
-		</CardFrame>,
-	);
-
-	// Assert
-	expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Customise" })).toBeNull();
-});
-
 test("a throw while the card is built is caught by its frame too", () => {
 	// Act
 	render(

@@ -23,14 +23,12 @@ function Layout({
 	title,
 	description,
 	error,
-	icon = <CustomBrokenBulb />,
 	className,
 	children,
 }: {
 	title: string;
 	description: string;
 	error?: unknown;
-	icon?: ReactNode;
 	className?: string;
 	children: ReactNode;
 }) {
@@ -38,7 +36,9 @@ function Layout({
 		<Empty role="alert" className={className}>
 			<EmptyHeader className="max-w-lg">
 				<EmptyMedia>
-					<span className="p-2 text-foreground-faint">{icon}</span>
+					<span className="p-2 text-foreground-faint">
+						<CustomBrokenBulb />
+					</span>
 				</EmptyMedia>
 				<EmptyTitle className="text-3xl font-semibold">
 					<h1>{title}</h1>
@@ -121,7 +121,6 @@ export function ErrorPageCodeLoad() {
 		<Layout
 			title={t`Part of Conductor couldn't be loaded`}
 			description={t`Reload to continue. Your drafts are kept.`}
-			icon={<RefreshCwIcon className="size-7 text-brand" />}
 			className="min-h-svh"
 		>
 			<Reload />

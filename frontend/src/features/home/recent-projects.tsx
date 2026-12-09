@@ -46,11 +46,7 @@ export function RecentProjects() {
 				</Link>
 			</HomeSectionHeader>
 			{error && !shown ? (
-				<HomeSectionError
-					title={t`Could not load the projects`}
-					error={error}
-					onRetry={() => void refetch()}
-				/>
+				<HomeSectionError error={error} onRetry={() => void refetch()} />
 			) : (
 				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
 					{shown

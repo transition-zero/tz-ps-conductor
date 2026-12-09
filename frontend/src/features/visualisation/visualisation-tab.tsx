@@ -1428,7 +1428,6 @@ function VisualisationTabCharts({
 								return (
 									<div key={id} {...cellProps(card)}>
 										<CardFrame
-											key={`${network.version_id}/${network.results_run_id}`}
 											{...frame(card)}
 											broken={{
 												card,
@@ -1790,18 +1789,7 @@ function VisualisationTabChart({
 				card: props.settings,
 				title,
 				handle: grip,
-				menu: (
-					<ChartCardMenu
-						title={title}
-						{...actions}
-						onReset={
-							canReset(props.settings, presets) &&
-							(props.current || props.settings.filter.conditions.length === 0)
-								? props.onReset
-								: undefined
-						}
-					/>
-				),
+				menu: <ChartCardMenu title={title} {...actions} />,
 				onEdit: props.onEdit,
 			}}
 		>

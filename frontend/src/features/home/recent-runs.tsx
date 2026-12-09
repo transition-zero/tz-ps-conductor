@@ -60,11 +60,7 @@ export function RecentRuns() {
 				<HomeSectionTitle>{t`Recent runs`}</HomeSectionTitle>
 			</HomeSectionHeader>
 			{error && !data ? (
-				<HomeSectionError
-					title={t`Could not load the recent runs`}
-					error={error}
-					onRetry={() => void refetch()}
-				/>
+				<HomeSectionError error={error} onRetry={() => void refetch()} />
 			) : (
 				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
 					{data

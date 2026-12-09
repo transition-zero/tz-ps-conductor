@@ -3358,7 +3358,6 @@ msgstr "Click two versions in Version history on the left."
 
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
-#: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/quick-look.tsx
@@ -3855,27 +3854,19 @@ msgstr "Could not load projects"
 msgid "Could not load the dashboards"
 msgstr "Could not load the dashboards"
 
-#: src/features/home/recent-networks.tsx
-msgid "Could not load the networks"
-msgstr "Could not load the networks"
-
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
 
-#: src/features/home/recent-projects.tsx
-msgid "Could not load the projects"
-msgstr "Could not load the projects"
-
-#: src/features/home/recent-runs.tsx
-msgid "Could not load the recent runs"
-msgstr "Could not load the recent runs"
-
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not load this network. Try again."
 msgstr "Could not load this network. Try again."
+
+#: src/features/home/home-section.tsx
+msgid "Could not load this section"
+msgstr "Could not load this section"
 
 #: src/features/networks/read-failed.tsx
 msgid "Could not load this."

@@ -44,11 +44,7 @@ export function RecentNetworks() {
 				</Link>
 			</HomeSectionHeader>
 			{error && !data ? (
-				<HomeSectionError
-					title={t`Could not load the networks`}
-					error={error}
-					onRetry={() => void refetch()}
-				/>
+				<HomeSectionError error={error} onRetry={() => void refetch()} />
 			) : data ? (
 				<NetworksTable networks={data.items} />
 			) : (
