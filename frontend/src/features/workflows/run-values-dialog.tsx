@@ -135,7 +135,7 @@ function RunValuesForm() {
 										<SelectValue placeholder={t`Choose a network`} />
 									</SelectTrigger>
 									<SelectContent>
-										{networks.map((name) => (
+										{networks.map(({ name }) => (
 											<SelectItem key={name} value={name}>
 												{name}
 											</SelectItem>

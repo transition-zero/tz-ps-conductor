@@ -20,7 +20,8 @@ export interface EditorValue {
 	column: ColumnItem[];
 	check: WorkflowCheckState;
 	shown: ShownRun;
-	networks: string[];
+	/** The project's networks, each with the framework a network variable of it names. */
+	networks: { name: string; framework: string }[];
 	edit: (
 		change: (form: WorkflowForm) => WorkflowForm,
 		coalesce?: string,

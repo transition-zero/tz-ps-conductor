@@ -225,7 +225,10 @@ function LoadedEditor({
 		column,
 		check,
 		shown,
-		networks: (networks ?? []).map((network) => network.name),
+		networks: (networks ?? []).map(({ name: held, framework }) => ({
+			name: held,
+			framework,
+		})),
 		edit: (change, coalesce) => {
 			if (!isReadOnly)
 				useWorkflowDraft.getState().edit(draftKey, change, coalesce);

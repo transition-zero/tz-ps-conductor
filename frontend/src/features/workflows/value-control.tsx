@@ -272,7 +272,7 @@ function FixedControl({
 								isCode: true,
 								onSelect: () => onChange({ $var: variable.name }),
 							})),
-						...networks.map((name) => ({
+						...networks.map(({ name, framework }) => ({
 							key: name,
 							label: name,
 							onSelect: () => {
@@ -294,7 +294,7 @@ function FixedControl({
 											{
 												name: variable,
 												type: "NetworkRef",
-												framework: "pypsa",
+												framework,
 												default: { project, name },
 											},
 										],

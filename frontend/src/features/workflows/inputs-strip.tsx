@@ -169,13 +169,9 @@ export function InputsStrip() {
 										...held,
 										variables: [
 											...held.variables,
-											{
-												name,
-												type: type.name,
-												...(type.name === "NetworkRef" && {
-													framework: "pypsa",
-												}),
-											},
+											// An input with no network yet names no framework, so the
+											// expression boxes offer nothing until one is chosen.
+											{ name, type: type.name },
 										],
 									};
 								})
