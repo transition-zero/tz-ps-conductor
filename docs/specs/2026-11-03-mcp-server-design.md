@@ -177,8 +177,9 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   `limit: Input should be less than or equal to 200`, joined by `; `. The SDK's own
   answer is pydantic's report, which names a model no client sent, repeats the input and
   links to pydantic's site; `RefusalServer.call_tool` writes the answer again from the
-  same failures. A validator's own sentence stands alone, because it names its argument:
-  `name must be non-empty`.
+  same failures. A validator's sentence that starts with its argument's name stands
+  alone, as `name must be non-empty`. Any other keeps its argument in front, as
+  `description: 'a\x00b' holds the NUL character, which no text may hold`.
 - A tool passes a framework or a method on as plain text. Its schema makes each an enum
   member, whose repr a refusal would print.
 - A refused series change names the cause of each of its first ten series, as
@@ -239,7 +240,8 @@ registers, read when the server is built.
   before it is parsed. A label named twice in `timesteps` is refused by name. A CSV
   column is refused when each of its cells is a number and one or more is not whole,
   because that is a column of values named as the timesteps by mistake; a column of whole
-  numbers, as 1, 2, 3, is an axis. A first cell of text above a column of numbers is a
+  numbers, as 1, 2, 3, is an axis. A file split by semicolons reads `0,5` as a number, as
+  the page does. A first cell of text above a column of numbers is a
   header, not a timestep (owner, 2026-12-08). It answers what `get_network` reads of the
   stored network, plus what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
@@ -346,7 +348,8 @@ The owner chose each shape on 2026-12-08.
 - `update_constraints` takes `set` and `remove` in place of the whole list. `set` adds a
   constraint or replaces the one of that name where it stands, `remove` takes a name out,
   and a constraint neither names stays. A name the network does not hold is refused in
-  `remove`, and so is a name sent twice. The tool reads the list at
+  `remove`, and so is a name sent twice. A name is compared ignoring case, as the network
+  compares it, so `CAP` replaces or removes `cap`. The tool reads the list at
   `expected_version_id` and writes the list that results at that version, so a change
   that lands between the two is refused by the warehouse.
 - `read_input_series` reads one input attribute of up to 20 named components over a
@@ -361,17 +364,25 @@ The owner chose each shape on 2026-12-08.
   count. A weighting that is not equal also answers its values over the window.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
-  named for the network, its version number, the type and the attribute, and a later
-  call for the same four replaces it.
+  named for the network, its version number, the type and the attribute, then 8 hex
+  digits of a digest of the project and network names, so two networks never share a
+  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  agent names the file to the user by the readable part, and gives the path only when
+  the user asks where the file is (owner, 2026-12-09).
 - `write_series` takes `csv` in place of `series`: one attribute's series in such a file
   in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
   network's timestep labels in order, so a file made for another time axis writes
   nothing. A column with no value writes nothing; a column with a value in some rows only
   is refused. The values of the file become Python floats, as the values of `series` do.
+  A header loses a unit in square brackets only when it is the attribute's unit, so a
+  component named `solar [roof]` keeps its name.
 - `compare_versions` takes `series_values`: one type and attribute, and the components
   to keep if not all. `Project.read_series_value_differences` stages that selection of
-  both versions and one DuckDB query joins them by timestep index, so only the five
-  numbers of each series that differs become Python floats. The answer names each such
+  both versions and one DuckDB query joins them by url token and timestep index, each
+  version's series under the spelling of its type that a read of that version answers,
+  so only the five numbers of each series that differs become Python floats. It takes the
+  comparison itself, and refuses a network deleted and created again since the
+  comparison. The answer names each such
   series as `changed_values` with how many timesteps changed, the first and the last of
   them, and the largest and the mean difference; it answers no value. One call compares
   one attribute, so no call reads every series of the network. Two versions with
@@ -676,6 +687,10 @@ says a deleted network cannot be brought back.
   register stays writable. Whether a tool refuses one for a framework the server does
   register waits on a decision.
 - The empty project name over the REST API, which was not tested for it.
+- A bound on the length of an export folder or file name. A project name has no length
+  limit, but `get_export` and `export_series` name a folder for the whole safe name of the
+  project, so a name over 255 bytes fails to export on a disk that takes 255 bytes for
+  one name. `get_export` has done this since #2958.
 - A copy of a curve between components.
 - A copy of a series between components that decodes no value. `copy_component_values`
   reads the source's series as JSON, so each of its values becomes a Python float; one

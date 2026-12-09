@@ -163,7 +163,7 @@ export function ActivityTray() {
 			>
 				<ListChecksIcon strokeWidth={1.75} />
 				{running > 0 ? (
-					<span className="absolute -end-1.25 -top-0.75 h-4 min-w-4 rounded-full bg-primary px-1 text-center text-xs leading-4 font-semibold text-primary-foreground tabular-nums ring-2 ring-card">
+					<span className="absolute -end-1.25 -top-0.75 h-4 min-w-4 rounded-full bg-primary px-1 text-center text-2xs leading-4 font-semibold text-primary-foreground tabular-nums ring-2 ring-card">
 						{running > 99 ? t`99+` : runningCount}
 					</span>
 				) : (

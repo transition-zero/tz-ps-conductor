@@ -187,11 +187,15 @@ def build_span_labels(span: TimeSpan) -> list[str]:
 
 
 def read_csv_labels(file: Path, column: str | int) -> list[str]:
-    rows = read_csv_rows(file)
+    text = _read_csv_text(file)
+    delimiter = _parse_delimiter(text)
+    rows = _parse_csv_rows(text, delimiter)
     if not rows:
         raise TimeAxisError("The file holds no labels.")
     index = _get_column_index(rows[0][1], column, max(len(cells) for _, cells in rows))
-    labels = _parse_column_labels(rows, index, is_named=not _is_column_number(column))
+    labels = _parse_column_labels(
+        rows, index, is_named=not _is_column_number(column), semicolon=delimiter == ";"
+    )
     if len(labels) > MAX_TIMESTEPS:
         raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has {len(labels):,}.")
     return labels
@@ -199,6 +203,11 @@ def read_csv_labels(file: Path, column: str | int) -> list[str]:
 
 def read_csv_rows(file: Path) -> list[tuple[int, list[str]]]:
     """Each row with its number in the file, from 1, less the blank rows at its end."""
+    text = _read_csv_text(file)
+    return _parse_csv_rows(text, _parse_delimiter(text))
+
+
+def _read_csv_text(file: Path) -> str:
     path = str(file)
     if not file.is_file():
         raise TimeAxisError(f"no CSV file at {path}")
@@ -211,7 +220,7 @@ def read_csv_rows(file: Path) -> list[tuple[int, list[str]]]:
         raise TimeAxisError(f"This server cannot read {path}.") from failure
     if len(lines) > _MAX_CSV_LINES:
         raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows.")
-    return _parse_csv_rows("".join(lines))
+    return "".join(lines)
 
 
 def _parse_step(span: TimeSpan) -> tuple[int, StepUnit]:
@@ -380,10 +389,7 @@ def _find_moment(
         return None
 
 
-def _parse_csv_rows(text: str) -> list[tuple[int, list[str]]]:
-    # A semicolon splits the file only when every row splits evenly and a cell
-    # reads as a number, which is how the page reads a decimal comma.
-    delimiter = _parse_delimiter(text)
+def _parse_csv_rows(text: str, delimiter: str) -> list[tuple[int, list[str]]]:
     rows = [
         (number, cells)
         for number, cells in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter), start=1)
@@ -394,6 +400,8 @@ def _parse_csv_rows(text: str) -> list[tuple[int, list[str]]]:
 
 
 def _parse_delimiter(text: str) -> str:
+    # A semicolon splits the file only when every row splits evenly and a cell
+    # reads as a number, which is how the page reads a decimal comma.
     sample = "\n".join(line for line in text.splitlines() if line.strip())
     try:
         guess = csv.Sniffer().sniff(sample[:4096], delimiters=",;\t|").delimiter
@@ -408,7 +416,7 @@ def _parse_cell(row: list[str], index: int) -> str:
     return normalise_cell(row[index].strip()) if index < len(row) else ""
 
 
-def _is_header(first: str, second: str | None, below: Sequence[str]) -> bool:
+def _is_header(first: str, second: str | None, below: Sequence[str], *, semicolon: bool) -> bool:
     """``below`` holds every cell under ``first``."""
     return (
         _TIMESTEP_HEADER.match(first) is not None
@@ -420,19 +428,19 @@ def _is_header(first: str, second: str | None, below: Sequence[str]) -> bool:
         or (
             first != ""
             and bool(below)
-            and not _is_plain_number(first)
-            and all(map(_is_plain_number, below))
+            and not _is_number(first, semicolon=semicolon)
+            and all(_is_number(cell, semicolon=semicolon) for cell in below)
         )
     )
 
 
-def _validate_no_decimal_column(body: Sequence[tuple[int, str]]) -> None:
+def _validate_no_decimal_column(body: Sequence[tuple[int, str]], *, semicolon: bool) -> None:
     """A column of decimal numbers is a series of values named as the timesteps by
     mistake. Whole numbers stay labels: 1, 2, 3 is an axis."""
-    if not all(_is_plain_number(cell) for _, cell in body):
+    if not all(_is_number(cell, semicolon=semicolon) for _, cell in body):
         return
     for number, cell in body:
-        if not float(cell).is_integer():
+        if not float(cell.replace(",", ".") if semicolon else cell).is_integer():
             raise TimeAxisError(
                 f"Row {number} holds {cell}, and each cell of the column is a number, so "
                 "the column holds values, not timestep labels. Name the column of labels."
@@ -458,10 +466,6 @@ def _is_number(cell: str, *, semicolon: bool) -> bool:
     return _NUMBER.match(text) is not None or (semicolon and _DECIMAL_COMMA.match(text) is not None)
 
 
-def _is_plain_number(cell: str) -> bool:
-    return _is_number(cell, semicolon=False)
-
-
 def _is_column_number(column: str | int) -> bool:
     return isinstance(column, int) or column.isdigit()
 
@@ -482,18 +486,20 @@ def _get_column_index(first: list[str], column: str | int, width: int) -> int:
 
 
 def _parse_column_labels(
-    rows: list[tuple[int, list[str]]], index: int, *, is_named: bool
+    rows: list[tuple[int, list[str]]], index: int, *, is_named: bool, semicolon: bool
 ) -> list[str]:
     """A column chosen by its header always has that header in row 1."""
     cells = [(number, _parse_cell(row, index)) for number, row in rows]
     first = cells[0][1] if cells else None
     second = cells[1][1] if len(cells) > 1 else None
     below = [cell for _, cell in cells[1:]]
-    header = is_named or (first is not None and _is_header(first, second, below))
+    header = is_named or (
+        first is not None and _is_header(first, second, below, semicolon=semicolon)
+    )
     body = cells[1:] if header else cells
     if not body:
         raise TimeAxisError("The file holds no labels.")
-    _validate_no_decimal_column(body)
+    _validate_no_decimal_column(body, semicolon=semicolon)
     seen: dict[str, int] = {}
     labels: list[str] = []
     for number, label in body:

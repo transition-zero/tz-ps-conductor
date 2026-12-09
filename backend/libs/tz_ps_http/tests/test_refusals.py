@@ -258,3 +258,23 @@ def test_solve_network_names_a_method_that_cannot_run_as_plain_text(
     # Assert
     assert result.is_error
     assert "method 'fix_optimal_dispatch' cannot run on this version" in _text(result)
+
+
+def test_a_validator_sentence_that_names_no_argument_keeps_the_argument_in_front(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = _edit(
+        call_tool,
+        "update_constraints",
+        {
+            **_NETWORK,
+            "set": [
+                {"name": "cap", "expression": "sum(Generator.p_nom) <= 5", "description": "a\x00b"}
+            ],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "description: 'a\\x00b' holds the NUL character" in _text(result)

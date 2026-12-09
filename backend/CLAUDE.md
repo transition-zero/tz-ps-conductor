@@ -2,8 +2,8 @@
 
 Python backend for Conductor. Managed with **uv** and built
 with **hatchling**. Requires Python >=3.13,<3.15. `.python-version` keeps a local
-environment on 3.13, the floor the shipped builds and pull requests use; the nightly also
-tests 3.14.
+environment on 3.13, the floor the shipped builds and pull requests use; the nightly and a
+release also test 3.14.
 
 ## Layout (src layout)
 
@@ -73,6 +73,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
 | `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
+| `make member-lists` | Rewrite the lists in `pyproject.toml` and `mutation.toml` that name the packages under `libs/`. Run it after adding or removing one; the script's docstring says what a new framework still needs by hand. |
+| `make member-lists-check` | Verify those lists match `libs/`, as `tests/test_generate_member_lists.py` does. |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
@@ -238,8 +240,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **import-linter holds the boundaries** (`[tool.importlinter]` in `pyproject.toml`). The
   `layers` contract is the architecture, and each `forbidden` contract's comment says what
-  it protects. A new package needs a row in the layers contract and a place in each
-  hand-kept list; `tests/test_import_contracts.py` names what is missing.
+  it protects. A new package that is no framework's needs a row in the layers contract;
+  `make member-lists` writes the other lists.
 - **A contract lives with the package that owns the concept,** and is reached by
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
@@ -634,8 +636,8 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
   no executor owns it. It also leaves an ended workflow as it is, so a run whose durable
   workflow ended while the store holds no end for it fails with the note `its durable
   workflow ended before the run recorded its end`.
-- **`record_steps` writes 100 rows in one statement on SQLite,** because a row binds 8
-  values and an old SQLite takes 999, and 4,000 on PostgreSQL, because asyncpg takes
+- **`record_steps` writes 99 rows in one statement on SQLite,** because a row binds 10
+  values and an old SQLite takes 999, and 3,000 on PostgreSQL, because asyncpg takes
   32,767.
 - **A step reports an infeasible outcome by answering a `FeasibilityReport`** whose
   `is_feasible` is False; its `StepRecord.detail` holds the reason. `SolveResult` is the
@@ -644,6 +646,15 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
   parser refuses a line `from M import ...` unless an entry point announces `M`, or
   `_WORKFLOW_NAMES` in `_import_parser.py` names `M`; a run refuses a step of any other
   module with `UnknownStepError`.
+- **A run recorded before the rows of passes has no pass row,** so `list_pass_statuses`
+  reads each of its passes as `not_started`.
+- **A run from a step names the objects of the earlier run, and copies none** (decision 9 of
+  `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
+  outputs, or of runs, must keep an output while a `reused` row of another run names it in
+  `reused_from_run_id`, or while another run names the run in its own `from_run_id`, which
+  holds it from the moment that run is created. A run from before `APPLICATION_VERSION` 28
+  kept no output of a pass or a loop, so `run_from` refuses a start that needs one: a start
+  after one of its loops, or in any pass but the first.
 - **A test of a name or a shape in an expression at `add_step` imports its framework
   package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
   import the order of the tests decides if the check reads more than the syntax.
@@ -755,6 +766,14 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   `WorkflowRuns.discard_unused_outputs` deletes them a cache time after their last use
   (`durable.step_output_days`, 7). It never lists a run that has not ended, whatever its
   age, so no replay loses an output it reads.
+- **The end of a run deletes no recorded network** (owner, 2026-12-03, decision 1 of
+  `docs/specs/2026-11-03-workflow-step-previews-design.md`). An earlier release kept the
+  network of a solve alone once a run ended, which left a run from a step with no input to
+  reuse. Only the sweep above deletes a recorded network now. A step still frees objects
+  under its own prefix while the run is live: the solve step frees its input once the solve
+  has an outcome, and a write that fails frees what it wrote.
+- **A read of a network a run no longer holds raises `StepOutputNotKeptError`,** which an
+  older run answers for every step but its solve.
 - **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
   deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
   case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.
@@ -896,9 +915,11 @@ test skips it (owner, 2026-10-23).
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `replay`. Each names an
 action of the domain, so it takes no row.
 
-**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
-of a function that has the `@step` decorator, and of no other function. A step that leads
-with a verb of the table keeps the meaning of that row.
+**Step verbs:** `check`, `tally`, `slice`. Each names a stage of a workflow, so it may lead
+the name of a function that has the `@step` decorator, and of no other function. A step that
+leads with a verb of the table keeps the meaning of that row. A `slice` step answers a new
+network that holds one part of the time axis of its input, and leaves the input as it is; it
+raises when that part holds no timestep.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
@@ -1156,6 +1177,9 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`for_each` keeps its name.** A generated module calls it to run a loop over a list, as in
+  `for_each(years_pass, start=..., items=..., id="years")`, so it reads as part of the
+  workflow, as `loop_until` does. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 - **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
   `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
   `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,

@@ -185,7 +185,8 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, OutputSeriesPage]:
         """Read the values of one output ``attribute`` of up to 20 named components of one
-        ``component_type``, over one window of timesteps.
+        ``component_type``, over one window of timesteps. read_input_series reads an
+        input attribute.
 
         ``values`` holds one list for each component, in the order of ``timesteps``. A
         null is a cell with no stored value, not zero. ``weights`` holds each snapshot
@@ -258,7 +259,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, ConstraintCellsPage]:
         """Read the cells of one custom constraint that holds a row for each cell: its
         ``value``, ``slack``, ``dual`` or ``binding`` flag, for up to 20 rows, over one
-        window of timesteps.
+        window of timesteps. list_constraints reads a constraint's expression.
 
         A row is one component at one ``location``, such as a bus. Name the rows with
         ``component_type`` and ``component_names``, which get_results_summary answers

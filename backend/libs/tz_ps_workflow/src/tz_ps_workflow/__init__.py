@@ -6,13 +6,14 @@ from tz_ps_workflow._blocks import Branch, LoopBody
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._engine import run_in_a_thread
+from tz_ps_workflow._for_each import for_each
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._launch import WorkflowRunHandles, get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._project_workflows import ProjectWorkflows, StoredWorkflow
-from tz_ps_workflow._references import LoopInput, Output, PassNumber, Previous, Var
+from tz_ps_workflow._references import LoopInput, LoopItem, Output, PassNumber, Previous, Var
 from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._saved_versions import list_saved_versions, list_saved_versions_in
@@ -26,11 +27,19 @@ from tz_ps_workflow.errors import (
     DuplicateStepNameError,
     DuplicateStopConditionError,
     DuplicateVariableError,
+    EarlierOutputNotFoundError,
+    EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
+    EarlierRunOfAnotherWorkflowError,
+    EmptyLoopBodyError,
+    EmptyLoopItemsError,
     FrameworkMismatchError,
     InvalidExpressionError,
     InvalidPassLimitError,
     InvalidRunValuesError,
     LoopInputOutsideLoopError,
+    LoopItemChangedError,
+    LoopItemOutsideForEachError,
     MalformedNameError,
     MissingAnnotationError,
     MissingArgumentError,
@@ -43,6 +52,7 @@ from tz_ps_workflow.errors import (
     PreviousNotRecordedError,
     ReservedNameError,
     RunValueFailure,
+    StepKeyNotFoundError,
     StepNotFoundError,
     StepOutputExpiredError,
     StepOutputNotKeptError,
@@ -50,6 +60,7 @@ from tz_ps_workflow.errors import (
     StepOutsideRunError,
     StepPackageBrokenError,
     StepPreviewNotFoundError,
+    StopConditionInForEachError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     TypeMismatchError,
@@ -76,6 +87,8 @@ from tz_ps_workflow.errors import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "StoredWorkflow",
+    "ProjectWorkflows",
     "All",
     "Any",
     "Branch",
@@ -84,6 +97,12 @@ __all__ = [
     "DuplicateStepNameError",
     "DuplicateStopConditionError",
     "DuplicateVariableError",
+    "EarlierOutputNotFoundError",
+    "EarlierRunNotEndedError",
+    "EarlierRunNotStoredError",
+    "EarlierRunOfAnotherWorkflowError",
+    "EmptyLoopBodyError",
+    "EmptyLoopItemsError",
     "Equal",
     "Finished",
     "FrameworkMismatchError",
@@ -92,6 +111,9 @@ __all__ = [
     "LoopBody",
     "LoopInput",
     "LoopInputOutsideLoopError",
+    "LoopItem",
+    "LoopItemChangedError",
+    "LoopItemOutsideForEachError",
     "LoopPass",
     "LoopResult",
     "MalformedNameError",
@@ -118,6 +140,7 @@ __all__ = [
     "ReservedNameError",
     "SAVE_TITLE",
     "StepDescription",
+    "StepKeyNotFoundError",
     "StepNotFoundError",
     "StepOutputExpiredError",
     "StepOutputNotKeptError",
@@ -125,12 +148,13 @@ __all__ = [
     "StepOutsideRunError",
     "StepPackageBrokenError",
     "StepPreviewNotFoundError",
+    "StopConditionInForEachError",
     "StoredModuleChangedError",
     "StoredModuleNotFoundError",
     "StoredWorkflow",
     "TypeMismatchError",
-    "UnannouncedStepModuleError",
     "UndeclaredFrameworkError",
+    "UnannouncedStepModuleError",
     "UnimportableStepError",
     "UnknownArgumentError",
     "UnknownFrameworkError",
@@ -152,6 +176,7 @@ __all__ = [
     "WorkflowError",
     "WorkflowRun",
     "WorkflowRunHandles",
+    "for_each",
     "get_workflow_run",
     "list_saved_versions",
     "list_saved_versions_in",

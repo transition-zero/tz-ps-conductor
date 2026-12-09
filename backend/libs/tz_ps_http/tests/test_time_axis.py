@@ -177,6 +177,22 @@ def test_a_csv_column_of_decimal_numbers_is_refused_as_values(
     assert "values, not timestep labels" in str(refused.value)
 
 
+@pytest.mark.parametrize("column", ["solar", 2])
+def test_a_semicolon_csv_column_of_decimal_comma_numbers_is_refused_as_values(
+    tmp_path: Path, column: str | int
+) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text("timestep;solar\nt1;0,5\nt2;0,75\nt3;1\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(TimeAxisError) as refused:
+        read_csv_labels(file, column)
+
+    # Assert
+    assert "Row 2 holds 0,5" in str(refused.value)
+
+
 def test_a_text_cell_above_a_csv_column_of_whole_numbers_is_a_header(tmp_path: Path) -> None:
     # Arrange
     file = tmp_path / "axis.csv"

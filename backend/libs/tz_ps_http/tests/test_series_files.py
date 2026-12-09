@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -8,8 +9,11 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
+from tz_ps_models import ObjectKey
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "iberia", "network": "zonal"}
@@ -73,7 +77,7 @@ def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
     # Assert
     file = Path(written["path"])
     assert file.is_relative_to(export_folder)
-    assert file.name == "zonal-v1-generators-p_max_pu.csv"
+    assert re.fullmatch(r"zonal-v1-generators-p_max_pu-[0-9a-f]{8}\.csv", file.name)
     header, *rows = _read_rows(written["path"])
     assert [cell.split(" [")[0] for cell in header] == ["timestep", "solar", "wind"]
     assert rows == [["t1", "0.1", "0.5"], ["t2", "0.2", "0.6"], ["t3", "0.3", "0.7"]]
@@ -254,3 +258,104 @@ def test_write_series_takes_exactly_one_of_series_and_a_csv(
     # Assert
     assert result.is_error
     assert "Pass one of series or csv" in _text(result)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (("iberia", "a:b"), ("iberia", "a_b-6783a31e")),
+        (("iberia", "Coast"), ("iberia", "coast")),
+        (("a:b", "zonal"), ("a_b", "zonal")),
+    ],
+    ids=["a replaced symbol", "case alone", "two projects"],
+)
+def test_export_series_gives_two_networks_two_files(
+    call_tool: CallTool,
+    held_network: Project,
+    first: tuple[str, str],
+    second: tuple[str, str],
+) -> None:
+    # Arrange
+    for (project, name), value in ((first, 0.1), (second, 0.9)):
+        built = Network(name=name, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        built.timesteps = ["t1"]
+        built.add_component("Bus", "madrid")
+        built.add_component("Generator", "solar", bus="madrid", p_max_pu=[value])
+        owner = Project.get(project) if project == "iberia" else Project.create(project)
+        owner.save_network(built, title="create network")
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {"project": project, "network": name, **_P_MAX_PU}))
+        for project, name in (first, second)
+    ]
+
+    # Assert
+    assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
+
+
+def test_export_series_replaces_the_file_of_an_earlier_export_of_the_same_series(
+    call_tool: CallTool, held_network: Project, export_folder: Path
+) -> None:
+    # Act
+    first = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+    second = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+
+    # Assert
+    assert first["path"] == second["path"]
+    assert [file.name for file in export_folder.rglob("*.csv")] == [Path(first["path"]).name]
+
+
+def test_export_series_leaves_no_staged_series_when_it_cannot_write_its_folder(
+    call_tool: CallTool, held_network: Project, export_folder: Path
+) -> None:
+    # Arrange: a file where the project's folder goes.
+    (export_folder / "iberia").write_text("", encoding="utf-8")
+
+    # Act
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
+
+    # Assert
+    assert result.is_error
+    assert not list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
+
+
+def test_write_series_reads_back_a_label_that_starts_with_a_space(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    spaced = {"project": "iberia", "network": "spaced"}
+    built = Network(name="spaced", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = [" t1", "t2"]
+    built.add_component("Bus", "madrid")
+    built.add_component("Generator", "solar", bus="madrid", p_max_pu=[0.1, 0.2])
+    held_network.save_network(built, title="create network")
+    exported = _content(call_tool("export_series", {**spaced, **_P_MAX_PU}))
+    text = Path(exported["path"]).read_text(encoding="utf-8").replace("0.2", "0.3")
+    (import_folder / "spaced.csv").write_text(text, encoding="utf-8")
+    csv = {"path": "spaced.csv", "type": "Generator", "attribute": "p_max_pu"}
+
+    # Act
+    written = _content(_edit(call_tool, "write_series", {**spaced, "csv": csv}))
+
+    # Assert
+    assert written["created"] is True
+
+
+def test_write_series_keeps_a_bracket_in_a_component_name_that_is_not_the_unit(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    roof = "solar [roof]"
+    edited = held_network.get_network_without_series_values("zonal")
+    edited.add_component("Generator", roof, bus="madrid")
+    edited.save(title="add a component")
+
+    # Act
+    _content(_write_csv(call_tool, import_folder, f"timestep,{roof}\nt1,0.9\nt2,0.9\nt3,0.9\n"))
+
+    # Assert
+    assert _read_values(call_tool, ["solar", roof]) == {
+        "solar": [0.1, 0.2, 0.3],
+        roof: [0.9, 0.9, 0.9],
+    }
