@@ -1153,3 +1153,51 @@ def test_a_fix_under_milp_bounds_a_capacity_whose_capacity_per_unit_is_infinite(
         ("TechNode", "ccgt@region1", "flow_cap_min"): 20.0,
         ("TechNode", "ccgt@region1", "flow_cap_max"): 20.0,
     }
+
+
+@pytest.mark.parametrize("held_on", ["Global", "Node"])
+def test_a_fix_is_refused_where_a_bound_above_the_techs_is_held_under_two_spellings(
+    build_solve_request: Any, held_on: str
+) -> None:
+    # Arrange
+    spellings = {"flow_cap_max": 1000.0, "flow_cap_max[carriers=power]": 500.0}
+    request = build_solve_request(
+        _build_solved_network(
+            [
+                {
+                    "component_type": "Global",
+                    "name": "global",
+                    **(spellings if held_on == "Global" else {}),
+                },
+                {
+                    "component_type": "Node",
+                    "name": "region1",
+                    **(spellings if held_on == "Node" else {}),
+                },
+                {
+                    "component_type": "Tech",
+                    "name": "ccgt",
+                    "base_tech": "supply",
+                    "carrier_out[carriers=power]": True,
+                },
+                {
+                    "component_type": "TechNode",
+                    "name": "ccgt@region1",
+                    "tech": "ccgt",
+                    "node": "region1",
+                },
+            ],
+            [_constant("TechNode", "ccgt@region1", "flow_cap[carriers=power]", 20.0)],
+        ),
+        method=FIX_CAPACITIES,
+    )
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        solver.solve(request)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "flow_cap_max" in str(raised.value)
+    assert "more than one spelling" in str(raised.value)

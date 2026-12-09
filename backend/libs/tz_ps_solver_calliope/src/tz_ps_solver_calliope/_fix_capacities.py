@@ -391,7 +391,7 @@ def _list_bound_spots(
 def _list_global_spots(
     name: str, shared: SharedInputs, cells: Sequence[_Cell]
 ) -> list[tuple[_Spot, list[int]]]:
-    dimensions = _find_spelt_dimensions(shared.at_global, name) or frozenset()
+    dimensions = _find_spelt_dimensions(shared.at_global, name, "the Global") or frozenset()
     groups = _build_groups(cells, range(len(cells)), dimensions, by_holder=False)
     if not _is_within_rounding(cells, groups):
         raise UnfixableCapacitiesError(
@@ -417,7 +417,7 @@ def _list_node_spots(
         by_node[cell.node].append(index)
     placed: list[tuple[_Spot, list[int]]] = []
     for node, members in sorted(by_node.items()):
-        spelt = _find_spelt_dimensions(shared.at_nodes.get(node, ()), name)
+        spelt = _find_spelt_dimensions(shared.at_nodes.get(node, ()), name, f"the Node {node!r}")
         candidates = [spelt] if spelt is not None else _list_candidates(cells, members)
         groups = next(
             (
@@ -480,15 +480,22 @@ def _is_within_rounding(cells: Sequence[_Cell], groups: Mapping[_GroupKey, Seque
     return True
 
 
-def _find_spelt_dimensions(inputs: Iterable[HeldInput], name: str) -> frozenset[str] | None:
-    return next(
-        (
-            frozenset(dimension for dimension, _ in held.dimensions)
-            for held in inputs
-            if held.family == name
-        ),
-        None,
-    )
+def _find_spelt_dimensions(
+    inputs: Iterable[HeldInput], name: str, where: str
+) -> frozenset[str] | None:
+    """Calliope applies one of several spellings by the order it reads them, so a bound
+    written under one could leave another in force."""
+    spelt = {
+        frozenset(dimension for dimension, _ in held.dimensions)
+        for held in inputs
+        if held.family == name
+    }
+    if len(spelt) > 1:
+        raise UnfixableCapacitiesError(
+            f"{name} is held on {where} under more than one spelling, so which one Calliope "
+            "applies depends on the order it reads them; hold it under one spelling first"
+        )
+    return next(iter(spelt), None)
 
 
 def _find_held_dimensions(holders: Sequence[CapacityHolder], name: str) -> frozenset[str] | None:

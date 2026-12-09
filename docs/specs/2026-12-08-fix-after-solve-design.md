@@ -124,7 +124,9 @@ This reverses "Each method is its own run" in
   - the export leaves out an output series as it leaves out an output constant, so Operate
     runs on a version that holds a plan's results;
   - a capacity's bound held on its Node or the Global counts, so Operate's check sees a
-    fix written there, and an infinite area input counts as absent, as Calliope reads it.
+    fix written there, and an infinite area input counts as absent, as Calliope reads it;
+  - a capacity counts as fixed only when every spelling of its bounds that applies agrees,
+    since Calliope applies one of several by the order it reads them.
 - `tz_ps_solver_calliope`:
   - the fix taking this plan's optima as solved, before Calliope's zero threshold;
   - one value for each capacity, its minimum and maximum alike: the larger of the optimum
@@ -142,8 +144,9 @@ This reverses "Each method is its own run" in
     differ by node (a Tech input may not name `nodes`), a tech bought in integer units,
     whose bounds Calliope scales by the units bought, under the milp maths a capacity
     whose own family holds a finite capacity per unit, beside which that maths refuses a
-    bound, and a finite area bound on a Node or the Global over a tech with no area, which
-    the bound would give one;
+    bound, a finite area bound on a Node or the Global over a tech with no area, which
+    the bound would give one, and a bound held on the Global or a Node under more than
+    one spelling;
   - the two ends of a line's flow capacity, equal within rounding, settled at one value
     even where each end's Node holds its own bound, as Calliope's symmetric transmission
     needs;
