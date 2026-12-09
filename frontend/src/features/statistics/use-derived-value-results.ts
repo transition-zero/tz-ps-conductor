@@ -28,8 +28,11 @@ const hasFailed = ({ data, error, errorUpdateCount }: ProbeState) =>
 
 /**
  * The network's derived values worked out from its version's own results, and whether
- * the run's measures are still being worked out. The version read does not report that,
- * so a read of the run's measures does.
+ * the version's measures are still being worked out. The version read does not report
+ * that, so a read of the version's measures does.
+ *
+ * `shownVersion` is the earlier version the page shows. The current page names none, so
+ * the server answers for the version that holds the results.
  *
  * The values wait on its first answer. They are polled while it says computing or has
  * failed, and a refused read means none is computing. A measure still being worked out
@@ -38,17 +41,28 @@ const hasFailed = ({ data, error, errorUpdateCount }: ProbeState) =>
  * without it, and on mount when the cached answer is older than the probe's; `refreshing`
  * is true from then until a read succeeds, and `probeFailed` while the probe has only failed.
  */
-export function useDerivedValueResults(network: Network) {
+export function useDerivedValueResults(
+	network: Network,
+	shownVersion?: string,
+) {
 	const queryClient = useQueryClient();
 	const { project, name, version_id: version } = network;
 	const runId = network.results_run_id ?? undefined;
-	const reading =
-		runId !== undefined && (network.derived_values ?? []).length > 0;
+	const target = useMemo(
+		() => ({
+			project,
+			name,
+			version: shownVersion,
+			results: runId ?? version,
+		}),
+		[project, name, shownVersion, runId, version],
+	);
+	const reading = (network.derived_values ?? []).length > 0;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const probed =
 		reading && capabilities.data?.run_measures.is_available === true;
 	const probe = useQuery({
-		...measuresQueryOptions(runId ?? "", COMPUTING_PROBE),
+		...measuresQueryOptions(target, COMPUTING_PROBE),
 		refetchInterval: ({ state }) =>
 			measuresComputing(state.data, state.error) || hasFailed(state)
 				? RUN_POLL_MS

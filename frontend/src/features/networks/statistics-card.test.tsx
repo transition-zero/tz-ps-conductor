@@ -4,19 +4,19 @@ import type {
 	DerivedValueResult,
 	DerivedValueResults,
 	MeasureQuery,
+	NetworkMeasures,
 	NetworkVersion,
-	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunMockHandler,
 	getGetRunResponseMock,
-	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -111,10 +111,10 @@ function answer(
 	run: Fake,
 	query: MeasureQuery,
 	{ computing = [] as string[] } = {},
-): RunMeasures {
+): NetworkMeasures {
 	const keys = query.group_by ?? [];
 	return {
-		run_id: "run-1",
+		version_id: "v1",
 		timesteps: [],
 		group_by: keys,
 		measures: Object.keys(run.units).map((name) => {
@@ -352,7 +352,7 @@ interface SetUp {
 	solved?: boolean;
 	statistics?: DerivedValueResult[] | (() => DerivedValueResult[]);
 	live?: Live;
-	respond?: (query: MeasureQuery) => RunMeasures | Response;
+	respond?: (query: MeasureQuery) => NetworkMeasures | Response;
 }
 
 function setUp({
@@ -373,12 +373,17 @@ function setUp({
 		versions: [version(6), version(7)],
 	});
 	measureKeys(calliope ? ["nodes", "techs"] : ["carrier", "bus"]);
-	const reads: { run: string; query: MeasureQuery }[] = [];
+	const reads: { version: string | null; query: MeasureQuery }[] = [];
 	const derivedReads = { count: 0 };
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			reads.push({ run: String(params.id), query });
+			reads.push({
+				version: new URL(request.url).searchParams.get("version"),
+				query,
+			});
+			// The server refuses a read of a version that holds no results.
+			if (!solved) throw notSolved();
 			if (live.failing)
 				throw problem(
 					500,
@@ -392,6 +397,7 @@ function setUp({
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async () => {
 			derivedReads.count += 1;
+			if (!solved) throw notSolved();
 			if (live.derivedFailing)
 				throw problem(500, "/problems/internal", "The results did not answer.");
 			await live.derivedHold;
@@ -418,6 +424,9 @@ function setUp({
 	return { network, reads, live, derivedReads };
 }
 
+const notSolved = () =>
+	problem(409, "/problems/network-not-solved", "The network is not solved.");
+
 const problem = (status: number, type: string, detail: string) =>
 	HttpResponse.json(
 		{ type, title: "Refused", status, detail },
@@ -430,6 +439,16 @@ function atEarlierVersion(
 	calliope = false,
 	statistics: DerivedValueResult[] = [],
 ) {
+	// A version the mock gives no run holds no results, so the server refuses its reads.
+	if (run === null)
+		server.use(
+			getQueryNetworkMeasuresMockHandler(() => {
+				throw notSolved();
+			}),
+			getGetNetworkDerivedValueResultsMockHandler(() => {
+				throw notSolved();
+			}),
+		);
 	const current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -541,7 +560,7 @@ test("PyPSA's table opens grouped by carrier, with each measure, under no subtit
 		]),
 	);
 	expect(reads[0]).toEqual({
-		run: "run-1",
+		version: null,
 		query: { group_by: ["carrier"], filters: {} },
 	});
 	expect(within(await card()).queryByText(/^From the solve/)).toBeNull();
@@ -620,7 +639,7 @@ test("Group by regroups the table, and Open table opens the tab at that grouping
 	).toHaveAttribute("href", `${NETWORK}/statistics?group=bus`);
 });
 
-const supplyOverTime = (query: MeasureQuery): RunMeasures => {
+const supplyOverTime = (query: MeasureQuery): NetworkMeasures => {
 	const answered = answer(PYPSA_RUN, query);
 	return {
 		...answered,
@@ -677,7 +696,7 @@ test("while another grouping is read, the rows shown offer no series, whose row 
 		release = done;
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (query.group_by?.[0] === "bus") await held;
 			return supplyOverTime(query);
@@ -1044,7 +1063,7 @@ test("a failed read of the custom statistics shows the failure with Try again, e
 });
 
 test.each(FRAMEWORKS)(
-	"%s: a version no solve wrote lists its custom statistics by name, offers Open table, and reads no statistics",
+	"%s: a version that holds no results lists its custom statistics by name, offers Open table, and shows no table",
 	async (_, calliope) => {
 		// Arrange
 		const { reads } = setUp({
@@ -1075,7 +1094,9 @@ test.each(FRAMEWORKS)(
 		);
 		expect(body.queryByRole("grid")).toBeNull();
 		expect(body.queryByRole("button", { name: "Export CSV" })).toBeNull();
-		expect(reads).toEqual([]);
+		// The server decides whether the version holds results, so the table's read and
+		// the custom statistics' measures read each ask it and are refused.
+		expect(reads).toHaveLength(2);
 	},
 );
 
@@ -1085,7 +1106,7 @@ test.each(FRAMEWORKS)(
 		// Arrange
 		setUp({ calliope });
 		server.use(
-			getQueryRunMeasuresMockHandler(async () => {
+			getQueryNetworkMeasuresMockHandler(async () => {
 				await delay("infinite");
 				return answer(PYPSA_RUN, {});
 			}),
@@ -1156,7 +1177,7 @@ test.each(FRAMEWORKS)(
 		await waitFor(() => expect(tableText()).toHaveLength(3));
 		expect(body.queryByText(/read only/)).toBeNull();
 		await waitFor(() => expect(tableText()[0]?.[0]).toBe(firstColumn));
-		expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
+		expect(reads.map(({ version }) => version)).toEqual(["v6"]);
 		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
 			"href",
 			`${NETWORK}/versions/v6/statistics?group=${calliope ? "techs" : "carrier"}`,
@@ -1182,7 +1203,7 @@ test("an earlier version's CSV is named for its version", async () => {
 });
 
 test.each(FRAMEWORKS)(
-	"%s: an earlier version no solve wrote says so, and lists its custom statistics",
+	"%s: an earlier version that holds no results says so, and lists its custom statistics",
 	async (_, calliope) => {
 		// Arrange
 		setUp({ calliope });
@@ -1194,7 +1215,7 @@ test.each(FRAMEWORKS)(
 		// Assert
 		const body = within(await card());
 		expect(
-			await body.findByText("No solve wrote this version's results."),
+			await body.findByText("This version holds no results."),
 		).toBeVisible();
 		expect(body.queryByText(/Solve the network/)).toBeNull();
 		expect(body.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
@@ -1221,9 +1242,7 @@ test("an earlier version whose custom statistics were never worked out says no s
 
 	// Assert
 	const body = within(await card());
-	expect(
-		await body.findByText("No solve wrote this version's results."),
-	).toBeVisible();
+	expect(await body.findByText("This version holds no results.")).toBeVisible();
 	expect(body.queryByText("Solve the network to see its value.")).toBeNull();
 });
 
@@ -1258,13 +1277,12 @@ test("moving between versions shows each version's own figures and custom statis
 						derived_values: version.statistics.map(listed),
 					};
 		}),
-		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			if (params.id === "run-4") await held;
-			const fake = Object.values(own).find(
-				({ run }) => run === params.id,
-			)?.fake;
-			return answer(fake ?? PYPSA_RUN, query);
+			const asked = new URL(request.url).searchParams.get("version");
+			const version = asked === null ? undefined : own[asked];
+			if (asked === "v5") await held;
+			return answer(version?.fake ?? PYPSA_RUN, query);
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
@@ -1381,9 +1399,7 @@ test("a refresh that fails after the table was shown keeps the table and says so
 		name: "Table status",
 	});
 	await waitFor(() =>
-		expect(status).toHaveTextContent(
-			"Still being worked out from the solve: Supply",
-		),
+		expect(status).toHaveTextContent("Still being worked out: Supply"),
 	);
 
 	// Act

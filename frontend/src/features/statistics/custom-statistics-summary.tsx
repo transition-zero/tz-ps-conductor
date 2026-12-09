@@ -96,14 +96,17 @@ function Values({
 		computing: measuresComputing,
 		refreshing,
 		probeFailed,
-	} = useDerivedValueResults(network);
+	} = useDerivedValueResults(
+		network,
+		earlier ? (network.version_id ?? undefined) : undefined,
+	);
 	const computing = measuresComputing || refreshing || probeFailed;
 	// An earlier version has no actions to keep in place, so it shows nothing until read.
 	if (earlier && results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
 				<p className="text-foreground-secondary text-sm">
-					{t`No solve wrote this version's results.`}
+					{t`This version holds no results.`}
 				</p>
 			);
 		if (results.error)
@@ -150,7 +153,7 @@ function Values({
 		notice = (
 			<p className="text-foreground-secondary text-sm">
 				{earlier
-					? t`No solve wrote this version's results.`
+					? t`This version holds no results.`
 					: t`Solve the network to see its value.`}
 			</p>
 		);

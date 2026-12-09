@@ -2,17 +2,17 @@ import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/ca
 import type {
 	MeasureQuery,
 	MeasureValues,
-	RunMeasures,
+	NetworkMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { stubPlotRect } from "@/components/chart/testing";
@@ -146,7 +146,7 @@ function answer(
 	run: Fake,
 	query: MeasureQuery,
 	{ computing = [] as string[] } = {},
-): RunMeasures {
+): NetworkMeasures {
 	const keys = query.group_by ?? [];
 	const filters = query.filters ?? {};
 	const kept = run.components.filter(({ group }) =>
@@ -162,7 +162,7 @@ function answer(
 			query.measures.includes(name),
 	);
 	return {
-		run_id: "run-1",
+		version_id: "v1",
 		timesteps: [],
 		group_by: keys,
 		measures: names.map((name) => {
@@ -199,14 +199,17 @@ function answer(
 }
 
 function recordReads(
-	respond: (query: MeasureQuery) => RunMeasures | Response = (query) =>
+	respond: (query: MeasureQuery) => NetworkMeasures | Response = (query) =>
 		answer(PYPSA_RUN, query),
 ) {
-	const reads: { run: string; query: MeasureQuery }[] = [];
+	const reads: { version: string | null; query: MeasureQuery }[] = [];
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			reads.push({ run: String(params.id), query });
+			reads.push({
+				version: new URL(request.url).searchParams.get("version"),
+				query,
+			});
 			const answered = respond(query);
 			if (answered instanceof Response) throw answered;
 			return answered;
@@ -356,13 +359,13 @@ test("Statistics sits between Components and Visualisation, and opens grouped by
 		]),
 	);
 	expect(reads[0]).toEqual({
-		run: "run-1",
+		version: null,
 		query: { group_by: ["carrier"], filters: {} },
 	});
 	expect(grouped()).toBe("Carrier");
 });
 
-test("an earlier version's Statistics reads that version's solve", async () => {
+test("an earlier version's Statistics reads that version's own results", async () => {
 	// Arrange
 	setUpPypsa();
 	atEarlierVersion("run-3");
@@ -372,8 +375,10 @@ test("an earlier version's Statistics reads that version's solve", async () => {
 	await open(`${NETWORK}/versions/v3/statistics`);
 
 	// Assert
-	await waitFor(() => expect(reads.map(({ run }) => run)).toContain("run-3"));
-	expect(reads.map(({ run }) => run)).not.toContain("run-1");
+	await waitFor(() =>
+		expect(reads.map(({ version }) => version)).toContain("v3"),
+	);
+	expect(reads.map(({ version }) => version)).not.toContain(null);
 	expect(tabs().getByRole("link", { name: "Statistics" })).toHaveAttribute(
 		"href",
 		`${NETWORK}/versions/v3/statistics`,
@@ -608,7 +613,7 @@ test("Export CSV waits while another grouping is read, and then writes that grou
 		release = done;
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (query.group_by?.[0] === "bus") await held;
 			return answer(PYPSA_RUN, query);
@@ -633,11 +638,15 @@ test("Export CSV waits while another grouping is read, and then writes that grou
 	);
 });
 
-test("a version no solve wrote says to solve, and reads no statistics", async () => {
+test("a version that holds no results says to solve, and shows no table", async () => {
 	// Arrange
 	arrange({ resultsRunId: null });
 	measureKeys(["carrier"]);
-	const reads = recordReads();
+	// The server decides whether the version holds results, so the refusal of the read
+	// that would draw the table is what says it holds none.
+	const reads = recordReads(() =>
+		problem(409, "/problems/network-not-solved", "Not solved."),
+	);
 
 	// Act
 	await open(`${NETWORK}/statistics`);
@@ -653,26 +662,28 @@ test("a version no solve wrote says to solve, and reads no statistics", async ()
 		within(section).getByText("Solve the network to see its statistics."),
 	).toBeVisible();
 	expect(screen.queryByRole("grid")).toBeNull();
-	expect(reads).toEqual([]);
+	expect(reads).toHaveLength(1);
 });
 
-test("an earlier version no solve wrote says so, and asks for no solve", async () => {
+test("an earlier version that holds no results says so, and asks for no solve", async () => {
 	// Arrange
 	setUpPypsa();
 	atEarlierVersion(null);
-	const reads = recordReads();
+	const reads = recordReads(() =>
+		problem(409, "/problems/network-not-solved", "Not solved."),
+	);
 
 	// Act
 	await open(`${NETWORK}/versions/v3/statistics`);
 
 	// Assert
 	expect(
-		await screen.findByText("No solve wrote this version's results."),
+		await screen.findByText("This version holds no results."),
 	).toBeVisible();
 	expect(
 		screen.queryByText("Solve the network to see its statistics."),
 	).toBeNull();
-	expect(reads).toEqual([]);
+	expect(reads).toHaveLength(1);
 });
 
 test("while the solve's measures are still worked out, the table says which, fills them once they are, and stops reading again", async () => {
@@ -684,9 +695,7 @@ test("while the solve's measures are still worked out, the table says which, fil
 	await open(`${NETWORK}/statistics`);
 	const status = await screen.findByRole("status", { name: "Table status" });
 	await waitFor(() =>
-		expect(status).toHaveTextContent(
-			"Still being worked out from the solve: Supply",
-		),
+		expect(status).toHaveTextContent("Still being worked out: Supply"),
 	);
 	await waitFor(() =>
 		expect(tableText()).toEqual([
@@ -882,7 +891,7 @@ test("while another grouping is read, the table shown is marked busy, with no no
 		release = done;
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (query.group_by?.[0] === "bus") await held;
 			return answer(PYPSA_RUN, query);
@@ -966,9 +975,7 @@ test("a filter whose values are still worked out says so, not that there are non
 	);
 
 	// Assert
-	expect(
-		await popover.findByText("Still being worked out from the solve…"),
-	).toBeVisible();
+	expect(await popover.findByText("Still being worked out…")).toBeVisible();
 	expect(popover.queryByText("No values")).toBeNull();
 });
 
@@ -1338,7 +1345,7 @@ async function hoverSeriesCard() {
 
 const overTimeValues =
 	(values: number[]) =>
-	(query: MeasureQuery): RunMeasures => {
+	(query: MeasureQuery): NetworkMeasures => {
 		const answered = OVER_TIME(query);
 		if (!query.over_time) return answered;
 		return {
@@ -1475,7 +1482,7 @@ test("a modified click on a series' value opens no panel and leaves its card ope
 	expect(document.querySelector(SERIES_CARD)).not.toBeNull();
 });
 
-const OVER_TIME = (query: MeasureQuery): RunMeasures => {
+const OVER_TIME = (query: MeasureQuery): NetworkMeasures => {
 	const answered = answer(PYPSA_RUN, query);
 	if (!query.over_time) return answered;
 	return {
@@ -1782,7 +1789,7 @@ test("while the table and then the series are read again under new filters, the 
 		releaseSeries = done;
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (query.filters?.bus === undefined) return OVER_TIME(query);
 			if (!query.over_time) {
@@ -1867,7 +1874,7 @@ test("ticking a filter value with a series open keeps the focus in the filter's 
 		release = done;
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (query.filters?.bus !== undefined && !query.over_time) await held;
 			return OVER_TIME(query);
@@ -1978,7 +1985,7 @@ test("while the table is read again under new filters, its rows offer no series,
 		release = done;
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (query.filters?.carrier !== undefined && !query.over_time) await held;
 			return OVER_TIME(query);

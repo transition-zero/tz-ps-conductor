@@ -14,9 +14,9 @@ import {
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
+	getQueryNetworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
@@ -315,9 +315,18 @@ function setUp(
 		network,
 	};
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			reads.measures.push(String(params.id));
+			reads.measures.push(
+				new URL(request.url).searchParams.get("version") ?? "current",
+			);
+			// The server refuses a measures read of a version that holds no results.
+			if (!solved)
+				throw problem(
+					409,
+					"/problems/network-not-solved",
+					"The network is not solved.",
+				);
 			const isProbe = query.group_by?.join() === "component_type";
 			if (isProbe) {
 				reads.events.push("probe:asked");
@@ -331,7 +340,7 @@ function setUp(
 				);
 			}
 			return {
-				run_id: String(params.id),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v1",
 				timesteps: [],
 				group_by: query.group_by ?? [],
 				measures: [],
@@ -342,6 +351,13 @@ function setUp(
 		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
 			reads.derived.push(new URL(request.url).searchParams.get("version"));
 			reads.events.push("derived");
+			// The server refuses a read of a version that holds no results.
+			if (!solved)
+				throw problem(
+					409,
+					"/problems/network-not-solved",
+					"The network is not solved.",
+				);
 			const answered = answer();
 			const hold = run.derivedHold;
 			run.derivedHold = undefined;
@@ -683,7 +699,7 @@ test("a network with no custom statistics says so, and reads none", async () => 
 	expect(reads.derived).toEqual([]);
 });
 
-test("a version no solve wrote lists its statistics, with their units, and says once to solve, and reads none", async () => {
+test("a version that holds no results lists its statistics, with their units, and says once to solve", async () => {
 	// Arrange
 	const reads = setUp([WIND_SHARE, BY_COMPONENT], { solved: false });
 
@@ -700,11 +716,13 @@ test("a version no solve wrote lists its statistics, with their units, and says 
 	expect(
 		within(section()).getAllByText("Solve the network to see its value."),
 	).toHaveLength(1);
-	expect(reads.derived).toEqual([]);
-	expect(reads.measures).toEqual([]);
+	// The server decides whether the version holds results, so each read asks it and is
+	// refused: the values, and the measures the table draws.
+	expect(reads.derived).toHaveLength(1);
+	expect(reads.measures).toEqual(["current", "current"]);
 });
 
-test("an earlier version no solve wrote says so once", async () => {
+test("an earlier version that holds no results says so once", async () => {
 	// Arrange
 	setUp([WIND_SHARE], { solved: false });
 
@@ -713,9 +731,7 @@ test("an earlier version no solve wrote says so once", async () => {
 
 	// Assert
 	expect(
-		await within(section()).findByText(
-			"No solve wrote this version's results.",
-		),
+		await within(section()).findByText("This version holds no results."),
 	).toBeVisible();
 	expect(
 		within(section()).queryByText("Solve the network to see its value."),
@@ -989,12 +1005,12 @@ test("a cached answer that still holds a pending value is read again when its ve
 	ready = true;
 	run.computing = [];
 	queryClient.setQueryData(
-		measuresQueryOptions("run-1", {
-			group_by: ["component_type"],
-			filters: {},
-		}).queryKey,
+		measuresQueryOptions(
+			{ project: "gb", name: "zonal", results: "run-1" },
+			{ group_by: ["component_type"], filters: {} },
+		).queryKey,
 		{
-			run_id: "run-1",
+			version_id: "v3",
 			timesteps: [],
 			group_by: ["component_type"],
 			measures: [],
@@ -1192,6 +1208,7 @@ test("a new solve on a warehouse that keeps no versions is read only after its o
 	const { queryClient } = await open();
 	await within(await found("Wind share")).findByText("42.5");
 	const before = reads.derived.length;
+	const probed = reads.measures.length;
 	const probe = deferred();
 	run.probeHold = probe.held;
 
@@ -1205,7 +1222,8 @@ test("a new solve on a warehouse that keeps no versions is read only after its o
 	});
 
 	// Assert
-	await waitFor(() => expect(reads.measures).toContain("run-2"));
+	// The read names no version on this warehouse, so the new solve shows as a new read.
+	await waitFor(() => expect(reads.measures.length).toBeGreaterThan(probed));
 	expect(
 		await within(section()).findByRole("status", {
 			name: "Loading custom statistics",

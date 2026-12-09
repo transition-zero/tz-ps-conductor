@@ -49,7 +49,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	const { project, name } = network;
 	const earlier = version !== undefined;
 	const [asked, setAsked] = useState<string>();
-	const built = useBuiltInStatistics(network, { group: asked });
+	const built = useBuiltInStatistics(network, { group: asked, version });
 	const ready = built.stage === "ready" ? built : undefined;
 	const readOnly = useReadOnlyVersion();
 	const grid = useRef<DataGridHandle>(null);
@@ -110,7 +110,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 			<CardContent className="flex flex-col gap-4">
 				<p>
 					{earlier
-						? t`No solve wrote this version's results.`
+						? t`This version holds no results.`
 						: t`This version has no solve yet. Its statistics show once it is solved.`}
 				</p>
 			</CardContent>
@@ -160,7 +160,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 					<BuiltInTable
 						ref={grid}
 						measures={view.measures}
-						runId={built.runId}
+						target={built.target}
 						framework={network.framework}
 						filters={updating ? null : undefined}
 						onSeriesOpen={openSeries}

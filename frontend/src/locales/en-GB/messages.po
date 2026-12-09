@@ -6746,13 +6746,6 @@ msgstr "No series yet · {0} at every timestep"
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
-#: src/features/statistics/custom-statistics-summary.tsx
-#: src/features/statistics/custom-statistics.tsx
-#: src/features/statistics/statistics-card.tsx
-#: src/features/statistics/statistics-tab.tsx
-msgid "No solve wrote this version's results."
-msgstr "No solve wrote this version's results."
-
 #: src/features/runs/use-failure-words.ts
 msgid "no solver found"
 msgstr "no solver found"
@@ -8107,16 +8100,16 @@ msgid "Saves a new version"
 msgstr "Saves a new version"
 
 #: src/features/statistics/custom-statistic-panel.tsx
-msgid "Saves a new version; the solve's results are kept"
-msgstr "Saves a new version; the solve's results are kept"
+msgid "Saves a new version; the results are kept"
+msgstr "Saves a new version; the results are kept"
 
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Saves the network"
 msgstr "Saves the network"
 
 #: src/features/statistics/custom-statistic-panel.tsx
-msgid "Saves the network; the solve's results are kept"
-msgstr "Saves the network; the solve's results are kept"
+msgid "Saves the network; the results are kept"
+msgstr "Saves the network; the results are kept"
 
 #. placeholder {0}: i18n.number(number + 1)
 #: src/features/statistics/custom-statistic-panel.tsx
@@ -8125,8 +8118,8 @@ msgstr "Saves v{0}"
 
 #. placeholder {0}: i18n.number(number + 1)
 #: src/features/statistics/custom-statistic-panel.tsx
-msgid "Saves v{0}; the solve's results are kept"
-msgstr "Saves v{0}; the solve's results are kept"
+msgid "Saves v{0}; the results are kept"
+msgstr "Saves v{0}; the results are kept"
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -8852,12 +8845,12 @@ msgstr "Still being worked out"
 
 #. placeholder {0}: measures.data.measures_computing .map((each) => measureLabel(i18n, each)) .join(", ")
 #: src/features/statistics/use-built-in-statistics.ts
-msgid "Still being worked out from the solve: {0}"
-msgstr "Still being worked out from the solve: {0}"
+msgid "Still being worked out: {0}"
+msgstr "Still being worked out: {0}"
 
 #: src/features/statistics/statistics-tab.tsx
-msgid "Still being worked out from the solve…"
-msgstr "Still being worked out from the solve…"
+msgid "Still being worked out…"
+msgstr "Still being worked out…"
 
 #: src/features/drafts/draft-lock.ts
 msgid "Still saving {network}. Try again."
@@ -9676,8 +9669,8 @@ msgid "The tool answered no chart data."
 msgstr "The tool answered no chart data."
 
 #: src/features/statistics/custom-statistic-panel.tsx
-msgid "The value shows after a solve."
-msgstr "The value shows after a solve."
+msgid "The value shows once the network has results."
+msgstr "The value shows once the network has results."
 
 #: src/features/visualisation/filter-values.tsx
 msgid "The values could not be read."
@@ -9912,6 +9905,13 @@ msgstr "This type no longer has any of its columns."
 #: src/features/statistics/statistics-card.tsx
 msgid "This version has no solve yet. Its statistics show once it is solved."
 msgstr "This version has no solve yet. Its statistics show once it is solved."
+
+#: src/features/statistics/custom-statistics-summary.tsx
+#: src/features/statistics/custom-statistics.tsx
+#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/statistics-tab.tsx
+msgid "This version holds no results."
+msgstr "This version holds no results."
 
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)

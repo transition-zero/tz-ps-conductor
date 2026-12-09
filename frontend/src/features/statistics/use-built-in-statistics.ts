@@ -3,15 +3,17 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	Network,
-	RunMeasures,
+	NetworkMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
+import { isNotSolved } from "@/features/statistics/derived-values";
 import {
 	BY_COMPONENT_TYPE,
 	grouping,
 	groupKeys,
 	isResultsExpired,
+	type MeasuresTarget,
 	measureLabel,
 	measuresQueryOptions,
 	offeredKeys,
@@ -28,7 +30,7 @@ export type BuiltInView =
 	| { kind: "loading" }
 	| { kind: "expired"; error: unknown }
 	| { kind: "failed"; error: unknown; retry: () => void }
-	| { kind: "table"; measures: RunMeasures };
+	| { kind: "table"; measures: NetworkMeasures };
 
 export type BuiltInStatistics =
 	| { stage: "unsolved" }
@@ -37,7 +39,7 @@ export type BuiltInStatistics =
 	| { stage: "unavailable"; detail: string }
 	| {
 			stage: "ready";
-			runId: string;
+			target: MeasuresTarget;
 			measureKeys: readonly string[];
 			shown: string;
 			view: BuiltInView;
@@ -54,13 +56,24 @@ export function useBuiltInStatistics(
 	{
 		group,
 		filters = NO_FILTERS,
-	}: { group: string | undefined; filters?: StatisticsFilters },
+		version,
+	}: {
+		group: string | undefined;
+		filters?: StatisticsFilters;
+		// An earlier version read from its own page; the one holding the latest results
+		// when undefined.
+		version?: string;
+	},
 ): BuiltInStatistics {
 	const { t, i18n } = useLingui();
-	const runId = network.results_run_id ?? undefined;
+	const results = network.results_run_id ?? network.version_id;
+	const target = useMemo(
+		() => ({ project: network.project, name: network.name, version, results }),
+		[network.project, network.name, version, results],
+	);
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const runMeasures = capabilities.data?.run_measures;
-	const available = runId !== undefined && runMeasures?.is_available === true;
+	const available = runMeasures?.is_available === true;
 	const vocabulary = useQuery({
 		...getGetFrameworkConstraintVocabularyQueryOptions(network.framework),
 		enabled: available,
@@ -73,7 +86,7 @@ export function useBuiltInStatistics(
 	const shown =
 		measureKeys === undefined ? undefined : grouping(measureKeys, group);
 	const measures = useQuery({
-		...measuresQueryOptions(runId ?? "", {
+		...measuresQueryOptions(target, {
 			group_by: groupKeys(shown ?? BY_COMPONENT_TYPE),
 			filters,
 		}),
@@ -81,7 +94,6 @@ export function useBuiltInStatistics(
 		placeholderData: keepPreviousData,
 	});
 
-	if (runId === undefined) return { stage: "unsolved" };
 	if (runMeasures === undefined)
 		return capabilities.error
 			? {
@@ -100,6 +112,9 @@ export function useBuiltInStatistics(
 					retry: () => void vocabulary.refetch(),
 				}
 			: { stage: "loading" };
+	// The server decides whether the version holds results, so the read that draws the
+	// table is the read that answers it.
+	if (isNotSolved(measures.error)) return { stage: "unsolved" };
 
 	const updating = measures.isPlaceholderData;
 	const expired = isResultsExpired(measures.error);
@@ -133,7 +148,7 @@ export function useBuiltInStatistics(
 		...(measures.data?.measures_computing.length
 			? [
 					{
-						text: t`Still being worked out from the solve: ${measures.data.measures_computing
+						text: t`Still being worked out: ${measures.data.measures_computing
 							.map((each) => measureLabel(i18n, each))
 							.join(", ")}`,
 					},
@@ -145,7 +160,7 @@ export function useBuiltInStatistics(
 	];
 	return {
 		stage: "ready",
-		runId,
+		target,
 		measureKeys,
 		shown,
 		view,

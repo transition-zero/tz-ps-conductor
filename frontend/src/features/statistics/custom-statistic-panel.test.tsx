@@ -12,18 +12,18 @@ import {
 	getGetNetworkQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
+	getCalculateNetworkDerivedValuesMockHandler,
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworkVersionsMockHandler,
+	getQueryNetworkMeasuresMockHandler,
 	getWriteNetworkDerivedValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
-	getCalculateRunDerivedValuesMockHandler,
 	getGetRunMockHandler,
 	getGetRunResponseMock,
-	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
@@ -190,7 +190,7 @@ function setUp({
 	const snapshots = new Map<string, DerivedValue[]>([["v7", derived]]);
 	const calls = {
 		checks: [] as NetworkDerivedValues[],
-		previews: [] as { run: string; body: NetworkDerivedValues }[],
+		previews: [] as { version: string; body: NetworkDerivedValues }[],
 		writes: [] as { ifMatch: string | null; body: NetworkDerivedValues }[],
 		// Reads of the current network, and how many there were when the last write landed.
 		networkReads: 0,
@@ -223,11 +223,11 @@ function setUp({
 					}
 				: { ...named, version_id: asked, derived_values: [WIND_SHARE] };
 		}),
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			const keys = query.group_by ?? [];
 			return {
-				run_id: "run-1",
+				version_id: "v1",
 				timesteps: [],
 				group_by: keys,
 				measures: [
@@ -249,6 +249,13 @@ function setUp({
 			};
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
+			// The server refuses a read of a version that holds no results.
+			if (state.run === null)
+				throw problem(
+					409,
+					"/problems/network-not-solved",
+					"The network is not solved.",
+				);
 			// What the version holds when the read is asked, which a later write leaves as it was.
 			const named = new URL(request.url).searchParams.get("version");
 			const asked =
@@ -312,9 +319,10 @@ function setUp({
 				})),
 			};
 		}),
-		getCalculateRunDerivedValuesMockHandler(async ({ params, request }) => {
+		getCalculateNetworkDerivedValuesMockHandler(async ({ request }) => {
 			const body = (await request.json()) as NetworkDerivedValues;
-			calls.previews.push({ run: String(params.id), body });
+			const asked = new URL(request.url).searchParams.get("version") ?? "";
+			calls.previews.push({ version: asked, body });
 			const answered = calculate?.(
 				body.derived_values[0]?.expression ?? "",
 				calls.previews.length - 1,
@@ -598,7 +606,7 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	expect(
-		within(dialog).getByText("Saves the network; the solve's results are kept"),
+		within(dialog).getByText("Saves the network; the results are kept"),
 	).toBeVisible();
 
 	// Act
@@ -621,7 +629,7 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 	);
 });
 
-test("an unsolved network saves a checked statistic, previews nothing and says its value shows after a solve", async () => {
+test("a network with no results saves a checked statistic, previews nothing and says its value shows once there are results", async () => {
 	// Arrange
 	const { calls, state } = setUp({ solved: false });
 	const { queryClient } = await openTab();
@@ -633,7 +641,7 @@ test("an unsolved network saves a checked statistic, previews nothing and says i
 
 	// Assert
 	expect(
-		within(dialog).getByText("The value shows after a solve."),
+		within(dialog).getByText("The value shows once the network has results."),
 	).toBeVisible();
 	expect(within(dialog).getByText("Saves v8")).toBeVisible();
 	await userEvent.click(save(dialog));
@@ -703,13 +711,13 @@ test("a network small enough to work out live previews the value as typing pause
 	expect(value.getByRole("status")).toHaveTextContent("1,250");
 	expect(value.queryByRole("button", { name: "Preview" })).toBeNull();
 	expect(
-		calls.previews.map(({ run, body }) => [
-			run,
+		calls.previews.map(({ version, body }) => [
+			version,
 			body.derived_values.map(({ expression }) => expression),
 		]),
-	).toEqual([["run-1", [SOLAR.expression]]]);
+	).toEqual([["v7", [SOLAR.expression]]]);
 	expect(
-		within(dialog).getByText("Saves v8; the solve's results are kept"),
+		within(dialog).getByText("Saves v8; the results are kept"),
 	).toBeVisible();
 });
 
@@ -1210,9 +1218,7 @@ test("a server that keeps only the current version names no version in the foote
 
 	// Assert
 	expect(
-		await within(dialog).findByText(
-			"Saves the network; the solve's results are kept",
-		),
+		await within(dialog).findByText("Saves the network; the results are kept"),
 	).toBeVisible();
 });
 
@@ -1245,10 +1251,10 @@ test("a Preview asked before a Reload onto another solve is not worked out for t
 
 	// Assert
 	await waitFor(() => expect(preview()).toBeEnabled());
-	expect(calls.previews.map(({ run }) => run)).toEqual(["run-1"]);
+	expect(calls.previews.map(({ version }) => version)).toEqual(["v7"]);
 	await userEvent.click(preview());
 	await waitFor(() =>
-		expect(calls.previews.map(({ run }) => run)).toEqual(["run-1", "run-2"]),
+		expect(calls.previews.map(({ version }) => version)).toEqual(["v7", "v9"]),
 	);
 });
 
