@@ -79,6 +79,4 @@ what it does.
   check, so a frontend break fails a night before it blocks a release.
   `backend/tests/test_release_workflow.py` fails when the two `build` jobs need other
   legs, a shared leg differs, or the nightly's tracking issue or Slack alert leaves a leg
-  out. When the last release's own code can no longer fill a root, delete that release's
-  `.whl` asset: `scripts/seed-with-the-last-release.sh` then picks the release before it,
-  as CONTRIBUTING.md's Releases section says.
+  out.
