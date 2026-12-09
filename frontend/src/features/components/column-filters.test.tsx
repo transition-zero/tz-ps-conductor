@@ -815,6 +815,22 @@ describe("the URL", () => {
 		await shows("Z1 coal", "Z1 wind", "Z2 wind");
 	});
 
+	test("an untick on a list of what is kept keeps the rest hidden", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ bus: { keep: ["Z1", "Z2"] } }));
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		const popover = await openFilter("bus");
+
+		// Act
+		await toggle(popover, /^Z1/);
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ bus: { keep: ["Z2"] } }),
+		);
+		await shows("Z2 wind", "Z2 solar");
+	});
+
 	test("weighs every row of the column, also those another column's filter hides", async () => {
 		// Arrange
 		const { router } = await open(withFilter({ bus: { not: ["Z1", "Z2"] } }));
