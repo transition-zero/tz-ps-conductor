@@ -8,7 +8,12 @@ import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/ge
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { COLOUR_SEQUENCE } from "@/features/components/colour-sequence";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateDraft,
+} from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
@@ -891,6 +896,96 @@ describe("an added row's colour", () => {
 		// Assert
 		await waitFor(() =>
 			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+		);
+	});
+
+	test("follows its name when renamed in the form panel", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await waitFor(() =>
+			expect(cell("New generator 2", "color")).toHaveTextContent("#ea6c5a"),
+		);
+		await userEvent.pointer({
+			keys: "[MouseRight]",
+			target: cell("New generator 2", "p_nom"),
+		});
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Edit…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Edit New generator 2" }),
+		);
+		const input = panel.getByRole("textbox", { name: "Name" });
+		await userEvent.clear(input);
+		await userEvent.type(input, "Solar");
+		await userEvent.type(panel.getByRole("textbox", { name: /^bus/ }), "Z1");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: "Apply to draft" }),
+		);
+
+		// Assert
+		await waitFor(async () =>
+			expect(await stored()).toMatchObject({
+				entries: [{ op: "create", name: "Solar", body: { color: "#f5c518" } }],
+			}),
+		);
+	});
+
+	test("a row re-created under a deleted row's name keeps its colour when renamed", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await waitFor(() =>
+			expect(cell("New generator 2", "color")).toHaveTextContent("#ea6c5a"),
+		);
+		await userEvent.click(checkboxOf("New generator 2"));
+		await userEvent.click(
+			within(screen.getByRole("toolbar", { name: "Selected" })).getByRole(
+				"button",
+				{ name: "Delete" },
+			),
+		);
+		await waitFor(() =>
+			expect(queryCellOf("New generator 2", "name")).toBeNull(),
+		);
+		act(() => {
+			updateDraft("gb", "zonal", "v7", (draft) => ({
+				...draft,
+				entries: [
+					...draft.entries,
+					{
+						op: "create",
+						type: "generators",
+						name: "New generator 2",
+						id: "again",
+						body: { color: COLOUR_SEQUENCE[0] },
+					},
+				],
+			}));
+		});
+		await findCellOf("New generator 2", "name");
+
+		// Act
+		await rename("New generator 2", "Solar");
+
+		// Assert
+		await waitFor(async () =>
+			expect(await stored()).toMatchObject({
+				entries: [
+					{
+						op: "create",
+						name: "Solar",
+						body: { color: COLOUR_SEQUENCE[0] },
+					},
+				],
+			}),
 		);
 	});
 

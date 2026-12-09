@@ -3309,6 +3309,43 @@ describe("a sheet", () => {
 		await waitFor(() => expect(header.style.width).not.toBe("150px"));
 	});
 
+	test("a column a person drags past the cap stays where it was dragged", async () => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[{ colId: "name", field: "name", headerName: "name" }]}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await screen.findByText("Alqueva");
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+		const handle = header.querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		const far = 100 + window.innerWidth * 2;
+
+		// Act
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 200, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: far, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: far, clientY: 10 });
+
+		// Assert
+		await waitFor(() =>
+			expect(Number.parseInt(header.style.width, 10)).toBeGreaterThan(
+				window.innerWidth * 0.85,
+			),
+		);
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+		expect(Number.parseInt(header.style.width, 10)).toBeGreaterThan(
+			window.innerWidth * 0.85,
+		);
+	});
+
 	test("Reset column widths puts a column with no width of its own back to the grid's default", async () => {
 		// Arrange
 		const ref = createRef<DataGridHandle>();

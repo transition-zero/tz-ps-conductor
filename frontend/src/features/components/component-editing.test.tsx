@@ -749,7 +749,7 @@ test("a click on a true/false cell's box flips it", async () => {
 	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
 });
 
-test("a double-click on a true/false cell's box flips it once", async () => {
+test("a second click of a double-click on a true/false cell's box flips nothing more", async () => {
 	// Arrange
 	await open();
 
@@ -764,6 +764,22 @@ test("a double-click on a true/false cell's box flips it once", async () => {
 			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
 		],
 	});
+});
+
+test("a double-click on a true/false cell's box flips it once", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(box("Z1 gas"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		],
+	});
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
 });
 
 test.each([

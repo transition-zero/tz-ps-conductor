@@ -15,7 +15,6 @@ export function recordAutoColour(
 	picked.set(keyOf(project, network, type, row), normal(colour));
 }
 
-/** Whether `colour` is still the one the grid's Add picked for `row`. */
 export function isAutoColour(
 	project: string,
 	network: string,
@@ -24,4 +23,13 @@ export function isAutoColour(
 	colour: string,
 ) {
 	return picked.get(keyOf(project, network, type, row)) === normal(colour);
+}
+
+export function forgetAutoColour(
+	project: string,
+	network: string,
+	type: string,
+	row: string,
+) {
+	picked.delete(keyOf(project, network, type, row));
 }

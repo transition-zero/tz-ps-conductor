@@ -1756,7 +1756,9 @@ describe("an earlier version", () => {
 		expect(shownNames()).toEqual(["Z1 gas"]);
 		expect(cell("Z1 gas", "p_nom")).toHaveTextContent("10");
 		expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
-		for (const box of screen.queryAllByRole("checkbox"))
+		const boxes = screen.queryAllByRole("checkbox");
+		expect(boxes).not.toHaveLength(0);
+		for (const box of boxes)
 			expect(box).toHaveAttribute("aria-readonly", "true");
 		await waitFor(() => expect(downloads).toHaveLength(1));
 	});

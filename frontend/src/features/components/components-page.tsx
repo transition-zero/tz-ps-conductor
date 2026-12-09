@@ -2019,11 +2019,9 @@ export function ComponentsPageCard({
 											onResetWidths={() => grid.current?.resetColumnWidths()}
 										/>
 									)}
-									<FullViewButton
-										ref={fullViewTrigger}
-										full={full}
-										onToggle={full ? exitFull : enterFull}
-									/>
+									{!full && (
+										<FullViewButton ref={fullViewTrigger} onEnter={enterFull} />
+									)}
 									<span
 										aria-hidden
 										className="h-5 w-px bg-border @max-sm/toolbar:hidden"

@@ -1163,6 +1163,7 @@ test("Shift+click on a true/false cell extends the range and leaves it as it was
 				field("committable", {
 					group: "operation",
 					value_type: "bool",
+					default: false,
 					rank: 4,
 				}),
 			],
@@ -1174,7 +1175,10 @@ test("Shift+click on a true/false cell extends the range and leaves it as it was
 	await user.click(cell("Z1 gas", "p_nom"));
 
 	// Act
-	await shiftClick(user, cell("Z2 wind", "committable"));
+	await shiftClick(
+		user,
+		within(cell("Z2 wind", "committable")).getByRole("checkbox"),
+	);
 
 	// Assert
 	await waitFor(() => expect(inRange("Z2 wind", "committable")).toBe(true));

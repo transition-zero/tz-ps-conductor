@@ -6,6 +6,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forgetAutoColour } from "@/features/components/auto-colour";
 import {
 	applyDeletePlan,
 	type DeletePlan,
@@ -389,6 +390,8 @@ export function useDeleteComponents({
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
 		}, true);
+		for (const { key } of planned.roots)
+			forgetAutoColour(project, name, key.type, key.name);
 		onDeleted(deleted);
 	};
 

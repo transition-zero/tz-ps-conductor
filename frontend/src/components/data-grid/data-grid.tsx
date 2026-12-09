@@ -535,11 +535,10 @@ export function DataGrid<TRow>({
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
-	const capWidths = (api: GridApi<TRow>) => {
+	// Applies to the grid's default widths only, never to a width a person dragged to.
+	const capWidths = (api: GridApi<TRow>, columns = api.getColumns() ?? []) => {
 		const cap = Math.floor(window.innerWidth * MAX_DEFAULT_WIDTH_SHARE);
-		const wide = (api.getColumns() ?? []).filter(
-			(column) => column.getActualWidth() > cap,
-		);
+		const wide = columns.filter((column) => column.getActualWidth() > cap);
 		if (wide.length > 0)
 			api.setColumnWidths(
 				wide.map((column) => ({ key: column.getColId(), newWidth: cap })),
@@ -547,7 +546,6 @@ export function DataGrid<TRow>({
 	};
 	const fitColumns = (api: GridApi<TRow>) => {
 		api.autoSizeAllColumns();
-		capWidths(api);
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
 				.filter((column) => !column.isVisible())
@@ -561,7 +559,6 @@ export function DataGrid<TRow>({
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
 		api.autoSizeColumns(shown);
-		capWidths(api);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -1115,7 +1112,8 @@ export function DataGrid<TRow>({
 					tryFocus(api);
 					fitToRows(api);
 				}}
-				onColumnResized={({ api, finished }) => {
+				onColumnResized={({ api, finished, source, columns }) => {
+					if (source === "autosizeColumns" && columns) capWidths(api, columns);
 					if (finished) fitToRows(api);
 				}}
 				onGridSizeChanged={({ api }) => fitToRows(api)}
