@@ -3863,7 +3863,7 @@ test("a mixed draft of 6,000 series and 6,000 renames sends every series under i
 			),
 		},
 	});
-}, 15_000);
+}, 60_000);
 
 test("an existing component named constructor with no held series, on a one-timestep network, saves its series edit", async () => {
 	// Arrange

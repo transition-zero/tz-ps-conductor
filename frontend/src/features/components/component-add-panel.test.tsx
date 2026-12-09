@@ -313,9 +313,11 @@ test("a series panel held by Discard your input? opens when another tab takes th
 
 	// Assert
 	expect(await screen.findByRole("region", { name: "Z1 gas" })).toBeVisible();
-	expect(
-		screen.queryByRole("dialog", { name: "Discard your input?" }),
-	).toBeNull();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull(),
+	);
 });
 
 test("Add in a panel… adds each name to the draft with the fields it shares", async () => {

@@ -20,6 +20,7 @@ from tz_ps_workflow._conditions import (
 )
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
@@ -45,7 +46,8 @@ _TYPING_MODULE: Final = "typing"
 
 _WORKFLOW_MODULE: Final = "tz_ps_workflow"
 
-_LOOP_NAMES: Final = ("Finished", "NextPass", "loop_until")
+_LOOP_UNTIL_NAMES: Final = ("Finished", "NextPass", "loop_until")
+_FOR_EACH_NAME: Final = "for_each"
 
 
 def list_import_sections(graph: WorkflowGraph) -> tuple[_Section, _Section]:
@@ -87,11 +89,14 @@ def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
         yield step.function.__module__, step.function.__name__
     elif isinstance(step, LoopStep):
         yield from _iterate_loop_step_imports(step)
+    elif isinstance(step, ForEachStep):
+        yield _WORKFLOW_MODULE, _FOR_EACH_NAME
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
 
 
 def _iterate_loop_step_imports(loop: LoopStep) -> Iterator[tuple[str, str]]:
+    yield from ((_WORKFLOW_MODULE, name) for name in _LOOP_UNTIL_NAMES)
     if loop.on_limit is not OnLimit.STOP:
         yield from _iterate_value_imports(loop.on_limit)
     if has_loop_pass_read(loop):
@@ -110,10 +115,8 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
 
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     loop_types = build_loop_types(graph)
-    if loop_types:
-        yield from ((_WORKFLOW_MODULE, name) for name in _LOOP_NAMES)
-    for loop_type in loop_types.values():
-        yield from iterate_annotation_imports(loop_type)
+    for annotation in (*loop_types.passed.values(), *loop_types.items.values()):
+        yield from iterate_annotation_imports(annotation)
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:

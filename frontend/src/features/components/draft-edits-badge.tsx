@@ -6,7 +6,7 @@ export function DraftEditsBadge({ count }: { count: number }) {
 	return (
 		<span
 			title={t`${edited} edited in your draft`}
-			className="rounded-full bg-warning/18 px-1.5 text-xs font-medium text-foreground tabular-nums"
+			className="rounded-full bg-warning/18 px-1.5 text-2xs font-medium text-foreground tabular-nums"
 		>
 			<span aria-hidden>{edited}</span>
 			<span className="sr-only">{t`${edited} edited in your draft`}</span>

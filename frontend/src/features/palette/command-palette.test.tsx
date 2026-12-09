@@ -1,3 +1,4 @@
+import { HotkeyManager } from "@tanstack/react-hotkeys";
 import { onlineManager } from "@tanstack/react-query";
 import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
@@ -139,9 +140,15 @@ async function openWithKeys() {
 	return palette();
 }
 
+// The hotkey manager reads the platform once, when it is made, so each platform needs
+// a new one.
 function onPlatform(platform: string) {
 	const spy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
-	onTestFinished(() => spy.mockRestore());
+	HotkeyManager.resetInstance();
+	onTestFinished(() => {
+		spy.mockRestore();
+		HotkeyManager.resetInstance();
+	});
 }
 
 test("Ctrl+K opens the palette with its box focused, offering the projects updated last, then Navigate's five entries", async () => {

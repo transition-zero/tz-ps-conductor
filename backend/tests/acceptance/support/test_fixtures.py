@@ -35,7 +35,6 @@ def _read(client: httpx2.Client, path: str) -> Any:
 @pytest.mark.parametrize("kind", list(WarehouseFromBefore))
 def test_a_warehouse_from_before_snapshot_weightings_opens_and_holds_its_network(
     kind: WarehouseFromBefore,
-    own_servers: OwnServers,
     tmp_path: Path,
     request: pytest.FixtureRequest,
 ) -> None:
@@ -45,6 +44,8 @@ def test_a_warehouse_from_before_snapshot_weightings_opens_and_holds_its_network
         if kind is WarehouseFromBefore.POSTGRESQL
         else None
     )
+    # Asked for after the database, so the server stops before its database is dropped.
+    own_servers: OwnServers = request.getfixturevalue("own_servers")
     storage = write_warehouse_from_before(kind, tmp_path / "warehouse", url)
 
     # Act
