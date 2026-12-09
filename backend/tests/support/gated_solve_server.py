@@ -50,14 +50,18 @@ _HELD_SECONDS: Final = STOP_DEADLINE_SECONDS / 3
 
 @contextmanager
 def start_a_server_that_holds_one_solve(
-    storage: Mapping[str, object], state_dir: Path, gated_pass: int
+    storage: Mapping[str, object],
+    state_dir: Path,
+    gated_pass: int,
+    config: Mapping[str, object] | None = None,
 ) -> Iterator[ConductorServer]:
     """``state_dir`` holds the gate's files, so it goes outside the storage root. The hold
     means the stop always leaves a solve running, which keeps this server's beat, so the
-    server that follows takes the run over on the short limit."""
+    server that follows takes the run over on the short limit. ``config`` adds sections to
+    the server's config file."""
     state_dir.mkdir(parents=True, exist_ok=True)
     command = [sys.executable, "-m", _MODULE, str(state_dir), str(gated_pass)]
-    with start_server(storage, SHORT_TAKEOVER, command=command) as server:
+    with start_server(storage, {**SHORT_TAKEOVER, **(config or {})}, command=command) as server:
         yield server
 
 
