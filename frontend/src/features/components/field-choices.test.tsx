@@ -262,9 +262,7 @@ test("the Edit panel shows a value its field does not allow", async () => {
 	);
 
 	// Assert
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Odd limit" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Odd limit" }));
 	expect(panel.getByRole("combobox", { name: "sense" })).toHaveTextContent(
 		"=<",
 	);
@@ -318,9 +316,7 @@ test("the Edit panel's dropdown resets a set comparator to its default", async (
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit CO2 limit" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "CO2 limit" }));
 	await userEvent.click(panel.getByRole("combobox", { name: "sense" }));
 
 	// Act
