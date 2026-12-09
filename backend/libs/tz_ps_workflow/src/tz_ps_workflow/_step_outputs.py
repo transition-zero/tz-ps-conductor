@@ -359,8 +359,31 @@ def _build_network_handover_keys(network: Network, prefix: str) -> HandoverKeys:
 
 
 def _write_model(model: BaseModel, declared_type: Any, place: _Place) -> JsonValue:
-    _validate_readable_class(type(model), declared_type, place.prefix)
-    return {_CLASS: _build_class_name(type(model)), _FIELDS: _write_fields(model, place)}
+    recorded = _find_parametrised_member(type(model), declared_type) or type(model)
+    _validate_readable_class(recorded, declared_type, place.prefix)
+    return {_CLASS: _build_class_name(recorded), _FIELDS: _write_fields(model, recorded, place)}
+
+
+def _find_parametrised_member(
+    model_class: type[BaseModel], declared_type: Any
+) -> type[BaseModel] | None:
+    """The one parametrisation of ``model_class`` that ``declared_type`` holds, for a generic
+    model built with no type argument, such as ``BranchResults(outcomes=...)``. Its own name
+    names no class that an import resolves, and its fields keep their type parameters."""
+    if model_class.__pydantic_generic_metadata__["parameters"] == ():
+        return None
+    origin = _find_generic_origin(model_class)
+    members = [
+        member
+        for member in _list_model_classes(declared_type).values()
+        if _find_generic_origin(member) is origin
+    ]
+    return members[0] if len(members) == 1 else None
+
+
+def _find_generic_origin(model_class: type[BaseModel]) -> type[BaseModel]:
+    origin: type[BaseModel] | None = model_class.__pydantic_generic_metadata__["origin"]
+    return origin or model_class
 
 
 def _validate_readable_class(model_class: type[BaseModel], declared_type: Any, prefix: str) -> None:
@@ -378,10 +401,12 @@ def _build_class_name(model_class: type[BaseModel]) -> str:
     return f"{model_class.__module__}.{model_class.__qualname__}"
 
 
-def _write_fields(model: BaseModel, place: _Place) -> JsonValue:
+def _write_fields(model: BaseModel, recorded: type[BaseModel], place: _Place) -> JsonValue:
+    """``recorded`` is the class the record names, whose annotations hold the type argument
+    of a generic model that was built with none."""
     return {
         name: _write_value(getattr(model, name), field.annotation, place.build_inside(name))
-        for name, field in type(model).model_fields.items()
+        for name, field in recorded.model_fields.items()
     }
 
 

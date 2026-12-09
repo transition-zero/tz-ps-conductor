@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TypeAlias, get_args, get_origin
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
+from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._condition_types import ConditionScope, validate_condition_types
 from tz_ps_workflow._expressions import validate_call_expressions
@@ -47,20 +48,27 @@ def validate_graph(graph: WorkflowGraph) -> None:
 @dataclass(frozen=True)
 class LoopTypes:
     """By the id of each loop, the type that it passes from pass to pass, the type that it
-    gives, and for a loop over a list, the type of one item. ``branch_values`` holds, by the id
-    of each branches step, the type of each of its branch values by name."""
+    gives, and for a loop over a list, the type of one item. For a branches step, ``passed``
+    holds the type that one branch records, ``outputs`` the ``BranchResults`` that the step
+    gives, ``starts`` the type that every branch starts from, and ``branch_values`` the type of
+    each of its branch values by name."""
 
     passed: Mapping[str, object]
     outputs: Mapping[str, object]
     items: Mapping[str, object]
     branch_values: Mapping[str, Mapping[str, object]]
+    starts: Mapping[str, object]
 
 
 def build_loop_types(graph: WorkflowGraph) -> LoopTypes:
     check = _GraphCheck(graph)
     check.validate()
     return LoopTypes(
-        check.loop_types, check.loop_outputs, check.item_types, check.branch_value_types
+        check.loop_types,
+        check.loop_outputs,
+        check.item_types,
+        check.branch_value_types,
+        check.branch_starts,
     )
 
 
@@ -79,6 +87,7 @@ class _GraphCheck:
         self.loop_outputs: dict[str, object] = {}
         self.item_types: dict[str, object] = {}
         self.branch_value_types: dict[str, dict[str, object]] = {}
+        self.branch_starts: dict[str, object] = {}
         self.received_frameworks: dict[str, ReceivedFrameworks] = {}
 
     def validate(self) -> None:
@@ -155,10 +164,13 @@ class _GraphCheck:
         self.branch_value_types[step.step_id] = {
             name: given.value_type for name, given in values.items()
         }
-        self.loop_types[step.step_id] = start.value_type
+        self.branch_starts[step.step_id] = start.value_type
         last = self._validate_block(scope.build_branch_scope(start, values), step.steps, start)
-        self.loop_outputs[step.step_id] = last.value_type
-        return TypedValue(None)
+        # A branch's row records the body's own output, so that is what `passed` holds.
+        self.loop_types[step.step_id] = last.value_type
+        given = _build_branch_results_type(last.value_type)
+        self.loop_outputs[step.step_id] = given
+        return TypedValue(given, last.framework)
 
     def _validate_body(self, scope: Scope, loop: LoopStep, loop_check: _LoopCheck) -> TypedValue:
         """What the next pass reads: the last step's output, or the loop's own input."""
@@ -221,6 +233,12 @@ def _validate_loop_start(scope: Scope, loop: Loop) -> TypedValue:
     start = scope.get_reference_value(loop.start, place)
     validate_writable_type(start.value_type, place)
     return start
+
+
+def _build_branch_results_type(output_type: object) -> object:
+    """``BranchResults[T]`` where ``T`` is what one branch gives, built at run time because the
+    type comes from the graph."""
+    return BranchResults[output_type]  # type: ignore[valid-type]
 
 
 def _validate_branches_start(scope: Scope, step: BranchesStep) -> TypedValue:
