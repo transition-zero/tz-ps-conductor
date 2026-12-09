@@ -93,9 +93,16 @@ function chartFor(
 ) {
 	switch (type) {
 		case "column":
-			return <Chart definition={columnDefinition(input)} {...surface} />;
+			return (
+				<Chart definition={columnDefinition(input, !overTime)} {...surface} />
+			);
 		case "stacked-column":
-			return <Chart definition={stackedColumnDefinition(input)} {...surface} />;
+			return (
+				<Chart
+					definition={stackedColumnDefinition(input, !overTime)}
+					{...surface}
+				/>
+			);
 		case "bar":
 			return overTime ? (
 				<Chart definition={columnDefinition(input)} {...surface} />
@@ -260,6 +267,8 @@ export function ChartPanel({
 
 	const columns = Math.round(scene?.chart.width ?? 0);
 	const chartWidth = scene?.width ?? 0;
+	// The pinned axis strip takes its height from the plot, so the panel keeps its own.
+	const chartHeight = pinAxis ? height - PINNED_STRIP : height;
 	const input = useMemo<PanelInput>(
 		() => ({
 			entries,
@@ -276,6 +285,7 @@ export function ChartPanel({
 			cursor,
 			columns,
 			width: chartWidth,
+			height: chartHeight,
 		}),
 		[
 			entries,
@@ -289,6 +299,7 @@ export function ChartPanel({
 			cursor,
 			columns,
 			chartWidth,
+			chartHeight,
 		],
 	);
 	const overTime = positions.kind === "time";
@@ -297,13 +308,12 @@ export function ChartPanel({
 			chart: chartFor(type, overTime, input, {
 				ariaLabel: title,
 				width,
-				// The pinned axis strip takes its height from the plot, so the panel keeps its own.
-				height: pinAxis ? height - PINNED_STRIP : height,
+				height: chartHeight,
 				...surfaceCallbacks(setScene, setSlice),
 			}),
 			total: PART_OF_WHOLE.has(type) ? totalOf(input) : 0,
 		}),
-		[type, overTime, input, title, width, height, pinAxis],
+		[type, overTime, input, title, width, chartHeight],
 	);
 	const readoutWidth = compactReadout ? COMPACT_READOUT_WIDTH : READOUT_WIDTH;
 	const anchor = readoutAnchor(
@@ -330,7 +340,8 @@ export function ChartPanel({
 			ref={panelRef}
 			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
-			className="relative text-muted-foreground text-xs"
+			// Hidden, a thinned label is left out of find in page.
+			className="relative text-muted-foreground text-xs [&_text[opacity='0']]:invisible"
 			style={{ width }}
 			onKeyDownCapture={() => {
 				keyed.current = true;

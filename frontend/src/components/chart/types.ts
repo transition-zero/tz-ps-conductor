@@ -137,6 +137,8 @@ export interface ChartProps extends PanelProps {
 	caption?: string;
 	/** Draws the legend and the caption whole, wrapped, for a container that scrolls. */
 	whole?: boolean;
+	/** False keeps a column chart too narrow for its bars at its width, for an export. */
+	scrolls?: boolean;
 }
 
 export interface ChartPanelProps extends PanelProps {

@@ -30,7 +30,10 @@ import {
 	formatWindow,
 	HEIGHT,
 	openingWindow,
+	type PlotRect,
+	POSITION_LABEL_ROOM,
 	sameWindow,
+	slantedLabelRoom,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -281,6 +284,8 @@ export function ChartCard({
 	// The plot takes the card's height left after everything else it shows.
 	const [plot, setPlot] = useState(PREFERRED_PLOT);
 	const plotNow = useRef(plot);
+	// The width the chart draws at, wider than the card when its bars scroll.
+	const drawnWidth = useRef(0);
 
 	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
 	const [askedZoom, setAsked] = useState<ChartWindow | null>();
@@ -678,6 +683,11 @@ export function ChartCard({
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, rows, fullHeight - FULL_CHROME);
 	const stripHidden = inGrid && overTime && settings.rows < ZOOM_STRIP_ROWS;
+	// A facet's turned labels are in its panel, which the content holds already.
+	const turnable =
+		(settings.type === "column" || settings.type === "stacked-column") &&
+		positions?.kind === "groups" &&
+		!chart?.props.facets;
 	const fits = inGrid && !chart?.props.facets;
 	useLayoutEffect(() => {
 		if (!fits || body === null || content === null) return;
@@ -703,8 +713,13 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
+			const labelRoom =
+				turnable && positions?.kind === "groups"
+					? slantedLabelRoom(positions.names, drawnWidth.current)
+					: 0;
 			// The card's border, top and bottom.
-			const wanted = header.current.offsetHeight + chrome + PREFERRED_PLOT + 2;
+			const wanted =
+				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
 			return Math.max(
 				rowsFor(wanted, SMALLEST_CHART.rows),
 				overTime ? ZOOM_STRIP_ROWS : 0,
@@ -712,8 +727,15 @@ export function ChartCard({
 		};
 	});
 	const drew = useRef(false);
+	const [plotted, setPlotted] = useState(false);
+	const notePlot = useCallback((plot: PlotRect) => {
+		drawnWidth.current = plot.x + plot.width + POSITION_LABEL_ROOM;
+		if (plot.width > 0) setPlotted(true);
+	}, []);
 	useEffect(() => {
 		if (!chart || drew.current) return;
+		// Fit height reads turned labels at the width the panel draws at.
+		if (turnable && !plotted) return;
 		drew.current = true;
 		onFirstDraw?.();
 	});
@@ -995,6 +1017,7 @@ export function ChartCard({
 								type={settings.type}
 								title={title}
 								{...chart.props}
+								onPlot={notePlot}
 								height={height}
 								maxHeight={inGrid ? plot : undefined}
 								period={overTime ? period : undefined}
