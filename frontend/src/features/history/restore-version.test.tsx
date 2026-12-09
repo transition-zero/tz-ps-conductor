@@ -17,6 +17,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { overviewReads } from "@/test/overview-reads";
 import {
@@ -32,6 +33,7 @@ import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const HISTORY = `${NETWORK}/versions`;
+const EARLIER = `${NETWORK}/versions/v3`;
 
 let current: Network;
 let versions: NetworkVersion[];
@@ -301,5 +303,80 @@ test("a confirmed restore keeps its confirmation open while Back leaves the page
 	await act(async () => {
 		release[0]?.();
 	});
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Restore v/ })).toBeNull(),
+	);
+});
+
+test("a restore that fails after Back keeps its confirmation open and shows the refusal", async () => {
+	// Arrange
+	const release: (() => void)[] = [];
+	server.use(
+		getRestoreNetworkVersionMockHandler(async () => {
+			await new Promise<void>((resolve) => release.push(resolve));
+			throw HttpResponse.json(
+				{
+					type: "/problems/storage-unavailable",
+					title: "Refused",
+					status: 503,
+					detail: "The warehouse is down.",
+				},
+				{
+					status: 503,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await act(async () => router.navigate({ href: HISTORY }));
+	await confirmRestore(4);
+	await waitFor(() => expect(release).toHaveLength(1));
+	await act(async () => router.history.back());
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
+
+	// Act
+	await act(async () => {
+		release[0]?.();
+	});
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Restore v4?" }),
+	);
+	expect(await dialog.findByText("The warehouse is down.")).toBeVisible();
+});
+
+test("a restore started on History leaves an earlier version's page where it is", async () => {
+	// Arrange
+	const release: (() => void)[] = [];
+	server.use(
+		getRestoreNetworkVersionMockHandler(async ({ params }) => {
+			await new Promise<void>((resolve) => release.push(resolve));
+			const written = {
+				...version(versions.length + 1),
+				restored_from: String(params.versionId),
+			};
+			versions = [...versions, written];
+			current = { ...current, version_id: written.version_id };
+			return written;
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: EARLIER });
+	await screen.findByRole("button", { name: "Restore this version…" });
+	await act(async () => router.navigate({ href: HISTORY }));
+	await screen.findByRole("button", { name: "Restore v4, Edit 4" });
+	await confirmRestore(4);
+	await waitFor(() => expect(release).toHaveLength(1));
+	await act(async () => router.history.back());
+	await waitFor(() => expect(router.state.location.pathname).toBe(EARLIER));
+
+	// Act
+	await act(async () => {
+		release[0]?.();
+	});
+
+	// Assert
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	expect(router.state.location.pathname).toBe(EARLIER);
 });

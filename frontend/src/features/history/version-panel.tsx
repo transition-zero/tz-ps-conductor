@@ -194,7 +194,10 @@ export function VersionPanel({
 										/>
 									);
 								}
-								const canRestore = canWrite && version.version_id !== current;
+								const canRestore =
+									canWrite &&
+									current !== undefined &&
+									version.version_id !== current;
 								return (
 									<VersionHistoryRow
 										key={version.version_id}
@@ -206,6 +209,7 @@ export function VersionPanel({
 													project={project}
 													name={name}
 													version={version}
+													origin="history-row"
 												/>
 											) : undefined
 										}

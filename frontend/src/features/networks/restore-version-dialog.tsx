@@ -38,17 +38,27 @@ export function RestoreVersionDialog() {
 	const [busyTarget, setBusyTarget] = useState<RestoreTarget | null>(null);
 	const isBusy = target !== null && busyTarget === target;
 	// The dialog outlives the control that opened it, so a move to another page closes
-	// it, whichever page that control was on. A write in flight keeps it open, so it
-	// reports its own failure and no second restore starts beside it.
+	// a confirmation nobody answered. A confirmed one takes the new page as its own, so
+	// it stays open to report its failure and no second restore starts beside it.
 	const pathname = useRouterState({
 		select: ({ location }) => location.pathname,
 	});
 	const openedAt = useRef<string>(undefined);
 	useEffect(() => {
 		if (target === null) openedAt.current = undefined;
-		else if (openedAt.current === undefined) openedAt.current = pathname;
-		else if (openedAt.current !== pathname && !isBusy) close(target);
+		else if (openedAt.current === undefined || isBusy)
+			openedAt.current = pathname;
+		else if (openedAt.current !== pathname) close(target);
 	}, [target, pathname, isBusy, close]);
+	// A not-found page draws no dialog, so an unanswered confirmation would come back
+	// on the next page that does.
+	useEffect(
+		() => () => {
+			const held = useRestoreVersion.getState().target;
+			if (held !== null) useRestoreVersion.getState().close(held);
+		},
+		[],
+	);
 	return (
 		<Dialog
 			open={target !== null}
@@ -83,8 +93,6 @@ function RestoreVersionForm({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const [problem, setProblem] = useState<string>();
-	// Kept from the current version while this tab browses an earlier one; undefined
-	// for a tab opened on this version.
 	const access = useDraftAccessOf({ project, name });
 	const isReader = access === "reader";
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
@@ -120,6 +128,7 @@ function RestoreVersionForm({
 					name,
 					restored: version,
 					written: held.value.version_id,
+					origin: target.origin,
 				});
 				close();
 			}
@@ -207,7 +216,9 @@ function RestoreVersionForm({
 						isBusy ||
 						isReader ||
 						restoring.data === undefined ||
-						current.data === undefined
+						current.data === undefined ||
+						// A restore of the current version would write a copy of it.
+						version === ifMatch
 					}
 					onClick={() => void submit()}
 				>

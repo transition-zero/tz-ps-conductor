@@ -139,7 +139,12 @@ export function HistoryPage({
 	useEffect(() => {
 		const settled = restored !== seenRestore.current;
 		seenRestore.current = restored;
-		if (settled && restored?.project === project && restored.name === name)
+		if (
+			settled &&
+			restored?.origin === "history-row" &&
+			restored.project === project &&
+			restored.name === name
+		)
 			void show({ from: restored.restored, to: restored.written }, [
 				restored.restored,
 				restored.written,

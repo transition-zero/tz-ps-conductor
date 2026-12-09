@@ -520,7 +520,10 @@ export function VersionHistory({
 							const changes = current
 								? null
 								: changesPair(items, row.version_id);
-							const canRestore = canWrite && !current;
+							// Only once the network read answers; before that no row is the
+							// current one, and a restore of the current version writes a copy.
+							const canRestore =
+								canWrite && latest.data !== undefined && !current;
 							const number = i18n.number(row.version_number);
 							const title = row.title;
 							return (
@@ -555,6 +558,7 @@ export function VersionHistory({
 														project={project}
 														name={name}
 														version={row}
+														origin="overview-row"
 													/>
 												)}
 												{changes !== null && (

@@ -1,9 +1,14 @@
 import { create } from "zustand";
 
+/** The control that opened the confirmation, which decides where the page goes after
+ * the write. */
+export type RestoreOrigin = "tab-bar" | "history-row" | "overview-row";
+
 export interface RestoreTarget {
 	project: string;
 	name: string;
 	version: string;
+	origin: RestoreOrigin;
 }
 
 export interface RestoreWrite {
@@ -11,6 +16,7 @@ export interface RestoreWrite {
 	name: string;
 	restored: string;
 	written: string;
+	origin: RestoreOrigin;
 }
 
 // `wrote` is a new object each restore, so a watcher can tell one restore from the last.

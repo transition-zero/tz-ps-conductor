@@ -24,7 +24,12 @@ export function RestoreVersion({
 	useEffect(() => {
 		const settled = wrote !== seen.current;
 		seen.current = wrote;
-		if (settled && wrote?.project === project && wrote.name === name)
+		if (
+			settled &&
+			wrote?.origin === "tab-bar" &&
+			wrote.project === project &&
+			wrote.name === name
+		)
 			void navigate({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
@@ -36,7 +41,9 @@ export function RestoreVersion({
 			<Button
 				disabled={access === "reader" || access === "pending"}
 				onClick={() =>
-					useRestoreVersion.getState().open({ project, name, version })
+					useRestoreVersion
+						.getState()
+						.open({ project, name, version, origin: "tab-bar" })
 				}
 			>
 				<RotateCcwIcon />
