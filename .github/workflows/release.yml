@@ -33,7 +33,7 @@ defaults:
 # Nothing is built unless every test leg passed on this commit, in this run, and no input
 # skips them (owner, 2026-12-08): the nightly's drift checks and backend tests, the read of
 # a storage root the last published release filled, and the frontend suites. A dry run runs
-# the same legs. The backend legs match the nightly's, but for the self-hosted Mac check,
+# the same legs. Each leg matches the nightly's, but for the self-hosted Mac check,
 # which the macOS leg on GitHub's macos-15 does not need. A release takes about an hour.
 jobs:
   plan:
@@ -140,19 +140,19 @@ jobs:
       python: ${{ needs.versions.outputs.version }}
 
   frontend:
-    needs: plan
+    needs: versions
     permissions:
       contents: read
     uses: ./.github/workflows/frontend.yml
 
   frontend-sdk:
-    needs: plan
+    needs: versions
     permissions:
       contents: read
     uses: ./.github/workflows/frontend-sdk.yml
 
   e2e:
-    needs: plan
+    needs: versions
     permissions:
       contents: read
     uses: ./.github/workflows/e2e.yml

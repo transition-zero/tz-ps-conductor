@@ -8,7 +8,8 @@ the last real run of the workflow before this one, empty when there is none. std
 ``gh issue list --json number,url,state`` of the tracking label, newest first.
 
 Prints ``{"text": ...}`` for an incoming webhook, or nothing when the run is not worth a
-message: it passed after a pass, it was cancelled, or it skipped.
+message: it passed after a pass, it was cancelled, or it skipped. A failure names each job
+in ``--needs`` that failed.
 """
 
 from __future__ import annotations
@@ -64,6 +65,9 @@ def build_message(
     line = f"{emoji} *{workflow}* {verdict}: <{run_url}|run>"
     if issue:
         line += f" · <{issue['url']}|#{issue['number']}>"
+    failed = sorted(name for name, job in needs.items() if job["result"] == "failure")
+    if failed:
+        line += f" · failed: {', '.join(failed)}"
     return line
 
 
