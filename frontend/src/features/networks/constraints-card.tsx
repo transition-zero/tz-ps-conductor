@@ -329,15 +329,15 @@ export function ConstraintsCard({
 					<CardAction>
 						<Link
 							{...tableLink}
-							className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
+							className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand-hover underline-offset-4 hover:underline"
 						>
 							{t`Open table`}
-							<ArrowRight className="size-3.5" />
+							<ArrowRight className="size-3.25" />
 						</Link>
 					</CardAction>
 				)}
 			</CardHeader>
-			<CardContent className="flex flex-col gap-4">
+			<CardContent className="flex flex-col gap-4 p-4">
 				{pending && (customPending || noCustom) ? (
 					skeleton(t`Loading constraints`)
 				) : noCustom && noGlobal ? (
