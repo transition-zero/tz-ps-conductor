@@ -6,6 +6,8 @@ from pathlib import Path
 
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _SCRIPT = BACKEND / "ci_scripts" / "fixed_name_installers.py"
 _INSTALLERS = ["pkg-{v}-win-x64.exe", "pkg-{v}-mac-arm64.dmg", "pkg-{v}-linux-x86_64.AppImage"]
 _OTHERS = ["pkg-{v}-mac-arm64.zip", "pkg-{v}-win-x64.exe.blockmap", "latest.yml"]
@@ -29,6 +31,7 @@ def _run(tmp_path: Path, version: str, names: list[str]) -> subprocess.Completed
         capture_output=True,
         text=True,
         check=False,
+        timeout=TIMEOUT_SECONDS,
     )
 
 
