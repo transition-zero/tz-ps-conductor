@@ -280,7 +280,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
-  lifespan, `seed` and `backfill-measures` take it; a notebook does not.
+  lifespan and `seed` take it; a notebook does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both
@@ -325,9 +325,19 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   are separate settings.
 - **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit. The one is the measures backfill's process, which runs on a queue of its own
-  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`). An export's
-  process takes the same queue (`EXPORT_QUEUE_NAME`), so the two never run at once.
+  limit. The one is a measures part's process, which takes the solve limit
+  (`MEASURES_BACKFILL_PROCESSES`). **Every solve-sized process outside a solve runs on the
+  scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
+  too), and that queue runs one part at a time across every process, so a measures part
+  and an export never run at once. Work that spawns such a process goes on that queue.
+- **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
+  the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
+  `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at
+  a time, so a job that works on a thread of the API process under the read budget never
+  waits behind a solve-sized job. **Only a job the read budget bounds takes
+  `IN_PROCESS`.** A job that starts a process keeps the default, and so does a job that
+  works in this process without that bound, such as the figures job: what it holds beside a
+  measures part is a memory decision, not a queue decision.
 
 ### Errors
 
@@ -587,10 +597,9 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably`, `import_durably`,
-  `export_durably`, `write_missing_measures_durably` or `write_missing_figures_durably`,**
-  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`,
-  `ExportOutcome`, `MeasuresWritten`, `FiguresWritten`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
+  `export_durably`,** a type another package owns included (`ImportOutcome`,
+  `NetworkFileWarning`, `ExportOutcome`). Removing a workflow is such a change too. DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve

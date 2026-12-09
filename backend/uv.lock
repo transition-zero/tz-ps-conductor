@@ -4367,7 +4367,6 @@ dependencies = [
     { name = "fastapi" },
     { name = "mcp" },
     { name = "numpy" },
-    { name = "orjson" },
     { name = "psutil" },
     { name = "python-multipart" },
     { name = "tz-ps-conductor-backend" },
@@ -4407,7 +4406,6 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "numpy", specifier = ">=2" },
-    { name = "orjson", specifier = ">=3.13" },
     { name = "psutil", specifier = ">=7" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "tz-ps-conductor-backend", editable = "." },
@@ -4462,12 +4460,14 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_models" }
 dependencies = [
     { name = "numpy" },
+    { name = "orjson" },
     { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2" },
+    { name = "orjson", specifier = ">=3.13" },
     { name = "pydantic", specifier = ">=2.12" },
 ]
 
