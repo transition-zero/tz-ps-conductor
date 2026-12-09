@@ -49,9 +49,6 @@ export function NetworkDetails({
 			<PopoverContent
 				align="end"
 				className="w-80 gap-0 rounded-2xl border-0 bg-card p-2 shadow-menu"
-				onClick={(event) => {
-					if ((event.target as Element).closest("a")) setOpen(false);
-				}}
 			>
 				<div className="px-3 pt-2 pb-3">
 					<PopoverTitle className="truncate text-lg font-semibold">

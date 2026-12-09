@@ -131,29 +131,24 @@ test("Network details on an earlier version lists that version's facts", async (
 		"Snapshots 1 snapshot",
 	);
 	expect(
-		details.getByRole("link", { name: /^All components/ }),
-	).toHaveAttribute("href", `${NETWORK}/versions/v1/components`);
+		within(details.getByRole("list", { name: "Components" }))
+			.getByText("Buses")
+			.closest("li"),
+	).toHaveTextContent("Buses 3");
 });
 
-test("a link in Network details opens its page and closes the details", async () => {
+test("nothing in Network details is a link or opens an editor", async () => {
 	// Arrange
-	const { router } = await renderWithRouter({
-		initialLocation: `${NETWORK}/map`,
-	});
-	const details = await openDetails();
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
 	// Act
-	await userEvent.click(
-		await details.findByRole("link", { name: /^All components/ }),
-	);
+	const details = await openDetails();
 
 	// Assert
-	await waitFor(() =>
-		expect(router.state.location.pathname).toMatch(
-			/^\/projects\/gb\/networks\/zonal\/components/,
-		),
-	);
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const facts = within(await details.findByRole("list", { name: "Facts" }));
+	await details.findByText("All components");
+	expect(details.queryAllByRole("link")).toEqual([]);
+	expect(facts.queryAllByRole("button")).toEqual([]);
 });
 
 test("the tab row puts the network menu after Solve", async () => {

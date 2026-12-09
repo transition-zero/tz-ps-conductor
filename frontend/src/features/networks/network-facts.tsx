@@ -59,6 +59,7 @@ const ROW =
 	"flex w-full items-center gap-3 rounded-lg px-2 py-1.25 text-start text-sm";
 const LINK_ROW = "group/row transition-colors hover:bg-foreground/6";
 const ROW_ICON = "size-4.5";
+const ALL_COMPONENTS = "mt-0.5 py-1.75 font-medium text-foreground-secondary";
 const ICON = "flex size-6 shrink-0 items-center justify-center";
 
 const OUTCOME_DOT: Record<NetworkStatus, string> = {
@@ -166,9 +167,11 @@ function Stamp({ label }: { label: string }) {
 function ComponentRows({
 	network,
 	version,
+	linked,
 }: {
 	network: Network;
 	version?: string;
+	linked: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const { project, name } = network;
@@ -186,6 +189,18 @@ function ComponentRows({
 		declared !== undefined &&
 		componentRows(declared, counts).length <
 			componentRows(declared, counts, true).length;
+	const allComponents = (
+		<>
+			<span className={cn(ICON, "text-muted-foreground")}>
+				<Blocks className="size-4" />
+			</span>
+			<span>{t`All components`}</span>{" "}
+			<span className="ms-auto font-normal text-muted-foreground tabular-nums">
+				{i18n.number(total)}
+			</span>
+			<Chevron shown={linked} />
+		</>
+	);
 	return (
 		<>
 			{types.isError ? (
@@ -210,29 +225,31 @@ function ComponentRows({
 							icon={<ComponentGlyph glyph={glyph} />}
 							label={typeLabel(token)}
 							value={i18n.number(count)}
-							link={componentTypeLink(project, name, version ?? null, token)}
+							link={
+								linked
+									? componentTypeLink(project, name, version ?? null, token)
+									: undefined
+							}
 							plainValue
 						/>
 					</li>
 				))}
 				<li>
-					<Link
-						{...links.components}
-						className={cn(
-							ROW,
-							LINK_ROW,
-							"mt-0.5 py-1.75 font-medium text-foreground-secondary hover:text-foreground",
-						)}
-					>
-						<span className={cn(ICON, "text-muted-foreground")}>
-							<Blocks className="size-4" />
-						</span>
-						<span>{t`All components`}</span>{" "}
-						<span className="ms-auto font-normal text-muted-foreground tabular-nums">
-							{i18n.number(total)}
-						</span>
-						<Chevron shown />
-					</Link>
+					{linked ? (
+						<Link
+							{...links.components}
+							className={cn(
+								ROW,
+								LINK_ROW,
+								ALL_COMPONENTS,
+								"hover:text-foreground",
+							)}
+						>
+							{allComponents}
+						</Link>
+					) : (
+						<div className={cn(ROW, ALL_COMPONENTS)}>{allComponents}</div>
+					)}
 				</li>
 			</ul>
 			{hides && (
@@ -313,11 +330,13 @@ function LastSolveRow({
 	version,
 	versions,
 	newestRun,
+	linked,
 }: {
 	network: Network;
 	version?: string;
 	versions: Versions;
 	newestRun: boolean;
+	linked: boolean;
 }) {
 	const { t } = useLingui();
 	const { project, name } = network;
@@ -350,7 +369,7 @@ function LastSolveRow({
 				)
 			}
 			link={
-				failed || version !== undefined
+				!linked || failed || version !== undefined
 					? undefined
 					: {
 							to: "/projects/$project/networks/$name/solve",
@@ -465,7 +484,8 @@ function WeightingsRow({
 
 // `newestRun` reads only the newest run, as a networks table row's Last solve does, so
 // a Quick look over the row shares its read rather than polling beside it. `compact`
-// keeps the component box and the rows the Network details popover shows.
+// keeps the component box and the rows the Network details popover shows, none of
+// them a link.
 export function NetworkFacts({
 	network,
 	version,
@@ -491,7 +511,9 @@ export function NetworkFacts({
 	const access = useDraftAccessOf({ project, name: network.name });
 	const reads = access === "reader";
 	const edits =
-		version === undefined && (access === undefined || access === "writer");
+		!compact &&
+		version === undefined &&
+		(access === undefined || access === "writer");
 	const [editingWeightings, setEditingWeightings] = useState(false);
 	if (reads && (editingAxis || editingWeightings)) {
 		setEditingAxis(false);
@@ -501,7 +523,7 @@ export function NetworkFacts({
 	return (
 		<>
 			<div className="mx-1 rounded-inset bg-background p-1">
-				<ComponentRows network={network} version={version} />
+				<ComponentRows network={network} version={version} linked={!compact} />
 			</div>
 			{!compact && <div aria-hidden className="-mx-3 mt-4 border-t" />}
 			<ul
@@ -527,14 +549,18 @@ export function NetworkFacts({
 							icon={<Copy className={ROW_ICON} />}
 							label={t`Copied from`}
 							value={<span className="truncate">{copiedFrom.network}</span>}
-							link={{
-								to: "/projects/$project/networks/$name/versions/$version",
-								params: {
-									project: copiedFrom.project,
-									name: copiedFrom.network,
-									version: copiedFrom.version_id,
-								},
-							}}
+							link={
+								compact
+									? undefined
+									: {
+											to: "/projects/$project/networks/$name/versions/$version",
+											params: {
+												project: copiedFrom.project,
+												name: copiedFrom.network,
+												version: copiedFrom.version_id,
+											},
+										}
+							}
 						/>
 					</li>
 				)}
@@ -591,6 +617,7 @@ export function NetworkFacts({
 						version={version}
 						versions={versions}
 						newestRun={newestRun}
+						linked={!compact}
 					/>
 				</li>
 				<li>
