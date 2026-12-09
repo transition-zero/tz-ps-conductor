@@ -14,6 +14,7 @@ from tz_ps_models import (
     FrameworkGuide,
     GroupLook,
     Measure,
+    MethodWarning,
     NetworkModel,
     RunMethod,
     RunWarning,
@@ -36,6 +37,7 @@ from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.figures import FIGURES
 from tz_ps_pypsa.guide import build_pypsa_guide
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
+from tz_ps_pypsa.method_warnings import list_method_warnings
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
@@ -86,6 +88,9 @@ class PyPSAFramework(Framework):
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
+
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
+        return list_method_warnings(method, model)
 
     def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
         return build_run_warnings(metadata)

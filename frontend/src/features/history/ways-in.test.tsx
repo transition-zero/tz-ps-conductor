@@ -208,7 +208,7 @@ test("the Current row and the first version have no Changes", async () => {
 	).toBeNull();
 });
 
-test("Tab reaches an Overview row's Changes, right after its row", async () => {
+test("Tab reaches an Overview row's Restore and then its Changes, right after its row", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	const row = within(await overviewRow(6));
@@ -219,6 +219,8 @@ test("Tab reaches an Overview row's Changes, right after its row", async () => {
 	await userEvent.tab();
 
 	// Assert
+	expect(row.getByRole("button", { name: "Restore v6, Edit 6" })).toHaveFocus();
+	await userEvent.tab();
 	expect(
 		row.getByRole("link", { name: "Changes in v6, Edit 6" }),
 	).toHaveFocus();

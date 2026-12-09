@@ -1229,7 +1229,7 @@ export function planCells(
 	ruled: SkippedCells[];
 	accepted: { rowId: string; colId: string }[];
 } {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
@@ -1237,7 +1237,7 @@ export function planCells(
 	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
-		const row = rowsByKey.get(cell.rowId);
+		const row = rowsById.get(cell.rowId);
 		const field = fieldsByName.get(cell.colId);
 		if (row === undefined) continue;
 		const skip = (reason: string) =>
@@ -1310,7 +1310,7 @@ export function planCells(
 				const { error } = parsed;
 				skip(t`${name}: ${error}`);
 			} else {
-				accepted.push({ rowId: row.key, colId: name });
+				accepted.push({ rowId: tickId(row), colId: name });
 				if (!sameValue(parsed.value, row.body[name] ?? null)) {
 					writes.push({ row, field: name, value: parsed.value });
 				}
@@ -1332,7 +1332,7 @@ export function filledCells(
 	series: TypeSeries,
 ): { cells: GridCell[]; skipped: SkippedCells[] } {
 	const [first, ...below] = rowIds;
-	const source = rows.find((row) => row.key === first);
+	const source = rows.find((row) => tickId(row) === first);
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const chosen = colIds.flatMap((colId) => {
 		const field = fieldsByName.get(colId);
@@ -1342,7 +1342,7 @@ export function filledCells(
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
-	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const readOnlyCells = below.flatMap((rowId) => {
 		const row = rowsById.get(rowId);
 		return row === undefined
@@ -1405,13 +1405,13 @@ export function spaceTicks(
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
 ): boolean {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const columns = fields.filter(
 		(each) =>
 			isTrueFalse(each) && !each.is_output && colIds.includes(each.name),
 	);
 	const changeable = rowIds.flatMap((rowId) => {
-		const row = rowsByKey.get(rowId);
+		const row = rowsById.get(rowId);
 		if (row === undefined || row.status === "deleted") return [];
 		return columns
 			.filter((each) => heldApart(row, each, series) === undefined)
@@ -1448,9 +1448,9 @@ export function revertedCells(
 	revertible: (row: DraftRow, field: string) => boolean,
 	names = false,
 ): { row: DraftRow; field: string }[] {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	return rowIds.flatMap((rowId) => {
-		const row = rowsByKey.get(rowId);
+		const row = rowsById.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
 			.filter(
@@ -1647,8 +1647,19 @@ export function defaultOutputs(
 	).map((each) => each.name);
 }
 
+// The name the draft and a save's refusals give a row: a create's id, else its key.
+export const draftId = (row: DraftRow) => row.id ?? row.key;
+
+/**
+ * The grid's ID for a saved row's key. A key that looks like a created row's ID gains a
+ * prefix of its own, so no saved name can take a created row's ID.
+ */
+export const savedRowId = (key: string) =>
+	/^[ck]:/.test(key) ? `k:${key}` : key;
+
 // A created row keeps its id through a rename, which changes its key.
-export const tickId = (row: DraftRow) => row.id ?? row.key;
+export const tickId = (row: DraftRow) =>
+	row.id === undefined ? savedRowId(row.key) : `c:${row.id}`;
 
 // The prefixes the old app gave a statistic column. No grid shows one now, and a stored
 // choice that names one drops it.

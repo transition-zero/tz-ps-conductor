@@ -48,6 +48,7 @@ function option(
 		value_type,
 		default: null,
 		group: PYPSA,
+		writes_inputs: false,
 		...extra,
 	};
 }
@@ -60,6 +61,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			option("solver", "string", {
 				default: "highs",
@@ -84,6 +86,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: false,
+		is_offered: true,
 		options: [option("x_tol", "number")],
 	},
 	{
@@ -93,6 +96,7 @@ const METHODS = [
 		preconditions: ["has_results"],
 		writes: "inputs",
 		has_objective: false,
+		is_offered: true,
 		options: [],
 	},
 ] as RunMethod[];
@@ -165,6 +169,7 @@ beforeEach(() => {
 				name,
 				is_available: true,
 				reason: null,
+				warnings: [],
 				detail: "This method can run on this version.",
 			})),
 		})),
@@ -1334,4 +1339,452 @@ test("a small number in the chips shows as entered, inside a mapping too", async
 		"mip_gap 0.00001",
 		"solver_options primal_feasibility_tolerance=0.000000001",
 	]);
+});
+
+const AFTER_THE_SOLVE: SolveOptionGroup = {
+	slug: "after-solve",
+	label: "After the solve",
+};
+
+function withFixTicks() {
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	const tick = (name: string) =>
+		option(name, "boolean", {
+			default: false,
+			group: AFTER_THE_SOLVE,
+			writes_inputs: true,
+		});
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						tick("fix_optimal_capacities"),
+						tick("fix_optimal_dispatch"),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+}
+
+test("a run whose ticked fixes applied names them after its solver, and its outcome reads Results and fixed inputs in", async () => {
+	// Arrange
+	withFixTicks();
+	versionBodies = {
+		id5: {
+			metadata: {
+				"fix_applied:fix_optimal_capacities": "capacities",
+				"fix_applied:fix_optimal_dispatch": "dispatch",
+			},
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_dispatch: true,
+				fix_optimal_capacities: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities and dispatch·Solve options: Defaults",
+		),
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results and fixed inputs in")).toBeVisible();
+	expect(await outcome.findByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5/components",
+	);
+});
+
+test("a ticked fix the run did not apply stays among the chosen options, beside the one it applied", async () => {
+	// Arrange
+	withFixTicks();
+	versionBodies = {
+		id5: {
+			metadata: { "fix_applied:fix_optimal_capacities": "capacities" },
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_capacities: true,
+				fix_optimal_dispatch: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities·Solve options:fix_optimal_dispatch true",
+		),
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results and fixed inputs in")).toBeVisible();
+});
+
+test("a ticked run whose record names no fix reads Results in", async () => {
+	// Arrange
+	withFixTicks();
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return { metadata: {} };
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+	);
+});
+
+test("a ticked run whose version cannot be read keeps its ticks among the chosen options and reads Results in", async () => {
+	// Arrange
+	withFixTicks();
+	let refused = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			refused = true;
+			return HttpResponse.json(
+				{
+					type: "/problems/version-not-found",
+					title: "Not found",
+					status: 404,
+					detail: "No such version.",
+				},
+				{ status: 404 },
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(refused).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+	);
+});
+
+test("a fix whose option defaults to ticked is named from the record though the run sent no ticks", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	versionBodies = {
+		id5: { metadata: { "fix_applied:fix_optimal_capacities": "capacities" } },
+	};
+	listed = [run("succeeded", { output_version_id: "id5", solve_params: {} })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
+		),
+	);
+});
+
+test("a record that is blank or runs over more than one line names no fix", async () => {
+	// Arrange
+	withFixTicks();
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return {
+				metadata: {
+					"fix_applied:fix_optimal_capacities": "   ",
+					"fix_applied:fix_optimal_dispatch": "dispatch\nand more",
+				},
+			};
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_capacities: true,
+				fix_optimal_dispatch: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities truefix_optimal_dispatch true",
+	);
+});
+
+test.each([
+	["a file separator", "capacities\x1cand dispatch"],
+	["a group separator", "capacities\x1dand dispatch"],
+	["a record separator", "capacities\x1eand dispatch"],
+	["a NUL", "capacities\0and dispatch"],
+])(
+	"a record holding %s names no fix, as the server reads it",
+	async (_, noun) => {
+		// Arrange
+		withFixTicks();
+		let read = false;
+		versionBodies = {
+			get id5() {
+				read = true;
+				return { metadata: { "fix_applied:fix_optimal_capacities": noun } };
+			},
+		};
+		listed = [
+			run("succeeded", {
+				output_version_id: "id5",
+				solve_params: { fix_optimal_capacities: true },
+			}),
+		];
+
+		// Act
+		const card = await openCard();
+
+		// Assert
+		await waitFor(() => expect(read).toBe(true));
+		const outcome = within(card.getByRole("region", { name: "Outcome" }));
+		expect(await outcome.findByText("Results in")).toBeVisible();
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		);
+	},
+);
+
+test("a run with no ticks shows its options and outcome while the power flow strip reads its version", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			await answered;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id5",
+					results_run_id: null,
+				}),
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			warnings: [NOT_CONVERGED],
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe("Optimise·HiGHS·Solve options: Defaults");
+	await act(async () => answer());
+});
+
+test("a fix ticked by sending null shows its effective value among the chosen options", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	versionBodies = {
+		get id5() {
+			return { metadata: {} };
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: null },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		),
+	);
+});
+
+test("while the record is read, a ticked run shows neither its ticks as chosen options nor what its outcome wrote", async () => {
+	// Arrange
+	withFixTicks();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			await answered;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id5",
+					results_run_id: null,
+					metadata: { "fix_applied:fix_optimal_capacities": "capacities" },
+				}),
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+	const card = await openCard();
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+
+	// Act
+	const pending = {
+		chip: card.queryByText("fix_optimal_capacities"),
+		results: outcome.queryByText(/^Results/),
+	};
+	await act(async () => answer());
+
+	// Assert
+	expect(pending).toEqual({ chip: null, results: null });
+	expect(await outcome.findByText("Results and fixed inputs in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
+	);
+});
+
+test("a fix ticked by its default that changed nothing is listed among the chosen options", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return { metadata: {} };
+		},
+	};
+	listed = [run("succeeded", { output_version_id: "id5", solve_params: {} })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		),
+	);
 });

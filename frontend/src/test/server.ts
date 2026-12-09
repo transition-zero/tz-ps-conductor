@@ -56,6 +56,7 @@ export function solverOption(highs = "HiGHS"): SolveOption {
 		allowed_keys: [],
 		applies_when: [],
 		group: { slug: "pypsa", label: "PyPSA" },
+		writes_inputs: false,
 	};
 }
 
