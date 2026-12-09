@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { recordAutoColour } from "@/features/components/auto-colour";
 import { colourFor } from "@/features/components/colour-sequence";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import {
@@ -64,11 +65,14 @@ export function useStartingValues(
 						: [];
 				},
 			);
+			const color = colours
+				? colourFor(added, editing.coloursInUse(draft))
+				: undefined;
+			if (color !== undefined)
+				recordAutoColour(project, name, editing.type, added, color);
 			return {
 				...Object.fromEntries(lone),
-				...(colours && {
-					color: colourFor(added, editing.coloursInUse(draft)),
-				}),
+				...(color !== undefined && { color }),
 			};
 		};
 	};

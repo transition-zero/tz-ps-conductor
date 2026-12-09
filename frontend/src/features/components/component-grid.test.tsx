@@ -1639,7 +1639,7 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 	expect(
 		screen.queryByRole("dialog", { name: "Generators, full view" }),
 	).toBeNull();
-	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });
 
 test("Full view fills the window under the map's bar, naming Components, and Exit full view hands focus back", async () => {

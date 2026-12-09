@@ -7,10 +7,11 @@ import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/network
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { COLOUR_SEQUENCE } from "@/features/components/colour-sequence";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
-import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
+import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import {
 	holdIndexedDbWrites,
 	storedInIndexedDb,
@@ -863,9 +864,39 @@ describe("an added row's colour", () => {
 		);
 	});
 
+	test("still follows its name after an earlier added row is deleted", async () => {
+		// Arrange
+		await open();
+		const add = screen.getByRole("button", { name: "Add generator" });
+		await userEvent.click(add);
+		await waitFor(() => cell("New generator 2", "color"));
+		await userEvent.click(add);
+		await waitFor(() =>
+			expect(cell("New generator 3", "color")).toHaveTextContent("#128967"),
+		);
+		await userEvent.click(checkboxOf("New generator 2"));
+		await userEvent.click(
+			within(screen.getByRole("toolbar", { name: "Selected" })).getByRole(
+				"button",
+				{ name: "Delete" },
+			),
+		);
+		await waitFor(() =>
+			expect(queryCellOf("New generator 2", "name")).toBeNull(),
+		);
+
+		// Act
+		await rename("New generator 3", "Solar");
+
+		// Assert
+		await waitFor(() =>
+			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+		);
+	});
+
 	test("keeps a colour the user set when renamed", async () => {
 		// Arrange
-		storeCreate({ bus: "Z1", color: "#123456" });
+		storeCreate({ bus: "Z1", color: COLOUR_SEQUENCE[0] });
 		await open();
 		await waitFor(() => cell("G9", "name"));
 
@@ -875,7 +906,9 @@ describe("an added row's colour", () => {
 		// Assert
 		await waitFor(async () =>
 			expect(await stored()).toMatchObject({
-				entries: [{ op: "create", name: "Solar", body: { color: "#123456" } }],
+				entries: [
+					{ op: "create", name: "Solar", body: { color: COLOUR_SEQUENCE[0] } },
+				],
 			}),
 		);
 	});

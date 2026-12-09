@@ -204,10 +204,10 @@ function cell(row: string, column: string) {
 	return cellOf(row, column);
 }
 
-// What a cell shows, without the text only a screen reader gets.
 const box = (row: string) =>
 	within(cell(row, "p_nom_extendable")).getByRole("checkbox");
 
+// What a cell shows, without the text only a screen reader gets.
 function shown(row: string, column: string) {
 	const copy = cell(row, column).cloneNode(true) as HTMLElement;
 	for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
@@ -747,6 +747,23 @@ test("a click on a true/false cell's box flips it", async () => {
 	});
 	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
 	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+});
+
+test("a double-click on a true/false cell's box flips it once", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.click(box("Z1 gas"), { detail: 1 });
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+	fireEvent.click(box("Z1 gas"), { detail: 2 });
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		],
+	});
 });
 
 test.each([
@@ -1309,13 +1326,15 @@ test("an earlier version opens no editor", async () => {
 	// Act
 	await open(`${NETWORK}/versions/v3/components/generators`);
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await userEvent.click(box("Z1 gas"));
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 
 	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
-	await userEvent.click(box("Z1 gas"));
+	expect(box("Z1 gas")).toHaveAttribute("aria-readonly", "true");
 	expect(box("Z1 gas")).not.toBeChecked();
-	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+	expect(await stored()).toBeUndefined();
 });
 
 test("a reader shows the writer's draft, but opens no editor and offers no add", async () => {
@@ -1331,14 +1350,18 @@ test("a reader shows the writer's draft, but opens no editor and offers no add",
 	await open();
 	await screen.findByText("Editing in another tab");
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await userEvent.click(box("Z1 gas"));
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 
 	// Assert
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000");
 	expect(screen.queryByRole("textbox")).toBeNull();
-	await userEvent.click(box("Z1 gas"));
+	expect(box("Z1 gas")).toHaveAttribute("aria-readonly", "true");
 	expect(box("Z1 gas")).not.toBeChecked();
-	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 });

@@ -1071,10 +1071,10 @@ export function ComponentGrid({
 						held ||
 						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
-						isBool && cell.kind !== "series" ? (
+						isBool && (cell.kind === "value" || cell.kind === "default") ? (
 							<BoolCell
 								label={t`${field.display_name} of ${data.body.name}`}
-								checked={cell.kind !== "none" && cell.value === true}
+								checked={cell.value === true}
 								fallback={cell.kind !== "value"}
 								readOnly={!editable || !editsInCell(data)}
 								onFlip={() => flip(data)}
@@ -1367,13 +1367,19 @@ function BoolCell({
 	readOnly: boolean;
 	onFlip: () => void;
 }) {
+	const clicks = useRef(1);
 	return (
 		<Checkbox
 			aria-label={label}
 			tabIndex={-1}
 			checked={checked}
 			readOnly={readOnly}
-			onCheckedChange={onFlip}
+			onClick={(event) => {
+				clicks.current = event.detail;
+			}}
+			onCheckedChange={() => {
+				if (clicks.current <= 1) onFlip();
+			}}
 			className={cn(fallback && "opacity-60", readOnly && "cursor-default")}
 		/>
 	);

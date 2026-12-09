@@ -19,7 +19,7 @@ export function FullViewButton({
 			variant="ghost"
 			size="icon-sm"
 			ref={ref}
-			label={t`Full view`}
+			label={full ? t`Exit full view (Esc)` : t`Full view`}
 			side="bottom"
 			aria-hidden={full || undefined}
 			tabIndex={full ? -1 : undefined}

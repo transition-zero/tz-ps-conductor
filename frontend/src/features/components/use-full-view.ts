@@ -1,5 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { inGridPopup } from "@/components/data-grid";
 import { inPlaceDialogClass } from "@/features/drafts/use-save-shortcut";
 import { trapTab } from "@/lib/trap-tab";
@@ -17,14 +23,14 @@ export function useFullView(label: string) {
 	const [full, setFull] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const enter = () => {
-		setFull(true);
-		ref.current?.focus();
-	};
-	const exit = useCallback(() => {
-		setFull(false);
-		trigger.current?.focus();
-	}, []);
+	const enter = useCallback(() => setFull(true), []);
+	const exit = useCallback(() => setFull(false), []);
+	const was = useRef(full);
+	useLayoutEffect(() => {
+		if (was.current === full) return;
+		was.current = full;
+		(full ? ref : trigger).current?.focus();
+	}, [full]);
 	useToastContainer(full ? ref : undefined);
 	useEffect(() => {
 		if (!full) return;
@@ -58,8 +64,8 @@ export function useFullView(label: string) {
 		trigger,
 		region: {
 			ref,
-			tabIndex: -1,
 			...(full && {
+				tabIndex: -1,
 				role: "dialog",
 				"data-full-view": "",
 				"aria-modal": true,

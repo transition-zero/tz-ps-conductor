@@ -5,6 +5,10 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
+import {
+	isAutoColour,
+	recordAutoColour,
+} from "@/features/components/auto-colour";
 import { colourFor } from "@/features/components/colour-sequence";
 import type {
 	EditScope,
@@ -232,21 +236,17 @@ export function useTypeEditScope({
 							: [],
 					),
 			);
-		// An added component's colour follows its name while it is still the one picked
-		// for the name it had.
 		const followColour = (draft: Draft, from: string, to: string) => {
-			const created = findCreate(draft, { type, name: to }, undefined);
-			const colour = created?.body.color;
-			if (typeof colour !== "string") return draft;
-			const others = coloursOf(draft, to);
-			if (colour.trim().toLowerCase() !== colourFor(from, others)) return draft;
-			return editField(
-				draft,
-				{ type, name: to },
-				"color",
-				colourFor(to, others),
-				undefined,
-			);
+			const colour = findCreate(draft, { type, name: to }, undefined)?.body
+				.color;
+			if (
+				typeof colour !== "string" ||
+				!isAutoColour(project, name, type, from, colour)
+			)
+				return draft;
+			const next = colourFor(to, coloursOf(draft, to));
+			recordAutoColour(project, name, type, to, next);
+			return editField(draft, { type, name: to }, "color", next, undefined);
 		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
@@ -755,12 +755,16 @@ export function useTypeEditScope({
 							return refuse(
 								t`${to} is already in use, so the rename of ${from} was not kept.`,
 							);
-						const renamed = renameComponent(
-							current,
-							{ type, name: row.key },
+						const renamed = followColour(
+							renameComponent(
+								current,
+								{ type, name: row.key },
+								to,
+								row.saved,
+								scope,
+							),
+							from,
 							to,
-							row.saved,
-							scope,
 						);
 						return fields(renamed, row.status === "created" ? to : row.key);
 					},
