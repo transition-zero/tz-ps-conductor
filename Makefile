@@ -93,9 +93,9 @@ SEED_DATABASE_URL ?=
 export SEED_DATABASE_URL
 
 seed-with-the-last-release:
-	# An empty WORK or KIND would send the remove below at the root of the disk, and a
-	# RELEASE the script refuses would remove the newest release's root first.
-	@test -n "$(WORK)" && test -n "$(KIND)"
+	# An empty WORK would send the remove below at the root of the disk, and a KIND or
+	# RELEASE the script refuses would remove a root before the script refuses it.
+	@test -n "$(WORK)" && { test "$(KIND)" = NON_VERSIONED || test "$(KIND)" = GIT || test "$(KIND)" = POSTGRESQL; }
 	@test "$(RELEASE)" = newest || test "$(RELEASE)" = full
 	rm -rf "$(WORK)/$(if $(filter full,$(RELEASE)),full/,)$(KIND)"
 	rm -f "$(WORK)"/*/release

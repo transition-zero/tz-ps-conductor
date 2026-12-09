@@ -60,6 +60,10 @@ main() {
     if [[ -z "$chosen" ]]; then
       echo "The newest release, $(sed -n 1p <<< "$releases" | cut -f 2), is a full release, or" >&2
       echo "no full release is published, so there is no second release to read." >&2
+      # The read-back tests skip on this file alone, so a seeding that wrote nothing
+      # for another reason fails them rather than passing unread.
+      mkdir -p "$work/full/$kind"
+      : > "$work/full/$kind/no-second-release"
       exit 0
     fi
   fi

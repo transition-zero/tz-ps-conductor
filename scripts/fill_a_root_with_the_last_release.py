@@ -1,4 +1,4 @@
-"""Fill a storage root through the Python API of the last published release.
+"""Fill a storage root through the Python API of a published release.
 
 A published release's interpreter runs this file, never the branch's, so the branch's
 formatting and type checks leave it alone and it must call only long-lived API. Keep the
