@@ -2368,6 +2368,50 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 	});
 });
 
+test("A Map card cannot be added once a retried read says the network has no buses", async () => {
+	// Arrange
+	withFacts();
+	let failed = false;
+	server.use(
+		...mapHandlers(networkMap({ buses: [{ name: "bus a", x: 1, y: 50 }] })),
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (!failed) {
+				failed = true;
+				throw HttpResponse.json({}, { status: 500 });
+			}
+			return {
+				items: Object.entries(TYPES)
+					.filter(([url_token]) => url_token !== "buses")
+					.map(([url_token, component_type]) => ({
+						component_type,
+						url_token,
+						field_count: 1,
+						display: display(),
+					})),
+			};
+		}),
+	);
+	serve([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "No cards yet" });
+	await openNew("Map");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Try again" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+
+	// Act
+	await userEvent.click(
+		within(panel).getAllByRole("combobox")[0] as HTMLElement,
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Power flow" }),
+	);
+
+	// Assert
+	expect(await addTo()).toBeDisabled();
+});
+
 test("Add card ▸ Map opens a map with nothing picked, and Add puts it on the dashboard at 12 × 14 once a layer has a value", async () => {
 	// Arrange
 	withFacts();

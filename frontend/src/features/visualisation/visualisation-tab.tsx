@@ -1112,7 +1112,8 @@ function VisualisationTabCharts({
 				: draft.kind === "markdown"
 					? draft.markdown.trim() !== ""
 					: draft.kind === "map"
-						? draft.branches !== null || draft.buses !== null
+						? refusedKinds?.map === undefined &&
+							(draft.branches !== null || draft.buses !== null)
 						: draft.columns.length > 0);
 	const onAdd = () => {
 		if (draft === undefined) return;
