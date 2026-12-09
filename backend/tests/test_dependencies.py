@@ -59,6 +59,7 @@ from tz_ps_conductor.dependencies import (
     build_solver_dependencies,
     clear_dependencies,
     get_config,
+    get_measures_retry_token,
     get_object_store,
     get_persistence,
     get_read_limits,
@@ -1283,6 +1284,36 @@ def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
 
     assert dependencies._sections is None
     assert dependencies._frameworks_discovered is False
+
+
+def test_one_measures_retry_token_is_read_through_the_process(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    """The measures job and every HTTP read of a measure's status take this one token, so
+    they answer the same failed measures."""
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    read = get_measures_retry_token()
+
+    # Assert
+    assert read == get_measures_retry_token()
+
+
+def test_a_restart_reads_another_measures_retry_token(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    """A new token is what makes a restart try every recorded measure failure once more."""
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+    before = get_measures_retry_token()
+
+    # Act
+    clear_dependencies()
+
+    # Assert
+    assert get_measures_retry_token() != before
 
 
 def test_the_read_limits_are_the_storage_config_s_read_budget_and_duckdb_limit(

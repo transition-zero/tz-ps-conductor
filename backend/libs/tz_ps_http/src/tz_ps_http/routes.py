@@ -190,6 +190,7 @@ from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
     get_export_executor,
+    get_measures_retry_token,
     get_object_store,
     get_parsed_networks,
     get_planned_reads,
@@ -415,6 +416,7 @@ NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_depe
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
 TakeoverSeconds = Annotated[float, Depends(read_takeover_seconds)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
+MeasuresRetryTokenDep = Annotated[str, Depends(get_measures_retry_token)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
@@ -3825,9 +3827,12 @@ def get_network_derived_value_results(
     projects: ProjectsDep,
     runner: RunnerDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
-    return _calculate_network_derived_values(project, name, version, projects, runner, live_limits)
+    return _calculate_network_derived_values(
+        project, name, version, projects, runner, live_limits, retry_token
+    )
 
 
 @router.post(
@@ -3851,11 +3856,12 @@ def calculate_network_derived_values(
     projects: ProjectsDep,
     runner: RunnerDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
     return _calculate_network_derived_values(
-        project, name, version, projects, runner, live_limits, sent
+        project, name, version, projects, runner, live_limits, retry_token, sent
     )
 
 
@@ -3866,6 +3872,7 @@ def _calculate_network_derived_values(
     projects: ProjectFactory,
     runner: Runner,
     live_limits: LiveEvaluationLimits,
+    retry_token: str,
     derived_values: Sequence[DerivedValue] | None = None,
 ) -> schemas.DerivedValueResults:
     results = projects.get(project).calculate_derived_values(
@@ -3877,6 +3884,7 @@ def _calculate_network_derived_values(
         record.key,
         record.version.version_id,
         runner.solvers,
+        retry_token=retry_token,
         framework=record.framework_name,
     )
     return build_derived_value_results(
@@ -3909,6 +3917,7 @@ def query_network_measures(
     body: schemas.MeasureQuery,
     projects: ProjectsDep,
     runner: RunnerDep,
+    retry_token: MeasuresRetryTokenDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkMeasures:
     holder = projects.get(project)
@@ -3917,7 +3926,12 @@ def query_network_measures(
     validate_declared_measures(body.measures, [framework])
     held = record.version.version_id
     status = read_measure_status(
-        runner.networks, record.key, held, runner.solvers, framework=record.framework_name
+        runner.networks,
+        record.key,
+        held,
+        runner.solvers,
+        retry_token=retry_token,
+        framework=record.framework_name,
     )
     table = holder.read_run_values(name, build_run_values_query(body), version_id=held)
     return build_network_measures(
@@ -4996,11 +5010,14 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     ),
 )
 def query_run_measures(
-    run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
+    run_id: RunIdSegment,
+    body: schemas.MeasureQuery,
+    runner: RunnerDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.RunMeasures:
     authored = _read_authored_network(run_id, runner)
     validate_declared_measures(body.measures, [authored.framework])
-    return _read_run_measures(run_id, body, runner, authored)
+    return _read_run_measures(run_id, body, runner, authored, retry_token)
 
 
 class _AuthoredNetwork(NamedTuple):
@@ -5021,7 +5038,11 @@ def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner, authored: _AuthoredNetwork
+    run_id: str,
+    body: schemas.MeasureQuery,
+    runner: Runner,
+    authored: _AuthoredNetwork,
+    retry_token: str,
 ) -> schemas.RunMeasures:
     """Each measure ``body`` names that the run's framework declares, or each it declares
     where the body names none."""
@@ -5031,6 +5052,7 @@ def _read_run_measures(
             authored.key,
             authored.version,
             runner.solvers,
+            retry_token=retry_token,
             framework=authored.framework_name,
         )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
@@ -5063,8 +5085,9 @@ def get_run_derived_values(
     runner: RunnerDep,
     projects: ProjectsDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.DerivedValueResults:
-    return _calculate_run_derived_values(run_id, runner, projects, live_limits)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, retry_token)
 
 
 @router.post(
@@ -5087,9 +5110,10 @@ def calculate_run_derived_values(
     runner: RunnerDep,
     projects: ProjectsDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.DerivedValueResults:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    return _calculate_run_derived_values(run_id, runner, projects, live_limits, sent)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, retry_token, sent)
 
 
 def _calculate_run_derived_values(
@@ -5097,6 +5121,7 @@ def _calculate_run_derived_values(
     runner: Runner,
     projects: ProjectFactory,
     live_limits: LiveEvaluationLimits,
+    retry_token: str,
     derived_values: Sequence[DerivedValue] | None = None,
 ) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
@@ -5107,7 +5132,9 @@ def _calculate_run_derived_values(
         else derived_values
     )
     try:
-        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        status = read_measure_status(
+            runner.networks, key, version, runner.solvers, retry_token=retry_token
+        )
         results = holder.calculate_derived_values(key.name, version_id=version, derived_values=held)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone

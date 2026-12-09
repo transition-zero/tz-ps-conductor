@@ -273,6 +273,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
   lifespan and `seed` take it; a notebook does not.
+- **The measures retry token is held in the process, never stored.**
+  `get_measures_retry_token()` builds one for the process, and the measures job and every
+  read of a measure's status take that one, so a restart tries each recorded measure
+  failure once more. A reader that builds its own answers a state the job does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both
