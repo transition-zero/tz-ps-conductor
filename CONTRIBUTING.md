@@ -477,11 +477,16 @@ commit): `SKIP=trufflehog git commit ...`.
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
 hand with the part of the version to bump (the first release is `0.1.0`). It computes the
-next version from the newest release tag `vX.Y.Z`, builds the wheel, and calls
-`desktop.yml` to build the desktop app on Windows, Linux and macOS (Apple silicon). Only
-when every build has passed, it creates the release `vX.Y.Z` with all the files at once,
-so a failed build leaves no tag. The release then calls the Pages deploy, and deletes the
-version's release candidates and betas, with their tags.
+next version from the newest release tag `vX.Y.Z`, then runs the tests the nightly runs:
+the backend's drift checks, and its tests on Linux with every Python the backend supports
+and on Windows and GitHub's macOS runner with the floor Python. It also runs the tests that
+read a storage root the last published release filled, and the frontend, frontend SDK and
+end-to-end suites. The tests take most of the hour a release takes. Only when every one
+passes does it build the wheel and call `desktop.yml` to build the desktop app on Windows,
+Linux and macOS (Apple silicon). Only when every build has passed, it creates the release
+`vX.Y.Z` with all the files at once, so a failed test or build leaves no tag. The release
+then calls the Pages deploy, and deletes the version's release candidates and betas, with
+their tags.
 
 **Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
 GitHub pre-release on its own update channel, also from `main` only. The bump is still from the
@@ -540,10 +545,11 @@ version, and a Mac build whose metadata lists no zip or whose `signed` stamp doe
 whether it signed.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
-builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
-Slack post or prune. A nightly dry run runs the backend's tests first and builds only if
-they pass, as a scheduled night does, and never touches the `nightly-tests` issue. The installers and
-metadata stay as workflow artifacts for 14 days.
+runs the same tests as a real run. Only if they pass does it build and smoke-test the
+wheel and every desktop target, and it creates no release, tag, Slack post or prune. A
+release dry run takes about an hour, as a release does. A nightly dry run never touches
+the `nightly-tests` issue. The installers and metadata stay as workflow artifacts for 14
+days.
 
 ```bash
 gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
