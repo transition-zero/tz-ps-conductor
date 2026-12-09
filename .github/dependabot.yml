@@ -51,6 +51,10 @@ updates:
       - dependency-name: "duckdb"
         versions: [">=2.0.0, <2.0.2"]
     groups:
+      # highspy-extras loads only into a highspy of its own version. A dependency
+      # joins the first group it matches, so this one stays above the others.
+      highspy:
+        patterns: ["highspy", "highspy-extras"]
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:
         dependency-type: "development"
