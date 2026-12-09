@@ -31,6 +31,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.types import NetworkStatus
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 _REVISION_BEFORE_THE_COLUMN = "0011"
 
@@ -150,7 +151,7 @@ def _build_network() -> NetworkModel:
 def warehouses(
     postgresql_url: str, record_postgresql_run: Callable[[str], None]
 ) -> Iterator[tuple[ProjectWarehouse, NetworkWarehouse]]:
-    warehouse = build_warehouse(_build_storage(postgresql_url))
+    warehouse = build_warehouse(build_warehouse_dependencies(_build_storage(postgresql_url)))
     record_postgresql_run(_RUN)
     warehouse.projects.create(ProjectModel(name=_PROJECT))
     yield warehouse.projects, warehouse.networks
@@ -170,7 +171,7 @@ def test_0012_backfills_each_network_from_its_current_version(
     _insert_a_network_whose_current_version_is_the_second_of_three(postgresql_url)
 
     # Act
-    build_warehouse(_build_storage(postgresql_url)).stop()
+    build_warehouse(build_warehouse_dependencies(_build_storage(postgresql_url))).stop()
 
     # Assert
     [(stored,)] = read_postgresql(postgresql_url, _SELECT_CURRENT_CREATED_AT)
@@ -190,7 +191,7 @@ def test_0012_dates_a_hidden_network_the_cleanup_left_without_versions_by_its_cr
     _run_on_a_connection(postgresql_url, remove_the_versions)
 
     # Act
-    build_warehouse(_build_storage(postgresql_url)).stop()
+    build_warehouse(build_warehouse_dependencies(_build_storage(postgresql_url))).stop()
 
     # Assert
     [(stored,)] = read_postgresql(postgresql_url, _SELECT_CURRENT_CREATED_AT)
@@ -264,7 +265,7 @@ def test_0012_creates_the_four_indexes_with_their_collation_and_expression(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    build_warehouse(_build_storage(postgresql_url)).stop()
+    build_warehouse(build_warehouse_dependencies(_build_storage(postgresql_url))).stop()
 
     # Act
     rows = read_postgresql(postgresql_url, _SELECT_INDEX_DEFINITIONS, {"names": list(_INDEX_NAMES)})
@@ -283,7 +284,7 @@ def test_0012_downgrade_drops_the_column(
 ) -> None:
     # Arrange
     _insert_a_network_whose_current_version_is_the_second_of_three(postgresql_url)
-    build_warehouse(_build_storage(postgresql_url)).stop()
+    build_warehouse(build_warehouse_dependencies(_build_storage(postgresql_url))).stop()
 
     # Act
     _run_on_a_connection(

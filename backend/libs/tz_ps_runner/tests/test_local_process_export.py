@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import FailureReason, HandoverKeys, ObjectKey
-from tz_ps_ports import SolveCancelledError, SolveError
+from tz_ps_models.network_export import build_unresolved_constraint_problem
+from tz_ps_ports import SolveCancelledError, SolveError, UnwritableNetworkError
 from tz_ps_runner import (
     ExportFileRecord,
     LocalProcessExporter,
@@ -91,6 +92,44 @@ def test_an_error_in_the_write_is_raised_with_its_type_and_message(tmp_path: Pat
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
         "RuntimeError: no such carrier",
+    )
+
+
+def test_the_problems_a_refused_write_located_cross_back_from_the_process(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    problem = build_unresolved_constraint_problem(
+        "ghost", "the constraint does not resolve on Calliope"
+    )
+    raise_one = functools.partial(
+        stand_ins.build_an_export_that_raises, UnwritableNetworkError((problem,))
+    )
+
+    # Act
+    with pytest.raises(UnwritableNetworkError) as raised:
+        _exporter(tmp_path, raise_one).write_file(_RECORD, _NeverCancelled())
+
+    # Assert
+    assert raised.value.problems == (problem,)
+    assert str(raised.value) == str(UnwritableNetworkError((problem,)))
+
+
+def test_a_refused_write_that_located_nothing_crosses_back_with_its_words(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    refusal = UnwritableNetworkError(detail="calliope refused the model: no carrier")
+    raise_one = functools.partial(stand_ins.build_an_export_that_raises, refusal)
+
+    # Act
+    with pytest.raises(UnwritableNetworkError) as raised:
+        _exporter(tmp_path, raise_one).write_file(_RECORD, _NeverCancelled())
+
+    # Assert
+    assert (raised.value.problems, str(raised.value)) == (
+        (),
+        "calliope refused the model: no carrier",
     )
 
 

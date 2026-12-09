@@ -35,6 +35,7 @@ from tz_ps_models import (
 from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 GENERATORS = ("gas", "wind")
@@ -95,13 +96,15 @@ def _open_warehouse(url: str, keyframe_interval: int) -> Iterator[Warehouse]:
     # One connection, so a save within about a second of the last one runs on the server
     # process that has not reported the earlier save's inserted rows yet.
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(
-                url=url,
-                keyframe_interval=keyframe_interval,
-                limits=PostgresqlLimits(pool_size=1, max_overflow=0),
-            ),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(
+                    url=url,
+                    keyframe_interval=keyframe_interval,
+                    limits=PostgresqlLimits(pool_size=1, max_overflow=0),
+                ),
+            )
         )
     )
     try:

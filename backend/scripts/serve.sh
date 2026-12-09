@@ -8,6 +8,13 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
+# Before the sync, which removes an installed tz-highspy.
+if [[ "${TZ_HIGHSPY:-}" == "1" && -z "${TZ_HIGHSPY_INDEX:-}" ]]; then
+  echo "TZ_HIGHSPY=1 needs TZ_HIGHSPY_INDEX, the URL of the package index that holds tz-highspy." >&2
+  echo "The URL has this shape: https://oauth2accesstoken@<host>/<path>/simple/" >&2
+  exit 64
+fi
+
 # Run from the backend workspace root regardless of where the script is invoked.
 cd "$(dirname "$0")/.."
 
@@ -24,16 +31,17 @@ esac
 # Store under this checkout rather than the shared default in the home directory: two
 # checkouts on either side of a change to a stored vocabulary cannot read each other's
 # records, and every worktree on this machine would otherwise write the same folder.
+# --root keeps the default config file's other settings, so its mcp.enabled applies.
+arguments=()
 if [[ -z "${TZ_PS_CONDUCTOR_CONFIG:-}" ]]; then
-  storage="\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\""
+  arguments=(--root "$(cd .. && pwd)/.context/tz_ps_conductor")
   if [[ "$database" == postgresql ]]; then
     if [[ -z "${WAREHOUSE_URL:-}" ]]; then
       echo "DATABASE=postgresql needs WAREHOUSE_URL=postgresql+asyncpg://user@host/name" >&2
       exit 64
     fi
-    storage="$storage, \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$WAREHOUSE_URL\"}"
+    arguments+=(--warehouse-url "$WAREHOUSE_URL")
   fi
-  export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {$storage}}"
 fi
 
 # --package selects the API member; its pypsa extra adds the solver, and the database's
@@ -45,7 +53,10 @@ fi
 # the sync that removes them deletes those files and keeps the locked wheels' metadata.
 # Without the reinstall, uv takes the locked wheels as installed and HiGHS is gone.
 # TZ_HIGHSPY=1 skips it, because the install below writes those files again.
-venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
+# The sync is exact, so it runs in an environment of its own: in .venv it would remove
+# tz-ps-app and pre-commit, which the git hook of every worktree runs from there.
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-.venv-serve}"
+venv="$UV_PROJECT_ENVIRONMENT"
 locked_highs=()
 if [[ "${TZ_HIGHSPY:-}" != "1" ]] &&
   compgen -G "$venv/lib/python*/site-packages/tz_highspy*.dist-info" >/dev/null; then
@@ -69,9 +80,9 @@ if [[ "${TZ_HIGHSPY:-}" == "1" ]]; then
     --reinstall-package tz-highspy \
     --reinstall-package tz-highspy-extras \
     --keyring-provider subprocess \
-    --default-index "https://oauth2accesstoken@europe-west4-python.pkg.dev/tz-ml-dev/tz-python/simple/" \
+    --default-index "$TZ_HIGHSPY_INDEX" \
     tz-highspy tz-highspy-extras
 fi
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.
-exec uv run --no-sync tz-ps-http
+exec uv run --no-sync tz-ps-http ${arguments[@]+"${arguments[@]}"}

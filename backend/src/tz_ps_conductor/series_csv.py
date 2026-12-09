@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models import VersionId
 
-from tz_ps_conductor.series_patch import _apply_limits
+from tz_ps_conductor.series_patch import open_limited_connection
 from tz_ps_conductor.series_read import NetworkSeriesRead
 
 if TYPE_CHECKING:
@@ -106,8 +106,10 @@ class WideSeriesCsv:
 
     read: NetworkSeriesRead
     component_names: tuple[str, ...]
-    """The columns' order. A name that holds no series gets no column."""
     unit: str | None
+    keeps_empty_columns: bool
+    """True gives a name that holds no series an empty column, so the file is a template
+    to fill in; False gives it no column."""
 
     @property
     def version_id(self) -> VersionId:
@@ -116,11 +118,11 @@ class WideSeriesCsv:
     def iterate_csv(self) -> Iterator[bytes]:
         """The whole file, one block of rows to a chunk. The first query runs before the
         first chunk is yielded, so taking that chunk is what surfaces a failing query."""
-        import duckdb
-
         try:
-            with duckdb.connect() as connection:
-                columns = _create_columns(connection, self.read, self.component_names)
+            with open_limited_connection(self.read.staging.limits) as connection:
+                columns = _create_columns(
+                    connection, self.read, self.component_names, self.keeps_empty_columns
+                )
                 yield _build_header(columns, self.unit).encode("utf-8")
                 timesteps = self.read.timesteps
                 for start in range(0, len(timesteps), ROW_BLOCK):
@@ -145,25 +147,29 @@ def _build_header(columns: Sequence[str], unit: str | None) -> str:
 
 
 def _create_columns(
-    connection: DuckDBPyConnection, read: NetworkSeriesRead, component_names: Sequence[str]
+    connection: DuckDBPyConnection,
+    read: NetworkSeriesRead,
+    component_names: Sequence[str],
+    keeps_empty_columns: bool,
 ) -> tuple[str, ...]:
-    """Answers the columns, in order: each name that holds a series, once."""
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
-    _apply_limits(connection, read.staging.limits)
     connection.execute(f"SET threads = {_THREADS}")
     # Each block reads the staged parquet again, and DuckDB's cache of it would hold the
     # whole file outside the memory limit: about 280 MB on 17 million values.
     connection.execute("SET enable_external_file_cache = false")
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
     connection.execute(_JS_NUMBER_MACROS)
+    names = tuple(dict.fromkeys(component_names))
+    # Read even when every name keeps its column, so an unreadable staged series fails
+    # before the first chunk, while the route can still answer its problem.
     held = {
         row[0]
         for row in connection.execute(
             f"SELECT DISTINCT component_name FROM read_parquet('{SERIES_URL}')"
         ).fetchall()
     }
-    columns = tuple(name for name in dict.fromkeys(component_names) if name in held)
+    columns = names if keeps_empty_columns else tuple(name for name in names if name in held)
     connection.execute(f"CREATE TABLE {_COLUMNS_TABLE} (position INTEGER, component_name VARCHAR)")
     if columns:
         connection.executemany(

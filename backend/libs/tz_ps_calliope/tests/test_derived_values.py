@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_calliope import CalliopeFramework
-from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_expressions import list_derived_form_problems, parse_derived_value
 from tz_ps_models import DerivedValue, ProblemSeverity
 from tz_ps_models.expressions import ExpressionProblem
@@ -109,5 +108,6 @@ def test_the_check_takes_an_input_whose_labels_only_a_network_holds() -> None:
 
 def _list_problems_without_a_network(expression: str) -> list[ExpressionProblem]:
     """A lookup with no network reads Calliope's registry alone."""
-    lookup = CalliopeFramework().find_value_lookup(None)
-    return list_derived_form_problems(parse_derived_value(expression), lookup, FRAMEWORK_NAME)
+    framework = CalliopeFramework()
+    lookup = framework.find_value_lookup(None)
+    return list_derived_form_problems(parse_derived_value(expression), lookup, framework)

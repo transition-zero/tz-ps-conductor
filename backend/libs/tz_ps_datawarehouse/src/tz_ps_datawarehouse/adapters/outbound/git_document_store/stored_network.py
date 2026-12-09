@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -35,6 +36,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
+    build_aggregates_path,
+    build_run_values_path,
     build_series_directory,
     record_lock,
 )
@@ -177,8 +180,14 @@ class StoredNetwork:
 
     @classmethod
     def created_at_in(cls, path: Path) -> datetime:
+        return cls.parse_created_at(cls.payload_in(path), path)
+
+    @classmethod
+    def parse_created_at(cls, payload: Mapping[str, Any], path: Path) -> datetime:
+        """When the record was first written, from a payload a caller already read, so a
+        write that holds one parses the record once."""
         try:
-            return datetime.fromisoformat(cls.payload_in(path)["created_at"])
+            return datetime.fromisoformat(payload["created_at"])
         except (KeyError, TypeError, ValueError) as unreadable:
             raise CorruptRecordError(path) from unreadable
 
@@ -274,3 +283,31 @@ def _validate_mapping(value: Any, subject: str) -> Mapping[str, Any]:
 def find_run_values_name(payload: dict[str, Any]) -> str | None:
     name = payload.get(RUN_VALUES_KEY)
     return name if isinstance(name, str) else None
+
+
+def rename_record_sidecars(old_path: Path, new_path: Path, payload: dict[str, Any]) -> None:
+    """Every file a record owns beside its document, put where the renamed document will
+    name it: the partitions, their stored aggregates and the run values.
+
+    Both renames call this, so a sidecar added later is carried by each of them. A record
+    need not hold every one of them, so an absent sidecar is not a fault.
+    """
+    series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+    new_path.parent.mkdir(parents=True, exist_ok=True)
+    _rename_if_present(
+        build_series_directory(old_path, series), build_series_directory(new_path, series)
+    )
+    _rename_if_present(
+        build_aggregates_path(old_path, series), build_aggregates_path(new_path, series)
+    )
+    run_values = find_run_values_name(payload)
+    if run_values is not None:
+        _rename_if_present(
+            build_run_values_path(old_path, run_values),
+            build_run_values_path(new_path, run_values),
+        )
+
+
+def _rename_if_present(source: Path, destination: Path) -> None:
+    if source.exists():
+        os.replace(source, destination)

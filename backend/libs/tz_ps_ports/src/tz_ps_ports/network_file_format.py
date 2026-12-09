@@ -42,4 +42,7 @@ class NetworkFileReader(NetworkFileFormat):
 
 class NetworkFileWriter(NetworkFileFormat):
     @abstractmethod
-    def write(self, model: NetworkModel, path: Path) -> None: ...
+    def write(self, model: NetworkModel, path: Path) -> None:
+        """Raises ``UnwritableNetworkError`` for a network this format cannot write, with
+        one located problem for each place it refused and none where it locates nothing.
+        A fault the writer does not recognise reaches the caller as it is."""

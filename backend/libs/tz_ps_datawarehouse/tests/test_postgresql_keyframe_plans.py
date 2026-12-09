@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import ComponentModel, NetworkModel, ProjectModel
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 PROJECT = "acme"
 SMALL_GENERATOR_COUNT = 10
@@ -66,7 +67,10 @@ def one_connection_warehouse(
     started = start_migrated_engine(postgresql_url, PostgresqlLimits(pool_size=1, max_overflow=0))
     try:
         warehouse = build_postgresql_warehouse(
-            started, DuckdbLimits.build_default(tmp_path), DEFAULT_KEYFRAME_INTERVAL
+            started,
+            DuckdbLimits.build_default(tmp_path),
+            DEFAULT_KEYFRAME_INTERVAL,
+            object_store=InMemoryObjectStore(),
         )
         warehouse.projects.create(ProjectModel(name=PROJECT))
         yield _OneConnectionWarehouse(warehouse, started)

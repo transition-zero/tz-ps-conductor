@@ -23,9 +23,9 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
     read_takeover_seconds,
 )
-from tz_ps_workflow._generator import build_module_text
+from tz_ps_conductor.project import ProjectFactory
+from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
@@ -151,10 +151,10 @@ def run_workflow(
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held.run_id)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
-    steps = _build_required_steps(graph)
+    steps = build_required_steps(graph)
     values = _build_values(graph, arguments)
     run_params = build_run_solve_params(arguments.solve_params)
-    text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
+    text = build_stored_module_text(graph)
     executor = get_workflow_run_executor()
     store = get_workflow_run_store()
     code_hash = write_module_text(get_object_store(), text)
@@ -188,7 +188,10 @@ def run_workflow(
     outputs = _build_handle_outputs(store, recorded, graph)
     previews = StepPreviews(run_id, get_object_store())
     contents = RunContents(graph, values, run_params, outputs)
-    return WorkflowRun(run_id, store, previews, lambda: contents, ended, read_takeover_seconds())
+    projects = Project.build_default_factory()
+    return WorkflowRun(
+        run_id, store, previews, projects, lambda: contents, ended, read_takeover_seconds()
+    )
 
 
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
@@ -198,6 +201,7 @@ def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
         run_id,
         store,
         StepPreviews(run_id, get_object_store()),
+        Project.build_default_factory(),
         lambda: _load_contents(store, run_id),
         find_run_end(run_id),
         read_takeover_seconds(),
@@ -243,21 +247,29 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     return _build_handle(store, run_id)
 
 
-def build_run_handle(
-    record: WorkflowRunRecord, store: WorkflowRunStore, object_store: ObjectStore
-) -> WorkflowRun:
-    """A handle to a run, for a caller that already holds the two stores. It starts no
-    durable runtime, so an await of it reads the store at an interval and wakes on no end of
-    this process."""
-    previews = StepPreviews(record.run_id, object_store)
-    return WorkflowRun(
-        record.run_id,
-        store,
-        previews,
-        lambda: _build_contents(record, store, object_store),
-        None,
-        read_takeover_seconds(),
-    )
+@dataclass(frozen=True)
+class WorkflowRunHandles:
+    """Hands out a handle to a run, to a caller that reads no config: the take-over limit a
+    cancel needs is inside. A composition root builds one."""
+
+    store: WorkflowRunStore
+    object_store: ObjectStore
+    projects: ProjectFactory
+    takeover_seconds: float
+
+    def get(self, run_id: str) -> WorkflowRun:
+        """Raises WorkflowRunNotFoundError. The handle starts no durable runtime, so an await
+        of it reads the store at an interval and wakes on no end of this process."""
+        record = self.store.get(run_id)
+        return WorkflowRun(
+            run_id,
+            self.store,
+            StepPreviews(run_id, self.object_store),
+            self.projects,
+            lambda: _build_contents(record, self.store, self.object_store),
+            None,
+            self.takeover_seconds,
+        )
 
 
 def _build_contents(
@@ -312,34 +324,6 @@ def _build_comparable_value(value: object) -> object:
     return value
 
 
-def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
-    request = held.request
-    return (
-        request.project,
-        request.workflow_name,
-        request.workflow_version_id,
-        {name: dict(params) for name, params in request.solve_params.items()},
-        request.up_to_step_key,
-        request.from_run_id,
-        request.from_step_key,
-    )
-
-
-def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
-    return (
-        arguments.project,
-        graph.name,
-        arguments.workflow_version_id,
-        {
-            name: dict(params)
-            for name, params in build_run_solve_params(arguments.solve_params).items()
-        },
-        validate_stop_key(graph, arguments.up_to),
-        arguments.start.from_run_id,
-        arguments.start.step_key,
-    )
-
-
 def _find_run_already_held(idempotency_key: str | None) -> WorkflowRunRecord | None:
     """The run a key already holds, read before the values are resolved. A ``NetworkRef``
     with no version pins whatever is current when it is resolved, so resolving first makes a
@@ -355,6 +339,36 @@ def _build_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, ob
     return build_stored_run_values(graph, arguments.values)
 
 
+def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
+    """The stored version is left out, as the pinned version of a ``NetworkRef`` is: a run
+    of a stored workflow takes the version that is current when it starts, so a save between
+    a start and its retry would otherwise refuse the retry for a change the caller did not
+    make."""
+    request = held.request
+    return (
+        request.project,
+        request.workflow_name,
+        {name: dict(params) for name, params in request.solve_params.items()},
+        request.up_to_step_key,
+        request.from_run_id,
+        request.from_step_key,
+    )
+
+
+def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
+    return (
+        arguments.project,
+        graph.name,
+        {
+            name: dict(params)
+            for name, params in build_run_solve_params(arguments.solve_params).items()
+        },
+        validate_stop_key(graph, arguments.up_to),
+        arguments.start.from_run_id,
+        arguments.start.step_key,
+    )
+
+
 def _validate_project(project: object) -> str:
     if not isinstance(project, str):
         raise TypeMismatchError(f"the run names the project {project!r}, which is not a str")
@@ -362,7 +376,7 @@ def _validate_project(project: object) -> str:
     return project
 
 
-def _build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
+def build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
     """Refuses a step that no run can use, before anything runs."""
     registry = discover_steps()
     required = set()

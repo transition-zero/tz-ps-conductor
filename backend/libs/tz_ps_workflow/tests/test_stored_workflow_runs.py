@@ -7,11 +7,10 @@ from types import ModuleType
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressError
+from tz_ps_datawarehouse import WorkflowRunInProgressError
 from tz_ps_models import NetworkRef, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
-    EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
     ProjectWorkflows,
     StoredWorkflow,
@@ -56,7 +55,7 @@ def base() -> NetworkRef:
 def _build(name: str = _NAME) -> Workflow:
     return (
         Workflow(name)
-        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_variable("step_mw", float, default=20.0)
         .add_step("load", load, Var("base"))
         .add_step("save", save, as_new_version_of=Var("base"))
@@ -69,6 +68,47 @@ def _store(workflows: ProjectWorkflows, name: str = _NAME) -> StoredWorkflow:
 
 def _read_current_version(base: NetworkRef) -> str:
     return Project.get(base.project).get_network_record(base.name).version.version_id
+
+
+def test_a_network_variable_of_another_framework_is_refused(
+    workflows: ProjectWorkflows,
+) -> None:
+    """The stored run read the record for its version id alone, so it took a network of
+    another framework where a run of a builder refuses one."""
+    # Arrange
+    other = Network(name="other-framework", framework="calliope")
+    other.project_name = RUN_PROJECT
+    other.save(title="v1")
+    stored = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=NetworkRef(project=RUN_PROJECT, name="other-framework"))
+
+    assert "must be a PyPSA network" in str(refused.value)
+    assert get_workflow_run_store().list() == []
+
+
+def test_a_run_after_a_rename_writes_the_code_of_the_version_it_names(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A rename writes no version, and ``open`` gives the builder the new name for the next
+    save. The run regenerated its text from that builder, so it recorded a code hash that
+    the version it names does not hold."""
+    # Arrange
+    first = _store(workflows)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=first.version.version_id)
+    opened = workflows.open("cut-gas")
+
+    # Act
+    run = opened.run(base=base)
+
+    # Assert
+    record = get_workflow_run_store().get(run.run_id).request
+    assert (record.workflow_version_id, record.code_hash) == (
+        opened.version.version_id,
+        opened.version.code_hash,
+    )
 
 
 def test_a_run_of_a_stored_workflow_records_the_version_it_runs(
@@ -170,6 +210,43 @@ def test_a_keyed_retry_naming_a_version_answers_the_first_run_after_it_stops_bei
 
     # Assert
     assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_after_the_workflow_is_saved_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A run takes the version that is current when it starts, so the comparison must leave
+    the stored version out: it refused the retry for a change the caller did not make."""
+    # Arrange
+    first = _store(workflows)
+    started = first.run(base=base, idempotency_key="retry-3")
+    workflows.save(
+        _build().add_variable("note", str, default=""),
+        title="Second",
+        expected_version_id=first.version.version_id,
+    )
+
+    # Act
+    retried = workflows.open(_NAME).run(base=base, idempotency_key="retry-3")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_value_the_type_only_takes_after_a_conversion_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A value a route took from JSON went through a lax conversion before the strict check,
+    so ``"20"`` reached a float variable as ``20.0`` and the check never saw the string."""
+    # Arrange
+    stored = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=base, step_mw="20")
+
+    assert "step_mw" in str(refused.value)
+    assert get_workflow_run_store().list() == []
 
 
 def test_a_run_of_a_stored_workflow_runs_to_its_end(
@@ -296,73 +373,21 @@ def test_a_network_variable_with_no_version_is_pinned_to_the_current_version(
 
 def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_recorded(
     workflows: ProjectWorkflows,
-    base: NetworkRef,
     build_step_module: Callable[[str, str], ModuleType],
 ) -> None:
+    """The save refuses it, so no run can name it: ``_validate_every_step_is_installed``
+    reads the required steps, because ``open`` parses the stored text and the parser
+    refuses an import no entry point announces."""
     # Arrange
     steps = build_step_module("my_cost_steps", _OTHER_STEPS)
     built = (
         Workflow(_NAME)
-        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("fuel", steps.set_fuel_cost)
     )
-    stored = workflows.add(built, title="With a step no entry point announces")
 
     # Act, Assert
     with pytest.raises(UnknownStepError):
-        stored.run(base=base)
+        workflows.add(built, title="With a step no entry point announces")
     assert get_workflow_run_store().list() == []
-
-
-def test_a_keyed_retry_with_a_different_stop_is_a_different_request(
-    workflows: ProjectWorkflows, base: NetworkRef
-) -> None:
-    """The identity a key is compared on left out the start and the stop, so a retry that
-    asked to stop somewhere else answered the first run instead of refusing."""
-    # Arrange
-    stored = _store(workflows)
-    get_finished_run(stored.run(base=base, idempotency_key="stop-1"))
-
-    # Act and assert
-    with pytest.raises(IdempotencyConflictError):
-        stored.run(base=base, up_to="load", idempotency_key="stop-1")
-
-
-def test_a_run_from_another_project_workflow_of_the_same_name_is_refused(
-    workflows: ProjectWorkflows, base: NetworkRef
-) -> None:
-    """Two projects can each hold a workflow of one name. The check compared the name alone,
-    so the other project's run passed it, and the new run was then recorded under that
-    project rather than this one."""
-    # Arrange
-    Project.create("Other")
-    other = ProjectWorkflows.get("Other").add(_build(), title="First")
-    elsewhere = get_finished_run(other.run(base=base))
-    stored = _store(workflows)
-
-    # Act and assert
-    with pytest.raises(EarlierRunOfAnotherWorkflowError):
-        stored.run_from(elsewhere, "save", base=base)
-
-
-def test_a_run_from_an_earlier_version_is_recorded_on_the_version_it_runs(
-    workflows: ProjectWorkflows, base: NetworkRef
-) -> None:
-    """The run took its version from the earlier run, so a start from a version 1 run on a
-    version 2 workflow ran version 2's graph and recorded version 1."""
-    # Arrange
-    first = _store(workflows)
-    earlier = get_finished_run(first.run(base=base))
-    second = workflows.save(
-        _build().add_variable("note", str, default=""),
-        title="Second",
-        expected_version_id=first.version.version_id,
-    )
-
-    # Act
-    run = second.run_from(earlier, "save", base=base)
-
-    # Assert
-    record = get_workflow_run_store().get(run.run_id)
-    assert record.request.workflow_version_id == second.version.version_id

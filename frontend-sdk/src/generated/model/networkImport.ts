@@ -56,8 +56,8 @@ import type { ImportFailureReason } from './importFailureReason.ts';
 import type { ImportPhase } from './importPhase.ts';
 import type { ImportStatus } from './importStatus.ts';
 import type { LoadFailureReason } from './loadFailureReason.ts';
+import type { LocatedMessage } from './locatedMessage.ts';
 import type { Network } from './network.ts';
-import type { WriteWarning } from './writeWarning.ts';
 
 /**
  * An upload waiting to become version 1 of a new network, or one that has.
@@ -89,7 +89,7 @@ export interface NetworkImport {
      */
   finished_at?: string | null;
   /**
-     * Why the import failed, in words; it names the file as it was uploaded. Null unless `status` is `failed`.
+     * Why the import failed, in words; it names the file as it was uploaded. For a file the reader could not open, which `load_failure_reason` names, it is a complete text the server wrote: a plain diagnosis, then the reader's own words where it gave any, then the remedy. A client shows it as received and adds nothing of its own. Null unless `status` is `failed`.
      * @nullable
      */
   error?: string | null;
@@ -99,8 +99,10 @@ export interface NetworkImport {
   load_failure_reason?: LoadFailureReason | null;
   /** The network at the version the import wrote, with its component counts and time axis. Null until the import succeeds, and once that version, or the network, is gone or renamed. */
   network?: Network | null;
-  /** What the file reader could not carry into the network, such as a row with no name. Each has a location of the component type, then its name and attribute where known (`Carrier`, `Generator.gen1.p_nom`). A value the framework refuses, or a series holding one, is left out of the network and reported with type `network-file-value-left-out`, its message naming the value and the reason; every other warning has type `network-file-warning`. Empty until the import ends; a failed import keeps those raised before it failed. At most 500 are kept, the first in the order the reader logged them; the server log holds every one. */
-  warnings: WriteWarning[];
+  /** Why the import failed, one message for each place in the file that it was refused at. Empty until the import ends, and empty unless `failure_reason` is `invalid-network-values`: every other failure is about the file as a whole, and `error` holds its words. Each `type` is a slug this list alone uses, apart from `more-problems`, which counts what a capped list left out and which an export's `problems` holds too. */
+  problems: LocatedMessage[];
+  /** What the file reader could not carry into the network, such as a row with no name. Each names the component type, then its name and attribute where the file names them. A value the framework refuses, or a series holding one, is left out of the network and reported with type `network-file-value-left-out`, its message naming the value and the reason; every other warning has type `network-file-warning`. Empty until the import ends; a failed import keeps those raised before it failed. At most 500 are kept, the first in the order the reader logged them; the server log holds every one. */
+  warnings: LocatedMessage[];
   /**
      * How many warnings beyond the 500 kept in `warnings` the import logged. 0 when it kept them all.
      * @minimum 0

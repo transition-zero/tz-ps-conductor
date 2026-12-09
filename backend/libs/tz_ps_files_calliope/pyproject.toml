@@ -2,6 +2,7 @@
 name = "tz-ps-files-calliope"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # A NetCDF file is read through xarray, and a model.yaml through Calliope.
 # tz-ps-reader-support opens the file. pyyaml decodes the model's config and maths, which
 # Calliope writes into the file's attributes as YAML, and writes the maths files of a
@@ -22,7 +23,7 @@ dependencies = [
 ]
 
 # Advertised rather than imported: the conductor must name no framework package, which
-# the `conductor does not know about frameworks` import contract enforces.
+# the `a shared package does not know about frameworks` import contract enforces.
 [project.entry-points."tz_ps_conductor.network_file_formats"]
 calliope-netcdf = "tz_ps_files_calliope:CalliopeNetCDF"
 calliope-yaml = "tz_ps_files_calliope:CalliopeYaml"
@@ -30,6 +31,9 @@ calliope-yaml = "tz_ps_files_calliope:CalliopeYaml"
 # A model.yaml is read through Calliope, which then logs in this process.
 [project.entry-points."tz_ps_conductor.library_loggers"]
 calliope = "calliope"
+
+[tool.tz-ps-conductor]
+released = false
 
 [build-system]
 requires = ["hatchling"]

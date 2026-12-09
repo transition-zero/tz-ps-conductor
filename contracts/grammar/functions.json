@@ -109,24 +109,5 @@
   },
   "aliases": {
     "hours": "total_timestep_weight"
-  },
-  "results": [
-    "optimal_capacity",
-    "installed_capacity",
-    "optimal_energy_capacity",
-    "installed_energy_capacity",
-    "supply",
-    "withdrawal",
-    "capex",
-    "opex",
-    "start_up_opex",
-    "shut_down_opex",
-    "revenue",
-    "congestion_rent",
-    "load_weighted_price",
-    "capacity_factor",
-    "curtailment",
-    "market_value",
-    "objective"
-  ]
+  }
 }

@@ -16,11 +16,14 @@ name: Backend tests
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
 # the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
 # run in neither; mutation-tests.yml runs them weekly.
+#
+# `common`, `postgresql` and `calliope` let a pull request run only the jobs its change
+# needs; backend.yml says which. The nightly leaves them at their defaults and runs all.
 on:
   workflow_call:
     inputs:
       os:
-        description: ubuntu-latest, windows-latest or macos-self-hosted
+        description: ubuntu-latest, windows-latest, macos-15 or macos-self-hosted
         type: string
         required: true
       pythons:
@@ -35,26 +38,35 @@ on:
         description: Whether to run the memory tests
         type: boolean
         default: false
+      common:
+        description: Whether to run the jobs every change runs, all but the optional ones
+        type: boolean
+        default: true
+      postgresql:
+        description: Whether to run the scenarios on PostgreSQL
+        type: boolean
+        default: true
+      calliope:
+        description: Whether to run the Calliope tests on the `calliope_python` leg
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
-# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
-# of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
 defaults:
   run:
     working-directory: backend
 
 jobs:
   test:
+    if: inputs.common
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. 60 leaves
-    # each Windows shard room to slow down, and the Mac runs one job at a time, so its
-    # shards queue behind each other; a hung run is still cancelled before it holds a PR
-    # long.
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. A Windows
+    # shard takes 40 to 56 minutes, so 90 leaves it room to slow down. The Mac runs one
+    # job at a time, so its shards queue behind each other; a hung run is still cancelled
+    # before it holds a PR long.
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
@@ -76,8 +88,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -87,7 +103,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -106,8 +122,9 @@ jobs:
   # SQLite holding the runs. tests/acceptance runs each scenario against a
   # `tz-ps-conductor serve` of its worker's own, whose coverage --cov combines.
   bdd-git-sqlite:
+    if: inputs.common
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
@@ -121,8 +138,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -132,7 +153,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -145,7 +166,7 @@ jobs:
   # Linux only. A scenario runs under both unless it is tagged `@http_only` or
   # `@python_only`.
   bdd-python:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.common && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -159,7 +180,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -169,7 +190,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -179,7 +200,7 @@ jobs:
   # warehouse, on Linux only. A scenario that fails here only until a later part of the
   # PostgreSQL warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
   bdd-postgresql:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.postgresql && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -193,7 +214,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -203,28 +224,32 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-          ${{ matrix.python != inputs.calliope_python && '--no-install-package calliope' || '' }}
+          uv sync --locked --all-packages --all-extras
+          ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '--no-install-package calliope' || '' }}
 
       - name: Test
         run: >-
           uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n logical
           --durations=30
           --shard=${{ matrix.shard }}
-          ${{ matrix.python != inputs.calliope_python && '-m "not calliope"' || '' }}
+          ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '-m "not calliope"' || '' }}
 
   # Every Calliope test, on the one leg that installs Calliope.
   calliope:
-    if: inputs.calliope_python != ''
+    if: inputs.calliope && inputs.calliope_python != ''
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ inputs.calliope_python }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -233,7 +258,7 @@ jobs:
         run: uv python install ${{ inputs.calliope_python }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+        run: uv sync --locked --all-packages --all-extras
 
       # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
       - name: Test
@@ -243,7 +268,7 @@ jobs:
   memory:
     if: inputs.memory
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
@@ -253,8 +278,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -264,7 +293,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -274,7 +303,7 @@ jobs:
   # tests/test_examples_notebooks.py says which and why. One leg catches a regression in
   # them, and one worker keeps two HiGHS solves from each taking every core.
   pypsa-weightings:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.common && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -283,7 +312,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -293,7 +322,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test

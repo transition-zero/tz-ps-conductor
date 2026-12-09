@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_http.app import _PROBLEM_BY_ERROR
+from tz_ps_http.problems import PROBLEM_BY_ERROR
 from tz_ps_http.schemas import WorkflowRunCreate
 from tz_ps_workflow import (
     EarlierOutputNotFoundError,
@@ -63,7 +63,7 @@ def test_one_of_the_earlier_run_and_its_step_without_the_other_is_refused(
 def test_each_refusal_of_a_run_from_a_step_answers_its_own_problem(
     error: type[Exception], status: int, slug: str
 ) -> None:
-    problem = _PROBLEM_BY_ERROR[error]
+    problem = PROBLEM_BY_ERROR[error]
 
     assert (problem.status, problem.slug) == (status, slug)
 

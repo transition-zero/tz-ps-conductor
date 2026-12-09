@@ -1,229 +1,80 @@
-"""Derived values worked out from one solved version: its document for the static values
-and the filters, and DuckDB reads of only the series and measures an expression names."""
-
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import numpy as np
-from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_datawarehouse import (
+    AggregateOutOfMemoryError,
+    NetworkWarehouse,
+    ReadCells,
+    RunValuesNotKeptError,
+    calculate_grid_shape,
+    read_expression_cells,
+)
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
+from tz_ps_expression_sql import UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
-    Measure,
+    Expression,
     Number,
     ParsedConstraint,
+    RunValuesReader,
     Sense,
+    VersionValues,
     build_constraint_shape,
     build_derived_shape,
-    calculate_derived_value,
+    build_parsed_version_values,
+    build_version_values,
     is_one_name,
     iterate_references,
     parse_derived_value,
 )
 from tz_ps_models import (
-    COMPONENT_KEY,
-    COMPONENT_TYPE_KEY,
-    OBJECTIVE,
-    OBJECTIVE_CONSTANT,
+    ConstraintCheckError,
     ConstraintProblem,
+    ConstraintSyntaxError,
     DerivedValue,
     DerivedValueResult,
+    DivisionByZeroError,
     ExpressionMode,
     FloatArray,
+    NetworkDocument,
     NetworkModel,
+    NetworkRecord,
+    NetworkStatus,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
     SeriesSelection,
     ValueKind,
-    parse_network_without_series,
 )
 from tz_ps_models.expressions import (
-    AttributeFacts,
     AttributeKind,
     Cells,
     Filter,
     FilterOperator,
     Quantity,
-    Selection,
-    ValueLookup,
 )
-from tz_ps_models.framework import get_framework_or_fallback
 
-from tz_ps_conductor.errors import RunValuesNotHeldError
-from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.errors import QueryTooLargeError, RunValuesNotHeldError
+from tz_ps_conductor.read_limits import ReadLimits, calculate_read_numbers
+from tz_ps_conductor.series_patch import (
+    SeriesChangeStaging,
+    SeriesStagingSpace,
+    open_limited_connection,
+)
 
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
-RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
-
 _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
 
+_NO_MEMORY = "This needs more memory than one read may take. Narrow it with a selection."
 
-class VersionValues:
-    """What a calculation reads of one solved version."""
-
-    def __init__(
-        self,
-        lookup: ValueLookup,
-        timestep_count: int,
-        read_series: SeriesReader,
-        read_run_values: RunValuesReader,
-        *,
-        is_solved: bool = True,
-        metadata: Mapping[str, object] | None = None,
-        snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
-        energy_weighting_name: str | None = None,
-    ) -> None:
-        self.is_solved = is_solved
-        """Whether the version holds a successful solve's results."""
-        self._metadata = metadata or {}
-        self._lookup = lookup
-        self._timestep_count = timestep_count
-        self._snapshot_weightings = snapshot_weightings or {}
-        """Every weighting the framework declares, as ``build_snapshot_weightings`` gives
-        them."""
-        self.energy_weighting_name = energy_weighting_name
-        self._read_series = read_series
-        self._read_run_values = read_run_values
-
-    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
-        return self._lookup.find_attribute(component_type, attribute)
-
-    def has_network(self) -> bool:
-        return self._lookup.has_network()
-
-    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
-        return self._lookup.list_matches(quantity)
-
-    @property
-    def objective(self) -> float | None:
-        """The stored objective plus the constant a run that sets
-        ``include_objective_constant`` holds apart, so the whole objective either way."""
-        objective = _as_number(self._metadata.get(OBJECTIVE))
-        if objective is None:
-            return None
-        return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
-
-    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
-        if name is None or name not in self._snapshot_weightings:
-            return np.ones(self._timestep_count)
-        return np.asarray(self._snapshot_weightings[name], dtype=np.float64)
-
-    def read_values(
-        self,
-        component_type: str,
-        attribute: str,
-        names: Sequence[str | None],
-        is_over_time: bool,
-    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
-        width = self._timestep_count if is_over_time else 1
-        values = np.zeros((len(names), width))
-        is_held = np.zeros((len(names), width), dtype=np.bool_)
-        held = {name for name in names if name is not None}
-        series = (
-            self._read_series(
-                SeriesSelection(
-                    component_types=frozenset({component_type}),
-                    attributes=frozenset({attribute}),
-                    component_names=frozenset(held),
-                    includes_results=True,
-                )
-            )
-            if is_over_time and held
-            else {}
-        )
-        by_name = {
-            (identity.component_type.lower(), identity.component_name, identity.attribute): array
-            for identity, array in series.items()
-        }
-        for row, name in enumerate(names):
-            if name is None:
-                continue
-            found: npt.NDArray[np.float64] | float | None = by_name.get(
-                (component_type.lower(), name, attribute)
-            )
-            if found is None:
-                found = _as_number(self._lookup.read_value(component_type, name, attribute))
-            if found is not None:
-                values[row] = found
-                is_held[row] = ~np.isnan(values[row])
-        return values, is_held
-
-    def read_references(
-        self, component_type: str, attribute: str, names: Sequence[str]
-    ) -> list[str | None]:
-        held = (self._lookup.read_value(component_type, name, attribute) for name in names)
-        return [None if target is None else str(target) for target in held]
-
-    def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
-        filters: dict[str, frozenset[str]] = {}
-        names: list[str] | None = None
-        if selection is not None:
-            names = self._lookup.list_matches(selection)
-            filters = {
-                COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
-                COMPONENT_KEY: frozenset(names),
-            }
-        table = self._read_run_values(
-            RunValuesQuery(
-                names=frozenset({measure.name}),
-                filters=filters,
-                group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
-                is_over_time=measure.is_over_time,
-            )
-        )
-        by_key = {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
-        if names is None:
-            types = [kind for kind, _ in by_key]
-            names = [name for _, name in by_key]
-        else:
-            assert selection is not None
-            types = [selection.component_type] * len(names)
-        width = self._timestep_count if measure.is_over_time else 1
-        values = np.zeros((len(names), width))
-        is_held = np.zeros((len(names), width), dtype=np.bool_)
-        for row, key in enumerate(zip(types, names, strict=True)):
-            group = by_key.get(key)
-            if group is None:
-                continue
-            values[row] = group.total if group.values is None else group.values
-            is_held[row] = True
-        return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
-
-
-def build_version_values(
-    document: Mapping[str, Any],
-    read_series: SeriesReader,
-    read_run_values: RunValuesReader,
-    *,
-    is_solved: bool = True,
-) -> VersionValues | None:
-    """``document`` is in the form that ``NetworkModel.serialize_with_series_lengths``
-    writes. The lookup reads it without its series, so a network in memory and the same
-    network saved give the same cells."""
-    model = parse_network_without_series(document)
-    framework = get_framework_or_fallback(model.framework_name)
-    lookup = framework.find_value_lookup(model)
-    if lookup is None:
-        return None
-    return VersionValues(
-        lookup,
-        len(model.timesteps),
-        read_series,
-        read_run_values,
-        is_solved=is_solved,
-        metadata=model.metadata,
-        snapshot_weightings=model.build_snapshot_weightings(),
-        energy_weighting_name=framework.energy_weighting_name,
-    )
+_PREVIEW_TOO_LARGE = "This network holds too many timesteps to preview within the read budget."
 
 
 def build_network_values(
@@ -266,8 +117,8 @@ def _build_held_series(
 def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValueTable:
     measures = ", ".join(repr(name) for name in sorted(query.names))
     raise RunValuesNotHeldError(
-        f"the network {model.name!r} holds no run values, so the measure {measures} cannot be "
-        "read from it"
+        f"the network {model.name!r} holds no run values in memory, so the measure {measures} "
+        "cannot be read from it"
     )
 
 
@@ -275,32 +126,116 @@ def build_derived_value_results(
     derived_values: Sequence[DerivedValue],
     framework_name: str,
     values: VersionValues | None,
+    read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> tuple[DerivedValueResult, ...]:
     """Each derived value's cells, or the problem that leaves it with none; one problem
     never costs another derived value its cells. ``values`` None is a framework whose
     derived values cannot be calculated yet."""
     return tuple(
-        _build_result(index, held, framework_name, values)
+        _build_result(index, held, framework_name, values, read_aggregate, limits)
         for index, held in enumerate(derived_values)
     )
 
 
 def _build_result(
-    index: int, held: DerivedValue, framework_name: str, values: VersionValues | None
+    index: int,
+    held: DerivedValue,
+    framework_name: str,
+    values: VersionValues | None,
+    read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> DerivedValueResult:
     if values is None:
         message = f"Derived values can't be calculated on {framework_name} yet."
         return DerivedValueResult(held, None, ConstraintProblem(index, held.name, message))
     try:
         expression = parse_derived_value(held.expression)
-        return DerivedValueResult(held, calculate_derived_value(expression, values, framework_name))
+        return DerivedValueResult(
+            held, read_derived_value_cells(expression, values, read_aggregate, limits)
+        )
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(
             index, held.name, refusal.message, refusal.position, refusal.end
         )
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)
+    except QueryTooLargeError as refusal:
+        # One derived value too large to read leaves every other one its cells.
+        problem = ConstraintProblem(index, held.name, str(refusal))
+    except AggregateOutOfMemoryError:
+        problem = ConstraintProblem(index, held.name, _NO_MEMORY)
     return DerivedValueResult(held, None, problem)
+
+
+def read_derived_value_cells(
+    expression: Expression, values: VersionValues, read_aggregate: ReadCells, limits: ReadLimits
+) -> Cells:
+    """``expression`` worked out where the version keeps its values, as one value for each
+    component and each timestep.
+
+    Raises ConstraintCheckError for a formula the check refuses and for one no plan
+    compiles, so a caller reads both as it reads the language's own refusal.
+    """
+    # The compiler asserts what this check refuses, such as an attribute the type does not
+    # declare, so the check must run first.
+    build_derived_shape(expression, values, values.framework)
+    plan = build_aggregate_plan(expression, values)
+    if isinstance(plan, UnsupportedPart):
+        raise ConstraintCheckError(plan.reason, plan.position, plan.end)
+    if plan.reduction is None:
+        limits.validate_read_size(calculate_read_numbers(*calculate_grid_shape(plan)))
+    return read_expression_cells(plan, read_aggregate)
+
+
+def build_stored_version_values(
+    networks: NetworkWarehouse,
+    staging_space: SeriesStagingSpace,
+    stored: NetworkDocument,
+    model: NetworkModel,
+) -> VersionValues | None:
+    """The ``ValueSource`` over a version the warehouse holds: its document, the series
+    each expression names read through a staged parquet, and its run values. ``model`` is
+    ``stored.document`` parsed without its series.
+
+    None where the framework cannot work a derived value out yet, as
+    ``build_version_values`` answers it.
+    """
+    record = stored.record
+    version = record.version.version_id
+    return build_parsed_version_values(
+        model,
+        lambda selection: read_version_series(networks, staging_space, record, selection),
+        lambda query: networks.read_run_values(record.key, query, version_id=version),
+        is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+        stepped_inputs=frozenset(
+            (held.identity.component_type.lower(), held.identity.attribute)
+            for held in stored.series
+        ),
+    )
+
+
+def read_version_series(
+    networks: NetworkWarehouse,
+    staging_space: SeriesStagingSpace,
+    record: NetworkRecord,
+    selection: SeriesSelection,
+) -> dict[SeriesIdentity, FloatArray]:
+    """The series the selection names, read through a staged parquet so no number becomes
+    a Python float on the way."""
+    staging = staging_space.build_staging(
+        str(uuid4()), ComponentTypeSpellings.build_for_framework(record.framework_name)
+    )
+    try:
+        networks.write_input_series(
+            record.key,
+            staging.staged_parquet,
+            version_id=record.version.version_id,
+            selection=selection,
+        )
+        return read_staged_series(staging, len(record.timesteps))
+    finally:
+        staging.discard()
 
 
 def read_staged_series(
@@ -308,12 +243,10 @@ def read_staged_series(
 ) -> dict[SeriesIdentity, npt.NDArray[np.float64]]:
     """Each series the staged parquet holds, as one array of the time axis's length, with
     no number becoming a Python float. A timestep a series holds no value at is NaN."""
-    import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     ordering = "component_type, component_name, attribute"
-    with duckdb.connect() as connection:
-        _apply_limits(connection, staging.limits)
+    with open_limited_connection(staging.limits) as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_parquet))
         identities = connection.execute(
             f"SELECT {ordering} FROM read_parquet('{SERIES_URL}') GROUP BY ALL ORDER BY ALL"
@@ -325,19 +258,14 @@ def read_staged_series(
     arrays = np.full((len(identities), timestep_count), np.nan)
     indexes = np.asarray(found["timestep_index"], dtype=np.int64)
     kept = indexes < timestep_count
-    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = np.asarray(
-        found["value"], dtype=np.float64
-    )[kept]
+    # DuckDB answers a NULL in a masked array, and `asarray` drops the mask and leaves the
+    # 0.0 under it, which reads as a value the version does not hold.
+    values = np.ma.filled(found["value"], np.nan).astype(np.float64, copy=False)
+    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = values[kept]
     return {
         SeriesIdentity(str(component_type), str(name), str(attribute)): arrays[row]
         for row, (component_type, name, attribute) in enumerate(identities)
     }
-
-
-def _as_number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 def build_reference_preview(
@@ -346,6 +274,8 @@ def build_reference_preview(
     values: VersionValues | None,
     framework_name: str,
     limit: int,
+    read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> tuple[int, tuple[tuple[str, str], ...], Cells | None, ConstraintProblem | None]:
     """The matches, the first ``limit`` of them, the cells of the first ``limit``
     components and timesteps where the mode reads a value, and the problem in its place.
@@ -356,10 +286,12 @@ def build_reference_preview(
     try:
         expression = parse_derived_value(reference)
         if mode is ExpressionMode.DERIVED:
-            build_derived_shape(expression, values, framework_name)
+            build_derived_shape(expression, values, values.framework)
         else:
             build_constraint_shape(
-                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0), values
+                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0),
+                values,
+                values.framework,
             )
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
         problem = ConstraintProblem(0, "", refusal.message, refusal.position, refusal.end)
@@ -369,9 +301,14 @@ def build_reference_preview(
         return 0, (), None, None
     names = values.list_matches(first)
     shown = tuple((first.component_type, name) for name in names[:limit])
-    cells = None
-    if isinstance(first, Quantity) and _has_value(first, mode, values):
-        cells = _build_first_cells(first, names[:limit], values, framework_name, limit)
+    if not isinstance(first, Quantity) or not _has_value(first, mode, values):
+        return len(names), shown, None, None
+    try:
+        cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate, limits)
+    except QueryTooLargeError:
+        return len(names), shown, None, ConstraintProblem(0, "", _PREVIEW_TOO_LARGE)
+    except AggregateOutOfMemoryError:
+        return len(names), shown, None, ConstraintProblem(0, "", _NO_MEMORY)
     return len(names), shown, cells, None
 
 
@@ -389,7 +326,12 @@ def _has_value(quantity: Quantity, mode: ExpressionMode, values: VersionValues) 
 
 
 def _build_first_cells(
-    quantity: Quantity, names: list[str], values: VersionValues, framework_name: str, limit: int
+    quantity: Quantity,
+    names: list[str],
+    values: VersionValues,
+    limit: int,
+    read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
@@ -405,7 +347,7 @@ def _build_first_cells(
                 ),
             ),
         )
-    cells = calculate_derived_value(quantity, values, framework_name)
+    cells = read_derived_value_cells(quantity, values, read_aggregate, limits)
     weighting = cells.weighting
     return replace(
         cells,

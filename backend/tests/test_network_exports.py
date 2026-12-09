@@ -21,7 +21,13 @@ from tz_ps_models import (
     ObjectKey,
     VersionId,
 )
-from tz_ps_ports import SolveCancellation, SolveCancelledError, SolveError
+from tz_ps_models.network_export import build_unresolved_constraint_problem
+from tz_ps_ports import (
+    SolveCancellation,
+    SolveCancelledError,
+    SolveError,
+    UnwritableNetworkError,
+)
 from tz_ps_runner import ExportFileRecord
 
 from tests.support.export_objects import write_export_objects
@@ -164,6 +170,38 @@ def test_the_recorded_outcome_deletes_the_input_and_keeps_the_file(
     assert held == [outcome.file_key]
 
 
+def test_a_succeeded_export_has_its_file_until_the_file_is_deleted(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    _run_the_write(exports, export_id)
+    assert exports.has_file(exports.get(export_id)) is True
+
+    # Act
+    exports.discard_file(export_id)
+
+    # Assert
+    assert exports.has_file(exports.get(export_id)) is False
+
+
+def test_an_export_that_has_not_recorded_its_outcome_has_no_file(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    """The write finishes before the outcome is recorded, so the file is there while the
+    export still reads as running."""
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.mark_running(export_id)
+
+    # Act
+    _write_the_file_uncancelled(exports, export_id)
+
+    # Assert
+    assert get_object_store().exists(ExportSpace(get_object_store()).build_file_key(export_id))
+    assert exports.has_file(exports.get(export_id)) is False
+
+
 def test_a_format_of_another_framework_is_refused_at_submit(
     exports: NetworkExports, register_stub_framework: object
 ) -> None:
@@ -259,6 +297,61 @@ def test_a_write_the_process_refuses_fails_with_the_reason_it_gave(
 
     # Assert
     assert (outcome.failure_reason, outcome.detail) == (expected, "no")
+
+
+def test_a_refused_write_keeps_the_problems_the_writer_located(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    problem = build_unresolved_constraint_problem(
+        "ghost", "the constraint does not resolve on Calliope"
+    )
+    refusal = UnwritableNetworkError((problem,))
+    failing = replace(exports, exporter=_FailingExporter(refusal))
+    export_id = _submit_directly(failing, version_id=iberia)
+
+    # Act
+    outcome = _write_the_file_uncancelled(failing, export_id)
+
+    # Assert
+    assert (outcome.failure_reason, outcome.problems) == (
+        ExportFailureReason.NETWORK_FILE_UNWRITABLE,
+        (problem,),
+    )
+    assert outcome.detail == str(refusal)
+
+
+def test_a_refusal_that_located_nothing_keeps_no_problem_and_its_own_words(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    refusal = UnwritableNetworkError(detail="calliope refused the model: no carrier")
+    failing = replace(exports, exporter=_FailingExporter(refusal))
+    export_id = _submit_directly(failing, version_id=iberia)
+
+    # Act
+    outcome = _write_the_file_uncancelled(failing, export_id)
+
+    # Assert
+    assert (outcome.failure_reason, outcome.problems) == (
+        ExportFailureReason.NETWORK_FILE_UNWRITABLE,
+        (),
+    )
+    assert outcome.detail == "calliope refused the model: no carrier"
+
+
+def test_a_failure_no_writer_reported_keeps_no_problem(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    failing = replace(exports, exporter=_FailingExporter(RuntimeError("the writer broke")))
+    export_id = _submit_directly(failing, version_id=iberia)
+
+    # Act
+    outcome = _write_the_file_uncancelled(failing, export_id)
+
+    # Assert
+    assert (outcome.failure_reason, outcome.problems) == (ExportFailureReason.UNKNOWN, ())
 
 
 def _list_objects(export_id: str) -> list[ObjectKey]:

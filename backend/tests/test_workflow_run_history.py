@@ -30,7 +30,7 @@ from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import load, save, solve
 
 from tz_ps_conductor import get_object_store, get_runner
-from tz_ps_conductor.dependencies import get_workflow_run_store, get_workflow_runs
+from tz_ps_conductor.dependencies import find_workflow_engine, get_workflow_run_store
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -73,7 +73,7 @@ def _list_keys_under(prefix: str) -> list[str]:
 
 
 def _build_engine() -> WorkflowRuns:
-    engine = get_workflow_runs()
+    engine = find_workflow_engine()
     assert engine is not None
     return engine
 

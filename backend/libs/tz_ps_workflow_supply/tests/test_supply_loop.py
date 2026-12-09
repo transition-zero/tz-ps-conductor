@@ -137,8 +137,8 @@ def _solve_in_plain_pypsa(net: Network) -> pypsa.Network:
     """Solve through PyPSA directly, with the network's own custom constraints applied the
     way the solver applies them. Without them the model is under-constrained and its
     objective is lower than the engine's."""
+    from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
     from tz_ps_solver_pypsa._custom_constraints import add_compiled_constraints, compile_constraints
-    from tz_ps_solver_pypsa.statics import build_pypsa_network
 
     model = net.model
     built = build_pypsa_network(model)
@@ -198,7 +198,7 @@ def _solve_the_first_pass() -> float:
 
 
 def _solve_the_base() -> float:
-    from tz_ps_solver_pypsa.statics import build_pypsa_network
+    from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 
     network = build_pypsa_network(build_two_zone_network().model)
     network.optimize(solver_name="highs")

@@ -68,5 +68,11 @@ export type ListProjectsParams = {
    * @minimum 0
    */
   offset?: PageOffsetParameter;
+  /** A leading `-` sorts descending. Names compare without regard to case. */
   sort?: ListProjectsSort;
+  /**
+   * Part of a project's name, in any case, every character literal. Trimmed; blank
+   * means no search. Applied before paging, so `total` counts the matches.
+   */
+  search?: string;
 };

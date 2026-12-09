@@ -15,9 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
 
-import sqlalchemy as sa
-from dbos import DBOS, DBOSClient, DBOSConfig, Queue, WorkflowStatusString
-from sqlalchemy.pool import NullPool
+from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     ExportOutcome,
@@ -33,6 +31,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     ExportSteps,
+    FiguresSteps,
+    FiguresWritten,
     ImportSteps,
     MeasuresSteps,
     MeasuresWritten,
@@ -51,6 +51,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ExportStepsNotBoundError,
+    FiguresStepsNotBoundError,
     ImportStepsNotBoundError,
     MeasuresStepsNotBoundError,
     PublishFailedError,
@@ -64,9 +65,6 @@ from tz_ps_durable_runner.takeover import OutputSweep, TakeOver, TakeOverLoop
 logger = logging.getLogger(__name__)
 
 APP_NAME = "tz-ps-conductor"
-# A root last run before the rename to Conductor holds DBOS rows of this name, and DBOS
-# refuses to register a queue another name owns, so a start renames them first.
-FORMER_APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
@@ -108,13 +106,24 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 23: export_durably's mark-running step answers the export's status, and its write step
 #     answers None for a cancel, where a process on 22 recorded neither.
 # 24: APP_NAME becomes tz-ps-conductor. DBOS keeps a version name for one application, and
-#     a process on 23 registers its queues under tz-ps-composer.
-# 25: run_workflow_durably records the output of each pass and each loop, as a step of its own.
-APPLICATION_VERSION = "25"
+#     a process on 23 registers its queues under another name.
+# 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
+# 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
+# 27: write_missing_figures_durably joins, which a process on 26 has not registered.
+# 28: run_workflow_durably records the output of each pass and each loop, as a step of its own.
+APPLICATION_VERSION = "28"
 
 _SUFFIX_LENGTH = 8
 
 _IMPORT_OUTCOME_ATTEMPTS: Final = 4
+
+_RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
+
+# How long the stop waits for a step that it cannot end, such as one that runs in a thread.
+# A step that ends inside this limit lets the stop remove the beat, so the next process
+# continues the run at once. A longer step costs this stop the limit, and the next process
+# the take-over limit.
+_RUN_STOP_SECONDS: Final = 2.0
 
 _STEP_RAISED: Final = ImportOutcome.build_failure(
     ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
@@ -128,20 +137,6 @@ _NOTIFICATION_POLL_SECONDS = 0.05
 _IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 _SECONDS_A_DAY = 24 * 60 * 60.0
-
-# Every table DBOS's rename moves rows of; the rename ends with the step outputs, so a start
-# after one that stopped part way finds rows of the former name there.
-_RENAMED_TABLES: Final = (
-    "workflow_status",
-    "queues",
-    "workflow_schedules",
-    "application_versions",
-    "operation_outputs",
-)
-
-# DBOS gives its own SQLite connections the same wait, so a rename beside another process's
-# start waits for it rather than failing at pysqlite's default of 5 seconds.
-_SQLITE_BUSY_TIMEOUT_SECONDS = 30.0
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -167,6 +162,10 @@ class DurableRuntime:
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
     workflow_runs: WorkflowRuns | None = None
     """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
+    figures: FiguresSteps | None = None
+    """``None`` for a runtime that fills no figure; a job recovered into it fails rather
+    than filling none."""
+
     measures: MeasuresSteps | None = None
     """``None`` for a runtime that backfills no measures; a backfill recovered into it
     fails."""
@@ -182,6 +181,8 @@ _lock = threading.Lock()
 # which cannot close over an injected collaborator; ``None`` means "not launched".
 _runtime: DurableRuntime | None = None
 _take_over_loop: TakeOverLoop | None = None
+# Held because DBOS.destroy() drops the instance, and the stop asks it what still runs here.
+_dbos: DBOS | None = None
 
 _ENDED_STATUSES: Final = frozenset(
     {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
@@ -250,12 +251,14 @@ logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
 
 
 def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
-    global _take_over_loop
+    global _dbos, _take_over_loop
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
-    _rename_former_application(runtime.system_database_url)
-    DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
+    # Before the launch, because the launch recovers interrupted workflows at once, and a
+    # stop in this process refuses every run until this call.
+    _start_the_workflow_runs(runtime)
+    _dbos = DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
     DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
     DBOS.launch()
     _remove_the_dbos_console_handler()
@@ -269,49 +272,6 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     _take_over_loop.start()
 
 
-def _rename_former_application(system_database_url: str) -> None:
-    """SQLite only: no PostgreSQL deployment ran before the rename. A second process that
-    repeats the rename moves nothing, as DBOS moves only rows of the old name."""
-    url = sa.make_url(system_database_url)
-    if url.get_backend_name() != "sqlite":
-        return
-    engine = sa.create_engine(
-        url, poolclass=NullPool, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS}
-    )
-    try:
-        if not _holds_former_rows(engine):
-            return
-        client = DBOSClient(system_database_engine=engine)
-        try:
-            moved = client.rename_application(FORMER_APP_NAME, APP_NAME)
-        finally:
-            client.destroy()
-        logger.info(
-            "moved the durable runner's rows from %r to %r: %s", FORMER_APP_NAME, APP_NAME, moved
-        )
-    finally:
-        engine.dispose()
-
-
-def _holds_former_rows(engine: sa.Engine) -> bool:
-    """False for a database DBOS has not created, or one from before DBOS named owners."""
-    with engine.connect() as connection:
-        inspector = sa.inspect(connection)
-        for name in _RENAMED_TABLES:
-            if not inspector.has_table(name):
-                continue
-            columns = {column["name"] for column in inspector.get_columns(name)}
-            if "application_name" not in columns:
-                continue
-            table = sa.table(name, sa.column("application_name"))
-            # No index starts with application_name, so with no row of the former name this
-            # reads workflow_status and operation_outputs in full at each start.
-            former = sa.select(sa.literal(1)).where(table.c.application_name == FORMER_APP_NAME)
-            if connection.execute(former.limit(1)).first() is not None:
-                return True
-    return False
-
-
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
     # A new queue goes here too, or no process takes its work.
     queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
@@ -321,25 +281,92 @@ def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str
 
 
 def stop_durable_runtime() -> None:
-    global _runtime
+    global _dbos, _runtime
     with _lock:
         if _runtime is None:
             return
-        executor_id = DBOS.executor_id
         _stop_take_over()
-        # Plain destroy: destroy_registry=True would drop solve_durably's registration,
-        # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
-        DBOS.destroy()
-        _discard_the_beat(_runtime, executor_id)
+        _stop_the_work_of_this_process(_runtime, _dbos)
+        _dbos = None
         _runtime = None
 
 
+def _stop_the_work_of_this_process(runtime: DurableRuntime, dbos: DBOS | None) -> None:
+    """The beat goes only when no work of this process outlives the stop. Another process
+    takes over every workflow of an executor whose beat has gone, so work that still runs
+    here would run a second time there."""
+    executor_id = DBOS.executor_id
+    _stop_the_workflow_runs(runtime, executor_id)
+    # Plain destroy: destroy_registry=True would drop solve_durably's registration,
+    # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
+    DBOS.destroy()
+    # Again, because the destroy is what ends the dispatch: the run queue could start a run
+    # between the first stop and the destroy. The later answer replaces the earlier one: a
+    # run of the first answer that ended during the destroy holds no work now.
+    running = _stop_the_workflow_runs(runtime, executor_id)
+    if not running and not _list_the_work_the_run_stop_left(runtime, dbos, executor_id):
+        _discard_the_beat(runtime, executor_id)
+
+
+def _list_the_work_the_run_stop_left(
+    runtime: DurableRuntime, dbos: DBOS | None, executor_id: str
+) -> list[str]:
+    """Each workflow that still runs in this process and that the stop of the runs did not
+    answer for, such as a solve, an import or an export. The stop of the runs does not end
+    one, and a solve runs a child process that outlives the destroy."""
+    if dbos is None:
+        return []
+    # _active_workflows_set is private in DBOS 3.2.0; the test of the beat that other work
+    # keeps, in tests/test_runtime.py, holds an upgrade that renames it.
+    running = [
+        workflow_id
+        for workflow_id in dbos._active_workflows_set.activeList()
+        if not _is_a_run_the_engine_stopped(runtime, workflow_id)
+    ]
+    if running:
+        logger.warning(
+            "this process still runs the workflows %s, so the beat of executor %r stays and "
+            "the next process waits the take-over limit",
+            running,
+            executor_id,
+        )
+    return running
+
+
+def _is_a_run_the_engine_stopped(runtime: DurableRuntime, workflow_id: str) -> bool:
+    """A runtime that binds no engine answers for no workflow run: a rebind of the runtime
+    leaves the run of an earlier engine running here, and the stop asks that engine
+    nothing."""
+    return runtime.workflow_runs is not None and workflow_id.startswith(_RUN_WORKFLOW_PREFIX)
+
+
+def _start_the_workflow_runs(runtime: DurableRuntime) -> None:
+    workflow_runs = runtime.workflow_runs
+    if workflow_runs is not None:
+        workflow_runs.start_runs()
+
+
+def _stop_the_workflow_runs(runtime: DurableRuntime, executor_id: str) -> list[str]:
+    """Answers the runs whose work this process could not stop. The beat must stay for those:
+    a process that took one over would run the step that still runs here."""
+    workflow_runs = runtime.workflow_runs
+    if workflow_runs is None:
+        return []
+    running = workflow_runs.stop_runs(_RUN_STOP_SECONDS)
+    for run_id in running:
+        logger.warning(
+            "workflow run %s holds a step that the stop cannot end, so the beat of executor "
+            "%r stays and the next process waits the take-over limit",
+            run_id,
+            executor_id,
+        )
+    return running
+
+
 def _discard_the_beat(runtime: DurableRuntime, executor_id: str) -> None:
-    """A clean stop leaves no beat, so the next process takes this one's runs in its first
-    cycle rather than after the take-over limit (decision 5 of #1439). It runs after
-    ``_stop_take_over``, which sets the loop's stop event, so no later cycle writes the beat
-    again. A crash leaves the beat, and waits it out as before. A failure to remove it costs
-    the next process that limit, and no more, so it is logged and not raised."""
+    """Runs after ``_stop_take_over``, or a cycle writes the beat again. That stop waits ten
+    seconds for a cycle, so a slower cycle can still write the beat. That beat, like a failure
+    here, costs the next process the take-over limit and no more."""
     try:
         runtime.heartbeats.discard_beat(executor_id)
     except Exception:
@@ -475,7 +502,7 @@ def delete_workflows(workflow_ids: list[str]) -> None:
 def build_run_workflow_id(run_id: str) -> str:
     """The run id itself, prefixed: a run has one workflow, so a second submission of it
     starts nothing."""
-    return f"workflow-run:{run_id}"
+    return f"{_RUN_WORKFLOW_PREFIX}{run_id}"
 
 
 def _dbos_config(system_database_url: str, executor_id: str) -> DBOSConfig:
@@ -716,6 +743,32 @@ def run_workflow_durably(run_id: str) -> None:
     """Takes the run id alone: the engine reads the run and its code from storage again, and
     each recorded step answers from its record."""
     _get_workflow_runs().run(run_id, DbosStepRecorder())
+
+
+@DBOS.workflow()
+def write_missing_figures_durably() -> list[FiguresWritten]:
+    """Lists the networks once, then a step per network, so a replay after a restart reads
+    each finished network's result and fills only the networks still to do."""
+    return [
+        _write_missing_figures(project, name) for project, name in _list_networks_missing_figures()
+    ]
+
+
+@DBOS.step()
+def _list_networks_missing_figures() -> list[tuple[str, str]]:
+    return _get_figures_steps().list_networks_missing_figures()
+
+
+@DBOS.step()
+def _write_missing_figures(project: str, name: str) -> FiguresWritten:
+    return _get_figures_steps().write_missing_figures(project, name)
+
+
+def _get_figures_steps() -> FiguresSteps:
+    figures = _get_runtime().figures
+    if figures is None:
+        raise FiguresStepsNotBoundError
+    return figures
 
 
 @DBOS.workflow()

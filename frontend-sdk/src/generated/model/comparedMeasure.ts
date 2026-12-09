@@ -59,6 +59,7 @@ export interface ComparedMeasure {
   name: string;
   /** One per run: the unit its values are in, as `MeasureValues.unit` says for that run's framework. */
   units: string[];
+  /** The dimensions of the first run that provides the measure. Where another run's framework gives it other dimensions, each cell holds its total alone. */
   dimensions: ComparedMeasureDimensionsItem[];
   /** The runs whose framework does not provide the measure, so that each of their cells is a gap. */
   absent_from: string[];

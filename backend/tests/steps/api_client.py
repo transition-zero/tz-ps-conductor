@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
 from tz_ps_models import HandoverKeys, ObjectKey

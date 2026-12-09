@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -35,9 +36,10 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -59,6 +61,7 @@ from tz_ps_models import (
     RunAttempt,
     SeriesIdentity,
     SeriesSupport,
+    TypeColumns,
     ValueKind,
     ValueType,
     VersionId,
@@ -69,6 +72,10 @@ from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
+
+_LONG_LENGTH = 513
+"""More values than a test can read at a glance, so a read that reorders or truncates one
+shows up. Every backend holds a series of any length apart from its document."""
 RUN = "run-1"
 OTHER_RUN = "run-2"
 ATTEMPT = "job-1"
@@ -199,12 +206,10 @@ class TestASolveHandsItsSeriesOverAsAFile:
             parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
         }[attribute]
 
-    # The short case is short enough to stay in the document, so it is read back out
-    # of the handover rather than left in parquet.
     @pytest.mark.parametrize(
         "values",
         [
-            tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
+            tuple(float(index) for index in range(_LONG_LENGTH)),
             (1.5, 2.5, 3.5),
         ],
         ids=["long", "short"],
@@ -715,9 +720,19 @@ def _with_every_kind_of_value() -> NetworkModel:
     return network
 
 
+def _build_metadata_without_figures(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """A write stores each figure it can work out under a metadata key of its own (#2801),
+    so a stored network holds keys no caller and no solve sent. These tests are about the
+    values a caller and a solve wrote; `test_warehouse_figures.py` holds what the write
+    stores."""
+    return {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+
+
 def _serialize(network: NetworkModel) -> str:
     """As text, so an integer read back as a float is a difference."""
-    return json.dumps(network.model_dump(mode="json"), sort_keys=True)
+    document = network.model_dump(mode="json")
+    document["metadata"] = _build_metadata_without_figures(document["metadata"])
+    return json.dumps(document, sort_keys=True)
 
 
 class TestEveryKindOfValueReadsBackAsSaved:
@@ -832,7 +847,7 @@ class TestStatusIsStored:
 
 @pytest.mark.usefixtures("needs_series")
 class TestALongSeriesSurvives:
-    """Above the threshold a series leaves the document for parquet. Whichever backend
+    """A series leaves the document for parquet whatever its length. Whichever backend
     holds it, a caller reads back the numbers it wrote."""
 
     def _with_a_series(self, length: int) -> tuple[NetworkModel, tuple[float, ...]]:
@@ -844,10 +859,8 @@ class TestALongSeriesSurvives:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         return network, values
 
-    @pytest.mark.parametrize(
-        "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
-    )
-    def test_a_series_either_side_of_the_threshold_reads_back_whole(
+    @pytest.mark.parametrize("length", [1, _LONG_LENGTH], ids=["one value", "long"])
+    def test_a_series_of_any_length_reads_back_whole(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
     ) -> None:
         network, values = self._with_a_series(length)
@@ -864,7 +877,7 @@ class TestALongSeriesSurvives:
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
         # Arrange
-        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        length = _LONG_LENGTH
         network = _network()
         network.timesteps = tuple(f"t{index}" for index in range(length))
         written: dict[SeriesIdentity, tuple[float, ...]] = {}
@@ -901,7 +914,7 @@ class TestALongSeriesSurvives:
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        network, values = self._with_a_series(_LONG_LENGTH)
         projects.create(ProjectModel(name=KEY.project))
         first = networks.add(network, "create network")
         networks.update(network.network_key, network, "again", parent_version_id=first.version_id)
@@ -916,8 +929,6 @@ class TestALongSeriesSurvives:
 _NON_FINITE_VALUES = (math.nan, math.inf, -math.inf, -0.0, 1.5)
 
 _SHORT_LENGTH = len(_NON_FINITE_VALUES)
-
-_LONG_LENGTH = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
 
 
 def _build_non_finite_values(length: int) -> tuple[float, ...]:
@@ -943,7 +954,7 @@ def _spell_held_values(network: NetworkModel) -> list[str]:
 
 
 @pytest.mark.usefixtures("needs_series")
-@pytest.mark.parametrize("length", [_SHORT_LENGTH, _LONG_LENGTH], ids=["inline", "parquet"])
+@pytest.mark.parametrize("length", [_SHORT_LENGTH, _LONG_LENGTH], ids=["short", "long"])
 class TestANonFiniteNumberInASeriesSurvivesASave:
     def test_a_first_version(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
@@ -1130,13 +1141,13 @@ class TestGetRecord:
         record = stored.get_record(KEY)
 
         assert record.version.status is NetworkStatus.SUCCEEDED
-        assert record.metadata == {"objective": 1234.5}
+        assert _build_metadata_without_figures(record.metadata) == {"objective": 1234.5}
 
     def test_a_network_holding_a_long_series_still_answers(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(KEY, _with_a_long_series(_LONG_LENGTH), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a record read must decode no partition")
@@ -1145,7 +1156,7 @@ class TestGetRecord:
         record = stored.get_record(KEY)
 
         assert record.version.status is NetworkStatus.SUCCEEDED
-        assert record.metadata == {"objective": 1234.5}
+        assert _build_metadata_without_figures(record.metadata) == {"objective": 1234.5}
 
     def test_a_named_version_is_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -1184,11 +1195,11 @@ class TestGetRecord:
         )
 
         # Assert
-        assert current.metadata == {"objective": 200.0}
+        assert _build_metadata_without_figures(current.metadata) == {"objective": 200.0}
         assert current.created_at == created_at
         if earlier is not None:
             assert earlier.version.version_id == first_info.version_id
-            assert earlier.metadata == {"objective": 100.0}
+            assert _build_metadata_without_figures(earlier.metadata) == {"objective": 100.0}
             assert earlier.created_at == created_at
 
     def test_it_counts_the_components_by_type_as_stored(self, stored: NetworkWarehouse) -> None:
@@ -1258,7 +1269,7 @@ class TestGetDocument:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
-        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        length = _LONG_LENGTH
         stored.update(KEY, _with_an_input_series(length), "add a long series")
 
         def _refuse(*args: object, **kwargs: object) -> None:
@@ -1379,7 +1390,7 @@ class TestGetDocumentWithASelection:
     the bodies, the order and the total the whole read answers, filtered and cut."""
 
     def _with_a_type_to_page(self) -> NetworkModel:
-        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        network = _with_an_input_series(_LONG_LENGTH)
         gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
         assert gas is not None
         gas.set_parameter(
@@ -1506,7 +1517,7 @@ class TestGetDocumentWithASelection:
         assert gas_page.series == (
             HeldSeries(
                 SeriesIdentity("Generator", "gas", "p_max_pu"),
-                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+                _LONG_LENGTH,
             ),
         )
 
@@ -1570,12 +1581,118 @@ def _without_components(document: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+_COLUMNS = ColumnSelection(
+    (
+        TypeColumns("Bus", frozenset({"x", "y"})),
+        TypeColumns(" load ", frozenset({"p_set"})),
+        TypeColumns(
+            "Link",
+            frozenset({"carrier"}),
+            # The pattern PyPSA declares for Link's ``bus`` family, which grows the family
+            # from the declared ``bus1``.
+            port_patterns=frozenset({r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])"}),
+        ),
+    )
+)
+
+
+def _cut_columns_in_python(whole: NetworkDocument) -> tuple[list[dict[str, Any]], list[Any]]:
+    """The whole read's components and parameter entries that ``_COLUMNS`` keeps, worked
+    out without its code."""
+    kept: dict[str, Callable[[str], bool]] = {
+        "bus": lambda attribute: attribute in ("x", "y"),
+        "load": lambda attribute: attribute == "p_set",
+        "link": lambda attribute: (
+            attribute == "carrier" or re.fullmatch("bus([2-9]|[1-9][0-9]+)", attribute) is not None
+        ),
+    }
+    components = sorted(
+        (
+            {
+                field: value
+                for field, value in component.items()
+                if field in ("name", "component_type") or kept[component_type](field)
+            }
+            for component in whole.document["components"]
+            if (component_type := component["component_type"].strip().lower()) in kept
+        ),
+        key=lambda component: (component["name"], component["component_type"]),
+    )
+    parameters = [
+        parameter
+        for parameter in whole.document.get("parameters", [])
+        if (component_type := parameter["component_type"].strip().lower()) in kept
+        and kept[component_type](parameter["attribute"])
+    ]
+    return components, parameters
+
+
+class TestGetDocumentWithColumns:
+    def _with_columns_to_read(self) -> NetworkModel:
+        length = _LONG_LENGTH
+        network = _with_an_input_series(length)
+        bodies: list[dict[str, Any]] = [
+            {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1, "v_nom": 380.0},
+            {"name": "east", "component_type": "Bus", "x": 13.4},
+            {"name": "demand", "component_type": "Load", "bus": "north"},
+            {"name": "base", "component_type": "load", "bus": "east", "p_set": 40.0},
+            {"name": "chp", "component_type": "Link", "bus0": "north", "bus1": "east"},
+            {"name": "electrolyser", "component_type": "Link", "bus0": "north", "bus2": "east"},
+            {
+                "name": "hvdc",
+                "component_type": "Link",
+                "bus10": "east",
+                "bus02": "east",
+                "busbar": "north",
+            },
+        ]
+        for body in bodies:
+            network.add_or_replace(ComponentModel(**body))
+        demand = network.find_component(ComponentKey(component_type="Load", name="demand"))
+        assert demand is not None
+        for attribute in ("p_set", "q_set"):
+            demand.set_parameter(
+                Parameter(attribute=attribute, values=tuple(float(i) for i in range(length))),
+                check_capability=False,
+            )
+        return network
+
+    def test_it_answers_the_whole_read_cut_to_the_columns(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, self._with_columns_to_read(), "add the columns to read")
+        whole = stored.get_document(KEY)
+        components, parameters = _cut_columns_in_python(whole)
+
+        # Act
+        selected = stored.get_document(KEY, components=_COLUMNS)
+
+        # Assert
+        assert selected.record == whole.record
+        assert selected.component_total == len(components)
+        assert list(selected.document["components"]) == components
+        assert sorted(selected.document.get("parameters", []), key=json.dumps) == sorted(
+            parameters, key=json.dumps
+        )
+        assert selected.series == (
+            HeldSeries(SeriesIdentity("Load", "demand", "p_set"), _LONG_LENGTH),
+        )
+        assert _without_components(selected.document) == _without_components(whole.document)
+
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.get_document(KEY, version_id=VersionId("nope"), components=_COLUMNS)
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_document(KEY, components=_COLUMNS)
+
+
 class TestNetworkNoSeries:
     """A listing of components is built from the document, so the document must hold
     every component as the full read restores it, short of its series."""
 
     def _with_every_kind_of_value(self) -> NetworkModel:
-        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        network = _with_an_input_series(_LONG_LENGTH)
         gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
         assert gas is not None
         gas.set_parameter(
@@ -1618,7 +1735,7 @@ class TestNetworkNoSeries:
         assert no_series.series == (
             HeldSeries(
                 SeriesIdentity("Generator", "gas", "p_max_pu"),
-                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+                _LONG_LENGTH,
             ),
         )
 
@@ -2027,7 +2144,7 @@ class TestListVersionsDecodesNoPartition:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(KEY, _with_a_long_series(_LONG_LENGTH), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("listing versions must decode no partition")
@@ -2083,7 +2200,8 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
 
         failed = self._with_status(stored, succeeded.version_id, attempt="job-2")
 
-        assert stored.get_version(KEY, version_id=failed.version_id).network.metadata == {}
+        held = stored.get_version(KEY, version_id=failed.version_id).network.metadata
+        assert _build_metadata_without_figures(held) == {}
 
     def test_a_replayed_publish_answers_the_version_the_first_call_wrote(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -2562,8 +2680,20 @@ def _read_every_summary(networks: NetworkWarehouse) -> list[NetworkSummary]:
     return list(page.items)
 
 
+def _build_project_sort(key: NetworkKey) -> tuple[str, str]:
+    project = key.project or "_unassigned"
+    return (project.lower(), project)
+
+
+def _list_keys_in_project_order(networks: NetworkWarehouse) -> list[NetworkKey]:
+    return sorted(networks.list(), key=lambda key: (*_build_project_sort(key), key.name))
+
+
 def _list_keys_in_name_order(networks: NetworkWarehouse) -> list[NetworkKey]:
-    return sorted(networks.list(), key=lambda key: (key.project or "_unassigned", key.name))
+    return sorted(
+        networks.list(),
+        key=lambda key: (key.name.lower(), *_build_project_sort(key), key.name),
+    )
 
 
 @pytest.mark.parametrize("change", _CHANGES)
@@ -2575,10 +2705,10 @@ def test_list_summaries_sorts_by_project_then_name(
     change(tools)
 
     # Act
-    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
-    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+    assert [summary.key for summary in page.items] == _list_keys_in_project_order(tools.networks)
 
 
 def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> None:
@@ -2586,7 +2716,7 @@ def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> N
     _add_the_listed_networks(tools)
 
     # Act
-    page = tools.networks.list_summaries(limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
     assert [summary.key for summary in page.items] == [
@@ -2606,10 +2736,10 @@ def test_list_summaries_sorts_the_unassigned_project_as_its_token(
     change(tools)
 
     # Act
-    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
-    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+    assert [summary.key for summary in page.items] == _list_keys_in_project_order(tools.networks)
 
 
 def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
@@ -2620,13 +2750,31 @@ def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
         _add_network(tools, project, name)
 
     # Act
-    page = tools.networks.list_summaries(limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
     assert [summary.key for summary in page.items] == [
-        NetworkKey("Beta", "solo"),
         NetworkKey("", "loose"),
         NetworkKey("acme", "early"),
+        NetworkKey("Beta", "solo"),
+    ]
+
+
+@pytest.mark.parametrize("order", [NetworkOrder.PROJECT, NetworkOrder.PROJECT_DESCENDING])
+def test_list_summaries_breaks_a_tie_in_any_case_by_the_exact_project(
+    tools: _Tools, order: NetworkOrder
+) -> None:
+    # Arrange
+    for project in ["acme", "Acme"]:
+        _add_network(tools, project, "same")
+
+    # Act
+    page = tools.networks.list_summaries(order, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("Acme", "same"),
+        NetworkKey("acme", "same"),
     ]
 
 
@@ -2649,10 +2797,12 @@ def test_list_summaries_lists_the_newest_update_first(
     assert updated == sorted(updated, reverse=True)
 
 
+@pytest.mark.parametrize("order", [NetworkOrder.LAST_UPDATED_FIRST, NetworkOrder.LAST_UPDATED_LAST])
 @pytest.mark.parametrize("change", _CHANGES)
 def test_list_summaries_breaks_a_tie_by_project_then_name(
     tools: _Tools,
     change: Callable[[_Tools], None],
+    order: NetworkOrder,
     records_a_rename_version: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2665,11 +2815,11 @@ def test_list_summaries_breaks_a_tie_by_project_then_name(
     change(tools)
 
     # Act
-    page = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+    page = tools.networks.list_summaries(order, limit=100)
 
     # Assert
     assert len({summary.updated_at for summary in page.items}) == 1
-    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+    assert [summary.key for summary in page.items] == _list_keys_in_project_order(tools.networks)
 
 
 @pytest.mark.parametrize("change", _CHANGES)
@@ -2686,6 +2836,155 @@ def test_list_summaries_pages_and_counts_every_network(
 
     # Assert
     assert page == NetworkSummaryPage(items=(every[1],), total=len(every))
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_sorts_by_name_in_any_case_then_project(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    for project, name in [
+        ("zeta", "Alpha"),
+        ("acme", "beta"),
+        ("acme", "early"),
+        ("Beta", "alpha"),
+    ]:
+        _add_network(tools, project, name)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+_ORDERED_NETWORKS = [("zeta", "Alpha"), ("acme", "beta"), ("acme", "Gamma"), ("acme", "alpha")]
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        pytest.param(
+            NetworkOrder.NAME,
+            [("acme", "alpha"), ("zeta", "Alpha"), ("acme", "beta"), ("acme", "Gamma")],
+            id="name",
+        ),
+        pytest.param(
+            NetworkOrder.NAME_DESCENDING,
+            [("acme", "Gamma"), ("acme", "beta"), ("acme", "alpha"), ("zeta", "Alpha")],
+            id="-name",
+        ),
+        pytest.param(
+            NetworkOrder.PROJECT,
+            [("acme", "Gamma"), ("acme", "alpha"), ("acme", "beta"), ("zeta", "Alpha")],
+            id="project",
+        ),
+        pytest.param(
+            NetworkOrder.PROJECT_DESCENDING,
+            [("zeta", "Alpha"), ("acme", "Gamma"), ("acme", "alpha"), ("acme", "beta")],
+            id="-project",
+        ),
+    ],
+)
+def test_list_summaries_orders_by_name_or_project_either_way(
+    tools: _Tools, order: NetworkOrder, expected: list[tuple[str, str]]
+) -> None:
+    # Arrange
+    for project, name in _ORDERED_NETWORKS:
+        _add_network(tools, project, name)
+
+    # Act
+    page = tools.networks.list_summaries(order, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey(*key) for key in expected]
+
+
+def test_list_summaries_orders_by_update_either_way(tools: _Tools) -> None:
+    # Arrange
+    created: list[NetworkKey] = []
+    for project, name in [("zeta", "first"), ("acme", "second"), ("acme", "third")]:
+        if created:
+            time.sleep(1.1)  # git dates a commit to the whole second
+        created.append(_add_network(tools, project, name))
+
+    # Act
+    oldest_first = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_LAST, limit=100)
+    newest_first = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+
+    # Assert
+    assert [summary.key for summary in oldest_first.items] == created
+    assert [summary.key for summary in newest_first.items] == created[::-1]
+
+
+def _add_the_searched_networks(tools: _Tools) -> None:
+    for project, name in [
+        ("acme", "Offshore wind"),
+        ("zeta", "wind 2030"),
+        ("wind-farms", "Baseline"),
+    ]:
+        _add_network(tools, project, name)
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_finds_part_of_a_name_in_any_case(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    _add_the_searched_networks(tools)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(search="WIND", limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("acme", "Offshore wind"),
+        NetworkKey("zeta", "wind 2030"),
+    ]
+    assert page.total == 2
+
+
+def test_list_summaries_reads_every_search_character_literally(tools: _Tools) -> None:
+    # Arrange
+    for name in ["a_b", "aXb", "a%b"]:
+        _add_network(tools, "acme", name)
+
+    # Act
+    underscore = tools.networks.list_summaries(search="_b", limit=100)
+    percent = tools.networks.list_summaries(search="%b", limit=100)
+
+    # Assert
+    assert [summary.key.name for summary in underscore.items] == ["a_b"]
+    assert [summary.key.name for summary in percent.items] == ["a%b"]
+
+
+def test_list_summaries_finds_a_search_ending_in_a_capital_sigma_inside_a_name(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    _add_network(tools, "acme", "ΟΣΑ")
+
+    # Act
+    page = tools.networks.list_summaries(search="ΟΣ", limit=100)
+
+    # Assert
+    assert [summary.key.name for summary in page.items] == ["ΟΣΑ"]
+
+
+def test_list_summaries_pages_through_the_matches(tools: _Tools) -> None:
+    # Arrange
+    for name in ["a1", "a2", "b3", "a4", "a5"]:
+        _add_network(tools, "acme", name)
+
+    # Act
+    page = tools.networks.list_summaries(search="a", limit=2, offset=2)
+
+    # Assert
+    assert [summary.key.name for summary in page.items] == ["a4", "a5"]
+    assert page.total == 4
 
 
 @pytest.mark.parametrize("change", _CHANGES)

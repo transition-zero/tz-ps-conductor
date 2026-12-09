@@ -74,6 +74,12 @@ class _RecordingWorkflowRuns:
     def discard_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
         return []
 
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return []
+
+    def start_runs(self) -> None:
+        return None
+
     def find_missing_step_package(self, run_id: str) -> str | None:
         return None
 

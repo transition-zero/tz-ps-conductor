@@ -19,6 +19,8 @@ _SNAPSHOT_WEIGHTINGS = ("objective", "stores", "generators")
 # The one weighting PyPSA wrote before it split it into the other three. PyPSA reads it
 # into all three, and only when the file holds none of them (`pypsa/network/io.py`).
 _LEGACY_SNAPSHOT_WEIGHTING = "weightings"
+# numpy's `datetime64` and `timedelta64`, the two dtypes a snapshot index may hold.
+_DATE_DTYPE_KINDS = frozenset({"M", "m"})
 _INVESTMENT_PERIODS = "investment_periods"
 _INVESTMENT_PERIOD_WEIGHTINGS = ("objective", "years")
 _WEIGHTS_SHOWN = 5
@@ -103,12 +105,21 @@ def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:
         return None
     levels = _read_snapshot_levels(dataset)
     if not levels:
-        positions: pd.Index = pd.Index([_as_scalar(v) for v in dataset[_SNAPSHOTS].values])
-        return positions
+        return _build_snapshot_index(dataset[_SNAPSHOTS].values)
     if len(levels) == 1:
-        labels: pd.Index = pd.Index(dataset[levels[0]].values)
-        return labels
+        return _build_snapshot_index(dataset[levels[0]].values)
     return pd.MultiIndex.from_arrays([dataset[name].values for name in levels])
+
+
+def _build_snapshot_index(values: Any) -> pd.Index:
+    # `.item()` on a nanosecond `datetime64` or `timedelta64` answers an `int`, because
+    # `datetime` and `timedelta` hold no nanoseconds, so a date axis or a duration axis
+    # would come back as a count of nanoseconds.
+    if values.dtype.kind in _DATE_DTYPE_KINDS:
+        dates: pd.Index = pd.Index(values)
+        return dates
+    labels: pd.Index = pd.Index([_as_scalar(value) for value in values])
+    return labels
 
 
 def _read_snapshot_weightings(dataset: xr.Dataset, snapshots: pd.Index | None) -> pd.DataFrame:

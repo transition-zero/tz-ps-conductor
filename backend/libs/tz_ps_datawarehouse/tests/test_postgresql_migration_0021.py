@@ -1,5 +1,5 @@
-"""Revision 0021 keeps the earlier run of a run from a step, and the run that a reused row
-reads, on PostgreSQL, as 0026 does on SQLite."""
+"""Revision 0021 deletes the step outputs of a workflow run that nobody used on PostgreSQL,
+as 0027 does on SQLite, and backfills the last use of each run that had already ended."""
 
 from __future__ import annotations
 
@@ -12,33 +12,30 @@ from alembic import command
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_workflow_run_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
-from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunRequest
 
-_REVISION_BEFORE_THE_REUSE = "0020"
+_REVISION_BEFORE_THE_SWEEP = "0020"
 
-_RUN = "workflow-run-before"
+_THE_SWEEP = "0021"
 
-_FROM_A_STEP = "workflow-run-from-a-step"
+_ENDED_RUN = "run-that-ended"
 
-_STARTED = datetime(2020, 1, 1, tzinfo=UTC)
+_LIVE_RUN = "run-that-is-live"
 
-_INSERT_WORKFLOW_RUN = (
-    "INSERT INTO workflow_runs (run_id, code_hash, values_json, steps_json, solve_params_json, "
-    "status, created_at) VALUES (:run_id, 'abc', '{}', '[]', '{}', 'running', :started_at)"
+_END_OF_THE_ENDED_RUN = datetime(2020, 1, 1, tzinfo=UTC)
+
+_INSERT_RUN = (
+    "INSERT INTO workflow_runs (run_id, code_hash, values_json, steps_json, "
+    "solve_params_json, status, created_at, started_at, finished_at) VALUES (:run_id, 'hash', "
+    "'{}', '[]', '{}', :status, now(), now(), :finished_at)"
 )
 
-_INSERT_STEP = (
-    "INSERT INTO workflow_steps (run_id, step_key, status, started_at) "
-    "VALUES (:run_id, 'years/1', 'running', :started_at)"
+_SELECT_SWEEP_COLUMNS = (
+    "SELECT column_name FROM information_schema.columns WHERE table_name = 'workflow_runs' "
+    "AND column_name IN ('outputs_used_at', 'outputs_deleted_at')"
 )
 
-_SELECT_REUSE_COLUMNS = (
-    "SELECT column_name FROM information_schema.columns WHERE column_name IN "
-    "('from_run_id', 'from_step_key', 'reused_from_run_id')"
-)
+_SELECT_USES = "SELECT run_id, outputs_used_at FROM workflow_runs ORDER BY run_id"
 
 
 def _run_on_a_connection(url: str, work: Callable[[AsyncConnection], Any]) -> None:
@@ -53,83 +50,82 @@ def _run_on_a_connection(url: str, work: Callable[[AsyncConnection], Any]) -> No
     asyncio.run(run())
 
 
-def _upgrade_to_the_revision_before_the_reuse(connection: Connection) -> None:
+def _upgrade_to(revision: str) -> Callable[[Connection], None]:
+    def upgrade(connection: Connection) -> None:
+        configuration = build_migration_config()
+        configuration.attributes["connection"] = connection
+        command.upgrade(configuration, revision)
+
+    return upgrade
+
+
+def _downgrade_to_the_revision_before_the_sweep(connection: Connection) -> None:
     configuration = build_migration_config()
     configuration.attributes["connection"] = connection
-    command.upgrade(configuration, _REVISION_BEFORE_THE_REUSE)
+    command.downgrade(configuration, _REVISION_BEFORE_THE_SWEEP)
 
 
-def _downgrade_to_the_revision_before_the_reuse(connection: Connection) -> None:
-    configuration = build_migration_config()
-    configuration.attributes["connection"] = connection
-    command.downgrade(configuration, _REVISION_BEFORE_THE_REUSE)
-
-
-def _insert_run_and_step_at_0009(url: str) -> None:
+def _insert_the_runs_at_0020(url: str) -> None:
     async def insert(connection: AsyncConnection) -> None:
-        await connection.run_sync(_upgrade_to_the_revision_before_the_reuse)
-        rows = {"run_id": _RUN, "started_at": _STARTED}
-        await connection.execute(text(_INSERT_WORKFLOW_RUN), rows)
-        await connection.execute(text(_INSERT_STEP), rows)
+        await connection.run_sync(_upgrade_to(_REVISION_BEFORE_THE_SWEEP))
+        await connection.execute(
+            text(_INSERT_RUN),
+            {"run_id": _ENDED_RUN, "status": "succeeded", "finished_at": _END_OF_THE_ENDED_RUN},
+        )
+        await connection.execute(
+            text(_INSERT_RUN), {"run_id": _LIVE_RUN, "status": "running", "finished_at": None}
+        )
 
     _run_on_a_connection(url, insert)
 
 
-def _build_storage(url: str) -> StorageConfig:
-    return StorageConfig(
-        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=url)
-    )
+def _upgrade_to_the_sweep(url: str) -> None:
+    _run_on_a_connection(url, lambda connection: connection.run_sync(_upgrade_to(_THE_SWEEP)))
 
 
-def test_a_run_and_a_step_from_before_the_reuse_read_back_with_no_earlier_run(
-    postgresql_url: str,
-) -> None:
-    # Arrange
-    _insert_run_and_step_at_0009(postgresql_url)
-
-    # Act
-    store = build_workflow_run_store(_build_storage(postgresql_url))
-
-    # Assert
-    request = store.get(_RUN).request
-    assert (request.from_run_id, request.from_step_key) == (None, None)
-    assert store.list_steps(_RUN) == [
-        StepRecord(step_key="years/1", status=StepStatus.RUNNING, started_at=_STARTED)
-    ]
-
-
-def test_the_downgrade_removes_the_reuse_and_keeps_the_runs_and_the_steps(
+def test_the_backfill_makes_the_end_of_an_ended_run_its_last_use(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    _insert_run_and_step_at_0009(postgresql_url)
-    store = build_workflow_run_store(_build_storage(postgresql_url))
-    request = WorkflowRunRequest(
-        code_hash="abc", values={}, from_run_id=_RUN, from_step_key="years/2"
-    )
-    store.create(_FROM_A_STEP, request, executor_id="e-1")
-    reused = StepRecord(
-        step_key="years/1",
-        status=StepStatus.REUSED,
-        started_at=_STARTED,
-        finished_at=_STARTED,
-        reused_from_run_id=_RUN,
-    )
-    store.record_steps(_FROM_A_STEP, [reused])
+    _insert_the_runs_at_0020(postgresql_url)
+
+    # Act
+    _upgrade_to_the_sweep(postgresql_url)
+
+    # Assert
+    uses = dict(read_postgresql(postgresql_url, _SELECT_USES))
+    assert uses[_ENDED_RUN] == _END_OF_THE_ENDED_RUN
+
+
+def test_the_backfill_leaves_a_live_run_with_no_last_use(
+    postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    _insert_the_runs_at_0020(postgresql_url)
+
+    # Act
+    _upgrade_to_the_sweep(postgresql_url)
+
+    # Assert
+    uses = dict(read_postgresql(postgresql_url, _SELECT_USES))
+    assert uses[_LIVE_RUN] is None
+
+
+def test_the_downgrade_removes_the_sweep_columns_and_keeps_the_runs(
+    postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    _insert_the_runs_at_0020(postgresql_url)
+    _upgrade_to_the_sweep(postgresql_url)
 
     # Act
     _run_on_a_connection(
         postgresql_url,
-        lambda connection: connection.run_sync(_downgrade_to_the_revision_before_the_reuse),
+        lambda connection: connection.run_sync(_downgrade_to_the_revision_before_the_sweep),
     )
 
     # Assert
-    assert read_postgresql(postgresql_url, _SELECT_REUSE_COLUMNS) == []
-    assert read_postgresql(postgresql_url, "SELECT run_id FROM workflow_runs ORDER BY run_id") == [
-        (_RUN,),
-        (_FROM_A_STEP,),
-    ]
-    assert read_postgresql(postgresql_url, "SELECT run_id FROM workflow_steps ORDER BY run_id") == [
-        (_RUN,),
-        (_FROM_A_STEP,),
-    ]
+    assert read_postgresql(postgresql_url, _SELECT_SWEEP_COLUMNS) == []
+    assert sorted(read_postgresql(postgresql_url, "SELECT run_id FROM workflow_runs")) == sorted(
+        [(_ENDED_RUN,), (_LIVE_RUN,)]
+    )

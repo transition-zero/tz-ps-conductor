@@ -56,19 +56,30 @@ _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 20
 """Raise it only with a new measurement in ``_MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
 _MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 13.5
-"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes.
-The model's own copy is 8 of them. Before the read placed each part of DuckDB's answer
-straight into an array, it measured about 140."""
+"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes
+under the 32 MB group target; no Linux run measured the 6 MB target. The model's own copy is
+8 of them. Before the read placed each part of DuckDB's answer straight into an array, it
+measured about 140."""
 
 _READ_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
 
-_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 18.8
-"""The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 18.5 and
-18.8 bytes. The median of three runs on the same Mac measured 18.7 and 18.9."""
+_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 19.2
+"""The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 19.2 and
+19.0 bytes under the 6 MB group target."""
 
 _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 24
 """Raise it only with a new measurement in ``_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
+
+_MEASURED_AGGREGATES_BYTES_FOR_EACH_ADDED_VALUE = 0.6
+"""The highest median of three runs for each kind on one Apple Silicon Mac, which measured
+0.6 bytes for the git and non-versioned kinds and 0.2 for PostgreSQL. The read answers three
+numbers for each series and no value, so its cost hardly grows with the count of values. Not
+yet measured on Linux."""
+
+_AGGREGATES_BYTES_FOR_EACH_ADDED_VALUE = 2
+"""Raise it only with a new measurement in ``_MEASURED_AGGREGATES_BYTES_FOR_EACH_ADDED_VALUE``.
+A Python float for each stored number would cost 32."""
 
 _MEASURED_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE = 82.9
 """The highest of six runs on one Apple Silicon Mac, three for each of the git and
@@ -215,6 +226,15 @@ def test_each_value_a_read_adds_holds_a_few_bytes(storages: _Storages) -> None:
     assert growth.bytes <= _read_limit(), growth.description
 
 
+def test_the_aggregates_read_holds_no_more_for_each_value(storages: _Storages) -> None:
+    """It answers one number for each series, so a value may cost it nothing at all."""
+    # Act
+    growth = _measure_each_added_value(storages, ["add", "series_aggregates"])
+
+    # Assert
+    assert growth.bytes <= _AGGREGATES_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+
+
 def test_each_value_an_edit_adds_holds_a_few_bytes(storages: _Storages) -> None:
     # Act
     growth = _measure_each_added_value(storages, ["add", "update"])
@@ -297,6 +317,10 @@ def _read_limit() -> int:
             _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE,
         ),
         (
+            _MEASURED_AGGREGATES_BYTES_FOR_EACH_ADDED_VALUE,
+            _AGGREGATES_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
+        (
             _MEASURED_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE,
             _INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE,
         ),
@@ -318,6 +342,7 @@ def _read_limit() -> int:
         "read",
         "macos-write",
         "macos-read",
+        "aggregates",
         "inputs-change",
         "postgresql-inputs-change",
         "series-write",

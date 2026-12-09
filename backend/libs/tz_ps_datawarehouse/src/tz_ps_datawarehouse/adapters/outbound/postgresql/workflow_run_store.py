@@ -104,37 +104,69 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             executor_id=executor_id,
         )
         try:
-            async with self._engine.begin() as connection:
-                await connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+            await self._write_the_run_row(created, idempotency_key)
         except IntegrityError as refused:
-            return await self._get_the_claimed_run(request, run_id, idempotency_key, refused)
+            return await self._get_the_claimed_run(
+                created, request, run_id, idempotency_key, refused
+            )
         logger.info("queued workflow run %r", run_id)
         return created
 
+    async def _write_the_run_row(
+        self, created: WorkflowRunRecord, idempotency_key: str | None
+    ) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+
     async def _get_the_claimed_run(
+        self,
+        created: WorkflowRunRecord,
+        request: WorkflowRunRequest,
+        run_id: str,
+        idempotency_key: str | None,
+        cause: IntegrityError,
+    ) -> WorkflowRunRecord:
+        """Keeps the contract that ``SqliteWorkflowRunStore`` documents for its namesake."""
+        claimed = await self._find_claimed(request, idempotency_key)
+        if claimed is not None:
+            return claimed
+        refusal = await self._find_the_refusal(request, run_id)
+        if refusal is not None:
+            raise_logged(logger, refusal, cause)
+        try:
+            await self._write_the_run_row(created, idempotency_key)
+        except IntegrityError as refused:
+            return await self._raise_or_get_the_claimed_run(
+                request, run_id, idempotency_key, refused
+            )
+        logger.info("queued workflow run %r", run_id)
+        return created
+
+    async def _raise_or_get_the_claimed_run(
         self,
         request: WorkflowRunRequest,
         run_id: str,
         idempotency_key: str | None,
         cause: IntegrityError,
     ) -> WorkflowRunRecord:
-        """The run that won a claim this call lost. Raises the refusal that the violated
-        constraint names when no key was claimed, as ``get_`` does for an absent thing."""
         claimed = await self._find_claimed(request, idempotency_key)
         if claimed is not None:
             return claimed
+        refusal = await self._find_the_refusal(request, run_id)
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
+
+    async def _find_the_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception | None:
         async with self._engine.connect() as connection:
             found = await connection.execute(STATEMENTS.build_run_query(run_id))
             live = await connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
-            refusal = find_refused_create(
+            return find_refused_create(
                 request,
                 run_id,
                 is_run_id_held=found.one_or_none() is not None,
                 live_run_id=live.scalar_one_or_none(),
             )
-        if refusal is None:
-            raise cause
-        raise_logged(logger, refusal, cause)
 
     async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
         validate_idempotency_key(idempotency_key)
@@ -173,13 +205,16 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         async with self._engine.begin() as connection:
             # The same lock the delete takes, so the two cannot interleave.
-            await _get_locked_run(connection, run_id)
+            if (await _get_locked_run(connection, run_id)).status.is_terminal:
+                logger.info("workflow run %r ended, so its late steps are not written", run_id)
+                return RecordResult.CONFLICT
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+        return RecordResult.APPLIED
 
     async def record_report(
         self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
@@ -261,7 +296,9 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             ending = await connection.execute(STATEMENTS.build_unheld_cancel(run_id, since))
             if ending.rowcount:
                 await connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
-        logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ending.rowcount))
+        logger.info("a cancel of workflow run %r is requested", run_id)
+        if ending.rowcount:
+            logger.info("workflow run %r ended cancelled: no live process holds it", run_id)
         return RecordResult.APPLIED
 
     async def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
@@ -287,8 +324,11 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
 
     async def record_saved_step_output(self, saved: SavedStepOutput) -> None:
         async with self._engine.begin() as connection:
-            await _get_run(connection, saved.workflow_run_id)
-            await connection.execute(STATEMENTS.build_save_upsert(saved))
+            written = await connection.execute(STATEMENTS.build_save_upsert(saved))
+        if not written.rowcount:
+            # Nothing written is either a run the store does not hold or a replay of the save.
+            async with self._engine.connect() as connection:
+                await _get_run(connection, saved.workflow_run_id)
         logger.info(
             "workflow run %r saved the output of %r as %r",
             saved.workflow_run_id,
@@ -364,6 +404,8 @@ async def _get_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecor
 
 
 async def _get_locked_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
+    """Locks the run row, so a cancel cannot end the run between the read of its status and
+    the write that the read allows."""
     found = await connection.execute(STATEMENTS.build_run_query(run_id).with_for_update())
     return _build_run_or_raise(run_id, found.one_or_none())
 

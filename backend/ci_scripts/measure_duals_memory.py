@@ -184,8 +184,7 @@ def build_quickstart_3() -> dict[str, Any]:
 
 
 def build_iberia(hours: int) -> dict[str, Any]:
-    """The e2e seed's network (``frontend/e2e/support/seed.ts``), with its day of wind
-    profile repeated to fill ``hours``."""
+    """A small network with a day of wind profile, repeated to fill ``hours``."""
     day = [round(0.55 + 0.35 * math.cos(h / 24 * 2 * math.pi), 2) for h in range(24)]
     wind = [day[hour % 24] for hour in range(hours)]
     carriers = ["AC", "DC", "gas", "wind", "solar", "hydro", "nuclear", "coal"]

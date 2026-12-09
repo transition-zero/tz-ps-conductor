@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import gc
+import importlib
+import importlib.util
 import logging
 import time
 from collections.abc import Collection, Mapping
@@ -46,6 +48,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# This module is the solve runtime a solve process imports before its memory limit, so
+# Gurobi's library reserves its memory then, as the other solve libraries do. A gurobipy
+# that is found but cannot load must not fail a solve by another solver.
+if importlib.util.find_spec("gurobipy") is not None:
+    try:
+        importlib.import_module("gurobipy")
+    except Exception:
+        logger.warning("gurobipy cannot be imported, so Gurobi cannot solve here", exc_info=True)
+
 _OPTIMAL_CONDITION = "optimal"
 
 
@@ -64,7 +75,7 @@ def solve_handover(
     )
     request.log.write(
         [
-            LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)
+            LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=text)
             for text in (describe_optimize_call(arguments), build_solver_banner(arguments))
             if text is not None
         ]
@@ -215,7 +226,7 @@ def _build_extra_functionality(
         if limits_log is not None:
             summary = update_limits_as_bounds(network.model).summary
             limits_log.write(
-                [LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=summary)]
+                [LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=summary)]
             )
 
     return {"extra_functionality": add_to_model}

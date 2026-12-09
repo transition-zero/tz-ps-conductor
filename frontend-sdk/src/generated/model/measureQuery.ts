@@ -62,7 +62,7 @@ import type { MeasureQueryFilters } from './measureQueryFilters.ts';
  * null, and no filter keeps it.
  */
 export interface MeasureQuery {
-  /** The measures to read, each one a framework declares. Empty reads every measure the run's framework provides. */
+  /** The measures to read, each one the run's framework declares. Empty reads every measure the run's framework provides. */
   measures?: string[];
   /** The keys each row is grouped by, in order. */
   group_by?: string[];

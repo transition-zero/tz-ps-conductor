@@ -190,6 +190,20 @@ def _removal(name: str, removed: str) -> Table:
     )
 
 
+NETWORK_VIEWS = Table(
+    "network_views",
+    METADATA,
+    Column(
+        "network_id",
+        BigInteger,
+        ForeignKey("network.network_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    # Counts the saves. A save is guarded on the count it read.
+    Column("write_count", Integer, nullable=False),
+    Column("document", JSONB, nullable=False),
+)
+
 WORKFLOW = Table(
     "workflow",
     METADATA,
@@ -219,7 +233,7 @@ WORKFLOW_VERSION = Table(
     Column("title", Text, nullable=False),
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    # Names the module in the object store; the warehouse never reads the code itself.
+    # Names the module in the object store.
     Column("code_hash", Text, nullable=False),
     Column("parent_version_id", Text, nullable=True),
     Column("author", Text, nullable=True),
@@ -443,6 +457,7 @@ IMPORTS = Table(
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -453,7 +468,8 @@ IMPORTS = Table(
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", Text, nullable=True),
-    # JSON text, as on SQLite, so both read it with one codec.
+    # JSON text, as on SQLite, so both read each with one codec.
+    Column("problems", Text, nullable=True),
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
     Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
@@ -478,6 +494,8 @@ EXPORTS = Table(
     Column("file_key", Text, nullable=True),
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
+    # JSON text, as on SQLite, so both read it with one codec.
+    Column("problems", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(
@@ -563,7 +581,10 @@ WORKFLOW_STEPS = Table(
     Column("item", Text, nullable=True),
     Column("reused_from_run_id", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
+    Index("ix_workflow_steps_reused_from", "reused_from_run_id"),
 )
+
+Index("ix_workflow_runs_from_run", WORKFLOW_RUNS.c.from_run_id)
 
 EXECUTOR_HEARTBEATS = Table(
     "executor_heartbeats",

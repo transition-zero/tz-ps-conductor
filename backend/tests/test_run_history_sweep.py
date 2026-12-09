@@ -20,11 +20,11 @@ from tz_ps_conductor import dependencies, run_history
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
+    find_workflow_engine,
     get_config,
     get_run_retention,
     get_runner,
     get_workflow_run_store,
-    get_workflow_runs,
     is_run_history_sweep_running,
     start_root_lock,
     start_run_history_sweep,
@@ -237,7 +237,7 @@ def _sweep_through_the_composition_root(monkeypatch: pytest.MonkeyPatch) -> thre
     start, and then reads it. The order is what the test needs: the sweep must ask for the
     root's lock while the stop holds it."""
     about_to_read_the_root = threading.Event()
-    engine = get_workflow_runs()
+    engine = find_workflow_engine()
     assert engine is not None
 
     def discard_through_the_root(*arguments: object, **keywords: object) -> list[str]:
@@ -270,7 +270,7 @@ def test_a_sweep_that_outlives_its_stop_is_logged(
 
 def _sweep_that_outlives_its_stop(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     started = threading.Event()
-    engine = get_workflow_runs()
+    engine = find_workflow_engine()
     assert engine is not None
 
     def discard_slowly(*arguments: object, **keywords: object) -> list[str]:
@@ -309,7 +309,7 @@ def _record_the_order_of_the_root_read_and_the_runner_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> _Order:
     order = _Order(threading.Event(), [])
-    engine = get_workflow_runs()
+    engine = find_workflow_engine()
     assert engine is not None
     stop_the_runner = dependencies.stop_runner
 

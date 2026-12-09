@@ -7,9 +7,10 @@ from tz_ps_workflow._branch_results import BranchOutcome, BranchResults
 from tz_ps_workflow._branches import run_branches
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._engine import run_in_a_thread
 from tz_ps_workflow._for_each import for_each
 from tz_ps_workflow._frameworks import OfFramework
-from tz_ps_workflow._launch import build_run_handle, get_workflow_run
+from tz_ps_workflow._launch import WorkflowRunHandles, get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
@@ -27,7 +28,7 @@ from tz_ps_workflow._references import (
 from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._reports import Report, ReportRow
 from tz_ps_workflow._run import WorkflowRun
-from tz_ps_workflow._saved_versions import list_saved_versions
+from tz_ps_workflow._saved_versions import list_saved_versions, list_saved_versions_in
 from tz_ps_workflow._series import HourlySeries
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
@@ -227,13 +228,15 @@ __all__ = [
     "Workflow",
     "WorkflowError",
     "WorkflowRun",
-    "build_run_handle",
     "for_each",
+    "WorkflowRunHandles",
     "get_workflow_run",
     "list_saved_versions",
+    "list_saved_versions_in",
     "list_steps",
     "list_variable_types",
     "loop_until",
     "run_branches",
+    "run_in_a_thread",
     "step",
 ]

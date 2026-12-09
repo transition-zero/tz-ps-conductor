@@ -13,13 +13,14 @@ from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary
 from tz_ps_models.project import serialize_project_name
 
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
+from tz_ps_datawarehouse.adapters.outbound._summaries import normalise_name_case
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import record_lock
 from tz_ps_datawarehouse.errors import DamagedIndexFileError, StorageUnwritableError
 
 logger = logging.getLogger(__name__)
 
 INDEX_FILE_NAME = "warehouse-index.sqlite"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 """Raise it when what a row holds changes, not only its columns, so each file is built again."""
 BUSY_TIMEOUT_SECONDS = 30.0
 _BUSY_RETRY_SECONDS = 0.01
@@ -38,6 +39,7 @@ _CREATE_STATEMENTS = (
         project TEXT NOT NULL,
         project_sort TEXT NOT NULL,
         name TEXT NOT NULL,
+        name_sort TEXT NOT NULL,
         version_sha TEXT NOT NULL,
         version_id TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -50,8 +52,16 @@ _CREATE_STATEMENTS = (
     )
     """,
     "CREATE INDEX network_summary_by_update "
-    "ON network_summary (updated_at DESC, project_sort, name)",
-    "CREATE INDEX network_summary_by_name ON network_summary (project_sort, name)",
+    "ON network_summary (updated_at DESC, project_sort, project, name)",
+    "CREATE INDEX network_summary_by_name ON network_summary (project_sort, project, name)",
+    "CREATE INDEX network_summary_by_update_ascending "
+    "ON network_summary (updated_at, project_sort, project, name)",
+    "CREATE INDEX network_summary_by_name_sort "
+    "ON network_summary (name_sort, project_sort, project, name)",
+    "CREATE INDEX network_summary_by_name_sort_descending "
+    "ON network_summary (name_sort DESC, project_sort, project, name)",
+    "CREATE INDEX network_summary_by_project_descending "
+    "ON network_summary (project_sort DESC, project, name)",
     "CREATE INDEX network_summary_by_project ON network_summary (project, updated_at)",
 )
 
@@ -61,6 +71,7 @@ _VALUE_COLUMNS = (
     "project",
     "project_sort",
     "name",
+    "name_sort",
     "version_sha",
     "version_id",
     "updated_at",
@@ -91,9 +102,23 @@ _SELECT_SUMMARY = """
 """
 
 _ORDER_CLAUSES = {
-    NetworkOrder.NAME: "ORDER BY project_sort, name",
-    NetworkOrder.LAST_UPDATED_FIRST: "ORDER BY updated_at DESC, project_sort, name",
+    NetworkOrder.NAME: "ORDER BY name_sort, project_sort, project, name",
+    NetworkOrder.NAME_DESCENDING: "ORDER BY name_sort DESC, project_sort, project, name",
+    NetworkOrder.PROJECT: "ORDER BY project_sort, project, name",
+    NetworkOrder.PROJECT_DESCENDING: "ORDER BY project_sort DESC, project, name",
+    NetworkOrder.LAST_UPDATED_LAST: "ORDER BY updated_at, project_sort, project, name",
+    NetworkOrder.LAST_UPDATED_FIRST: "ORDER BY updated_at DESC, project_sort, project, name",
 }
+
+
+def build_summary_page_statements(
+    order: NetworkOrder, search: str
+) -> tuple[str, str, tuple[str, ...]]:
+    where = "WHERE instr(name_sort, ?) > 0" if search else ""
+    matched: tuple[str, ...] = (normalise_name_case(search),) if search else ()
+    statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
+    count = f"SELECT COUNT(*) FROM network_summary {where}"
+    return statement, count, matched
 
 
 @dataclass(frozen=True)
@@ -158,14 +183,14 @@ class NetworkIndex:
             )
 
     def read_summary_page(
-        self, order: NetworkOrder, *, limit: int, offset: int
+        self, order: NetworkOrder, *, search: str = "", limit: int, offset: int
     ) -> tuple[list[IndexedNetwork], int]:
         """The rows of a page and the total, read in one transaction so they agree."""
-        statement = f"{_SELECT_SUMMARY} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
+        statement, count, matched = build_summary_page_statements(order, search)
         with self._open_connection() as connection:
             connection.execute("BEGIN")
-            rows = connection.execute(statement, (limit, offset)).fetchall()
-            total = int(connection.execute("SELECT COUNT(*) FROM network_summary").fetchone()[0])
+            rows = connection.execute(statement, (*matched, limit, offset)).fetchall()
+            total = int(connection.execute(count, matched).fetchone()[0])
         return [_read_row(row) for row in rows], total
 
     def read_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
@@ -282,8 +307,9 @@ def _build_row(network: IndexedNetwork) -> tuple[Any, ...]:
         network.project_segment,
         network.name_segment,
         summary.key.project,
-        serialize_project_name(summary.key.project),
+        normalise_name_case(serialize_project_name(summary.key.project)),
         summary.key.name,
+        normalise_name_case(summary.key.name),
         network.version_sha,
         str(summary.version_id),
         _write_time(summary.updated_at),

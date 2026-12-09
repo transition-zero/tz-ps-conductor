@@ -54,6 +54,11 @@ def _create(client: TestClient, title: str = "First") -> Any:
     return answered
 
 
+def _copy(client: TestClient, body: dict[str, Any], *, if_match: str | None = None) -> Any:
+    headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
+    return client.post(f"{_WORKFLOW}:copy", json=body, headers=headers)
+
+
 def test_a_create_answers_201_with_the_version_and_an_etag(client: TestClient) -> None:
     answered = _create(client)
 
@@ -131,7 +136,7 @@ def test_a_save_whose_document_names_another_workflow_moves_it(client: TestClien
 def test_a_save_whose_document_name_the_fluent_api_refuses_answers_422_and_moves_nothing(
     client: TestClient,
 ) -> None:
-    """The build goes before the move, or the move's own name check raises unmapped."""
+    """A document the fluent API refuses answers 422 and the workflow keeps its name."""
     first = _create(client).json()["version"]["version_id"]
 
     answered = client.put(
@@ -237,9 +242,9 @@ def test_a_restore_answers_a_new_version_holding_the_restored_code(
 def test_a_copy_answers_201_and_records_what_it_was_copied_from(client: TestClient) -> None:
     first = _create(client).json()["version"]["version_id"]
 
-    answered = post(client, f"{_WORKFLOW}:copy", {"name": "raise-gas-fast"})
+    answered = _copy(client, {"name": "raise-gas-fast"}, if_match=first)
 
-    assert answered.status_code == 201
+    assert answered.status_code == 201, answered.text
     body = answered.json()
     assert body["name"] == "raise-gas-fast"
     assert body["version"]["copied_from"] == {
@@ -248,6 +253,162 @@ def test_a_copy_answers_201_and_records_what_it_was_copied_from(client: TestClie
         "version_id": first,
     }
     assert "def raise_gas_fast(" in body["code"]
+
+
+def test_a_copy_onto_a_name_the_fluent_api_refuses_answers_422_at_the_name(
+    client: TestClient,
+) -> None:
+    """`ProjectWorkflows.copy` refuses the name with the workflow package's own error, and
+    the problem mapping holds no entry for it, so the request answered 500 for a name the
+    client sent."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = _copy(client, {"name": "class"}, if_match=first)
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    assert [held["location"] for held in body.get("errors", [])] == ["body.name"]
+
+
+def test_a_copy_named_for_the_editors_own_route_answers_422_and_writes_nothing(
+    client: TestClient,
+) -> None:
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = _copy(client, {"name": "new"}, if_match=first)
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["detail"].endswith("choose another name")
+    assert get(client, f"{_WORKFLOWS}/new").status_code == 404
+
+
+def test_a_copy_of_the_current_version_with_no_if_match_answers_428(client: TestClient) -> None:
+    """A copy that names no version takes the current one, so it carries the header: without
+    it the copy could take a version another person saved after the editor read the
+    workflow."""
+    _create(client)
+
+    answered = _copy(client, {"name": _MOVED_NAME})
+
+    assert answered.status_code == 428, answered.text
+    assert answered.json()["type"].endswith("/precondition-required")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_copy_with_a_stale_if_match_answers_412_and_writes_nothing(
+    client: TestClient,
+) -> None:
+    first = _create(client).json()["version"]["version_id"]
+    put_with = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first}"'},
+    )
+    assert put_with.status_code == 200, put_with.text
+
+    answered = _copy(client, {"name": _MOVED_NAME}, if_match=first)
+
+    assert answered.status_code == 412, answered.text
+    assert answered.json()["type"].endswith("/precondition-failed")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_copy_of_a_named_version_takes_no_if_match(client: TestClient) -> None:
+    """The version to copy is in the body, so there is no current version to lose."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = _copy(client, {"name": _MOVED_NAME, "version_id": first})
+
+    assert answered.status_code == 201, answered.text
+    assert answered.json()["version"]["copied_from"]["version_id"] == first
+
+
+def test_a_copy_naming_the_latest_sentinel_as_its_version_answers_422(
+    client: TestClient,
+) -> None:
+    """`@latest` would reach the warehouse as `VersionId.LATEST` and copy the current
+    version with no `If-Match`, which this route answers 428 for. The restore segment and
+    the version query refuse `@` already, and the body field now does too."""
+    _create(client)
+
+    answered = _copy(client, {"name": _MOVED_NAME, "version_id": "@latest"})
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_copy_whose_if_match_names_another_version_than_its_body_answers_422(
+    client: TestClient,
+) -> None:
+    """Nothing changed, so the 412 wording ("it is now at version ...") would be false and
+    reloading would not help: the request disagrees with itself."""
+    first = _create(client).json()["version"]["version_id"]
+    second = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first}"'},
+    )
+    assert second.status_code == 200, second.text
+    current = second.json()["version"]["version_id"]
+
+    answered = _copy(client, {"name": _MOVED_NAME, "version_id": first}, if_match=current)
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    assert [held["location"] for held in body.get("errors", [])] == ["body.version_id"]
+    assert first in answered.text and current in answered.text
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_versions_read_of_a_name_that_is_not_a_name_answers_422(client: TestClient) -> None:
+    """The name segment carries a pattern, so the route answers 422 and the contract says
+    so, as the read of one workflow already does."""
+    answered = get(client, f"{_WORKFLOWS}/Bad_Name/versions")
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+
+
+def test_a_copy_of_code_that_no_longer_reads_back_answers_409_workflow_unreadable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy writes the source's code with its own name in it, so it has to read the code
+    back. A read of the same version answers the code and ``unreadable_reason`` instead
+    (decision 11 of #1438), so the copy cannot answer that way."""
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+
+    def _refuse(_text: str) -> object:
+        raise NotGeneratedCodeError(1, 1, "its step package is gone")
+
+    monkeypatch.setattr("tz_ps_workflow._project_workflows.parse_generated_text", _refuse)
+
+    # Act
+    answered = _copy(client, {"name": _MOVED_NAME}, if_match=first)
+
+    # Assert
+    assert answered.status_code == 409, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/workflow-unreadable")
+    assert "step package" in body["detail"]
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_listing_holds_a_stored_workflow_that_no_run_names(client: TestClient) -> None:
+    """A workflow that was created and never run appeared in no listing, so no client could
+    find it over HTTP."""
+    _create(client)
+
+    listed = get(client, _WORKFLOWS)
+
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["items"]
+    assert [item["name"] for item in items] == [_NAME]
+    assert items[0]["latest_run"] is None
+    assert items[0]["version"]["version_number"] == 1
 
 
 def test_a_delete_of_a_project_with_workflows_answers_409_project_has_workflows(
@@ -262,21 +423,19 @@ def test_a_delete_of_a_project_with_workflows_answers_409_project_has_workflows(
 
 
 @pytest.mark.parametrize(
-    ("verb", "path", "body"),
+    "body",
     [
-        ("post", _WORKFLOWS, {"title": "A\x00B", "workflow": _FORM}),
-        ("post", _WORKFLOWS, {"title": "A", "description": "A\x00B", "workflow": _FORM}),
+        {"title": "A\x00B", "workflow": _FORM},
+        {"title": "A", "description": "A\x00B", "workflow": _FORM},
     ],
     ids=["title", "description"],
 )
 def test_a_create_whose_stored_text_holds_the_nul_character_answers_422(
-    client: TestClient, verb: str, path: str, body: dict[str, Any]
+    client: TestClient, body: dict[str, Any]
 ) -> None:
     """Every stored text is checked at the request, so a NUL never reaches the warehouse,
     where it would be a 500 from the model that stores it."""
-    del verb
-
-    answered = post(client, path, body)
+    answered = post(client, _WORKFLOWS, body)
 
     assert answered.status_code == 422, answered.text
 
@@ -316,8 +475,7 @@ def test_a_restore_of_code_that_no_longer_parses_answers_the_version_it_wrote(
 
 
 def test_a_document_whose_workflow_name_is_reserved_answers_422(client: TestClient) -> None:
-    """`Workflow(form.name)` runs outside the builder guard, so its name errors escaped as
-    an unmapped 500 rather than the located 422 every other refusal gives."""
+    """A workflow name the fluent API refuses answers one located 422 at the name."""
     body = _build_create()
     body["workflow"] = {**_FORM, "name": "class"}
 
@@ -363,3 +521,79 @@ def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
     assert body["workflow"] is None
     assert "announce" in body["unreadable_reason"]
     assert body["code"].startswith("# raise_gas.py")
+
+
+def test_a_save_of_a_restored_pre_rename_version_keeps_the_name_it_was_read_under(
+    client: TestClient,
+) -> None:
+    """A restore copies the version's code as it stands, and that code names the workflow
+    the version was written under. A read that answered that name would make an unchanged
+    save move the whole history back to it."""
+    # Arrange: raise-gas, renamed to raise-gas-fast by a save of a document under that name.
+    first = _create(client).json()["version"]["version_id"]
+    moved = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": {**_FORM, "name": _MOVED_NAME}},
+        headers={"If-Match": f'"{first}"'},
+    ).json()
+    restored = client.post(
+        f"{_MOVED}/versions/{first}:restore",
+        json={},
+        headers={"If-Match": f'"{moved["version"]["version_id"]}"'},
+    ).json()
+
+    # Act: the form the read answers, saved back unchanged.
+    answered = client.put(
+        _MOVED,
+        json={"title": "Again", "workflow": restored["workflow"]},
+        headers={"If-Match": f'"{restored["version"]["version_id"]}"'},
+    )
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert restored["workflow"]["name"] == _MOVED_NAME
+    assert answered.json()["name"] == _MOVED_NAME
+    assert get(client, _WORKFLOW).status_code == 404
+
+
+def test_two_if_match_fields_are_refused(client: TestClient) -> None:
+    """A scalar header dependency takes the first field, so a request whose first tag names
+    the current version would go through however many others it sent."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers=[("If-Match", f'"{first}"'), ("If-Match", '"other"')],
+    )
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+
+
+@pytest.mark.parametrize("version_id", ["@latest", "@previous"], ids=["latest", "previous"])
+def test_a_restore_of_a_reserved_version_id_is_refused_at_the_path(
+    client: TestClient, version_id: str
+) -> None:
+    """`VersionId` keeps the `@` tokens for its own sentinels. A file-backed adapter would
+    resolve `@latest` to the head and PostgreSQL would look it up as a literal."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = client.post(
+        f"{_WORKFLOW}/versions/{version_id}:restore",
+        json={},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    assert answered.status_code == 422, answered.text
+
+
+def test_a_read_at_a_reserved_version_is_refused_and_an_empty_one_reads_the_current(
+    client: TestClient,
+) -> None:
+    current = _create(client).json()["version"]["version_id"]
+
+    assert get(client, f"{_WORKFLOW}?version=@latest").status_code == 422
+    answered = get(client, f"{_WORKFLOW}?version=")
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["version"]["version_id"] == current

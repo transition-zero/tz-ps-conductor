@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, RunMethod
 
@@ -201,6 +201,38 @@ def _(
     assert solve_options_context.first is not None, "the solve options were not read"
     method = _find_method(lifecycle_context, name)
     assert method["options"] == solve_options_context.first.json()["items"]
+
+
+def _list_option_groups(context: LifecycleContext, name: str) -> list[tuple[str, str]]:
+    options = _find_method(context, name)["options"]
+    assert options, f"method {name!r} offers no option"
+    return [(option["group"]["slug"], option["group"]["label"]) for option in options]
+
+
+@then(
+    parsers.parse(
+        'method "{name}" lists its options under the groups "{first}" labelled "{first_label}" '
+        'and "{second}" labelled "{second_label}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    first: str,
+    first_label: str,
+    second: str,
+    second_label: str,
+) -> None:
+    groups = set(_list_option_groups(lifecycle_context, name))
+    assert groups == {(first, first_label), (second, second_label)}, groups
+
+
+@then(
+    parsers.parse('method "{name}" lists every option under the group "{slug}" labelled "{label}"')
+)
+def _(lifecycle_context: LifecycleContext, name: str, slug: str, label: str) -> None:
+    groups = set(_list_option_groups(lifecycle_context, name))
+    assert groups == {(slug, label)}, groups
 
 
 def _list_described(body: dict[str, Any]) -> list[dict[str, Any]]:

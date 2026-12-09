@@ -52,6 +52,7 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 RENAMED = NetworkKey(project="zenith", name="baseline")
 NETWORK_RENAMED = NetworkKey(project="acme", name="central")
@@ -81,7 +82,9 @@ class _Backend(NamedTuple):
 @pytest.fixture(params=[WarehouseKind.NON_VERSIONED, WarehouseKind.GIT], ids=["json", "git"])
 def backend(request: pytest.FixtureRequest, tmp_path: Path) -> _Backend:
     kind: WarehouseKind = request.param
-    warehouse = build_warehouse(StorageConfig(root_path=str(tmp_path), warehouse_kind=kind))
+    warehouse = build_warehouse(
+        build_warehouse_dependencies(StorageConfig(root_path=str(tmp_path), warehouse_kind=kind))
+    )
     return _Backend(warehouse, keeps_every_version=kind is WarehouseKind.GIT)
 
 
@@ -603,7 +606,7 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
     ) -> None:
         # Arrange
         config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
-        warehouse = build_warehouse(config)
+        warehouse = build_warehouse(build_warehouse_dependencies(config))
         space = HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(config))
         runner = _build_runner(warehouse, run_store, runner_executor, space)
         network = _store_the_baseline(warehouse)
@@ -651,7 +654,7 @@ class TestAGitRenameStoppedBeforeItsRestamp:
     ) -> None:
         # Arrange
         config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
-        warehouse = build_warehouse(config)
+        warehouse = build_warehouse(build_warehouse_dependencies(config))
         network = _store_the_baseline(warehouse)
         handovers = HandoverSpace(
             InMemoryObjectStore(), SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
@@ -670,7 +673,12 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         with pytest.raises(OSError):
             renaming.result(timeout=_HELD_SECONDS)
         monkeypatch.undo()
-        reopened = _build_runner(build_warehouse(config), run_store, runner_executor, handovers)
+        reopened = _build_runner(
+            build_warehouse(build_warehouse_dependencies(config)),
+            run_store,
+            runner_executor,
+            handovers,
+        )
 
         # Act
         _publish(reopened, solved)

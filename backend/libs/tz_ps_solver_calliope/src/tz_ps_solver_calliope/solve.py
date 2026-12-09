@@ -17,13 +17,14 @@ from tz_ps_calliope.methods import CALLIOPE_METHODS, OPERATE
 from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
 from tz_ps_files_calliope.calliope_model import build_calliope_model
+from tz_ps_files_calliope.constraint_refusals import UnresolvedConstraintsError
 from tz_ps_files_calliope.custom_constraints import (
     CompiledConstraint,
     build_compiled_constraints,
     build_constraint_data,
     build_constraint_math,
 )
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, MethodPrecondition, NetworkModel
+from tz_ps_models import HAS_RESULTS, OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
     SolvedNetwork,
@@ -78,6 +79,16 @@ class _WindowNotOptimalError(Exception):
         self.condition = condition
 
 
+def build_constraints_to_solve(network: NetworkModel) -> tuple[CompiledConstraint, ...]:
+    """The network's compiled constraints, with the compiler's refusal in this solver's
+    own words. Raises ``SolveError`` (``INVALID``) naming the first refused constraint,
+    because a solve reports one failure."""
+    try:
+        return build_compiled_constraints(network)
+    except UnresolvedConstraintsError as refused:
+        raise SolveError(FailureReason.INVALID, detail=refused.refusals[0].detail) from refused
+
+
 def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     parameters = validate_run_parameters(request.params, request.method)
     document = read_input_document(request.input_handover)
@@ -87,7 +98,7 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     is_operate = request.method == OPERATE
     if is_operate:
         _validate_operable(document.model)
-    compiled = build_compiled_constraints(document.model)
+    compiled = build_constraints_to_solve(document.model)
     appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
     exported = build_model_definition(
@@ -178,8 +189,8 @@ def _validate_operable(model: NetworkModel) -> None:
     framework = CalliopeFramework()
     operate = next(method for method in CALLIOPE_METHODS if method.name == OPERATE)
     for precondition in operate.preconditions:
-        if precondition is not MethodPrecondition.HAS_RESULTS and not (
-            framework.is_precondition_met(precondition, model)
+        if precondition.name != HAS_RESULTS.name and not framework.is_precondition_met(
+            precondition, model
         ):
             raise SolveError(FailureReason.INVALID, detail=precondition.unmet_detail)
     if model.constraints:

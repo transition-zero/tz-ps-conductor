@@ -72,7 +72,7 @@ export type ImportNetworkParams = {
    */
   title?: string | null;
   /**
-   * The first version's description. Left out or empty, it is the request note.
+   * The network's description, and its first version's. Left out or blank, the network keeps the file's description, and its first version's is the request note.
    * @nullable
    */
   description?: string | null;

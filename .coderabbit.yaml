@@ -7,7 +7,7 @@ reviews:
     - "!**/*.gen.ts"
     - "!**/*.gen.json"
     - "!frontend-sdk/src/generated/**"
-    - "!frontend/src/lib/expressions/generated/**"
+    - "!frontend-sdk/src/expressions/generated/**"
     - "!backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/**"
     - "!backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/**"
   pre_merge_checks:
@@ -16,9 +16,6 @@ reviews:
   finishing_touches:
     docstrings:
       enabled: false
-  # SkillSpector has no per-rule ignore. Two of its findings on the pr-steward skill are
-  # known false positives: the `<!-- pr-steward -->` markers are visible strings the run
-  # writes, and `--force-with-lease` is the safe push the skill requires.
   tools:
     skillspector:
       enabled: true

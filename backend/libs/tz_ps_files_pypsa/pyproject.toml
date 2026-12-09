@@ -2,6 +2,7 @@
 name = "tz-ps-files-pypsa"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # The reader reads the file through xarray, and tz-ps-reader-support opens it.
 # build_pypsa_network builds a pypsa.Network; the pin matches tz-ps-solver-pypsa's runtime.
 dependencies = [
@@ -17,7 +18,7 @@ dependencies = [
 ]
 
 # Advertised rather than imported: the conductor must name no framework package, which
-# the `conductor does not know about frameworks` import contract enforces.
+# the `a shared package does not know about frameworks` import contract enforces.
 [project.entry-points."tz_ps_conductor.network_file_formats"]
 pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
 

@@ -5,20 +5,23 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import NetworkWarehouse, Warehouse
+from tz_ps_datawarehouse import NetworkWarehouse
 from tz_ps_http.routes import get_warehouse_dependency
 
 from tests.steps.api_client import network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_conductor.dependencies import (
+    get_series_staging_space,
+    get_warehouse,
+)
 
 
 class _CountingNetworks:
@@ -65,11 +68,7 @@ def _(lifecycle_context: LifecycleContext, batch_context: BatchContext) -> None:
     warehouse = get_warehouse()
     counting = _CountingNetworks(warehouse.networks)
     batch_context.networks = counting
-    counted = Warehouse(
-        networks=cast(NetworkWarehouse, counting),
-        projects=warehouse.projects,
-        workflows=warehouse.workflows,
-    )
+    counted = replace(warehouse, networks=cast(NetworkWarehouse, counting))
     app: Any = _client(lifecycle_context).app
     app.dependency_overrides[get_warehouse_dependency] = lambda: counted
 

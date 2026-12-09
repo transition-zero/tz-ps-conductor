@@ -14,7 +14,15 @@ from tz_ps_ports import (
     set_log_context,
 )
 
-from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
+from tz_ps_workflow._engine import (
+    EngineModule,
+    EngineRun,
+    add_run_in_this_process,
+    run_to_end,
+    start_runs_in_this_process,
+    stop_runs_in_this_process,
+    validate_the_run_is_not_stopping,
+)
 from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
@@ -54,21 +62,35 @@ class WorkflowEngine:
         self._deletions = deletions
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
-        store = self._store
-        with set_log_context(workflow_run=run_id):
-            record = _read_record(store, run_id)
-            if record.status.is_terminal:
-                return
-            try:
-                stored = load_stored_run(record, self._object_store)
-                _run_stored(stored, store, self._object_store, recorder)
-            except StepNotRecordedError:
-                raise
-            except Exception as fault:
-                # An escape would leave the run queued or running for good.
-                _record_fault(store, record, fault)
+        """Held for the whole call, so a stop of this process reaches a run whose stored code
+        it has not loaded yet."""
+        with set_log_context(workflow_run=run_id), add_run_in_this_process(run_id):
+            record = _read_record(self._store, run_id)
+            if not record.status.is_terminal:
+                self._run_from_record(record, recorder)
+
+    def _run_from_record(self, record: WorkflowRunRecord, recorder: StepRecorder) -> None:
+        try:
+            stored = load_stored_run(record, self._object_store)
+            _run_stored(stored, self._store, self._object_store, recorder)
+        except StepNotRecordedError:
+            raise
+        except Exception as fault:
+            # The stop's no-end rule comes first: a run this process stops that holds a
+            # FAILED record has ended, and the next process leaves an ended run as it is.
+            validate_the_run_is_not_stopping()
+            # An escape would leave the run queued or running for good.
+            _record_fault(self._store, record, fault)
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return stop_runs_in_this_process(timeout_seconds)
+
+    def start_runs(self) -> None:
+        start_runs_in_this_process()
 
     def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        """Each run this sweep marked deleted, one whose objects it could not list or
+        discard in full included: the mark is what stops a later read."""
         unused = self._store.list_runs_with_unused_outputs(unused_since)
         return [run.run_id for run in unused if self._discard_outputs_of(run)]
 
@@ -94,13 +116,23 @@ class WorkflowEngine:
         """Answers how many objects it could not discard. One key that raises must not stop
         the keys after it, nor the runs after this one."""
         kept = 0
-        for key in list(self._object_store.iterate_keys_under(prefix)):
+        for key in self._list_keys_under(prefix):
             try:
                 self._object_store.discard(key)
             except Exception:
                 logger.exception("the sweep could not discard the object %s", key)
                 kept += 1
         return kept
+
+    def _list_keys_under(self, prefix: ObjectKey) -> list[ObjectKey]:
+        """Empty when the listing raises, so a store that cannot list one run leaves the
+        runs after it to the same sweep. The run stays marked deleted, so a read of it
+        raises rather than finding its objects half gone."""
+        try:
+            return list(self._object_store.iterate_keys_under(prefix))
+        except Exception:
+            logger.exception("the sweep could not list the objects of the run under %s", prefix)
+            return []
 
     def discard_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
         discarded = [
@@ -130,8 +162,7 @@ class WorkflowEngine:
 
     def _discard_objects_of(self, run_id: str) -> None:
         # Read the listing whole first: the loop deletes what the iterator walks.
-        prefix = ObjectKey(build_run_prefix(run_id))
-        for key in list(self._object_store.iterate_keys_under(prefix)):
+        for key in self._list_keys_under(ObjectKey(build_run_prefix(run_id))):
             self._object_store.discard(key)
 
     def find_missing_step_package(self, run_id: str) -> str | None:
@@ -172,6 +203,8 @@ def _run_stored(
             stored.solve_params,
             stop,
             start,
+            object_store,
+            store,
         )
     )
     set_run_end(run_id, report.ended.exception())

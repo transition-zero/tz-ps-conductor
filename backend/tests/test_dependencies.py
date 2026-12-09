@@ -14,11 +14,11 @@ import pytest
 import tz_ps_datawarehouse
 from dbos import DBOS
 from tz_ps_datawarehouse import (
-    LogCap,
     Persistence,
     RunRequest,
     StorageConfig,
     Warehouse,
+    WarehouseDependencies,
     WarehouseKind,
 )
 from tz_ps_datawarehouse import build_persistence as build_real_persistence
@@ -56,14 +56,18 @@ from tz_ps_conductor.dependencies import (
     clear_dependencies,
     get_config,
     get_persistence,
+    get_read_limits,
     get_runner,
     get_warehouse,
     start_root_lock,
+    start_runner,
     stop_persistence,
     stop_runner,
 )
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
+from tz_ps_conductor.project import Project
+from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
 
 _THREAD_COUNT = 8
 
@@ -94,8 +98,8 @@ def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) ->
 
 def test_the_default_root_and_config_directory_are_the_same_folder() -> None:
     assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == (
-        "~/tz-ps-composer",
-        "~/tz-ps-composer",
+        "~/tz-ps-conductor",
+        "~/tz-ps-conductor",
     )
 
 
@@ -103,7 +107,7 @@ class TestGetConfig:
     def test_a_config_defaults_when_the_file_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Home is redirected so the default ~/tz-ps-composer/config.json cannot exist.
+        # Home is redirected so the default ~/tz-ps-conductor/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, tmp_path)
         clear_dependencies()
@@ -175,7 +179,7 @@ class TestGetConfig:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         home = tmp_path / "home"
-        default_directory = home / "tz-ps-composer"
+        default_directory = home / "tz-ps-conductor"
         default_directory.mkdir(parents=True)
         write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
@@ -226,8 +230,8 @@ class TestWarehouseKind:
 def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     chosen: list[str] = []
 
-    def _record(storage: StorageConfig, log_cap: object) -> object:
-        chosen.append(storage.warehouse_kind)
+    def _record(dependencies: WarehouseDependencies) -> object:
+        chosen.append(dependencies.storage.warehouse_kind)
         return object()
 
     monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", _record)
@@ -527,6 +531,12 @@ class TestGetRunner:
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
         stop_runner()
 
+    def test_a_runner_started_without_the_backfills_queues_no_workflow(self) -> None:
+        runner = start_runner(submits_the_backfills=False)
+
+        assert get_runner() is runner
+        assert DBOS.list_workflows(load_input=False, load_output=False) == []
+
     def test_start_up_deletes_left_solver_logs_before_the_durable_runtime_launches(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -599,10 +609,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner(*, submits_measures_backfill: bool) -> Runner:
+def _slow_build_runner(*, submits_the_backfills: bool) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner(submits_measures_backfill=submits_measures_backfill)
+    return build_runner(submits_the_backfills=submits_the_backfills)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -627,8 +637,8 @@ class _StubScheduledJobs:
 
 @pytest.fixture()
 def persistence_with_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        built = build_real_persistence(storage, log_cap)
+    def build(dependencies: WarehouseDependencies) -> Persistence:
+        built = build_real_persistence(dependencies)
         return replace(built, scheduled_jobs=_StubScheduledJobs())
 
     monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", build)
@@ -677,8 +687,8 @@ def _build_a_persistence_that_records_its_stop(
     """Answers the persistences each stop was called on, in order."""
     stopped: list[Persistence] = []
 
-    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        built = build_real_persistence(storage, log_cap)
+    def build(dependencies: WarehouseDependencies) -> Persistence:
+        built = build_real_persistence(dependencies)
         recording = replace(built, stop=lambda: stopped.append(recording))
         return recording
 
@@ -726,6 +736,27 @@ class TestStopPersistence:
         # Assert
         assert get_warehouse() is persistence.warehouse
         assert dependencies.get_import_store() is persistence.import_store
+
+    def test_the_warehouse_takes_the_one_object_store_of_the_service(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A warehouse kind that keeps no file of its own holds a stored workflow
+        version's module in the object store, and a run reads its own module from the same
+        one (#208 §5)."""
+        # Arrange
+        taken: list[WarehouseDependencies] = []
+
+        def _record(given: WarehouseDependencies) -> object:
+            taken.append(given)
+            return object()
+
+        monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", _record)
+
+        # Act
+        build_persistence()
+
+        # Assert
+        assert [given.object_store for given in taken] == [dependencies.get_object_store()]
 
 
 class TestStorageConfig:
@@ -921,7 +952,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies,
         "build_persistence",
         lambda: Persistence(
-            Warehouse(Mock(), Mock(), Mock()),
+            Warehouse(Mock(), Mock(), Mock(), Mock()),
             Mock(),
             Mock(),
             Mock(),
@@ -1102,3 +1133,59 @@ def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
 
     assert dependencies._sections is None
     assert dependencies._frameworks_discovered is False
+
+
+def test_the_read_limits_are_the_storage_config_s_read_budget_and_duckdb_limit(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": 3_500}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    limits = get_read_limits()
+
+    # Assert
+    assert limits == ReadLimits(3_500, 1_000)
+
+
+def test_the_default_read_budget_holds_six_gibibytes_and_reads_one_gibibyte_of_duckdb(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    limits = get_read_limits()
+
+    # Assert
+    assert limits == ReadLimits(6 * 1024**3, 1024**3)
+    assert limits.largest_read_numbers == 5 * 1024**3 // BYTES_PER_HELD_NUMBER
+
+
+@pytest.mark.parametrize("budget", [1_000, 999], ids=["equal", "smaller"])
+def test_a_read_budget_no_larger_than_the_duckdb_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path, budget: int
+) -> None:
+    """Each read holds the DuckDB limit, so such a budget could run no read."""
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": budget}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="read_memory_budget_bytes"):
+        get_read_limits()
+
+
+def test_the_projects_a_root_builds_hold_the_config_s_read_limits(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": 3_500}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    projects = Project.build_default_factory()
+
+    # Assert
+    assert projects.read_limits == ReadLimits(3_500, 1_000)

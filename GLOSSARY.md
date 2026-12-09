@@ -256,3 +256,33 @@ _Avoid_: Load error, skipped value
 **Warehouse**:
 The store that holds every project, network and version.
 _Avoid_: Database, repository, data store
+
+### Charts
+
+**Chart**:
+A card that draws values from a network, in one or more panels that share one legend and, over time, one time window.
+_Avoid_: Graph, plot, widget
+
+**Panel**:
+One facet of a chart: the marks and axes for one group of the key the chart is split by. A chart that is not split has one panel.
+_Avoid_: Subplot, small multiple
+
+**Legend entry**:
+One coloured group that a chart draws and its legend names, for example one carrier.
+_Avoid_: Series, trace
+
+**Time window**:
+The range of snapshots that a chart shows. Every panel of a chart shows the same one.
+_Avoid_: Zoom, viewport, range
+
+**Resolution**:
+How a chart groups values inside its time window: as modelled, daily, weekly or monthly.
+_Avoid_: Granularity, frequency, bucket size
+
+**Overview strip**:
+The silhouette of a chart's whole period, drawn under it, with a box and two handles that set the time window.
+_Avoid_: Brush, navigator, minimap
+
+**Formula**:
+What a modeller writes as a chart's value: a name, an expression in the expression language and a unit. A plain reference such as `Generator.p_nom` is a formula too.
+_Avoid_: Metric, query, derived value

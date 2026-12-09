@@ -77,16 +77,21 @@ def write_demo_project() -> SeedResult:
 
 def write_demo_project_at_first_start() -> bool:
     """The rule of the server's start-up: it writes only into a root that holds no projects
-    at all and no marker, so a person who deletes every project keeps an empty app."""
-    if not get_config(SeedConfig).demo_data:
-        return False
-    if _build_marker_path().exists() or Project.list_projects():
+    at all and no marker, so a person who deletes every project keeps an empty app. A root
+    that holds the demo project alone and no marker is a first seed that a kill cut short,
+    and gets the networks it lacks."""
+    if not get_config(SeedConfig).demo_data or _build_marker_path().exists():
         return False
     demo = _find_demo_project()
     if demo is None:
         return False
-    _create_demo_project(demo)
-    return True
+    held = [project.name for project in Project.list_projects()]
+    if not held:
+        _create_demo_project(demo)
+        return True
+    if held == [demo.name]:
+        return _write_the_missing_demo_networks(demo)
+    return False
 
 
 def _create_demo_project(demo: DemoProject) -> None:
@@ -103,6 +108,19 @@ def _create_demo_project(demo: DemoProject) -> None:
             project.delete(cascade=True)
         raise
     _write_marker()
+
+
+def _write_the_missing_demo_networks(demo: DemoProject) -> bool:
+    """A killed process leaves a part-written project that no `except` saw, so the next
+    start finishes it. Without this the project keeps one network for good: it is a project,
+    so no later start writes into the root."""
+    project = Project.get(demo.name)
+    held = {record.key.name for record in project.list_network_records()}
+    missing = [network for network in demo.networks if network.name not in held]
+    for network in missing:
+        project.save_network(network, title=f"Seed the {network.name} network")
+    _write_marker()
+    return bool(missing)
 
 
 def _has_project(name: str) -> bool:

@@ -17,6 +17,7 @@ from tz_ps_models import (
     VersionId,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._located_messages import parse_problems
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ def _build_outcome(row: Row[Any], status: ExportStatus) -> ExportOutcome | None:
         return ExportOutcome.build_success(ObjectKey(row.file_key))
     if status is ExportStatus.FAILED:
         return ExportOutcome.build_failure(
-            ExportFailureReason(row.failure_reason), row.failure_detail or ""
+            ExportFailureReason(row.failure_reason),
+            row.failure_detail or "",
+            problems=parse_problems(row.problems),
         )
     return None

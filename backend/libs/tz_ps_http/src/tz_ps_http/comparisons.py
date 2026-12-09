@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from tz_ps_expressions import MEASURES, find_measure
 from tz_ps_models import Dimension, ProblemSeverity
 from tz_ps_models.values import find_unmatched_timestep
 
@@ -85,8 +84,8 @@ def _build_compared_run(reading: RunReading) -> ComparedRun:
 def _list_measure_names(named: Sequence[str], readings: Sequence[RunReading]) -> list[str]:
     if named:
         return list(named)
-    held = {measure.name for reading in readings for measure in reading.measures.measures}
-    return [measure.name for measure in MEASURES if measure.name in held]
+    held = (measure.name for reading in readings for measure in reading.measures.measures)
+    return list(dict.fromkeys(held))
 
 
 def _find_measure_values(reading: RunReading, name: str) -> MeasureValues | None:
@@ -96,25 +95,29 @@ def _find_measure_values(reading: RunReading, name: str) -> MeasureValues | None
 def _build_compared_measure(
     name: str, group_by: Sequence[str], readings: Sequence[RunReading], is_shared: bool
 ) -> ComparedMeasure:
-    declared = find_measure(name)
-    assert declared is not None, name
+    """Its dimensions are those of the first run whose framework declares it, and where
+    another run's framework declares other dimensions, its cells hold totals alone."""
     by_run = [_find_measure_values(reading, name) for reading in readings]
+    first = next(values for values in by_run if values is not None)
+    keeps_values = is_shared and all(
+        values is None or values.dimensions == first.dimensions for values in by_run
+    )
     cells_by_group: dict[_Group, list[ComparedMeasureCell | None]] = {}
     for position, values in enumerate(by_run):
         for row in values.rows if values is not None else ():
             group = tuple(row.group.get(key) for key in group_by)
             cells = cells_by_group.setdefault(group, [None] * len(readings))
             cells[position] = ComparedMeasureCell(
-                total=row.total, values=row.values if is_shared else None
+                total=row.total, values=row.values if keeps_values else None
             )
     return ComparedMeasure(
         name=name,
-        units=[declared.get_unit(reading.framework) for reading in readings],
-        dimensions=list(declared.dimensions),
+        units=[first.unit if values is None else values.unit for values in by_run],
+        dimensions=list(first.dimensions),
         absent_from=[
             reading.run.id
-            for reading in readings
-            if reading.framework.strip().lower() not in declared.frameworks
+            for reading, values in zip(readings, by_run, strict=True)
+            if values is None
         ],
         rows=[
             ComparedMeasureRow(group=dict(zip(group_by, group, strict=True)), cells=cells)

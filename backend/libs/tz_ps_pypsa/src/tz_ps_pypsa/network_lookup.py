@@ -5,7 +5,7 @@ and how many components a quantity matches."""
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
@@ -43,6 +43,9 @@ _COMPARISONS = frozenset(
     }
 )
 _NEGATIONS = frozenset({FilterOperator.NOT_EQUAL, FilterOperator.NOT_IN})
+_MEMBERSHIPS = frozenset({FilterOperator.IN, FilterOperator.NOT_IN})
+_PRICE = ("Bus", "marginal_price")
+_SOLVED_SUFFIX = "_opt"
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,13 @@ def _find_target(parameter_type: ParameterType | None) -> str | None:
     ):
         return None
     return references.component_types[0]
+
+
+def _find_solved_name(declared: ComponentType, variable: ParameterType) -> str | None:
+    if variable.kind is not AttributeKind.VARIABLE:
+        return None
+    solved = declared.find_parameter_type(variable.name + _SOLVED_SUFFIX)
+    return None if solved is None or solved.kind is not AttributeKind.RESULT else solved.name
 
 
 class NetworkLookup:
@@ -99,10 +109,14 @@ class NetworkLookup:
         if declared is not None:
             attribute = build_filter_attributes(declared).get(attribute, attribute)
         found = None if declared is None else declared.find_parameter_type(attribute)
-        if found is None:
+        if declared is None or found is None:
             return None
         return AttributeFacts(
-            found.kind, found.series_support is not SeriesSupport.NONE, _find_target(found)
+            found.kind,
+            found.series_support is not SeriesSupport.NONE,
+            _find_target(found),
+            is_money=(declared.name, found.name) == _PRICE,
+            solved_name=_find_solved_name(declared, found),
         )
 
     def has_network(self) -> bool:
@@ -118,12 +132,18 @@ class NetworkLookup:
 
     def build_selection(self, component_type: str, filters: tuple[Filter, ...]) -> _Matches:
         held = list(self.iterate_active(component_type))
+        admits = [self._build_admission(wanted) for wanted in filters]
         names = frozenset(
-            component.name
-            for component in held
-            if all(self._is_admitted(component, wanted) for wanted in filters)
+            component.name for component in held if all(admit(component) for admit in admits)
         )
         return _Matches(names, len(held))
+
+    def _build_admission(self, wanted: Filter) -> Callable[[ComponentModel], bool]:
+        if wanted.key == NAME_KEY and wanted.step is None and wanted.operator in _MEMBERSHIPS:
+            named = frozenset(wanted.values)
+            keeps = wanted.operator is FilterOperator.IN
+            return lambda component: (component.name in named) is keeps
+        return lambda component: self._is_admitted(component, wanted)
 
     def iterate_active(self, component_type: str) -> Iterator[ComponentModel]:
         for component in self._list_components(component_type).values():
@@ -181,7 +201,7 @@ class NetworkLookup:
         attribute = wanted.key
         if declared is not None:
             attribute = build_filter_attributes(declared).get(wanted.key, wanted.key)
-        held = self.read(component, attribute)
+        held = self._read_comparable(component, attribute)
         if wanted.step is None:
             return held
         target_type = _find_target(
@@ -192,7 +212,20 @@ class NetworkLookup:
             if target_type is None or held is None
             else self.find_component(target_type, str(held))
         )
-        return None if target is None else self.read(target, wanted.step)
+        return None if target is None else self._read_comparable(target, wanted.step)
+
+    def _read_comparable(self, component: ComponentModel, attribute: str) -> object:
+        """A constant held as a parameter is its value, and a number's default written as
+        text, such as ``"Infinity"``, is a number."""
+        stored = component.find_value(attribute)
+        if isinstance(stored, float):
+            return stored
+        held = self.read(component, attribute)
+        declared = _find_type(component.component_type)
+        found = None if declared is None else declared.find_parameter_type(attribute)
+        if isinstance(held, str) and found is not None and found.value_type in _NUMBERS:
+            return float(held)
+        return held
 
 
 def _is_equal(held: object, value: str) -> bool:

@@ -43,21 +43,21 @@ Feature: Listing networks and projects by when they were last updated
       | unversioned |
 
   # The creation order is the reverse of the listing, so the scenario holds on a warehouse
-  # that dates to the microsecond, where the pinned date changes nothing. "Beta" sorts
-  # before "_unassigned", and the stored name of the Unassigned project, "", before both.
+  # that dates to the microsecond, where the pinned date changes nothing. Projects sort in
+  # any case, so "_unassigned" sorts before every letter and "acme" before "Beta".
   Scenario: Two networks updated in the same second list by project, then name
     Given a running API against an empty versioned warehouse
     And git dates every commit to the same second
     When project "zeta" is created
     And network "central" is created in "zeta" on the "pypsa" framework
+    And project "Beta" is created
+    And network "solo" is created in "Beta" on the "pypsa" framework
     And project "acme" is created
     And network "later" is created in "acme" on the "pypsa" framework
     And network "early" is created in "acme" on the "pypsa" framework
     And network "loose" is created in "_unassigned" on the "pypsa" framework
-    And project "Beta" is created
-    And network "solo" is created in "Beta" on the "pypsa" framework
     And every network is listed with "sort=-updated_at"
-    Then the network listing reads "Beta"/"solo", "_unassigned"/"loose", "acme"/"early", "acme"/"later", "zeta"/"central"
+    Then the network listing reads "_unassigned"/"loose", "acme"/"early", "acme"/"later", "Beta"/"solo", "zeta"/"central"
 
   Scenario: An older version reports when that version was recorded
     Given a running API against an empty versioned warehouse
@@ -92,6 +92,8 @@ Feature: Listing networks and projects by when they were last updated
     And listed project "_unassigned" counts 1 network and was updated when its network was
     When the projects are listed
     Then the project listing reads "_unassigned", "acme", "quiet", "zeta"
+    When the projects are listed with "sort=last_updated_at"
+    Then the project listing reads "_unassigned", "quiet", "zeta", "acme"
 
   Scenario Outline: A fetched project counts its networks
     Given a running API against an empty <backend> warehouse
@@ -206,6 +208,22 @@ Feature: Listing networks and projects by when they were last updated
     And network "baseline" of "acme" is deleted
     And the clock passes a whole second
     And network "baseline" is created in "acme" on the "pypsa" framework
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" has no unfinished run
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A network renamed into the name of a deleted one has no unfinished run of the deleted one's on a <backend> warehouse
+    Given a running API whose runs wait in the queue against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And project "acme" holds network "expansion"
+    When a run is submitted for "acme"/"baseline"
+    And network "baseline" of "acme" is deleted
+    And network "expansion" of "acme" is renamed to "baseline"
     And every network is listed
     Then the API answers 200
     And listed network "acme"/"baseline" has no unfinished run

@@ -9,6 +9,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from tz_ps_calliope import CalliopeFramework
 from tz_ps_models import (
     COMPUTED_MEASURES_KEY,
     OBJECTIVE,
@@ -212,6 +213,10 @@ def test_a_solve_names_every_measure_calliope_provides(solved: NetworkHandover) 
         "capex",
         "opex",
     }
+
+
+def test_a_solve_computes_every_measure_calliope_declares(solved: NetworkHandover) -> None:
+    assert _read_computed(solved) == {measure.name for measure in CalliopeFramework().measures}
 
 
 def _write_solved_version(store: InMemoryObjectStore) -> NetworkHandover:

@@ -29,6 +29,30 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
+class MisindexedValuesError(ValueError):
+    """Stored rows of a version that a formula read refuses, because the rows do not hold
+    one value at each index."""
+
+
+class MisindexedMeasureError(MisindexedValuesError):
+    """Stored measure rows of a shape one aggregate cannot read as a formula means them: a
+    component that holds a measure's total over the horizon and none of its rows over time,
+    or two rows of one component, bus and timestep that nothing adds up.
+
+    A formula adds a component's rows up and repeats a total at every timestep, so rows of
+    either shape mean one number there and answer another through one aggregate. A read
+    refuses them rather than answering either.
+    """
+
+
+class AggregateOutOfMemoryError(RuntimeError):
+    """One compiled formula needed more memory than this warehouse's DuckDB cap allows.
+
+    A formula whose two values both vary over time joins them on the component and the
+    timestep, and that join is what runs out at a small cap.
+    """
+
+
 class RunValuesNotKeptError(RuntimeError):
     """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
     be read from it."""
@@ -111,14 +135,38 @@ class WorkflowChangedError(RuntimeError):
     """
 
     def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"the workflow {key.name!r} of the project {key.project!r} changed after you "
-            f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
-            "make the edit again."
-        )
+        super().__init__(_build_workflow_changed_detail(key, expected, found))
         self.key = key
         self.expected = expected
         self.found = found
+
+
+class ViewChangedError(RuntimeError):
+    def __init__(self, key: NetworkKey, view_id: str, expected: str, found: str) -> None:
+        super().__init__(
+            f"the view {view_id!r} of the network {key.name!r} changed after "
+            f"revision {expected!r} was read; it is now at revision {found!r}"
+        )
+        self.key = key
+        self.view_id = view_id
+        self.expected = expected
+        self.found = found
+
+
+def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
+    """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    if expected == VersionId.LATEST:
+        return (
+            f"a save of the workflow {key.name!r} of the project {key.project!r} must name the "
+            f"version it was read at, and {VersionId.LATEST!r} names none. Read the workflow "
+            "again, and pass the version id it answers."
+        )
+    return (
+        f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+        f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+        "make the edit again."
+    )
 
 
 class ProjectNotFoundError(KeyError):
@@ -352,6 +400,15 @@ class UnknownResultError(KeyError):
 class EmptyIdempotencyKeyError(ValueError):
     def __init__(self) -> None:
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
+
+
+class IdempotencyKeyTooLongError(ValueError):
+    """Raised by create() for a key the index cannot hold, which no database writes."""
+
+    def __init__(self, held: int, limit: int) -> None:
+        super().__init__(f"idempotency_key holds {held} bytes, and a key holds {limit} at most")
+        self.held = held
+        self.limit = limit
 
 
 class GitNotInstalledError(RuntimeError):

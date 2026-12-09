@@ -29,8 +29,8 @@ from tests.support.waits import wait_until
 from tz_ps_conductor import Project
 
 if TYPE_CHECKING:
-    from tz_ps_expressions import Cells
     from tz_ps_models import DerivedValueResult
+    from tz_ps_models.expressions import Cells
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey

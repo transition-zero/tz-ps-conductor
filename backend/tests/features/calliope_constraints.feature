@@ -33,7 +33,7 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
   Scenario: A save refuses a Global math holding the maths name Conductor keeps for the constraints
     Given the notebook network with its demand as a series, as the two-region notebook builds it
     And the network's current version is remembered
-    When the Global's math is set to "composer_constraints: {constraints: {}}"
+    When the Global's math is set to "conductor_constraints: {constraints: {}}"
     Then the API answers 422
     And the problem is a "invalid-network-values"
     And the refusal says "Conductor applies the network's custom constraints under that name"

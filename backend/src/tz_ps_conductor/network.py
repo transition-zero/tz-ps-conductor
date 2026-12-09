@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import tempfile
 import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -19,7 +20,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
+from tz_ps_datawarehouse import (
+    DuckdbLimits,
+    ReadCells,
+    RunRequest,
+    StorageConfig,
+    build_held_aggregate_reader,
+)
 from tz_ps_datawarehouse.solved_network import (
     HandoverRunValues,
     find_handover_run_values,
@@ -27,14 +34,21 @@ from tz_ps_datawarehouse.solved_network import (
     write_handover_run_values,
     write_network_handover,
 )
-from tz_ps_expressions import calculate_derived_value, parse_derived_value
+from tz_ps_expressions import (
+    Expression,
+    ValueSource,
+    VersionValues,
+    parse_derived_value,
+)
 from tz_ps_models import (
+    HAS_RESULTS,
     OBJECTIVE,
     AttributeFailure,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ConstraintCheck,
     CustomConstraint,
     DerivedValue,
     Framework,
@@ -56,6 +70,7 @@ from tz_ps_models import (
     Referrer,
     RunMethod,
     StoredVersionInput,
+    UnknownComponentTypeError,
     UnknownFrameworkError,
     UnresolvedReference,
     VersionId,
@@ -94,7 +109,10 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
 )
-from tz_ps_conductor.derived_value_results import build_network_values
+from tz_ps_conductor.derived_value_results import (
+    build_network_values,
+    read_derived_value_cells,
+)
 from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -106,9 +124,13 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    build_constraint_check,
+    has_result_reference,
     remove_refused_constraints,
+    remove_refused_derived_values,
     validate_constraints,
     validate_derived_values,
+    validate_expression_names,
 )
 from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_conductor.network_file_formats import (
@@ -117,6 +139,7 @@ from tz_ps_conductor.network_file_formats import (
     validate_framework_has_a_reader,
 )
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
@@ -251,12 +274,13 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
-    # Set only by `load_handover`.
-    _run_values: HandoverRunValues | None
     # The handover this object was read from, and the digest of the model as that handover
     # held it, so a recorded output can name the handover in place of a second copy.
     _handover_keys: HandoverKeys | None
     _handover_digest: str
+
+    # Set only by `load_handover`.
+    _run_values: HandoverRunValues | None
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         if isinstance(framework, str):
@@ -274,16 +298,17 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
-        new_self._run_values = None
         new_self._handover_keys = None
         new_self._handover_digest = ""
+        new_self._run_values = None
         return new_self
 
     def __eq__(self, other: object) -> bool:
-        if isinstance(other, Network):
-            return self._model == other._model
-        else:
-            return False
+        """NotImplemented, not False, for anything else: a sentinel such as the loop's
+        NO_VALUE answers the comparison only when both sides decline it."""
+        if not isinstance(other, Network):
+            return NotImplemented
+        return self._model == other._model
 
     @classmethod
     def import_network(
@@ -299,6 +324,7 @@ class Network:
         framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network, name=name)
         remove_refused_constraints(inner_model)
+        remove_refused_derived_values(inner_model)
         return cls._build_around(inner_model)
 
     @classmethod
@@ -365,25 +391,36 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
-    def validate(self) -> None:
+    def validate(self, *, constraints: bool = True) -> None:
         """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
 
         Checks that each required reference names a component the network holds, that
         each series holds one value per timestep and each constant one, that each
         value's kind matches what the framework declares, and that each curve can be
         solved. For a loaded network whose framework is not registered, it checks only
-        the counts and the one curve rule that needs no framework: that a curve does not
-        start above 0.
+        the counts.
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none, and then the derived
-        values, raising InvalidDerivedValuesError.
+        ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
+        is False, and then the derived values, raising InvalidDerivedValuesError.
         """
-        self._model.validate_values()
+        self._model.validate_values(self._find_unresolved_references())
         self._model.validate_snapshot_weightings()
-        validate_constraints(self._model)
+        if constraints:
+            validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def _find_unresolved_references(self) -> list[UnresolvedReference] | None:
+        """What ``validate`` checks the required references against. None: this network holds
+        every component, so the model walks them itself."""
+        return None
+
+    def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Check ``constraints`` against this network as it stands, as a save would, warnings
+        included, and write nothing. No series is read. Raises ConstraintsNotSupportedError
+        for a framework that takes none."""
+        return build_constraint_check(self._model, constraints)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -514,17 +551,54 @@ class Network:
         keeps no run values, so only the version that a run of this network wrote gives the
         same measure.
 
-        Raises NetworkNotSolvedError unless the status is SUCCEEDED,
+        An expression of inputs alone is calculated whatever the status, so a step that edits
+        the network can still read one. An expression that reads a result needs the status
+        SUCCEEDED.
+
+        The framework checks each name against this network, as the derived value editor's
+        ``list_derived_value_problems`` does. So an expression the editor refuses is refused
+        here, where ``Project.calculate_derived_values`` would give cells for it: an input the
+        network holds for each label, an input with no default that a matched component leaves
+        unset, and a filter on an attribute that holds a value per timestep.
+
+        Raises NetworkNotSolvedError for a result on a network that holds none,
         DerivedValuesNotSupportedError for a framework that cannot calculate one, and
-        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_expressions)
+        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_models)
         for an expression that it refuses.
         """
-        if self._model.status is not NetworkStatus.SUCCEEDED:
-            raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
+        parsed = parse_derived_value(expression)
         values = build_network_values(self._model, self._find_run_values())
         if values is None:
             raise DerivedValuesNotSupportedError(self.framework_name)
-        return calculate_derived_value(parse_derived_value(expression), values, self.framework_name)
+        # Before the result check, so that a misspelt attribute is refused as a name.
+        validate_expression_names(parsed, self._model)
+        self._validate_results_are_held(parsed, values, expression)
+        return read_derived_value_cells(
+            parsed, values, self._build_held_reader(values), self._read_limits
+        )
+
+    @property
+    def _read_limits(self) -> ReadLimits:
+        return ReadLimits() if self._projects is None else self._projects.read_limits
+
+    def _build_held_reader(self, values: VersionValues) -> ReadCells:
+        if self._projects is None:
+            return build_held_aggregate_reader(values, _UNHELD_NETWORK_LIMITS)
+        return self._projects.build_held_aggregate_reader(values)
+
+    def _validate_results_are_held(
+        self, parsed: Expression, values: ValueSource, expression: str
+    ) -> None:
+        if self._model.status is NetworkStatus.SUCCEEDED:
+            return
+        if not has_result_reference(parsed, values, self._model.framework):
+            return
+        raise NetworkNotSolvedError(
+            self.project_name,
+            self.name,
+            self._model.status.value,
+            remedy=f"The expression {expression!r} reads a result, so solve the network first.",
+        )
 
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per
@@ -593,7 +667,9 @@ class Network:
 
     @property
     def project(self) -> Project:
-        """The project this network belongs to."""
+        """The project this network belongs to, read for each call: a caller reads its
+        record and whether it is still there, and another caller may have deleted it or
+        changed it since this network was read."""
         from tz_ps_conductor.project import Project  # local import: project.py
 
         # imports Network at module level, so importing Project here (rather
@@ -603,6 +679,20 @@ class Network:
     @project.setter
     def project(self, project: Project) -> None:
         self._model.project_name = project.name
+
+    def _build_the_project_this_network_names(self) -> Project:
+        """For a write that the read already proved the project for, which asks whether it
+        exists no second time.
+
+        Built for the name this network holds, rather than the project it was read through:
+        that project is one object a caller holds, and a rename through it would move a
+        write already running on it. It holds no record either, which another caller can
+        change.
+        """
+        from tz_ps_conductor.project import Project  # local import: see `project` above.
+
+        factory = self._projects or Project.build_default_factory()
+        return factory.build_known_project(self.project_name)
 
     @property
     def name(self) -> str:
@@ -741,6 +831,16 @@ class Network:
                 + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
                 failures,
             ) from exc
+
+    def _find_declared_type_name(self, component_type: str) -> str:
+        """The framework's own spelling of a stored type, which may differ in case; the
+        stored spelling where no framework declares it."""
+        if not self.has_registered_framework:
+            return component_type
+        try:
+            return self._model.framework.get_component_type(component_type).name
+        except UnknownComponentTypeError:
+            return component_type
 
     def _validate_component_type(self, component_type: str) -> None:
         self._model.validate_component_type(component_type)
@@ -1090,7 +1190,17 @@ class Network:
             for attribute, value in body.items()
             if attribute not in named and attribute not in _IDENTITY_ATTRIBUTES
         }
-        rebuilt = self._build_component(held.component_type, name, {**attributes, **changed})
+        rebuilt = self._build_component(
+            self._find_declared_type_name(held.component_type), name, {**attributes, **changed}
+        )
+        if rebuilt.component_type != held.component_type:
+            # Validated under the declared spelling, which the framework's model requires,
+            # then kept as the generic component it was loaded as, under its stored key.
+            kept = rebuilt.serialize_write_body()
+            kept.pop("unmapped", None)
+            rebuilt = ComponentModel.model_validate(
+                {**kept, "component_type": held.component_type, "name": rebuilt.name}
+            )
         if unmapped:
             rebuilt.unmapped = unmapped
         # A series and a constant held as a parameter are not in the write body, so they
@@ -1112,10 +1222,14 @@ class Network:
             ComponentKey(name=name, component_type=component_type),
         )
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
         """Every reference of the network that names no component it holds. A save refuses
-        a required one, so after a save only advisory ones are left."""
-        return self._model.list_unresolved_references()
+        a required one, so after a save only advisory ones are left. With ``components``,
+        only those components' references are read, and each still resolves against the
+        whole network."""
+        return self._model.list_unresolved_references(components)
 
     def validate_no_required_referrers(self, component_type: str, name: str) -> None:
         """Raises ``ComponentHasReferrersError`` while a required reference names the
@@ -1319,7 +1433,7 @@ class Network:
         against that method's options, raising InvalidSolveParamsError, and checks that
         the version it solves meets the method's preconditions, raising
         MethodNotApplicableError. No ``method`` is the framework's default method. For a
-        method with an objective, an objective weighting of 0 at any snapshot raises
+        method with an objective, a weighting ``validate_money_weighting`` refuses raises
         InvalidSnapshotWeightingsError."""
         resolved_method = self._validate_solve(method, params, runner)
         if self.has_unsaved_changes:
@@ -1379,11 +1493,20 @@ class Network:
         version. The network keeps the run values that the handover holds."""
         handover = _build_shared_handover(keys)
         limits = _read_duckdb_limits()
-        network = cls._build_around(read_network_handover(handover, limits))
-        network._run_values = find_handover_run_values(handover, limits)
-        network._handover_keys = keys
-        network._handover_digest = network._model.hash_content()
-        return network
+        loaded = cls._build_around(read_network_handover(handover, limits))
+        loaded._handover_keys = keys
+        loaded._handover_digest = loaded._model.hash_content()
+        loaded._run_values = find_handover_run_values(handover, limits)
+        return loaded
+
+    def find_unchanged_handover(self) -> HandoverKeys | None:
+        """The handover this network was read from, while nothing has changed its content
+        since. None for a network built in memory or read from a version."""
+        if self._handover_keys is None:
+            return None
+        if self._model.hash_content() != self._handover_digest:
+            return None
+        return self._handover_keys
 
     @property
     def has_run_values(self) -> bool:
@@ -1394,15 +1517,6 @@ class Network:
         if self._model.status is not NetworkStatus.SUCCEEDED:
             return None
         return self._run_values
-
-    def find_unchanged_handover(self) -> HandoverKeys | None:
-        """The handover this network was read from, while nothing has changed its content
-        since. None for a network built in memory or read from a version."""
-        if self._handover_keys is None:
-            return None
-        if self._model.hash_content() != self._handover_digest:
-            return None
-        return self._handover_keys
 
     def _validate_solve(
         self,
@@ -1416,7 +1530,7 @@ class Network:
         resolved = framework.default_method if method is None else method
         found = framework.get_method(resolved)
         if found.has_objective:
-            self._model.validate_objective_weighting()
+            self._model.validate_money_weighting()
         if params:
             options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
             options.validate_params(params)
@@ -1439,7 +1553,7 @@ class Network:
         return MethodAvailability(method=method.name)
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
-        if precondition is MethodPrecondition.HAS_RESULTS:
+        if precondition.name == HAS_RESULTS.name:
             return not self.has_unsaved_changes and self.has_results()
         return framework.is_precondition_met(precondition, self._model)
 
@@ -1471,6 +1585,10 @@ class Network:
 
 def _build_shared_handover(keys: HandoverKeys) -> NetworkHandover:
     return NetworkHandover.build_from_record(keys, get_object_store())
+
+
+_UNHELD_NETWORK_LIMITS = DuckdbLimits.build_default(Path(tempfile.gettempdir()))
+"""What a formula over a network no project holds runs within, so that it reads no config."""
 
 
 def _read_duckdb_limits() -> DuckdbLimits:

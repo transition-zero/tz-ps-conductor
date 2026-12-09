@@ -54,7 +54,7 @@
  */
 
 /**
- * Which builds this one belongs with, as a fixed slug to match on. `stable`: a release. `nightly`: a nightly pre-release. `dev`: any other build, such as a source checkout, which is never offered an update.
+ * Which builds this one belongs with, as a fixed slug to match on. `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with that label. `dev`: any other build, such as a source checkout, which is never offered an update.
  */
 export type AppVersionChannel = typeof AppVersionChannel[keyof typeof AppVersionChannel];
 
@@ -62,5 +62,7 @@ export type AppVersionChannel = typeof AppVersionChannel[keyof typeof AppVersion
 export const AppVersionChannel = {
   stable: 'stable',
   nightly: 'nightly',
+  rc: 'rc',
+  beta: 'beta',
   dev: 'dev',
 } as const;

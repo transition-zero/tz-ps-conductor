@@ -39,6 +39,9 @@ class _Heartbeats:
     def list_live_executor_ids(self, since: float) -> list[str]:
         return []
 
+    def discard_beat(self, executor_id: str) -> None:
+        pass
+
     def discard_beats_before(self, before: float) -> None:
         pass
 
@@ -87,6 +90,12 @@ class _SweptRuns:
 
     def run(self, run_id: str, recorder: object) -> None:
         raise AssertionError("no run is started by a sweep")
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return []
+
+    def start_runs(self) -> None:
+        return None
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         return None
@@ -142,7 +151,7 @@ def test_a_slow_sweep_does_not_hold_the_cycle_that_beats_the_heartbeat(
         assert sweep.is_running() is True
     finally:
         swept.release.set()
-        sweep.wait(timeout=5.0)
+        assert sweep.has_finished(timeout=5.0) is True
 
 
 def test_a_cycle_starts_no_second_sweep_while_one_still_runs(
@@ -161,7 +170,7 @@ def test_a_cycle_starts_no_second_sweep_while_one_still_runs(
         assert len(swept.limits) == 1
     finally:
         swept.release.set()
-        sweep.wait(timeout=5.0)
+        assert sweep.has_finished(timeout=5.0) is True
 
 
 def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
@@ -170,16 +179,39 @@ def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
     # Arrange
     monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
     swept = _SweptRuns()
+    sweep = OutputSweep(
+        interval_seconds=3600.0, step_output_seconds=_A_WEEK, swept_at=time.time() - 3600.0
+    )
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    # Act
+    take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
+    take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
+
+    # Assert
+    assert len(swept.limits) == 1
+    assert datetime.now(UTC) - swept.limits[0] >= timedelta(seconds=_A_WEEK)
+
+
+def test_the_first_cycle_after_a_launch_sweeps_no_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process that stops soon after launch must leave no run marked deleted with its
+    objects still there, so the first sweep comes one interval after launch."""
+    # Arrange
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _SweptRuns()
     sweep = OutputSweep(interval_seconds=3600.0, step_output_seconds=_A_WEEK)
     take_over = _build_sweeping_take_over(swept, sweep)
 
     # Act
     take_over.run_cycle()
-    take_over.run_cycle()
 
     # Assert
-    assert len(swept.limits) == 1
-    assert datetime.now(UTC) - swept.limits[0] >= timedelta(seconds=_A_WEEK)
+    assert sweep.has_finished(timeout=5.0) is True
+    assert swept.limits == []
 
 
 def test_a_cycle_after_the_interval_sweeps_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,7 +223,9 @@ def test_a_cycle_after_the_interval_sweeps_again(monkeypatch: pytest.MonkeyPatch
 
     # Act
     take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
     take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
 
     # Assert
     assert len(swept.limits) == 2
@@ -243,6 +277,9 @@ class _NotebookStartsBetweenTheReads:
         self._heartbeats.record_beat(_NOTEBOOK, time.time())
         self._store.create(_NOTEBOOK_RUN, _REQUEST, executor_id=_NOTEBOOK)
         return live
+
+    def discard_beat(self, executor_id: str) -> None:
+        self._heartbeats.discard_beat(executor_id)
 
     def discard_beats_before(self, before: float) -> None:
         self._heartbeats.discard_beats_before(before)

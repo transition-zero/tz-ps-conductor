@@ -23,7 +23,7 @@ from tz_ps_ports import SolverLog
 
 logger = logging.getLogger(__name__)
 
-_LOGGER_SOURCES = {"pypsa": LogSource.PYPSA, "linopy": LogSource.LINOPY}
+_LIBRARIES = ("pypsa", "linopy")
 _SCRATCH_DIRECTORY = "solver-logs"
 _UNACTIONABLE = (
     "have carriers which are not defined. Run n.sanitize()",
@@ -32,7 +32,7 @@ _UNACTIONABLE = (
     "we didn't reach the required tolerance within",
 )
 """Fragments of PyPSA messages that tell a UI user to run a Python call or read PyPSA's
-documentation, that the Results show to be untrue, or that a composer line states better.
+documentation, that the Results show to be untrue, or that a conductor line states better.
 Such a record is dropped, not reworded. Each is specific
 enough to leave PyPSA's undefined-bus and zero-reactance warnings, which a user can act on."""
 
@@ -50,7 +50,7 @@ class _SolveOutput:
         self._read_to = 0
         self._partial = b""
 
-    def add_record(self, source: LogSource, message: str) -> None:
+    def add_record(self, source: str, message: str) -> None:
         with self._lock:
             # The file first, so the solver's lines written before this record stay before it.
             self._read_the_file()
@@ -125,8 +125,7 @@ class _RecordRouter(logging.Handler):
             message = _normalise_sub_network_args(record).getMessage()
             if any(fragment in message for fragment in _UNACTIONABLE):
                 return
-            source = _LOGGER_SOURCES[record.name.partition(".")[0]]
-            output.add_record(source, message)
+            output.add_record(record.name.partition(".")[0], message)
         except Exception:
             self.handleError(record)
 
@@ -158,7 +157,7 @@ class _Routing:
             self._users += 1
             if self._users > 1:
                 return
-            for name in _LOGGER_SOURCES:
+            for name in _LIBRARIES:
                 logger = logging.getLogger(name)
                 self._levels[name] = logger.level
                 if not logger.isEnabledFor(logging.INFO):

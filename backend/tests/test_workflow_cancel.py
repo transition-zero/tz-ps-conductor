@@ -13,8 +13,14 @@ from collections.abc import Iterator
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
-from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus, WorkflowRunStatus
+from tz_ps_ports import (
+    NetworkHandover,
+    ObjectStore,
+    SolveCancelledError,
+    SolverDependencies,
+    SolveRequest,
+)
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
 from tz_ps_testing.workflow_runs import (
@@ -23,9 +29,11 @@ from tz_ps_testing.workflow_runs import (
     get_finished_run,
     list_step_keys_and_statuses,
 )
-from tz_ps_workflow import Output, StepOutputNotRecordedError, Var, Workflow
+from tz_ps_workflow import Output, Var, Workflow
+from tz_ps_workflow.errors import StepOutputNotRecordedError
 from tz_ps_workflow.steps import load, save, solve
 
+from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
@@ -38,11 +46,19 @@ class _GatedSolver(PyPSASolver):
         super().__init__(solver_dependencies)
         self.started = threading.Event()
         self.released = threading.Event()
+        self.left = threading.Event()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        self.started.set()
-        self.released.wait(timeout=RUN_SECONDS)
-        return super().solve(request)
+        try:
+            self.started.set()
+            wait_until(self.released.is_set, "the test to open the solver's gate")
+            # Without this the gate opens at the teardown of the fixture, and this solver then
+            # starts a real solve while the test clears the dependencies it reads.
+            if request.cancellation.is_cancelled():
+                raise SolveCancelledError("the gated solve stopped because its run was cancelled")
+            return super().solve(request)
+        finally:
+            self.left.set()
 
 
 @pytest.fixture
@@ -60,6 +76,10 @@ def gated_solver(monkeypatch: pytest.MonkeyPatch) -> Iterator[_GatedSolver]:
     dependencies.get_runner()
     yield gates[0]
     gates[0].released.set()
+    # The read of the cancel answers False once the store has closed, so a solver still in
+    # the gate would start a real solve while the autouse teardown clears what it reads.
+    if gates[0].started.is_set():
+        wait_until(gates[0].left.is_set, "the gated solver to leave its gate")
 
 
 def _save_enough_supply() -> NetworkRef:
@@ -87,9 +107,11 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
     )
     run = workflow.run(project=RUN_PROJECT, base=base)
-    assert gated_solver.started.wait(timeout=RUN_SECONDS)
+    wait_until(gated_solver.started.is_set, "the gated solver to start")
 
     # Act
+    # The gate stays shut, and the fixture opens it: a solver let go here can begin to write
+    # its results before the step's next poll, and the run then refuses the cancel.
     run.cancel()
     waiting = str(run.get_status())
     get_finished_run(run, seconds=4 * RUN_SECONDS)
@@ -104,3 +126,9 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
     with pytest.raises(StepOutputNotRecordedError):
         run.get_step_output("solve")
     assert len(Project.get("Demo").list_versions("enough-supply")) == 1
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") == []
+
+
+def _list_keys_under(prefix: str) -> list[str]:
+    object_store = dependencies.get_object_store()
+    return [str(key) for key in object_store.iterate_keys_under(ObjectKey(prefix))]

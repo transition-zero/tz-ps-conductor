@@ -15,7 +15,6 @@ see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
 from __future__ import annotations
 
 import logging
-from contextlib import suppress
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -40,7 +39,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_project_directory_from_segment,
     build_project_record_path_from_segment,
+    discard_orphaned_views,
+    discard_views,
     encode_project_segment,
+    list_workflow_record_paths,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_networks import (
     get_existing_project_name,
@@ -57,7 +59,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     ProjectHasWorkflowsError,
     ProjectNotFoundError,
-    WorkflowNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
     ProjectWarehouse,
@@ -107,7 +108,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         held_refs = _git.read_project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
         markers = _git.read_published_mirror_markers(
-            self._root, [((segment,), refs) for segment, refs in held_refs.items()]
+            self._root,
+            [((segment,), refs) for segment, refs in held_refs.items()],
+            reader=self._reads.reader,
         )
         # See GitJsonNetworkWarehouse: operator signal only, since by the time this
         # runs the network pass may have recreated the root by publishing a record of
@@ -151,7 +154,11 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             self._read_stored_project_at_commit(segment, commit_sha)
         )
         _git.record_mirror_publish(
-            self._root, _git.build_project_mirror_ref(segment), mtime_ns, commit_sha
+            self._root,
+            _git.build_project_mirror_ref(segment),
+            mtime_ns,
+            commit_sha,
+            writer=self._reads.writer,
         )
         logger.info("published project %r where NON_VERSIONED reads it", project.name)
 
@@ -183,6 +190,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 GitJsonProjectWarehouse.build_project_current_ref(segment),
                 _git.build_project_mirror_ref(segment),
             ],
+            writer=self._reads.writer,
         )
 
     @classmethod
@@ -209,8 +217,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         """
         segment = encode_project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.write_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha})
+        writer = self._reads.writer
+        blob_sha = _git.write_object(self._root, content.encode("utf-8"), writer=writer)
+        tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha}, writer=writer)
         ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
         with self._mirror.hold(project.name):
             commit_sha = self._commit_project_onto(ref, tree_sha, title)
@@ -218,12 +227,16 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             stored = self._read_stored_project_at_commit(segment, commit_sha)
             mtime_ns = self._mirror.save_project(stored)
             _git.record_mirror_publish(
-                self._root, _git.build_project_mirror_ref(segment), mtime_ns, commit_sha
+                self._root,
+                _git.build_project_mirror_ref(segment),
+                mtime_ns,
+                commit_sha,
+                writer=self._reads.writer,
             )
         return stored
 
     def _commit_project_onto(self, ref: str, tree_sha: str, title: str) -> str:
-        parent_sha = _git.find_ref_sha(self._root, ref)
+        parent_sha = _git.find_ref_sha(self._root, ref, reader=self._reads.reader)
         version_number = 1
         if parent_sha is not None:
             version_number = self._reads.read_commit_metadata(parent_sha).version_number + 1
@@ -235,13 +248,16 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             "",
             version_number,
             identity=self._reads.read_commit_identity(),
+            writer=self._reads.writer,
         )
 
     def _point_ref_at(
         self, project: ProjectModel, ref: str, commit_sha: str, expected: str
     ) -> None:
         try:
-            _git.update_refs(self._root, [_git.RefUpdate(ref, commit_sha, expected)])
+            _git.update_refs(
+                self._root, [_git.RefUpdate(ref, commit_sha, expected)], writer=self._reads.writer
+            )
         except GitCommandError:
             self._validate_no_duplicate_project(project, ref, expected)
             raise
@@ -252,7 +268,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         """Read the ref back rather than parse git's message. Returning means git failed
         for its own reasons, and the caller rethrows.
         """
-        found = _git.find_ref_sha(self._root, ref) or _git.UNBORN
+        found = _git.find_ref_sha(self._root, ref, reader=self._reads.reader) or _git.UNBORN
         # The caller asserted the project was absent and it is now present, so another
         # writer created it. Without this the race is a 500 rather than a 409.
         if found != expected and expected == _git.UNBORN:
@@ -276,7 +292,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         with self._mirror.hold(project.name):
             if _git_rename.is_a_rename_pending_naming(self._root, project.name):
                 return None
-            if _git.find_ref_sha(self._root, ref) is not None:
+            if _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is not None:
                 raise_logged(logger, ProjectAlreadyExistsError(project.name))
             return self._commit_project(project, title="Create project", expected=_git.UNBORN)
 
@@ -290,7 +306,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             encode_project_segment(project.name)
         )
         with self._mirror.hold(project.name):
-            if _git.find_ref_sha(self._root, ref) is None:
+            if _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is None:
                 raise_logged(logger, ProjectNotFoundError(project.name))
             stored = self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
@@ -316,8 +332,28 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             if description is None or description == current.project.description:
                 return current
             return self.update(ProjectModel(name=old, description=description))
-        moves = _git_rename.build_network_moves(self._root, old, new_name)
+        while (
+            stored := self._start_unless_a_rename_is_pending(old, new_name, description)
+        ) is None:
+            self._finish_every_pending_rename(old, new_name)
+        logger.info("renamed project %r to %r", old, new_name)
+        return stored.build_record(self._read_tally(new_name))
+
+    def _start_unless_a_rename_is_pending(
+        self, old: str, new_name: str, description: str | None
+    ) -> StoredProject | None:
+        """None, having written nothing, for a rename naming either project stopped since
+        the caller finished the pending ones.
+
+        Started over such a rename, this one would move its records onto the ones that
+        rename left behind, and the destination's own project record is not yet there to
+        refuse it. Finishing it takes both projects' locks, so the caller does that
+        outside this one, as ``delete`` does.
+        """
+        moves = _git_rename.build_network_moves(self._root, old, new_name, reads=self._reads)
         with _json_rename.hold_both_projects(self._root, old, new_name):
+            if _git_rename.is_a_rename_pending_naming(self._root, old, new_name):
+                return None
             if not self.exists(old):
                 raise_logged(logger, ProjectNotFoundError(old))
             if self.exists(new_name):
@@ -325,15 +361,14 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
-            stored = _git_rename.rename(
+            discard_orphaned_views(self._root, new_name)
+            return _git_rename.rename(
                 self._root,
                 self._mirror,
                 intent,
                 moves,
                 index=self._index,
             )
-        logger.info("renamed project %r to %r", old, new_name)
-        return stored.build_record(self._read_tally(new_name))
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
@@ -344,7 +379,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
         current_sha = _git.find_ref_sha(
-            self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
+            self._root,
+            GitJsonProjectWarehouse.build_project_current_ref(segment),
+            reader=self._reads.reader,
         )
         if current_sha is None:
             raise_logged(logger, ProjectNotFoundError(name))
@@ -368,19 +405,37 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             while not self._delete_with_every_network_unless_a_rename_is_pending(name):
                 self._finish_every_pending_rename(name)
         else:
-            self._delete_without_networks(name)
+            while not self._delete_without_networks_unless_a_rename_is_pending(name):
+                self._finish_every_pending_rename(name)
         logger.info("deleted project %r", name)
 
-    def _delete_without_networks(self, name: str) -> None:
+    def _delete_without_networks_unless_a_rename_is_pending(self, name: str) -> bool:
+        """False, having deleted nothing, for a rename of ``name`` stopped since the caller
+        finished the pending ones, as the cascade below refuses one.
+
+        A rename moves the workflow documents before it moves the refs, so between the two
+        a listing sees networks through their refs and no workflow at all. Without this
+        check a project with workflows and no networks is deleted here, and the next
+        roll-forward drops the intent, leaving the moved workflows with no project.
+        """
         # See GitJsonNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.
         with self._mirror.hold(name):
+            if (
+                _git.find_ref_sha(
+                    self._root, _git_rename.build_intent_ref(name), reader=self._reads.reader
+                )
+                is not None
+            ):
+                return False
             ref = self._get_current_ref(name)
             remaining = self._networks.list(name)
             if remaining:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
-            held = self._workflows.list(name)
+            # By path, not by record: one corrupt document would otherwise make its
+            # project impossible to delete, with or without a cascade.
+            held = list_workflow_record_paths(self._root, name)
             if held:
                 raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             # Removed before git's refs, not after: see GitJsonNetworkWarehouse.delete
@@ -388,12 +443,15 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             # mirror never actually lost.
             self._mirror.discard_project(name)
             _git.delete_refs(
-                self._root, [ref, _git.build_project_mirror_ref(encode_project_segment(name))]
+                self._root,
+                [ref, _git.build_project_mirror_ref(encode_project_segment(name))],
+                writer=self._reads.writer,
             )
+        return True
 
     def _get_current_ref(self, name: str) -> str:
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
-        if _git.find_ref_sha(self._root, ref) is None:
+        if _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is None:
             raise_logged(logger, ProjectNotFoundError(name))
         return ref
 
@@ -403,50 +461,63 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         its roll-forward expects every one. Finishing it takes the project locks, so the
         caller does that above this one."""
         with self._mirror.hold(name):
-            if _git.find_ref_sha(self._root, _git_rename.build_intent_ref(name)) is not None:
+            if (
+                _git.find_ref_sha(
+                    self._root, _git_rename.build_intent_ref(name), reader=self._reads.reader
+                )
+                is not None
+            ):
                 return False
             self._get_current_ref(name)
-            with _git_rename.hold_every_network(self._root, name):
+            with _git_rename.hold_every_network(self._root, name) as records:
                 # The mirror records go before git's refs, as in the delete above.
                 # The mirror's own listing, as it can hold a network git does not.
                 for key in self._network_mirror.list(name):
                     self._network_mirror.discard_network(key)
-                for record in self._workflows.list(name):
-                    with suppress(WorkflowNotFoundError):
-                        self._workflows.delete(record.key)
+                self._workflows.delete_every_record_in_a_cascade(name)
                 self._mirror.discard_project(name)
-                _git.delete_refs(self._root, self._list_refs_naming(name))
+                _git.delete_refs(
+                    self._root, self._list_refs_naming(name), writer=self._reads.writer
+                )
                 self._index.delete_project(encode_project_segment(name))
+                # After the refs, as a network's own delete does, and for every network
+                # git held: one whose mirror record is missing is not in the mirror's list.
+                for record in records:
+                    discard_views(record)
         return True
 
     def _list_refs_naming(self, name: str) -> list[str]:
-        """Every ref the project and its networks hold, and every attempt ref and run values
-        ref naming one of their versions."""
+        """Every ref the project, its networks and its workflows hold, and every attempt
+        ref, run values ref and figures ref naming one of their versions.
+
+        A workflow ref is listed here as well as deleted with its document, because a ref
+        can outlive one: a write that failed part way, or a move made under
+        ``NON_VERSIONED`` on the same root, leaves a ref no document names, and an add of
+        that name after the project is re-created would be refused.
+        """
         segment = encode_project_segment(name)
         attempts_prefix = GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+        beside = (attempts_prefix, _git.RUN_VALUES_REFS_PREFIX, _git.FIGURES_REFS_PREFIX)
         listed = _git.list_refs(
             self._root,
             f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/",
             f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/",
-            attempts_prefix,
-            _git.RUN_VALUES_REFS_PREFIX,
+            f"{GitJsonWorkflowWarehouse.build_workflows_ref()}{segment}/",
+            *beside,
         )
-        held = [
-            (ref, sha)
-            for ref, sha in listed
-            if not ref.startswith((attempts_prefix, _git.RUN_VALUES_REFS_PREFIX))
-        ]
+        held = [(ref, sha) for ref, sha in listed if not ref.startswith(beside)]
         shas = {sha for _, sha in held}
         added = _git.list_run_values_refs_naming(listed, shas)
+        figures = _git.list_figures_refs_naming(listed, shas)
         return (
             [ref for ref, _ in held]
             + [ref for ref, sha in listed if ref.startswith(attempts_prefix) and sha in shas]
-            + [ref for ref, _ in added]
+            + [ref for ref, _ in [*added, *figures]]
         )
 
     def exists(self, name: str) -> bool:
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
-        found = _git.find_ref_sha(self._root, ref) is not None
+        found = _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is not None
         logger.debug("exists check for project %r: %s", name, found)
         return found
 

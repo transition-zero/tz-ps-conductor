@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthoringStep } from './authoringStep.ts';
 import type { CopiedFrom } from './copiedFrom.ts';
 import type { TimestepsSliceWriteStatus } from './timestepsSliceWriteStatus.ts';
 import type { WriteWarning } from './writeWarning.ts';
@@ -73,12 +74,14 @@ export interface TimestepsSliceWrite {
   restored_from?: string | null;
   status?: TimestepsSliceWriteStatus;
   copied_from?: CopiedFrom | null;
+  /** The workflow run and the step that saved this version, or null. */
+  authoring_step?: AuthoringStep | null;
   /**
      * What the version answered holds that a solve may not expect.
-     * `part-year-investment`, located at `snapshot_weightings.objective`: the
-     * objective weighting sums to less than a year's 8760 hours while a
-     * component holds an `overnight_cost`, so a solve charges that cost for
-     * those hours only.
+     * `part-year-investment`, located at `snapshot_weightings.<name>`, the
+     * weighting that counts money: it sums to less than a year's 8760 hours
+     * while a component holds an investment cost that the framework charges
+     * for those hours only.
      */
   warnings: WriteWarning[];
 }

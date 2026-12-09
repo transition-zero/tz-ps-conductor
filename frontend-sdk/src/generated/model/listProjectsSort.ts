@@ -58,5 +58,9 @@ export type ListProjectsSort = typeof ListProjectsSort[keyof typeof ListProjects
 
 export const ListProjectsSort = {
   name: 'name',
+  '-name': '-name',
+  network_count: 'network_count',
+  '-network_count': '-network_count',
+  last_updated_at: 'last_updated_at',
   '-last_updated_at': '-last_updated_at',
 } as const;

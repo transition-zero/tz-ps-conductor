@@ -884,6 +884,7 @@
     }
   ],
   "checks": {
+    "framework": "PyPSA",
     "attributes": {
       "Generator.p": {
         "kind": "variable",
@@ -934,6 +935,18 @@
       },
       "Link.p_nom": {
         "kind": "variable",
+        "over_time": false
+      },
+      "Link.p": {
+        "kind": "result",
+        "over_time": true
+      },
+      "Link.p_max_pu": {
+        "kind": "input",
+        "over_time": true
+      },
+      "Link.p_nom_opt": {
+        "kind": "result",
         "over_time": false
       },
       "Link.p0": {
@@ -1167,6 +1180,14 @@
         }
       },
       {
+        "text": "curtailment(Generator) >= 1",
+        "refusal": {
+          "position": 0,
+          "end": 22,
+          "message": "`curtailment` is a result, which a constraint can't use."
+        }
+      },
+      {
         "text": "objective() >= 1",
         "refusal": {
           "position": 0,
@@ -1179,7 +1200,7 @@
         "refusal": {
           "position": 0,
           "end": 19,
-          "message": "There is no function `median`."
+          "message": "`median` is not a function or a measure of a PyPSA network."
         }
       },
       {
@@ -1311,10 +1332,30 @@
     ],
     "measures": {
       "optimal_capacity": {
-        "over_time": false
+        "over_time": false,
+        "component_types": [
+          "Generator",
+          "Line",
+          "Link",
+          "Load",
+          "Process",
+          "ShuntImpedance",
+          "StorageUnit",
+          "Transformer"
+        ]
       },
       "installed_capacity": {
-        "over_time": false
+        "over_time": false,
+        "component_types": [
+          "Generator",
+          "Line",
+          "Link",
+          "Load",
+          "Process",
+          "ShuntImpedance",
+          "StorageUnit",
+          "Transformer"
+        ]
       },
       "optimal_energy_capacity": {
         "over_time": false,
@@ -1367,7 +1408,11 @@
         "over_time": false
       },
       "curtailment": {
-        "over_time": true
+        "over_time": true,
+        "component_types": [
+          "Generator",
+          "Link"
+        ]
       },
       "market_value": {
         "over_time": false
@@ -1438,6 +1483,20 @@
         }
       },
       {
+        "text": "capacity_factor(Store)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "capacity_factor(Bus)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
         "text": "market_value(Generator[\"wind\"])",
         "shape": {
           "components": false,
@@ -1476,10 +1535,33 @@
         }
       },
       {
+        "text": "optimal_capacity(Store)",
+        "refusal": {
+          "position": 0,
+          "end": 23,
+          "message": "`optimal_capacity` takes only components of `Generator` or `Line` or `Link` or `Load` or `Process` or `ShuntImpedance` or `StorageUnit` or `Transformer`."
+        }
+      },
+      {
         "text": "curtailment()",
         "shape": {
           "components": true,
           "time": true
+        }
+      },
+      {
+        "text": "curtailment(Generator[carrier=\"gas\"])",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "curtailment(Load)",
+        "refusal": {
+          "position": 0,
+          "end": 17,
+          "message": "`curtailment` takes only components of `Generator` or `Link`."
         }
       },
       {
@@ -1522,7 +1604,7 @@
         "refusal": {
           "position": 24,
           "end": 25,
-          "message": "This compares an energy with a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+          "message": "This compares an energy with a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power."
         }
       },
       {
@@ -1565,7 +1647,7 @@
         "refusal": {
           "position": 4,
           "end": 67,
-          "message": "`where` chooses between an energy and a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+          "message": "`where` chooses between an energy and a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power."
         }
       },
       {
@@ -1695,7 +1777,7 @@
         "refusal": {
           "position": 6,
           "end": 24,
-          "message": "`where` takes a condition, such as `Bus.marginal_price > 100`."
+          "message": "`where` takes a condition, such as a comparison of two values with `>` or `<=`."
         }
       },
       {
@@ -1703,7 +1785,7 @@
         "refusal": {
           "position": 33,
           "end": 51,
-          "message": "`and` takes a condition, such as `Bus.marginal_price > 100`."
+          "message": "`and` takes a condition, such as a comparison of two values with `>` or `<=`."
         }
       },
       {
@@ -1711,7 +1793,7 @@
         "refusal": {
           "position": 10,
           "end": 28,
-          "message": "`not` takes a condition, such as `Bus.marginal_price > 100`."
+          "message": "`not` takes a condition, such as a comparison of two values with `>` or `<=`."
         }
       },
       {
@@ -1743,7 +1825,7 @@
         "refusal": {
           "position": 0,
           "end": 15,
-          "message": "There is no function `cost`."
+          "message": "`cost` is not a function or a measure of a PyPSA network."
         }
       },
       {
@@ -1767,7 +1849,7 @@
         "refusal": {
           "position": 18,
           "end": 19,
-          "message": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+          "message": "This adds an energy to a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power."
         }
       },
       {
@@ -1775,7 +1857,7 @@
         "refusal": {
           "position": 0,
           "end": 42,
-          "message": "`sum` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "`sum` over time takes a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {
@@ -1790,7 +1872,7 @@
         "refusal": {
           "position": 0,
           "end": 37,
-          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {
@@ -1798,7 +1880,7 @@
         "refusal": {
           "position": 0,
           "end": 31,
-          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {
@@ -1806,7 +1888,7 @@
         "refusal": {
           "position": 0,
           "end": 59,
-          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {

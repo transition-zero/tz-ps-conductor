@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import get
@@ -106,10 +106,10 @@ def _(lifecycle_context: LifecycleContext, group: str, names: str) -> None:
     assert [held["name"] for held in body[_member(group)]] == _split(names), body
 
 
-@then("the framework publishes no measures and no built-ins")
+@then("the framework publishes no measures")
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)
-    assert body == {"measures": [], "built_ins": []}, body
+    assert body["measures"] == [], body
 
 
 def _member(group: str) -> str:

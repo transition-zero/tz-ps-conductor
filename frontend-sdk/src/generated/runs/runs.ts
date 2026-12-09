@@ -105,7 +105,7 @@ import type { ErrorType } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -114,10 +114,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -516,8 +516,13 @@ export const useCreateRun = <TError = ErrorType<Error>,
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export const listRuns = async (params?: ListRunsParams, options?: Parameters<typeof customFetch>[1]): Promise<RunPage> => {
@@ -569,8 +574,13 @@ export type ListRunsQueryError = ErrorType<Error>
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -588,8 +598,13 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -607,8 +622,13 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -620,8 +640,13 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -668,8 +693,13 @@ export type ListRunsSuspenseQueryError = ErrorType<Error>
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -681,8 +711,13 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -694,8 +729,13 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
@@ -707,8 +747,13 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
  * `network` beside it one network's. A run is listed under the names its network
  * has now: a project or network renamed since the run was submitted lists it under
  * the new name and no longer under the old. A run keeps the names it was submitted
- * under in its own body, and a run whose network has since been deleted is still
- * listed, under the names it last had.
+ * under in its own body, and a run whose network has since been deleted stays in
+ * the unfiltered listing. `network` leaves out each run submitted before the
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to the name's previous holder. A git
+ * warehouse dates a network's creation to the whole second, so there a run
+ * submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
 export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(

@@ -57,7 +57,7 @@ import type { DerivedValueCells } from './derivedValueCells.ts';
 import type { PreviewedComponent } from './previewedComponent.ts';
 
 export interface ExpressionPreview {
-  /** The version read: in the derived mode, the one holding the latest results where there is one, and the current version otherwise. */
+  /** The version read: with a `draft`, the version the draft names; without one, in the derived mode, the one holding the latest results where there is one, and the current version otherwise. */
   version_id: string;
   /** The first `limit` timesteps, which each row's `values` are aligned to. */
   timesteps: string[];

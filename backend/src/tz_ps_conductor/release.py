@@ -10,6 +10,8 @@ SOURCE_CHECKOUT_VERSION = "0.0.0+dev"
 
 _STABLE = re.compile(r"\d+\.\d+\.\d+")
 _NIGHTLY = re.compile(r"\d+\.\d+\.\d+\.dev\d{8}")
+_RC = re.compile(r"\d+\.\d+\.\d+rc\d+")
+_BETA = re.compile(r"\d+\.\d+\.\d+b\d+")
 
 
 class ReleaseChannel(StrEnum):
@@ -17,6 +19,8 @@ class ReleaseChannel(StrEnum):
 
     STABLE = "stable"
     NIGHTLY = "nightly"
+    RC = "rc"
+    BETA = "beta"
     DEV = "dev"
 
 
@@ -41,4 +45,8 @@ def _channel_of(version: str) -> ReleaseChannel:
         return ReleaseChannel.STABLE
     if _NIGHTLY.fullmatch(version):
         return ReleaseChannel.NIGHTLY
+    if _RC.fullmatch(version):
+        return ReleaseChannel.RC
+    if _BETA.fullmatch(version):
+        return ReleaseChannel.BETA
     return ReleaseChannel.DEV

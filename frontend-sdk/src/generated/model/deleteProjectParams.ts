@@ -54,6 +54,6 @@
  */
 
 export type DeleteProjectParams = {
-  /** Delete the project's networks with it. */
+  /** Delete the project's networks and stored workflows with it. */
   cascade?: boolean;
 };

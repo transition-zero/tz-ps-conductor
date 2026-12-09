@@ -10,16 +10,17 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Mapping
-from contextlib import ExitStack
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 from types import ModuleType
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from starlette.testclient import TestClient
-from tz_ps_models import WorkflowRunRequest
-from tz_ps_workflow import ProjectWorkflows, Var, Workflow
+from tz_ps_durable_runner.takeover import TakeOver
+from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_workflow import ProjectWorkflows, Var, Workflow, _registry
 from tz_ps_workflow.steps import load
 
 from tests.steps.api_client import (
@@ -42,7 +43,7 @@ _EXECUTOR = "notebook"
 
 _FORM: Mapping[str, Any] = {
     "name": _NAME,
-    "variables": [{"name": "base", "type": "NetworkRef"}],
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
     "steps": [
         {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
         {
@@ -302,7 +303,9 @@ def test_a_step_this_server_does_not_install_answers_422_step_not_available(
 
 def _store_a_workflow_calling_an_unannounced_step(monkeypatch: pytest.MonkeyPatch) -> None:
     """A workflow whose code calls a step of a module that no `tz_ps_workflow.steps` entry
-    point announces, as an image that lost a package would hold."""
+    point announces, as an image that lost a package would hold. The save refuses such a
+    step, so the module is announced while the workflow is stored and the announcement
+    then goes, which is what losing the package does."""
     steps = ModuleType("my_cost_steps")
     monkeypatch.setitem(sys.modules, "my_cost_steps", steps)
     exec(_OTHER_STEPS, steps.__dict__)
@@ -312,11 +315,19 @@ def _store_a_workflow_calling_an_unannounced_step(monkeypatch: pytest.MonkeyPatc
         .add_step("load", load, Var("base"))
         .add_step("fuel", steps.set_fuel_cost)
     )
-    ProjectWorkflows.get(_PROJECT).add(built, title="With a step no entry point announces")
+    with _announced("my_cost_steps"):
+        ProjectWorkflows.get(_PROJECT).add(built, title="With a step no entry point announces")
 
 
 def _cancel(client: TestClient, run_id: str) -> Any:
     return client.post(f"/api/workflow-runs/{run_id}/cancel")
+
+
+@pytest.fixture
+def no_take_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The API's own take-over loop takes a run that no live beat holds, which would make
+    the cancel read a held run and leave it running."""
+    monkeypatch.setattr(TakeOver, "run_cycle", lambda self: None)
 
 
 def test_a_cancel_answers_202_with_the_run_marked(client: TestClient) -> None:
@@ -326,11 +337,13 @@ def test_a_cancel_answers_202_with_the_run_marked(client: TestClient) -> None:
 
     assert answered.status_code == 202, answered.text
     body = answered.json()
-    assert (body["id"], body["is_cancel_requested"]) == (live, True)
+    # The status too: the path that ends an unheld run marks it as well, so the mark alone
+    # cannot tell a marked run from an ended one.
+    assert (body["id"], body["status"], body["is_cancel_requested"]) == (live, "queued", True)
 
 
 def test_a_cancel_of_a_run_no_live_process_holds_ends_it_and_frees_the_workflow(
-    client: TestClient,
+    client: TestClient, no_take_over: None
 ) -> None:
     live = _write_a_live_run(_store_workflow(client), is_held=False)
 
@@ -341,13 +354,15 @@ def test_a_cancel_of_a_run_no_live_process_holds_ends_it_and_frees_the_workflow(
 
 
 def test_a_cancel_of_a_run_that_has_ended_changes_nothing(client: TestClient) -> None:
-    live = _write_a_live_run(_store_workflow(client), is_held=False)
-    _cancel(client, live)
+    """The run ends as succeeded, so a cancel that wrote anything would read as cancelled."""
+    live = _write_a_live_run(_store_workflow(client))
+    get_workflow_run_store().record_outcome(live, _EXECUTOR, WorkflowRunStatus.SUCCEEDED)
 
     answered = _cancel(client, live)
 
     assert answered.status_code == 202, answered.text
-    assert answered.json()["status"] == "cancelled"
+    body = answered.json()
+    assert (body["status"], body["is_cancel_requested"]) == ("succeeded", False)
 
 
 def test_a_cancel_of_an_unknown_run_answers_404_workflow_run_not_found(
@@ -357,3 +372,17 @@ def test_a_cancel_of_an_unknown_run_answers_404_workflow_run_not_found(
 
     assert answered.status_code == 404
     assert answered.json()["type"].endswith("/workflow-run-not-found")
+
+
+@contextmanager
+def _announced(module: str) -> Iterator[None]:
+    """Announces ``module`` under the step entry point group for the block alone, and makes
+    the registry discover again on the way in and on the way out."""
+    announced = _registry._read_announcements()
+    try:
+        _registry._announced = (*announced, _registry._Announcement("test-steps", module))
+        _registry._discovered = None
+        yield
+    finally:
+        _registry._announced = announced
+        _registry._discovered = None

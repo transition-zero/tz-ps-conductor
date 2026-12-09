@@ -77,7 +77,6 @@ import type {
 
 import type {
   Error,
-  GetWorkflowReportParams,
   GetWorkflowRunStepPreviewParams,
   ListSavedStepOutputsParams,
   ListWorkflowRunStepsParams,
@@ -87,7 +86,6 @@ import type {
   SavedStepOutputPage,
   StepPreview,
   WorkflowPage,
-  WorkflowReport,
   WorkflowRun,
   WorkflowRunCreate,
   WorkflowRunGraph,
@@ -103,7 +101,7 @@ import type { ErrorType } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -112,10 +110,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -375,11 +373,13 @@ export const getListWorkflowsUrl = (project: string,) => {
 }
 
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export const listWorkflows = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowPage> => {
 
@@ -426,11 +426,13 @@ export type ListWorkflowsQueryError = ErrorType<unknown>
 
 
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>> & Pick<
@@ -443,11 +445,13 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>> & Pick<
@@ -460,22 +464,26 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -517,44 +525,52 @@ export type ListWorkflowsSuspenseQueryError = ErrorType<unknown>
 
 
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1099,14 +1115,17 @@ export const getCancelWorkflowRunUrl = (id: string,) => {
 
 /**
  * Cancels a queued or running workflow run. The run stops before its next step, and
- * the solve it runs now, if any, stops within a second or so, which is why the
- * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ * a solve it runs now is asked to stop: the step reads the mark about once a second,
+ * and the solver stops when it next reads the request. A step that is not a solve
+ * runs to its end and keeps its output.
  *
  * A solve that began to write its results runs to its end and keeps its result. The
  * run waits for that solve, and then stops before its next step.
  *
  * A run that no live process holds reads `cancelled` at once, so a run waiting for a
- * process with its step package does not hold its workflow for good.
+ * process with its step package does not hold its workflow for good. No process is
+ * then left to ask its solve to stop, so a solve that another process still runs
+ * ends on its own.
  *
  * Cancelling a run that has ended changes nothing, and answers the run as it ended.
  * @summary Cancel a workflow run.
@@ -1162,14 +1181,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Cancels a queued or running workflow run. The run stops before its next step, and
- * the solve it runs now, if any, stops within a second or so, which is why the
- * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ * a solve it runs now is asked to stop: the step reads the mark about once a second,
+ * and the solver stops when it next reads the request. A step that is not a solve
+ * runs to its end and keeps its output.
  *
  * A solve that began to write its results runs to its end and keeps its result. The
  * run waits for that solve, and then stops before its next step.
  *
  * A run that no live process holds reads `cancelled` at once, so a run waiting for a
- * process with its step package does not hold its workflow for good.
+ * process with its step package does not hold its workflow for good. No process is
+ * then left to ask its solve to stop, so a solve that another process still runs
+ * ends on its own.
  *
  * Cancelling a run that has ended changes nothing, and answers the run as it ended.
  * @summary Cancel a workflow run.
@@ -1201,9 +1223,8 @@ export const useCancelWorkflowRun = <TError = ErrorType<Error>,
 }
 
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1257,9 +1278,8 @@ export type ListWorkflowRunStepsQueryError = ErrorType<void | Error>
 
 
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1277,9 +1297,8 @@ export function useListWorkflowRunSteps<TData = Awaited<ReturnType<typeof listWo
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1297,9 +1316,8 @@ export function useListWorkflowRunSteps<TData = Awaited<ReturnType<typeof listWo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1311,9 +1329,8 @@ export function useListWorkflowRunSteps<TData = Awaited<ReturnType<typeof listWo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1361,9 +1378,8 @@ export type ListWorkflowRunStepsSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1375,9 +1391,8 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1389,9 +1404,8 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1403,9 +1417,8 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps, the loops and the passes that the run started, in the
- * order that the run first recorded each. A step that did not start is not in the
- * list. The run
+ * One page of the steps and the loops that the run started, in the order that the
+ * run first recorded each. A step that did not start is not in the list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1418,233 +1431,6 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListWorkflowRunStepsSuspenseQueryOptions(id,params,options)
-
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getGetWorkflowReportUrl = (id: string,
-    params: GetWorkflowReportParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/workflow-runs/${encodeURIComponent(String(id))}/report?${stringifiedParams}` : `/workflow-runs/${encodeURIComponent(String(id))}/report`
-}
-
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export const getWorkflowReport = async (id: string,
-    params: GetWorkflowReportParams, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowReport> => {
-
-  return customFetch<WorkflowReport>(getGetWorkflowReportUrl(id,params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetWorkflowReportQueryKey = (id: string,
-    params?: GetWorkflowReportParams,) => {
-    return [
-    `/workflow-runs/${id}/report`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetWorkflowReportQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowReportQueryKey(id,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowReport>>> = ({ signal }) => getWorkflowReport(id,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetWorkflowReportQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowReport>>>
-export type GetWorkflowReportQueryError = ErrorType<Error>
-
-
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getWorkflowReport>>,
-          TError,
-          Awaited<ReturnType<typeof getWorkflowReport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getWorkflowReport>>,
-          TError,
-          Awaited<ReturnType<typeof getWorkflowReport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReport<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetWorkflowReportQueryOptions(id,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getGetWorkflowReportSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowReportQueryKey(id,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowReport>>> = ({ signal }) => getWorkflowReport(id,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
-}
-
-export type GetWorkflowReportSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowReport>>>
-export type GetWorkflowReportSuspenseQueryError = ErrorType<Error>
-
-
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The table that one collect step made: one row for each branch of its branches
- * step, with the values it collected, its status and its reason. A row that did
- * not succeed holds no value. The step key goes in the query, because a step key
- * holds `/`, which no path parameter can.
- * @summary Read the report that one collect step of a workflow run made.
- */
-export function useGetWorkflowReportSuspense<TData = Awaited<ReturnType<typeof getWorkflowReport>>, TError = ErrorType<Error>>(
- id: string,
-    params: GetWorkflowReportParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetWorkflowReportSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

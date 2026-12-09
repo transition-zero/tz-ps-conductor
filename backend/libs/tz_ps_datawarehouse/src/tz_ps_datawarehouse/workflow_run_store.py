@@ -30,15 +30,28 @@ class WorkflowRunFilter(BaseModel):
     is_latest_of_each_workflow: bool = False
 
 
+class SavedProjectSpan(BaseModel):
+    """The saves that a run of ``project`` wrote at or after ``saved_from`` and before
+    ``saved_before``. A bound left None is open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    saved_from: datetime | None = None
+    saved_before: datetime | None = None
+
+
 class SavedStepOutputFilter(BaseModel):
     """Each field given narrows the saves to those that match it; a field left None narrows
-    nothing."""
+    nothing. ``spans`` keeps the saves inside any one of them, so an empty tuple keeps none;
+    it names the project of the run, as ``project`` does, under each name a rename gave it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     workflow_run_id: str | None = None
     project: str | None = None
     workflow_name: str | None = None
+    spans: tuple[SavedProjectSpan, ...] | None = None
 
 
 class WorkflowRunStore(Protocol):
@@ -74,7 +87,11 @@ class WorkflowRunStore(Protocol):
         - key seen, same ``request`` — the run the key holds, however it ended, and no second
           run. It is answered before the guard above, so a retry of a stored workflow's start
           is not refused as a second live run.
-        - key seen, different ``request`` — raises IdempotencyConflictError."""
+        - key seen, different ``request`` — raises IdempotencyConflictError.
+
+        The live run can end between a refused write and the read of what refused it,
+        which leaves the workflow free. The run is then written, rather than refused for
+        a run that has ended."""
         ...
 
     def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
@@ -94,10 +111,16 @@ class WorkflowRunStore(Protocol):
         and a repeated start keeps the first ``started_at``."""
         ...
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         """Adds each step that the store does not hold, and replaces each step that it holds
         as running, keeping its first ``started_at``. A step that ended is never replaced,
-        so a replay of the run writes again only what the store does not hold as ended."""
+        so a replay of the run writes again only what the store does not hold as ended.
+
+        A write for a run that ended writes nothing and answers CONFLICT: a process that
+        stalled past its beat reaches the store after a cancel ended its run, and a step
+        added then would stay running for ever, because no take-over of an ended run ends
+        it. The caller must run no further step of a run that answers CONFLICT, because
+        another process may hold it."""
         ...
 
     def record_report(
@@ -145,7 +168,8 @@ class WorkflowRunStore(Protocol):
         its next step. ``since`` is the take-over limit, so a run whose process stopped does
         not wait for one that will never read the mark. A run that has ended is left as it
         is, and the answer is CONFLICT. The run's RUNNING steps end as cancelled with it,
-        because no process is left to end them."""
+        because no process is left to end them, and its note goes with it, because such a
+        run carries the note that it waits for a process with its step package."""
         ...
 
     def record_outcome(
@@ -184,6 +208,7 @@ class WorkflowRunStore(Protocol):
         self, filter: SavedStepOutputFilter | None = None
     ) -> list[SavedStepOutput]:
         """The saves that match, oldest first. A row stays after the run record is gone."""
+        ...
 
     def list_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
         """The id of each run that ``retention`` does not keep at ``now``, oldest first.
@@ -236,7 +261,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult: ...
 
     async def record_report(
         self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -12,7 +13,6 @@ from typing import Any
 
 import pytest
 from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
-from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
@@ -40,6 +40,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_testing.dbos_tables import update_workflow_to_another_executor
 
 RUN = "run-1"
 _TIMEOUT_SECONDS = 30.0
@@ -156,15 +157,62 @@ def imports(tmp_path: Path) -> ImportStore:
     return build_import_store(StorageConfig(root_path=str(tmp_path)))
 
 
+def _wait_for_the_workflows_to_end() -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    unfinished = [WorkflowStatusString.PENDING.value, WorkflowStatusString.ENQUEUED.value]
+    while DBOS.list_workflows(status=unfinished, load_input=False, load_output=False):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"a workflow was still running after {_TIMEOUT_SECONDS}s")
+        time.sleep(0.02)
+
+
+# A workflow left running when the runtime stops keeps retrying its outcome step, and the
+# next test's runtime then answers it: that test records an import it never submitted.
+@contextlib.contextmanager
+def _running_imports(runtime: DurableRuntime, steps: ImportSteps) -> Iterator[ImportSteps]:
+    start_durable_runtime(replace(runtime, imports=steps))
+    try:
+        yield steps
+    finally:
+        steps.release.set()
+        try:
+            _wait_for_the_workflows_to_end()
+        finally:
+            stop_durable_runtime()
+
+
 @pytest.fixture
 def import_steps(
     imports: ImportStore, runtime_for: Callable[..., DurableRuntime], recording_work: Any
 ) -> Iterator[ImportSteps]:
-    steps = ImportSteps(imports)
-    start_durable_runtime(replace(runtime_for(recording_work()), imports=steps))
-    yield steps
-    steps.release.set()
-    stop_durable_runtime()
+    with _running_imports(runtime_for(recording_work()), ImportSteps(imports)) as steps:
+        yield steps
+
+
+class _SlowSaveSteps(ImportSteps):
+    """Still saving for half a second after the release, so a teardown that does not wait
+    stops the runtime before the outcome step runs."""
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
+        outcome = super().save_read_network(import_id)
+        time.sleep(0.5)
+        return outcome
+
+
+def test_no_import_workflow_outlives_the_runtime_its_test_started(
+    imports: ImportStore, runtime_for: Callable[..., DurableRuntime], recording_work: Any
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    steps = _SlowSaveSteps(imports)
+
+    # Act
+    with _running_imports(runtime_for(recording_work()), steps):
+        DbosImportExecutor(imports).submit_import(import_id)
+        assert steps.started.wait(timeout=_TIMEOUT_SECONDS)
+
+    # Assert
+    assert imports.get(import_id).outcome is not None
 
 
 def _submit_import(store: ImportStore) -> str:
@@ -397,20 +445,11 @@ def test_an_import_the_sweep_cannot_settle_leaves_the_rest_swept(
     assert imports.get(refused).outcome is None
 
 
-def _move_to_another_executor(workflows_url: str, workflow_id: str) -> None:
-    """As if another process, live or stopped, ran the workflow."""
-    with create_engine(workflows_url).begin() as connection:
-        connection.execute(
-            text("UPDATE workflow_status SET executor_id = 'another' WHERE workflow_uuid = :id"),
-            {"id": workflow_id},
-        )
-
-
 def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
     store: SqliteRunStore,
     runtime_for: Callable[..., DurableRuntime],
     blocking_work: Any,
-    build_workflows_url: str,
+    workflows_database: Path,
     stored_version: StoredVersionInput,
 ) -> None:
     # Arrange
@@ -424,7 +463,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
         assert work.started.wait(timeout=_TIMEOUT_SECONDS)
         workflow_id = store.get_job(job_id).workflow_id
         assert workflow_id is not None
-        _move_to_another_executor(build_workflows_url, workflow_id)
+        update_workflow_to_another_executor(workflows_database, workflow_id)
 
         # Act
         stranded = mark_stranded_jobs_failed(store, RecordingCompletion(store))
@@ -437,7 +476,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
 
 
 def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
-    imports: ImportStore, import_steps: ImportSteps, build_workflows_url: str
+    imports: ImportStore, import_steps: ImportSteps, workflows_database: Path
 ) -> None:
     # Arrange
     import_id = _submit_import(imports)
@@ -445,7 +484,7 @@ def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
     assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
     workflow_id = imports.get(import_id).workflow_id
     assert workflow_id is not None
-    _move_to_another_executor(build_workflows_url, workflow_id)
+    update_workflow_to_another_executor(workflows_database, workflow_id)
 
     # Act
     submitted = submit_stranded_imports(imports, import_steps)

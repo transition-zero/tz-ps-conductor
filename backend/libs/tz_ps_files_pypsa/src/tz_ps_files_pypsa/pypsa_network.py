@@ -8,12 +8,15 @@ from typing import Any, cast
 import pandas as pd
 import pypsa
 from tz_ps_models import ComponentModel, NetworkModel, Parameter
+from tz_ps_models.derived_values import serialize_derived_values
 from tz_ps_models.parameter import ValueKind
 
-# Where tz_ps_pypsa.constraint_import reads the constraints back, and tz_ps_pypsa.dynamics
-# reads that the network has no timesteps.
-_COMPOSER = "composer"
+# Where tz_ps_pypsa.constraint_import and tz_ps_pypsa.conductor_import read these back,
+# and tz_ps_pypsa.dynamics reads that the network has no timesteps.
+_CONDUCTOR = "conductor"
 _CONSTRAINTS = "constraints"
+_DERIVED_VALUES = "derived_values"
+_DESCRIPTION = "description"
 _HAS_TIMESTEPS = "has_timesteps"
 
 # The column of pypsa's attribute table that holds an attribute's default, and the name
@@ -45,9 +48,9 @@ def build_pypsa_network_with_snapshots(
     _set_snapshot_weightings(network, model)
     for component_type, components in _build_components_by_type(model).items():
         _add_one_type(network, component_type, components)
-    composer = _build_composer_meta(model)
-    if composer:
-        network.meta = {_COMPOSER: composer}
+    conductor = _build_conductor_meta(model)
+    if conductor:
+        network.meta = {_CONDUCTOR: conductor}
     return network
 
 
@@ -169,14 +172,18 @@ def _build_fill_value(defaults: pd.Series, attribute: str) -> Any:
     return float("nan")
 
 
-def _build_composer_meta(model: NetworkModel) -> dict[str, Any]:
-    composer: dict[str, Any] = {}
+def _build_conductor_meta(model: NetworkModel) -> dict[str, Any]:
+    conductor: dict[str, Any] = {}
+    if model.description:
+        conductor[_DESCRIPTION] = model.description
+    if model.derived_values:
+        conductor[_DERIVED_VALUES] = serialize_derived_values(model.derived_values)
     if model.constraints:
-        composer[_CONSTRAINTS] = _serialize_constraints(model)
+        conductor[_CONSTRAINTS] = _serialize_constraints(model)
     if not model.timesteps:
         # pypsa refuses an empty snapshot axis, so the network keeps its default `now`.
-        composer[_HAS_TIMESTEPS] = False
-    return composer
+        conductor[_HAS_TIMESTEPS] = False
+    return conductor
 
 
 def _serialize_constraints(model: NetworkModel) -> list[dict[str, Any]]:

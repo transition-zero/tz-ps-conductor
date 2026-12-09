@@ -15,9 +15,14 @@ make install
 ```
 
 This runs `uv sync --all-packages --all-extras` (creating `.venv/` and installing
-every workspace member plus dev tools) and `uv run pre-commit install`.
+every workspace member plus dev tools) and `uv run pre-commit install`. That writes two
+git hooks: the `pre-commit` one that runs the lint and scan hooks, and the
+`prepare-commit-msg` one that adds the `Signed-off-by` trailer every commit needs (see
+[`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
-Run `make install` again after you change to a revision that removes or renames a
+Run `make install` again after a revision adds a git hook type, as the sign-off hook
+did: `pre-commit install` writes one file per hook type, and only another run adds a new
+one. Run it again, too, after you change to a revision that removes or renames a
 workspace member. `uv run` installs what is missing, but it does not remove a package
 that the lock no longer names. The old package keeps its entry points, so an
 entry-point lookup can find two packages for one framework.
@@ -38,20 +43,151 @@ Common tasks are exposed via the `Makefile`:
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
 
+## Running a release
+
+Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
+from one process. A release is a wheel attached to a GitHub release of this repository; the
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
+versions. Download one, install it with
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+
+```bash
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+tz-ps-conductor serve
+```
+
+`uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
+fetches a supported Python when the machine has none. Installing a later wheel the same
+way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl`
+into a virtualenv works too.
+
+The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
+`postgresql` extra, which adds the driver, and follow
+[A PostgreSQL warehouse](#a-postgresql-warehouse):
+
+```bash
+uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
+```
+
+`tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
+`--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
+OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
+flag can be used while `TZ_PS_CONDUCTOR_CONFIG` is set, so set them in that document
+instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
+same root exits with an error naming it.
+
+### Where the data is kept
+
+Everything is kept under `~/tz-ps-conductor`.
+
+| Path | Holds |
+| --- | --- |
+| `projects/` | The current version of each project and its networks, one directory per record. |
+| `.git/` | Every version of each of them. |
+| `state/` | The run, job and import records, each run's solver log, the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version, and the marker that records that the demo project was written. |
+| `objects/` | What a solve reads and writes while it runs. |
+| `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](#the-solver-log). |
+| `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
+| `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `config.json` | Optional. See [Configuration](#configuration). |
+
+Versions are kept in git when `git` is on the path. Without it, and with
+`storage.warehouse_kind` unset and `storage.warehouse_settings` at its defaults,
+Conductor still starts: it keeps one version of each network, has no `.git/`, and logs a
+warning saying so. A config that sets `warehouse_kind` to `GIT`, or sets any warehouse
+setting, needs git, and Conductor will not start without it.
+Install git and restart to keep versions from then on; the projects and networks already
+stored are taken into git on that start.
+
+### Nightly builds
+
+When `main` has moved, a nightly pre-release is built from it. It
+follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
+`vX.Y.(Z+1)-nightly.YYYYMMDD` and its wheel's version is `X.Y.(Z+1).devYYYYMMDD`. The two
+spell one version, and both sort after `X.Y.Z` and before `X.Y.(Z+1)`. The newest 7 are
+kept. A nightly is never the repository's latest release, and installs from its tag. For
+example, for the nightly of 19 October 2026 after release `v1.2.3`:
+
+```bash
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.2.4-nightly.20261019/tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
+uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
+```
+
+### Which build is running
+
+A running server says which build it is at `GET /api/version`: `{"version", "channel",
+"newer_release"}`, where the channel is `stable` for a release, `rc`, `beta` or `nightly`
+for a pre-release with that label, and `dev` for any other build. A source checkout has no installed `tz-ps-conductor`
+distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
+
+`newer_release` is the newest release on that channel when it is newer than the running
+build, otherwise `null`: a stable install is offered releases, a pre-release install the
+pre-releases of its own label and releases, and a `dev` build nothing. The server looks it
+up through GitHub's REST API, without a token. The lookup runs in the background, so the
+first answer after a start has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
+five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
+failed. To switch the check off, see
+[Checking for a newer release](#checking-for-a-newer-release).
+
+### The demo project
+
+The first start on an empty storage root writes a project named `Demo`, holding two
+networks to solve:
+
+- `dispatch`, a wind farm of 100 MW at 10 EUR/MWh and a diesel unit of 100 MW at 100
+  EUR/MWh. An hourly availability gives the wind farm 71 per cent of its 100 MW before
+  dawn and 28 per cent in the early afternoon. The diesel unit alone meets the peak, so
+  the solve succeeds at the first try. The objective is 74,390 EUR.
+- `short-of-supply`, one gas generator of 30 MW at 50 EUR/MWh. 30 MW meets no hour of the
+  day, so the solve is infeasible until a person raises the gas; at 110 MW the objective
+  is 92,500 EUR. It is the network of
+  `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
+
+Both networks run over the 24 hours of 2030-01-01 and carry the same demand: a night
+trough of 55 MW, a morning rise, a flat afternoon and an evening peak of 100 MW at 19:00,
+1,850 MWh in the day.
+
+Each network has four buses in a ring: `north` for the generators, `south` for the load,
+and `west` and `east` between them. Four lines of 200 MW make the ring. The four buses sit
+on Burke Island, off the coast of Marie Byrd Land in Antarctica, so the map page draws
+each demo as four points and the lines that join them. OpenStreetMap draws Burke Island
+with open sea on every side. It joins the other islands of that coast to the ice sheet.
+The map page then shows a coast, not an island. A bus with no position reads as
+longitude 0, latitude 0. The map page treats that pair as unset and draws no point.
+
+A start writes nothing when the root records that the seed ran, and nothing when the root
+holds a project other than `Demo`, so a person who deletes every project keeps an empty
+app. The record is a marker file under the root's `state/` directory, written last. A root
+that holds `Demo` alone and no marker had its first seed cut short, so the next start
+writes the demo networks it lacks.
+
+To switch the seed off, put `{"seed": {"demo_data": false}}` in the config, or set the
+environment variable `TZ_PS_CONDUCTOR_SEED` to `0`, which replaces that field.
+
+`tz-ps-conductor seed` writes the same project on demand, whenever `Demo` is absent, even
+on a root that holds projects of your own. It refuses while a server holds the root.
+
 ## Configuration
 
 One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
-file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
+file, falling back to `~/tz-ps-conductor/config.json`, then to each package's defaults.
 Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES` and `TZ_PS_CONDUCTOR_SEED`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "storage": {"kind": "local", "root_path": "~/tz-ps-composer"},
+  "storage": {"kind": "local", "root_path": "~/tz-ps-conductor"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+A `tz-ps-conductor` command exits with:
+
+- **2** when the config or the flags are refused;
+- **4** when another process holds the storage root, for `serve`, `seed` and
+  `backfill-measures`, which open it.
 
 ### Checking for a newer release
 
@@ -59,18 +195,14 @@ and ignores the rest; a key no package claims is ignored.
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
 `TZ_PS_CONDUCTOR_CHECK_RELEASES=false`; the variable wins when both are set.
 
-### Writing the demo project
-
-A server writes the `Demo` project at its first start on a storage root that holds no
-projects, and records that it ran under the root's `state/` directory. Switch it off with
-`{"seed": {"demo_data": false}}` or `TZ_PS_CONDUCTOR_SEED=0`; the variable wins when both
-are set. See [The demo project](../README.md#the-demo-project) for what the project holds.
-
 ### Where a time series is stored
 
-A series longer than `storage.max_inline_series_length` (512 by default) is written as
-parquet beside the network document; anything shorter stays inline, where it still
-diffs. Lower it to send more to parquet:
+Every series is written as parquet beside the network document, so the document holds the
+topology alone: its components, their constants and curves, the time axis and the rest.
+A constant and a curve are not series and stay in the document whatever their length.
+
+`storage.max_inline_series_length` keeps a series of that length or less in the document
+instead, where it still diffs. It is 0 by default, which keeps none:
 
 ```json
 {"storage": {"max_inline_series_length": 64}}
@@ -78,7 +210,7 @@ diffs. Lower it to send more to parquet:
 
 The setting is read when a network is saved, never when one is read, so changing it
 disturbs nothing already stored — each series takes the new form the next time its
-network is written.
+network is written, and a reader takes a series in either form.
 
 ### Choosing a warehouse backend
 
@@ -172,7 +304,7 @@ The service writes one log, to the console and to a file, in one format. Three s
 under `logging` control it:
 
 ```json
-{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-conductor/logs/service.log", "level": "INFO"}}}
 ```
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
@@ -261,7 +393,7 @@ adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Be
 `tz_ps_http` depends on the conductor, the conductor carries no `http` extra; that would
 make the two packages depend on each other. Neither is published on its own: the one
 distribution, `tz-ps-conductor`, carries every shipped member, the PyPSA framework and
-solver, and the built frontend (see [Try it](../README.md#try-it)).
+solver, and the built frontend (see [Running a release](#running-a-release)).
 
 `contracts/openapi/core-api.yaml` is the whole API. Every path is under `/api`. The
 solve flow is:
@@ -280,7 +412,7 @@ A network file is imported the same way, as a job:
 
 `http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
 larger one is refused with 413. See
-[Import a network file](../README.md#import-a-network-file).
+[Import a network file](#import-a-network-file).
 
 ### Run it locally (no Docker)
 
@@ -295,15 +427,25 @@ brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
-`--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`--extra calliope`. The sync is exact, so without it the sync uninstalls Calliope. The serve
+syncs into an environment of its own, `.venv-serve`, so it does not change the `.venv` that
+`make install` builds for the tests and the git hook.
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without the variable finds them and reinstalls the locked pair. Any other sync does not: after
-`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
---reinstall-package highspy-extras`. uv reads the registry
+without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
 and a `gcloud auth application-default login`.
+`TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
+the value internally. Without it, the serve stops before it syncs or installs anything. The
+URL must include the username part, `oauth2accesstoken@`, because uv asks the keyring only
+for a URL that names a username:
+
+```bash
+make serve TZ_HIGHSPY=1 \
+  TZ_HIGHSPY_INDEX=https://oauth2accesstoken@<region>-python.pkg.dev/<project>/<repository>/simple/
+```
+
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
@@ -320,21 +462,24 @@ make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@local
 ```
 
 With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_conductor`
-in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
+in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
-across worktrees breaks whichever one is behind. Setting the variable turns this off, and
-the data of a checkout goes when the checkout does.
+across worktrees breaks whichever one is behind. It passes that folder as `tz-ps-http
+--root`, which lays it over the default config file, so every other setting there applies,
+`mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
+goes when the checkout does.
 
-After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
-so export it first to get the same storage root `make serve` would pick:
+`--root` changes only `storage.root_path`. A `storage.warehouse_kind` and
+`storage.warehouse_settings` in the default file still apply, so a `POSTGRESQL` warehouse
+there makes `make serve` use that database, and `DATABASE=git` installs no driver for it.
+
+After `make install` you can start a server directly. `--root` picks the same storage root
+`make serve` would:
 
 ```bash
-export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_conductor\"}}"
-uv run tz-ps-http                       # the API alone
-uv run python -m tz_ps_http             # the same
-uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-http --root ../.context/tz_ps_conductor                     # the API alone
+uv run python -m tz_ps_http --root ../.context/tz_ps_conductor           # the same
+uv run tz-ps-conductor serve --root ../.context/tz_ps_conductor --no-open # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
@@ -342,16 +487,88 @@ own flags and never allows a cross-origin caller, whatever `http_server` says.
 
 ### Run it in Docker
 
-The image is the whole app, built from the `Dockerfile` at the repository root; see
-[Run it in Docker](../README.md#run-it-in-docker).
+The root `Dockerfile` builds the whole app:
+
+```bash
+docker build -t tz-ps-conductor .
+docker run --rm -p 8080:8080 -v tz-ps-data:/data tz-ps-conductor
+```
+
+**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
+(`-v "$PWD/data:/data"`). By default the server runs as the unprivileged user
+`10001:10001`. A named volume works as it is. A host folder must be writable for UID 10001
+(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
+owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
+otherwise it stops at start with a permission error
+naming the folder. It holds the git-versioned warehouse, the run store, the
+object store, the uploaded files waiting to be imported (`/data/imports`) and the logs
+(`/data/logs`), so a container can be replaced and started
+again on the same storage. Without a mount, Docker makes an anonymous volume, which
+`--rm` deletes with the container.
+
+**Frontend and API, or the API alone:** by default the container serves the frontend
+and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_CONDUCTOR_MODE=api` to serve
+the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
+example behind a frontend hosted elsewhere. A frontend on another origin also needs that
+origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
+`TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
+stops the container before it serves.
+
+It builds the frontend, assembles the release wheel as `make -C backend release` does
+(versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
+that wheel alone, with git, on a slim Python image. Both modes write the demo project at
+their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches that off; see
+[The demo project](#the-demo-project). The image ships its own config,
+`deploy/config.git.json`: storage under
+`/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
+console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. MCP
+stays off until `/data/config.json` sets `mcp.enabled`; the entrypoint takes only that
+key from it. The image's config sets `mcp.own_port` and `mcp.own_host`, so MCP then listens on
+`0.0.0.0:8081` inside the container.
+Publish that port on this computer only (`-p 127.0.0.1:8081:8081`).
+[docs/mcp/quickstart.md](../docs/mcp/quickstart.md) has the whole setup. To
+change the config, for example to the
+non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
+or pass the JSON itself in that variable.
+
+**An image with another step package:** a workflow run uses only the steps the image
+installs. The image installs the release wheel alone, so it carries the built-in steps. To
+add a package of your own, build an image from this one:
+
+```dockerfile
+FROM tz-ps-conductor:<version>
+USER root
+RUN pip install --no-cache-dir my-cost-steps==1.2.0
+USER 10001:10001
+```
+
+A workflow whose code calls a step the server does not install is refused when a run
+starts, with 422 `step-not-available`, before anything runs. Such a workflow can only come
+from a save in Python, or from an image that lost a package.
+
+**A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
+with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
+`deploy/config.postgresql.json`, names no database, so the container stops at start until
+you pass a config that names `storage.warehouse_settings.url`, and the password in `PGPASSWORD`
+(`-e PGPASSWORD=…`). [A PostgreSQL warehouse](#a-postgresql-warehouse)
+lists what the database needs. Any other value of `DATABASE` stops the build.
+
+To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
+in a container named `conductor-db`, builds the image and serves it on
+http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
+(default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
+`conductor`). Ctrl-C stops the app; the database keeps running.
+`make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Try the API
 
 A server writes the `Demo` project itself at its first start on an empty storage root, so
 `make serve` already has a network to solve; see
-[The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
-project on demand, into the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-composer` when
-the variable is unset, so export the variable above first to write into the root
+[The demo project](#the-demo-project). `tz-ps-conductor seed` writes the same
+project on demand, into the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor`
+when the variable is unset, so export the variable above first to write into the root
 `make serve` uses. It refuses while a server holds that root. A store that already has a
 `Demo` project is left as it is, even one without `dispatch`, and the POST below then
 answers 404. Start a server, then:
@@ -371,6 +588,47 @@ it ran, and the version its results were written as (`output_version_id`), so
 `GET /api/runs/{id}` reports both. `output_version_id` can be null on a finished run whose
 completion was redelivered; `GET /api/runs/{id}/results` still finds its results by the
 version the run authored.
+
+### Import a network file
+
+To load a PyPSA NetCDF (`.nc`) file, open a project, select **New network**, then
+**Load a model**. Choose the file, set the name and the framework, and select **Import
+model**. The network opens with an **Imported** summary: the component counts, the time
+axis, and any warnings from the reader. The file becomes version 1 of a new network.
+
+An import is a job. The API accepts the file, stores it in the `imports/` directory
+under the storage root (`/data/imports/` in Docker), and answers before it reads the
+file. The import then runs in the background. If you close the dialog, the import
+continues, and a message tells you when it ends. If the server stops, the import
+starts again from the stored file when the server starts again, as long as the new
+server runs the same workflow version (`APPLICATION_VERSION`). After an upgrade that
+changes it, the import runs again from the stored file when the server starts. The file is deleted when
+the import ends, whether it succeeded or failed, unless the server stops between
+recording the outcome and deleting the file, which leaves the file in `imports/`.
+
+The server refuses a file larger than `http_server.max_import_bytes`, with 413
+`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
+not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+through the API only.
+
+The same import through the API, with the container above and its `Demo` project:
+
+```bash
+curl -s -F file=@backend/tests/fixtures/example_3.nc \
+  'localhost:8080/api/projects/Demo/networks:import?name=example_3&format=pypsa-netcdf'
+IMPORT_ID=...    # the "id" the upload answered with
+curl -s "localhost:8080/api/imports/$IMPORT_ID"    # repeat until "status" is "succeeded" or "failed"
+```
+
+The upload answers 202 with the import's `id`, and a `Location` header that points to
+`/api/imports/<id>`. The project, the name and the file format are checked before the
+file is stored: a missing project is 404, a name that is in use is 409, and a format that
+the server cannot import is 422 `unknown-file-format`. `network_files` in
+`GET /api/capabilities` lists the formats. A file that the format cannot read does not fail the
+upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
+`network-file-unreadable` with the reader's `error`. When the import succeeds,
+`network` holds the new network and `warnings` holds the reader's warnings.
 
 ## Layout
 
@@ -393,7 +651,7 @@ backend/
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
-- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here. Its `mcp` subpackage is the MCP server a local AI client connects to at `/api/mcp` when `mcp.enabled` is true and the host is a loopback address, or on port 8081 when `mcp.own_port` is true, as the Docker image sets.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
 - `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
@@ -403,7 +661,7 @@ backend/
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
-- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
+- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`, and `mcp`, the stdio proxy to `/api/mcp`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
 - `tz_ps_demo_data` — the `Demo` project a server writes at its first start: the two demo networks, built with the domain API, announced under the `tz_ps_conductor.demo_data` entry point. `tz-ps-http`'s `pypsa` extra installs it, so every way of starting a server holds it.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
@@ -418,7 +676,7 @@ dependency.
 Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-conductor"}}
 ```
 
 | Field | Default | Meaning |
@@ -441,21 +699,6 @@ started with, including across a restart.
 
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
-
-DBOS records which application owns each of its rows. The service was named
-`tz-ps-conductor` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
-the old name gives them to the new one before DBOS launches. The rename does not resume
-their work: this release also moves the application version, and DBOS recovers only a
-workflow whose version matches, so start-up fails each solve an older release left
-unfinished and starts each unfinished import again from its staged file. A PostgreSQL
-deployment starts fresh under the new name: nothing is renamed there.
-
-Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_CONDUCTOR_CONFIG`
-held. The new release reads only the new name. With it unset, the release reads
-`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
-reads selects another root than the old variable did, it finds none of the old networks,
-rows or staged imports there, and reports no error. The old root is left as it was, so
-setting the variable and starting again recovers it.
 
 ### The measures backfill
 
@@ -574,8 +817,8 @@ the run page's Log tab shows them as they arrive.
 
 - **The cap.** Each attempt keeps its first `log_head_lines` and its last
   `log_tail_lines` lines. The lines between them are dropped, and one line from the
-  source `composer` says how many. When DBOS recovers an attempt after a crash, the
-  lines that attempt wrote before are dropped, and a `composer` line says so.
+  source `conductor` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `conductor` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
   `log_poll_seconds`. The solve process passes the lines to the service through a
@@ -624,12 +867,26 @@ reason `retries_exhausted`.
   happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
   paused process reports. That process logs the run as failed with
   `DBOSWorkflowConflictIDError`.
-- **Run a single process.** A SQLite system database is a file on one machine, so
-  the process that owns it must be the only one launching DBOS — `--workers 1`.
-  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
-  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
-  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
-  future webhook or queue consumer reporting outcomes need not share that database.
+- **Run a single process.** Four things stop a second process from serving the same
+  storage root, with a `POSTGRESQL` warehouse too:
+  - **The root lock.** `start_root_lock()` takes an exclusive lock on
+    `<root_path>/state/conductor.lock` for every warehouse kind. A second process raises
+    `StorageRootInUseError`, and `serve` exits with code 4.
+  - **The DBOS system database.** With a warehouse other than `POSTGRESQL`, it is a SQLite
+    file on one machine. Only the process that owns it can launch DBOS, so use
+    `--workers 1`.
+  - **The object store.** It is a local folder under `root_path`.
+  - **An uploaded import file.** `ImportStagingSpace` keeps it under `root_path`, and the
+    reader opens it by its path. Only the process that received the upload can finish that
+    import.
+
+  DBOS itself does not stop a second process. Each launch makes a new random executor id,
+  and each process beats in the jobs database. A live process takes over the work of an
+  executor whose beat lapsed. It recovers the solves and imports through DBOS, and it takes
+  each workflow run with `record_takeover` onto its own run queue. Decision 29 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records the plan for more than one
+  process. Completion travels the runner's inbound seam, not `DBOS.recv`, so a future
+  webhook or queue consumer that reports outcomes need not share the DBOS database.
 - **Results are the network version the run wrote**, so a run that finished before a
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has

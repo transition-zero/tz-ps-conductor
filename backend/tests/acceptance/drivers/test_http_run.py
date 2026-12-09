@@ -1,6 +1,6 @@
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from tests.acceptance.drivers.http.run import HttpRunDriver
@@ -11,12 +11,12 @@ _PROBLEM_JSON = "application/problem+json"
 def _build_driver_answering(problem: dict[str, Any]) -> HttpRunDriver:
     driver = HttpRunDriver("http://127.0.0.1:1/")
 
-    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
-        return httpx.Response(
-            httpx.codes.UNPROCESSABLE_ENTITY,
+    def send(method: str, path: str, **arguments: Any) -> httpx2.Response:
+        return httpx2.Response(
+            httpx2.codes.UNPROCESSABLE_ENTITY,
             json=problem,
             headers={"content-type": _PROBLEM_JSON},
-            request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
+            request=httpx2.Request(method, f"http://127.0.0.1:1/api{path}"),
         )
 
     driver._send = send  # type: ignore[method-assign]
@@ -58,12 +58,12 @@ def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure() -> None:
     driver = HttpRunDriver("http://127.0.0.1:1/")
     driver._run = {"id": "run-1", "status": "succeeded"}
 
-    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+    def send(method: str, path: str, **arguments: Any) -> httpx2.Response:
         row = {"values": [1.0, None], "total": 1.0}
-        return httpx.Response(
-            httpx.codes.OK,
+        return httpx2.Response(
+            httpx2.codes.OK,
             json={"measures": [{"rows": [row]}]},
-            request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
+            request=httpx2.Request(method, f"http://127.0.0.1:1/api{path}"),
         )
 
     driver._send = send  # type: ignore[method-assign]

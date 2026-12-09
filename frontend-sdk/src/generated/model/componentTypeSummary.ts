@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ComponentTypeDisplay } from './componentTypeDisplay.ts';
 
 export interface ComponentTypeSummary {
   /** The singular name a component body carries, e.g. `Generator`. */
@@ -65,4 +66,5 @@ export interface ComponentTypeSummary {
      * @minimum 0
      */
   field_count: number;
+  display: ComponentTypeDisplay;
 }

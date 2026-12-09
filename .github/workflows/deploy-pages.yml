@@ -54,7 +54,7 @@ jobs:
       # API's base URL in place of the `/api` default.
       - name: Build the site under the repository's path
         env:
-          VITE_BASE_PATH: /tz-ps-composer/
+          VITE_BASE_PATH: /tz-ps-conductor/
           PAGES_API_BASE_URL: ${{ vars.PAGES_API_BASE_URL }}
         run: |
           if [ -n "$PAGES_API_BASE_URL" ]; then

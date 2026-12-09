@@ -29,10 +29,10 @@ from tests.steps.workflow_run_reads import WorkflowRunReadsContext
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
+    find_workflow_engine,
     get_run_retention,
     get_runner,
     get_workflow_run_store,
-    get_workflow_runs,
 )
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
@@ -125,7 +125,7 @@ def _sweep_after(
 
 
 def _sweep(now: datetime) -> None:
-    runs = get_workflow_runs()
+    runs = find_workflow_engine()
     assert runs is not None, "no package announces a workflow engine"
     runs.discard_expired_runs(get_run_retention(), now)
 

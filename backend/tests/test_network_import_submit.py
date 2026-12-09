@@ -7,6 +7,7 @@ import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, build_warehouse
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_config, get_import_staging_space, get_import_store
@@ -59,7 +60,7 @@ def test_an_import_saves_into_the_unassigned_project_an_opening_deleted_after_it
         file_name="example_3.nc",
         max_bytes=10**9,
     )
-    build_warehouse(get_config(StorageConfig)).stop()
+    build_warehouse(build_warehouse_dependencies(get_config(StorageConfig))).stop()
 
     # Act
     outcome = imports.read_staged_file(submitted.import_id) or imports.save_read_network(

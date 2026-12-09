@@ -1,12 +1,12 @@
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 import xarray as xr
 from tz_ps_testing.paths import BACKEND
 
-from tests.acceptance.support.server import OwnServers
+from tests.acceptance.support.server import OwnServers, build_server_client
 from tests.acceptance.support.warehouses import (
     NETWORK,
     PROJECT,
@@ -24,7 +24,7 @@ _VERSIONS_KEPT = {
 }
 
 
-def _read(client: httpx.Client, path: str) -> Any:
+def _read(client: httpx2.Client, path: str) -> Any:
     response = client.get(f"api/projects/{PROJECT}/networks/{NETWORK}{path}")
     response.raise_for_status()
     return response.json()
@@ -51,7 +51,7 @@ def test_a_warehouse_from_before_snapshot_weightings_opens_and_holds_its_network
     server = own_servers.start(storage)
 
     # Assert
-    with httpx.Client(base_url=server.url) as client:
+    with build_server_client(server.url) as client:
         network = _read(client, "")
         versions = _read(client, "/versions")
         demand = _read(client, "/series/loads/p_set/demand")

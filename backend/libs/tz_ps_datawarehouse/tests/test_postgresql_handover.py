@@ -33,7 +33,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import (
     network_warehouse as postgresql_network_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
-from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_datawarehouse.duckdb_limits import (
+    DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
+    DuckdbLimits,
+)
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentKey,
@@ -61,6 +64,7 @@ from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 FRAMEWORK = "postgresql_solving_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -138,10 +142,12 @@ def warehouse(
 @contextmanager
 def _start_warehouse(url: str, root: Path, limits: PostgresqlLimits) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=url, limits=limits),
-            root_path=str(root),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=url, limits=limits),
+                root_path=str(root),
+            )
         )
     )
     try:
@@ -435,6 +441,30 @@ class TestAuthoringTheVersionASolveProduced:
         assert [component.name for component in read.components] == ["gas"]
         assert _series_of(warehouse, info.version_id, "p") == (5.0, 6.0)
 
+    def test_a_publish_that_takes_several_staging_batches_keeps_every_series(
+        self, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cost of one value for every byte puts each series in a batch of its own, so
+        this publish runs the staging statement three times instead of once."""
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound.postgresql._crossings.BYTES_PER_STAGED_VALUE",
+            DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
+        )
+        series: dict[SeriesIdentity, tuple[float, ...]] = {
+            GAS_P: (5.0, 6.0),
+            GAS_MAX: (0.5, 0.6),
+            GAS_MIN: (0.1, 0.2),
+        }
+
+        # Act
+        info = _publish(warehouse, _solved_handover(series))
+
+        # Assert
+        assert _series_of(warehouse, info.version_id, "p") == (5.0, 6.0)
+        assert _series_of(warehouse, info.version_id, "p_max_pu") == (0.5, 0.6)
+        assert _series_of(warehouse, info.version_id, "p_min_pu") == (0.1, 0.2)
+
     def test_an_input_the_handover_also_supplies_is_held_once(self, warehouse: Warehouse) -> None:
         # Act
         info = _publish(warehouse, _solved_handover({GAS_MAX: (0.5, 0.6)}))
@@ -597,7 +627,7 @@ class TestTheInputSeriesOfAVersion:
         target = StoredObject(InMemoryObjectStore(), ObjectKey("export/series.parquet"))
 
         # Act
-        record = solved.networks.write_input_series(KEY, target)
+        index = solved.networks.write_input_series(KEY, target)
 
         # Assert
         assert _read_rows(target) == [
@@ -606,7 +636,7 @@ class TestTheInputSeriesOfAVersion:
             ("Generator", "gas", "p_min_pu", 0, 0.3),
             ("Generator", "gas", "p_min_pu", 1, 0.4),
         ]
-        assert record.version.version_id == _current(solved)
+        assert index.record.version.version_id == _current(solved)
 
     def test_the_export_keeps_only_the_selected_series(self, solved: Warehouse) -> None:
         # Arrange

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -44,11 +47,15 @@ from tz_ps_models import (
     RunValueTable,
     RunView,
     SavedStepOutput,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIndex,
     SeriesSelection,
     StepRecord,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
+    View,
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowRecord,
@@ -59,6 +66,7 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -71,10 +79,16 @@ from tz_ps_datawarehouse.run_store import (
     RunRequest,
     RunSubmission,
 )
+from tz_ps_datawarehouse.view_warehouse import (
+    AsyncViewWarehouse,
+    ViewGuard,
+    ViewsChange,
+)
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     ComponentsChange,
+    ExpressionAggregate,
     SeriesChange,
     SeriesWriteResult,
     VersionContent,
@@ -225,7 +239,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_input_series(
                 key, target, version_id=version_id, selection=selection
@@ -239,6 +253,27 @@ class SyncNetworkWarehouse:
             self._networks.get_series_index(key, version_id=version_id)
         )
 
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_series_aggregates(
+                key, aggregates, version_id=version_id, selection=selection
+            )
+        )
+
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_expression_aggregate(key, plan, version_id=version_id)
+        )
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -246,7 +281,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_output_series(
                 key, target, version_id=version_id, selection=selection
@@ -265,7 +300,7 @@ class SyncNetworkWarehouse:
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         return self._loop_thread.run_until_complete(
             self._networks.get_document(key, version_id=version_id, components=components)
@@ -290,6 +325,28 @@ class SyncNetworkWarehouse:
             self._networks.get_record(key, version_id=version_id)
         )
 
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_unresolved_references(key, version_id=version_id, strength=strength)
+        )
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_held_component_keys(key, keys, version_id=version_id)
+        )
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -309,6 +366,13 @@ class SyncNetworkWarehouse:
     ) -> None:
         self._loop_thread.run_until_complete(
             self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.write_figures(key, figures, version_id=version_id)
         )
 
     def record_measure_failures(
@@ -374,10 +438,15 @@ class SyncNetworkWarehouse:
         return self._loop_thread.run_until_complete(self._networks.list_aliases())
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
         return self._loop_thread.run_until_complete(
-            self._networks.list_summaries(order, limit=limit, offset=offset)
+            self._networks.list_summaries(order, search=search, limit=limit, offset=offset)
         )
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -607,8 +676,8 @@ class SyncWorkflowRunStore:
     def mark_running(self, run_id: str) -> WorkflowRunStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(run_id))
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
-        self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
 
     def record_report(
         self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
@@ -702,6 +771,27 @@ class SyncExecutorHeartbeatStore:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
 
 
+class SyncViewWarehouse:
+    def __init__(self, views: AsyncViewWarehouse, loop_thread: EventLoopThread) -> None:
+        self._views = views
+        self._loop_thread = loop_thread
+
+    def find(self, key: NetworkKey) -> Sequence[View] | None:
+        return self._loop_thread.run_until_complete(self._views.find(key))
+
+    def save(
+        self,
+        key: NetworkKey,
+        change: ViewsChange,
+        *,
+        seed: Sequence[View],
+        guard: ViewGuard | None = None,
+    ) -> Sequence[View]:
+        return self._loop_thread.run_until_complete(
+            self._views.save(key, change, seed=seed, guard=guard)
+        )
+
+
 class SyncWorkflowWarehouse:
     def __init__(self, workflows: AsyncWorkflowWarehouse, loop_thread: EventLoopThread) -> None:
         self._workflows = workflows
@@ -714,13 +804,26 @@ class SyncWorkflowWarehouse:
             self._workflows.add(workflow, copied_from=copied_from)
         )
 
-    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+    def save(
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
+    ) -> WorkflowRecord:
         return self._loop_thread.run_until_complete(
-            self._workflows.save(workflow, expected_version_id=expected_version_id)
+            self._workflows.save(
+                workflow, expected_version_id=expected_version_id, moved_from=moved_from
+            )
         )
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         return self._loop_thread.run_until_complete(self._workflows.get(key, version_id=version_id))
+
+    def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> str:
+        return self._loop_thread.run_until_complete(
+            self._workflows.read_code(key, version_id=version_id)
+        )
 
     def exists(self, key: WorkflowKey) -> bool:
         return self._loop_thread.run_until_complete(self._workflows.exists(key))

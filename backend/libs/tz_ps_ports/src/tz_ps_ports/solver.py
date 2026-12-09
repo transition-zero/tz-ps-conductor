@@ -55,6 +55,10 @@ class SolverDependencies:
     """How often a solver that collects its output passes the new lines to
     ``SolveRequest.log``."""
 
+    gurobi_licence_file: Path | None = None
+    """The Gurobi licence file this process published for ``gurobipy``, and ``None`` when
+    it published none, in which case Gurobi is not offered."""
+
 
 class SolverLog(Protocol):
     def write(self, lines: Sequence[LogLine]) -> None:
@@ -276,8 +280,8 @@ class SolveOptionsBuilder(Protocol):
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """``declared`` narrowed to what this machine can honour, such as the solvers
-        licensed there. Called per request, so it must read the machine once, at creation,
-        never here."""
+        licensed there. Called per request, so it must read the machine once, at creation. It
+        may check whether a path it already holds exists, and it must not probe a solver."""
         ...
 
 
@@ -293,6 +297,13 @@ so nothing about the machine travels with a solve call.
 @runtime_checkable
 class MeasuresWriter(Protocol):
     """A solver that can work out measures of a network it solved before."""
+
+    @property
+    def measures_revision(self) -> str:
+        """Changed whenever how this solver works out a measure changes, so the measures
+        backfill tries again each measure it could not work out under another. Empty only
+        for a solver that cannot work out measures, which the backfill then leaves out."""
+        ...
 
     def write_measures(self, request: MeasuresRequest) -> None:
         """Compute ``request.measures`` off the solved network the handover's topology and

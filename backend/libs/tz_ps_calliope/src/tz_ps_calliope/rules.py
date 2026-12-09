@@ -30,7 +30,7 @@ _LEVELS: Final = {TECH: TECH, TECH_NODE: TECH, NODE: NODE, GLOBAL: GLOBAL}
 _MOST_SPECIFIC_FIRST: Final = (TECH, NODE, GLOBAL)
 # Calliope's AttrStr, the names its maths files take.
 _MATH_NAME: Final = re.compile(r"[^_^\d]\w*")
-CONSTRAINTS_MATH_NAME: Final = "composer_constraints"
+CONSTRAINTS_MATH_NAME: Final = "conductor_constraints"
 """The maths name a solve applies the network's custom constraints under, after every file
 of `Global.math`, which therefore may not hold it."""
 

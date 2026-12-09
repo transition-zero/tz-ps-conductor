@@ -45,6 +45,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
 from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import (
     SavedStepOutputFilter,
@@ -64,7 +65,7 @@ STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(
         WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_REPORTS, WORKFLOW_RUN_SAVES
     ),
-    _serialize_time,
+    serialize_time,
     build_sqlite_insert,
 )
 
@@ -96,37 +97,66 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             executor_id=executor_id,
         )
         try:
-            with self._engine.begin() as connection:
-                connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+            self._write_the_run_row(created, idempotency_key)
         except IntegrityError as refused:
-            return self._get_the_claimed_run(request, run_id, idempotency_key, refused)
+            return self._get_the_claimed_run(created, request, run_id, idempotency_key, refused)
         logger.info("queued workflow run %r", run_id)
         return created
 
+    def _write_the_run_row(self, created: WorkflowRunRecord, idempotency_key: str | None) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+
     def _get_the_claimed_run(
+        self,
+        created: WorkflowRunRecord,
+        request: WorkflowRunRequest,
+        run_id: str,
+        idempotency_key: str | None,
+        cause: IntegrityError,
+    ) -> WorkflowRunRecord:
+        """A claim this call lost answers the run that won it. Otherwise the run that blocked
+        this one can have ended between the refused write and this read, which leaves the
+        workflow free, so the write runs once more rather than answering a database error
+        that the ``create`` contract does not name."""
+        claimed = self._find_claimed(request, idempotency_key)
+        if claimed is not None:
+            return claimed
+        refusal = self._find_the_refusal(request, run_id)
+        if refusal is not None:
+            raise_logged(logger, refusal, cause)
+        try:
+            self._write_the_run_row(created, idempotency_key)
+        except IntegrityError as refused:
+            return self._raise_or_get_the_claimed_run(request, run_id, idempotency_key, refused)
+        logger.info("queued workflow run %r", run_id)
+        return created
+
+    def _raise_or_get_the_claimed_run(
         self,
         request: WorkflowRunRequest,
         run_id: str,
         idempotency_key: str | None,
         cause: IntegrityError,
     ) -> WorkflowRunRecord:
-        """The run that won a claim this call lost. Raises the refusal that the violated
-        constraint names when no key was claimed, as ``get_`` does for an absent thing."""
         claimed = self._find_claimed(request, idempotency_key)
         if claimed is not None:
             return claimed
+        refusal = self._find_the_refusal(request, run_id)
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
+
+    def _find_the_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception | None:
         with self._engine.connect() as connection:
             held = connection.execute(STATEMENTS.build_run_query(run_id)).one_or_none()
             live = connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
-            refusal = find_refused_create(
+            return find_refused_create(
                 request,
                 run_id,
                 is_run_id_held=held is not None,
                 live_run_id=live.scalar_one_or_none(),
             )
-        if refusal is None:
-            raise cause
-        raise_logged(logger, refusal, cause)
 
     def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
         validate_idempotency_key(idempotency_key)
@@ -167,12 +197,18 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         with self._engine.begin() as connection:
-            _get_run(connection, run_id)
+            # Takes the write lock before the read, because pysqlite emits BEGIN for DML only,
+            # so a cancel could otherwise end the run between that read and the insert.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            if _get_run(connection, run_id).status.is_terminal:
+                logger.info("workflow run %r ended, so its late steps are not written", run_id)
+                return RecordResult.CONFLICT
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+        return RecordResult.APPLIED
 
     def record_report(
         self, run_id: str, step_key: str, report_json: str, *, held_by: str | None = None
@@ -237,7 +273,9 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             ended = connection.execute(STATEMENTS.build_unheld_cancel(run_id, since)).rowcount
             if ended:
                 connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
-        logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ended))
+        logger.info("a cancel of workflow run %r is requested", run_id)
+        if ended:
+            logger.info("workflow run %r ended cancelled: no live process holds it", run_id)
         return RecordResult.APPLIED
 
     def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
@@ -263,8 +301,11 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
 
     def record_saved_step_output(self, saved: SavedStepOutput) -> None:
         with self._engine.begin() as connection:
-            _get_run(connection, saved.workflow_run_id)
-            connection.execute(STATEMENTS.build_save_upsert(saved))
+            written = connection.execute(STATEMENTS.build_save_upsert(saved)).rowcount
+        if not written:
+            # Nothing written is either a run the store does not hold or a replay of the save.
+            with self._engine.connect() as connection:
+                _get_run(connection, saved.workflow_run_id)
         logger.info(
             "workflow run %r saved the output of %r as %r",
             saved.workflow_run_id,

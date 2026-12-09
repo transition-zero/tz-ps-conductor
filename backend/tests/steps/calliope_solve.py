@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
 from tz_ps_models import InvalidSolveParamsError
@@ -38,7 +38,11 @@ from tests.steps.calliope_components import (
     URL_TOKENS,
 )
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_runner, get_series_staging_space, get_warehouse
+from tz_ps_conductor.dependencies import (
+    get_runner,
+    get_series_staging_space,
+    get_warehouse,
+)
 from tz_ps_conductor.network import Network
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"

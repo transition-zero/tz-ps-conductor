@@ -9,6 +9,7 @@ from sqlalchemy import Insert, Table, Update
 from tz_ps_models import ExportOutcome, ExportStatus, NetworkExport
 
 from tz_ps_datawarehouse.adapters.outbound._job_statements import JobStatements
+from tz_ps_datawarehouse.adapters.outbound._located_messages import serialize_problems
 
 
 class ExportStatements(JobStatements):
@@ -49,5 +50,6 @@ class ExportStatements(JobStatements):
                 "file_key": outcome.file_key,
                 "failure_reason": None if failure_reason is None else failure_reason.value,
                 "failure_detail": outcome.detail,
+                "problems": serialize_problems(outcome.problems),
             },
         )

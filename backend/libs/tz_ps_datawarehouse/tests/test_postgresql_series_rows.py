@@ -49,6 +49,7 @@ from tz_ps_models import (
     ParameterType,
     ProjectModel,
     RunAttempt,
+    SeriesAggregate,
     SeriesIdentity,
     SeriesSupport,
     ValueType,
@@ -58,6 +59,7 @@ from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 FRAMEWORK = "series_rows_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -65,6 +67,8 @@ RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
 GAS_OUTPUT = SeriesIdentity(GAS.component_type, GAS.name, "p")
+GAS_INPUT = SeriesIdentity(GAS.component_type, GAS.name, "p_max_pu")
+EVERY_AGGREGATE = (SeriesAggregate.MEAN, SeriesAggregate.MIN, SeriesAggregate.MAX)
 CAPABLE = frozenset({"p", "p_max_pu"})
 LINEAGE_TABLES = ("version", "component", "component_removal", "value", "value_removal")
 
@@ -126,7 +130,7 @@ def storage(postgresql_url: str, tmp_path: Path) -> StorageConfig:
 def warehouse(
     storage: StorageConfig, record_postgresql_run: Callable[[str], None]
 ) -> Iterator[Warehouse]:
-    built = build_warehouse(storage)
+    built = build_warehouse(build_warehouse_dependencies(storage))
     try:
         built.projects.create(ProjectModel(name=KEY.project))
         record_postgresql_run(RUN)
@@ -743,7 +747,7 @@ def test_a_whole_model_save_whose_parent_moved_meanwhile_builds_its_change_again
     leave the output series out."""
     # Arrange
     warehouse.networks.add(_solved_network(), "create network")
-    other = build_warehouse(storage)
+    other = build_warehouse(build_warehouse_dependencies(storage))
 
     async def drop_the_outputs_first(call: int) -> None:
         if call == 1:
@@ -786,3 +790,63 @@ def test_a_stale_guarded_save_is_refused_before_it_reads_the_parents_series(
 
     # Assert
     assert calls == []
+
+
+def test_an_aggregate_reads_a_stored_null_as_the_values_read_does(
+    warehouse: Warehouse, postgresql_url: str
+) -> None:
+    """A NULL element means NaN, as the read of the same row's values has it. Left as NULL
+    every aggregate would skip it and answer a finite number for a series the values read
+    answers as NaN."""
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+    _write_a_null_into_a_stored_series(postgresql_url)
+
+    # Act
+    read = warehouse.networks.read_series_aggregates(KEY, EVERY_AGGREGATE)
+    values = _series_of(warehouse, GAS, "p_max_pu")
+
+    # Assert: the same answers the git and JSON path gives, which holds a NaN to be larger
+    # than every other value, so only the minimum is a number.
+    assert values is not None
+    assert math.isnan(values[1])
+    assert read.aggregates[GAS_INPUT] == {
+        SeriesAggregate.MEAN: None,
+        SeriesAggregate.MIN: pytest.approx(0.5),
+        SeriesAggregate.MAX: None,
+    }
+
+
+def test_one_aggregate_named_twice_answers_it_once(warehouse: Warehouse) -> None:
+    """The route drops a repeat, and a Python caller of the port need not."""
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    read = warehouse.networks.read_series_aggregates(
+        KEY, [SeriesAggregate.MEAN, SeriesAggregate.MEAN]
+    )
+
+    # Assert
+    assert read.aggregates[GAS_INPUT] == {SeriesAggregate.MEAN: pytest.approx(0.5)}
+
+
+def _write_a_null_into_a_stored_series(postgresql_url: str) -> None:
+    """A stored array no write path of ours can make today, so the read's own guard is what
+    the test reaches."""
+
+    async def write() -> None:
+        engine = create_async_engine(postgresql_url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        'UPDATE value SET "values" = ARRAY[0.5, NULL, 2.0]::double precision[] '
+                        "WHERE component_name = :name AND attribute = 'p_max_pu'"
+                    ),
+                    {"name": GAS.name},
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(write())

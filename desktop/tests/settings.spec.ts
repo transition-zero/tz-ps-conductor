@@ -1,9 +1,11 @@
 import {
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +45,7 @@ test.afterEach(() => {
 });
 
 function writeDefaultConfig(document: object) {
-	const directory = path.join(home, "tz-ps-composer");
+	const directory = path.join(home, "tz-ps-conductor");
 	mkdirSync(directory, { recursive: true });
 	writeFileSync(path.join(directory, "config.json"), JSON.stringify(document));
 }
@@ -81,6 +83,8 @@ test("starts the bundled Python, keeping what the default config sets", () => {
 		logging: { level: "DEBUG" },
 		storage: { max_inline_series_length: 10 },
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -103,6 +107,8 @@ test("passes the git the user's config names through untouched", () => {
 			root_path: "/data/composer",
 		},
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -123,6 +129,8 @@ test("moves an old git path into the warehouse settings before it gives the conf
 			root_path: "/data/composer",
 		},
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -138,6 +146,8 @@ test("runs the backend the environment names in place of the bundled one", () =>
 	expect(backend.args).toEqual(["serve", "--no-open", "--stop-on-stdin-close"]);
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -178,6 +188,7 @@ test("reads the config document again at each launch", () => {
 	expect(JSON.parse(relaunched.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		durable: { worker_concurrency: 4 },
 		http_server: { port: 0 },
+		compute: { solve_memory_unlimited: false },
 	});
 });
 
@@ -193,7 +204,7 @@ test("works out the log folder from the document as it is now", () => {
 
 	// Assert
 	expect([before, after]).toEqual([
-		path.join(home, "tz-ps-composer", "logs"),
+		path.join(home, "tz-ps-conductor", "logs"),
 		path.join(home, "elsewhere", "logs"),
 	]);
 });
@@ -212,6 +223,157 @@ test("the log folder is the folder of a log file the document names", () => {
 	expect(logDirectory).toBe(path.join(home, "logs"));
 });
 
+test("the desktop log is desktop.log beside the backend's, under another name when the backend's file takes it", () => {
+	// Arrange
+	const named = (file: string | undefined) => {
+		writeDefaultConfig(
+			file === undefined ? {} : { logging: { file: { path: file } } },
+		);
+		return readSettings({}, { resourcesPath, home, platform }).desktopLog;
+	};
+
+	// Act
+	const logs = [
+		named(undefined),
+		named("~/logs/conductor.log"),
+		named("~/logs/desktop.log"),
+		named("~/logs/Desktop.log.1"),
+	];
+
+	// Assert
+	expect(logs).toEqual([
+		path.join(home, "tz-ps-conductor", "logs", "desktop.log"),
+		path.join(home, "logs", "desktop.log"),
+		path.join(home, "logs", "conductor-desktop.log"),
+		path.join(home, "logs", "conductor-desktop.log"),
+	]);
+});
+
+test("the desktop log keeps off the file the running backend was started with, until the next start", () => {
+	// Arrange
+	writeDefaultConfig({ logging: { file: { path: "~/logs/desktop.log" } } });
+	const settings = readSettings({}, { resourcesPath, home, platform });
+	settings.backend(0);
+	writeDefaultConfig({ logging: { file: null } });
+
+	// Act
+	const whileRunning = settings.desktopLog;
+	settings.backend(0);
+	const afterRestart = settings.desktopLog;
+
+	// Assert
+	expect([whileRunning, afterRestart]).toEqual([
+		path.join(home, "tz-ps-conductor", "logs", "conductor-desktop.log"),
+		path.join(home, "tz-ps-conductor", "logs", "desktop.log"),
+	]);
+});
+
+test("the desktop log takes a further name when the backend's saved and running files take both others", () => {
+	// Arrange
+	writeDefaultConfig({ logging: { file: { path: "~/logs/desktop.log" } } });
+	const settings = readSettings({}, { resourcesPath, home, platform });
+	settings.backend(0);
+
+	// Act
+	writeDefaultConfig({
+		logging: { file: { path: "~/logs/conductor-desktop.log.1" } },
+	});
+
+	// Assert
+	expect(settings.desktopLog).toBe(
+		path.join(home, "logs", "conductor-desktop-2.log"),
+	);
+});
+
+test("the desktop log keeps off a config file named as it, or as its rotated copy", () => {
+	// Arrange
+	const logs = path.join(home, "tz-ps-conductor", "logs");
+	mkdirSync(logs, { recursive: true });
+	const named = (file: string) => {
+		writeFileSync(path.join(logs, file), "{}");
+		return readSettings(
+			{ [CONFIG_VARIABLE]: path.join(logs, file) },
+			{ resourcesPath, home, platform },
+		).desktopLog;
+	};
+
+	// Act
+	const names = [named("desktop.log"), named("desktop.log.1")];
+
+	// Assert
+	expect(names).toEqual([
+		path.join(logs, "conductor-desktop.log"),
+		path.join(logs, "conductor-desktop.log"),
+	]);
+});
+
+test("the desktop log keeps off a config file a link resolves to, and off a link to the config file", () => {
+	// Arrange
+	const elsewhere = path.join(home, "elsewhere");
+	const linkedConfig = path.join(home, "linked-config");
+	const linkedLog = path.join(home, "linked-log");
+	for (const folder of [
+		elsewhere,
+		path.join(linkedConfig, "logs"),
+		path.join(linkedLog, "logs"),
+	]) {
+		mkdirSync(folder, { recursive: true });
+	}
+	writeFileSync(path.join(linkedConfig, "logs", "desktop.log"), "{}");
+	writeFileSync(path.join(elsewhere, "settings.json"), "{}");
+	try {
+		symlinkSync(
+			path.join(linkedConfig, "logs", "desktop.log"),
+			path.join(elsewhere, "config.json"),
+		);
+		symlinkSync(
+			path.join(elsewhere, "settings.json"),
+			path.join(linkedLog, "logs", "desktop.log"),
+		);
+	} catch (error) {
+		test.skip(true, `No symlinks here: ${(error as Error).message}`);
+	}
+	const desktopLog = (root: string, config: string) =>
+		readSettings(
+			{ [ROOT_VARIABLE]: root, [CONFIG_VARIABLE]: config },
+			{ resourcesPath, home, platform },
+		).desktopLog;
+
+	// Act
+	const names = [
+		desktopLog(linkedConfig, path.join(elsewhere, "config.json")),
+		desktopLog(linkedLog, path.join(elsewhere, "settings.json")),
+	];
+
+	// Assert
+	expect(names).toEqual([
+		path.join(linkedConfig, "logs", "conductor-desktop.log"),
+		path.join(linkedLog, "logs", "conductor-desktop.log"),
+	]);
+});
+
+test("the desktop log keeps off a hard link to the config file", () => {
+	// Arrange
+	const root = path.join(home, "hard-linked");
+	mkdirSync(path.join(root, "logs"), { recursive: true });
+	const config = path.join(home, "settings.json");
+	writeFileSync(config, "{}");
+	try {
+		linkSync(config, path.join(root, "logs", "desktop.log"));
+	} catch (error) {
+		test.skip(true, `No hard links here: ${(error as Error).message}`);
+	}
+
+	// Act
+	const { desktopLog } = readSettings(
+		{ [ROOT_VARIABLE]: root, [CONFIG_VARIABLE]: config },
+		{ resourcesPath, home, platform },
+	);
+
+	// Assert
+	expect(desktopLog).toBe(path.join(root, "logs", "conductor-desktop.log"));
+});
+
 test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
 	// Arrange
 	writeDefaultConfig({});
@@ -224,25 +386,10 @@ test("starts the backend in the storage folder, which it creates and which a fol
 
 	// Assert
 	expect([first.cwd, relaunched.cwd]).toEqual([
-		path.join(home, "tz-ps-composer"),
+		path.join(home, "tz-ps-conductor"),
 		path.join(home, "elsewhere"),
 	]);
 	expect(existsSync(path.join(home, "elsewhere"))).toBe(true);
-});
-
-test("gives the backend's environment without making the storage folder", () => {
-	// Arrange
-	writeDefaultConfig({ storage: { root_path: "~/unmounted/drive" } });
-
-	// Act
-	const { env } = readSettings(
-		{ KEPT: "yes" },
-		{ resourcesPath, home, platform },
-	);
-
-	// Assert
-	expect(env.KEPT).toBe("yes");
-	expect(existsSync(path.join(home, "unmounted"))).toBe(false);
 });
 
 test("the log folder of a relative log file path is under the storage folder", () => {

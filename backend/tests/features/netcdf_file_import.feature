@@ -46,7 +46,7 @@ Feature: Importing a network from a NetCDF file
     Given a NetCDF file whose snapshots are a pandas MultiIndex
     When the file is passed to the file-import entrypoint
     Then the file loads successfully but the import fails
-    And the failure names structured or MultiIndex timesteps as the reason
+    And the failure names a time axis of several labels as the reason
     And the failure is not one of the load reason codes, because the load succeeded
     And no conductor Network is returned
 

@@ -137,7 +137,7 @@ milestone 3 writes. A modeller reads a preview from the `WorkflowRun` handle (de
 of #956).
 
 ```python
-from tz_ps_conductor import Project
+from tz_ps_composer import Project
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Workflow
 
@@ -283,7 +283,7 @@ decision 14.
   Decision 9 of the milestone 5 epic recommends a new package, `tz_ps_s3_objectstore`.
 - **The first 10 rows of a network are not a network.** `Network.validate` checks that each
   reference names a component that the network holds
-  (`backend/src/tz_ps_conductor/network.py:285-303`). A generator in the first 10 can name a
+  (`backend/src/tz_ps_composer/network.py:285-303`). A generator in the first 10 can name a
   bus that is not in the first 10. So a preview cannot be a cut `Network`.
 - **A recorded value refuses NaN and infinity, but a network holds them.** The record of a
   plain value raises `UnsupportedValueError` for a number that is not finite
@@ -297,7 +297,7 @@ decision 14.
   `StepOutsideRunError` outside a run (`_engine.py:264-268`) (milestone 1 stack, #1169).
 - **A save of one step output to one network replays.** `save_network_as` answers the
   first version when the holder of the name has the same authoring step
-  (`backend/src/tz_ps_conductor/project.py:1069-1084`). The PostgreSQL warehouse finds a
+  (`backend/src/tz_ps_composer/project.py:1069-1084`). The PostgreSQL warehouse finds a
   version by its workflow run and step key
   (`backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound/postgresql/network_warehouse.py:888-897`)
   (milestone 1 stack, #1169).
@@ -318,7 +318,7 @@ decision 14.
   nothing from milestone 5.
 - **The engine gets two stores and nothing else.** The composition root builds it through
   an entry point, with the workflow run store and the object store
-  (`backend/src/tz_ps_conductor/dependencies.py:183-213`). The composer cannot import
+  (`backend/src/tz_ps_composer/dependencies.py:183-213`). The composer cannot import
   `tz_ps_workflow` (`backend/pyproject.toml:294-301`) (milestone 1 stack, #1169). So a
   setting for the cache cannot reach the engine through its constructor.
 - **A step key holds `/`, and no route takes a path parameter that holds `/`.** A step key
@@ -404,7 +404,11 @@ A step can return a `Network`, a plain value, or a frozen Pydantic model of thes
   its 8760 hours. The reads that the HTTP API has today use the same cut: a page of
   components (`contracts/openapi/core-api.yaml:4161-4200`) and a window of timesteps
   (`contracts/openapi/core-api.yaml:3115-3140`). A network with 10,000 components in one
-  series table gives a wide preview, because only the rows are cut.
+  series table gives a wide preview, because only the rows are cut. A series table names its
+  first column `timestep` and each later column for a component, so a component named
+  `timestep` gives the table two columns of that name. A reader of a `PreviewTable`, the HTTP
+  route of sub-issue 6 and the side panel of sub-issue 8 included, therefore reads a cell by
+  its column index, never by its column name.
 - **Option B: the component tables only, with no series.** Consequences: the preview is
   small. A modeller does not see a load profile or a dispatch, which is the main output of
   a solve.
@@ -447,7 +451,7 @@ and `PreviewTable` in `tz_ps_models`. Decided by Claude on the owner's instructi
   ends, so it reads no stored series.
 - **Option B: a cut handover, `topology.json` and `series.parquet`.** Consequences: it
   reuses the handover codec. The cut network fails `Network.validate`
-  (`backend/src/tz_ps_conductor/network.py:264-278`), so no `Network` read can open it. A
+  (`backend/src/tz_ps_composer/network.py:264-278`), so no `Network` read can open it. A
   report and a plain value need a second form.
 - **Option C: one parquet object for each table.** Consequences: a preview of a network
   with 30 series attributes is 30 or more objects, and 30 reads for one preview.
@@ -459,11 +463,14 @@ and the editor of milestone 8.
 
 **Decided:** option C, narrowed. The solve step deletes its input handover, and the record
 of a `Network` names an existing handover in place of a second copy **only when those keys
-are under the same run's own prefix**, `workflow-run/<this run id>/`. Without that rule a
-run from a step would record its output as a reference into the earlier run's objects, and
-the deletion of the earlier run would break it. Decided by Claude on the owner's
-instruction of 2026-11-13, not by the owner. Ledger entry D4 in
-`.context/super-epic-817/epic-1441-ledger.md`.
+are under the same step's own prefix**, `workflow-run/<this run id>/<this step key>/`.
+Without that rule a run from a step would record its output as a reference into the earlier
+run's objects, and the deletion of the earlier run would break it. The step's prefix, and
+not the run's, because the end of the run deletes the handovers of each step that is not a
+solve: under the run's prefix a later step could record the handover of an earlier step of
+the same run, and the end of the run would then delete a handover its record still names.
+Decided by Claude on the owner's instruction of 2026-11-13, not by the owner. Ledger entry
+D4 in `.context/super-epic-817/epic-1441-ledger.md`.
 
 A solve keeps its input handover, its target handover and a second copy of the solved
 network in its record (`_solve_handovers.py:18-25`, `_step_outputs.py:91-105`, milestone 1
@@ -477,7 +484,7 @@ stack, #1169).
   deleted.
 - **Option C: B, and the record names the target handover in place of a second copy.**
   A `Network` already tells a change by the hash of its content
-  (`backend/src/tz_ps_conductor/network.py:430-431`, `:1199-1200`, milestone 1 stack, #1169). So
+  (`backend/src/tz_ps_composer/network.py:430-431`, `:1199-1200`, milestone 1 stack, #1169). So
   `Network.load_handover` can keep its keys while that hash stays the same. The record of
   a `Network` that still matches its handover names those keys. Consequences: one copy stays. This refines decision 26 of #956: a recorded
   network is still a handover, but a shared one. A step that changes the network after the
@@ -485,6 +492,13 @@ stack, #1169).
 
 **Recommendation:** C, because a solved network is the largest object that a run keeps,
 and C keeps one copy of it with no loss.
+
+**A solve step that reaches no outcome leaves both handovers for the sweep of decision 6.**
+The step frees its input once the solve run has an outcome, and its target when the solve
+failed. Until the run has an outcome, the solve process may still read the input
+(`network.py:1323`), and a replay of the step gets that same solve run through its
+idempotency key and writes neither handover again. So a step that a store error or a cancel
+stops before the outcome must leave both objects rather than delete what a replay needs.
 
 ### 5. What one cache entry is, and what counts as a use: **Decided**
 
@@ -558,7 +572,7 @@ take-over loop once in each `durable.output_sweep_seconds` (default 3600), with
 `.context/super-epic-817/epic-1441-ledger.md`.
 
 The composer cannot import the engine, and builds it with two stores only
-(`backend/src/tz_ps_conductor/dependencies.py:183-213`, milestone 1 stack, #1169). Config is
+(`backend/src/tz_ps_composer/dependencies.py:183-213`, milestone 1 stack, #1169). Config is
 "One JSON document, one top-level key per package", and only the composition root reads it
 (`backend/CLAUDE.md:262-288`).
 
@@ -713,6 +727,11 @@ This assumes that milestone 5 records the workflow on each workflow run.
   - a rename leaves the row on the old name. The list reads the name through the alias
     that a rename records (`warehouse.py:768-776`). A deleted network leaves its row, and
     a read of it answers `NetworkNotFoundError`.
+  - the row's `saved_at` is taken after the warehouse write answers, so a rename that lands
+    between the write and the row reads as earlier than the save and does not apply to it.
+    The list then answers that one save under the name it had before the rename. This window
+    is accepted: it is as long as one row write, and the version's own creation time, which
+    would close it, is not on the warehouse's write result.
 - **Option C: read the outputs of each `save` step.** A `save` step answers the
   `NetworkRef` that it saved (`steps.py:145-161`, milestone 1 stack, #1169). Consequences:
   no new table. It misses each save by `save_step_output`, and it ends when the cache
@@ -824,7 +843,7 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
 | Sub-issue | Built now | Blocked, and by what |
 | --- | --- | --- |
 | 1 | all of it | nothing |
-| 2 | the end-of-run deletion, the solve's input handover, the shared handover, `StepOutputNotKeptError` | the keep rule for a pass and a loop output, and the run from a step: #1436 |
+| 2 | the end-of-run deletion, the solve's input handover, the shared handover, `StepOutputNotKeptError` | the keep rule for a pass and a loop output, and the run from a step: #1436. A loop records no output yet, so the test of a loop whose pass is not a solve waits for #1436; `_Place.holds` already refuses a handover of a pass. |
 | 3 | the two columns, the revisions, the guarded writes, the port method, the sweep call, the settings | the rule that keeps an earlier run while a later run names it: `StepRecord.reused_from_run_id` of #1436 |
 | 4 | all of it | nothing |
 | 5 | the store read of the saves of one workflow | `list_saved_versions` on a `StoredWorkflow`: #1438 |
@@ -852,7 +871,7 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
   change; `WorkflowRun.get_step_preview` and `save_step_output`; the save record in the
   `save` step; `WorkflowEngine.discard_unused_outputs`; `list_saved_versions` on the
   stored workflow of milestone 4; the four new errors.
-- `backend/src/tz_ps_conductor`: `Network.load_handover` keeps its keys until the network
+- `backend/src/tz_ps_composer`: `Network.load_handover` keeps its keys until the network
   changes (decision 4).
 - `backend/libs/tz_ps_durable_runner`: `DurableConfig.step_output_days` and
   `output_sweep_seconds`; the take-over loop calls the sweep.

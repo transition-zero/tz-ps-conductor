@@ -65,6 +65,10 @@ class CurrentNetworkIndex:
         self._reads = reads
 
     @property
+    def reads(self) -> _git.CachedReads:
+        return self._reads
+
+    @property
     def is_new(self) -> bool:
         return self._index.is_new
 
@@ -107,11 +111,15 @@ class CurrentNetworkIndex:
             logger.info("updating %d network(s) of the index that git changed", len(out_of_step))
         self._update_networks(out_of_step, refs, held)
 
-    def list_summaries(self, order: NetworkOrder, *, limit: int, offset: int) -> NetworkSummaryPage:
+    def list_summaries(
+        self, order: NetworkOrder, *, search: str, limit: int, offset: int
+    ) -> NetworkSummaryPage:
         """Never answers a version that is not current: a row out of step with its ref is
         read again, and the query runs again."""
         while True:
-            rows, total = self._index.read_summary_page(order, limit=limit, offset=offset)
+            rows, total = self._index.read_summary_page(
+                order, search=search, limit=limit, offset=offset
+            )
             held = _build_held_shas(rows)
             refs = self._read_refs_of(rows)
             out_of_step = _list_out_of_step(held, refs)
@@ -153,7 +161,7 @@ class CurrentNetworkIndex:
         changed since that publish."""
         if not stale:
             return frozenset()
-        markers = _git.read_published_mirror_markers(self._root)
+        markers = _git.read_published_mirror_markers(self._root, reader=self._reads.reader)
         in_step = set()
         for network in stale:
             marker = markers.get(network.segments)
@@ -197,7 +205,7 @@ class CurrentNetworkIndex:
         blobs = dict(
             zip(
                 (network.segments for network in from_git),
-                _git.read_blobs_at_paths(self._root, entries),
+                _git.read_blobs_at_paths(self._root, entries, reader=self._reads.reader),
                 strict=True,
             )
         )

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from tz_ps_models import ImportOutcome, ImportRequest
+from tz_ps_models.network_import import build_sentence
 from tz_ps_ports import (
     NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
     LoadFailureReason,
@@ -93,7 +94,10 @@ def test_an_import_reads_its_file_with_the_reader_of_the_format_it_names(
     outcome = _import(imports, "import-1")
 
     # Assert
-    assert outcome.detail == _STAND_IN_DETAIL
+    # The detail carries the server's own diagnosis, then the reader's own text, then the
+    # remedy the server writes for an unreadable file.
+    assert outcome.detail is not None
+    assert f" {build_sentence(_STAND_IN_DETAIL)}. " in outcome.detail
 
 
 @pytest.mark.parametrize("slug", ["pypsa-alpha", "pypsa-zulu"])

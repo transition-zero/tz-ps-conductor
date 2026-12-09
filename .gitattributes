@@ -6,6 +6,6 @@
 *.gen.ts linguist-generated=true
 *.gen.json linguist-generated=true
 frontend-sdk/src/generated/** linguist-generated=true
-frontend/src/lib/expressions/generated/** linguist-generated=true
+frontend-sdk/src/expressions/generated/** linguist-generated=true
 backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/** linguist-generated=true
 backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/** linguist-generated=true

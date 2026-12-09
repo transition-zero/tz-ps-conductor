@@ -1,6 +1,6 @@
 from typing import Final
 
-from tz_ps_models import MethodPrecondition, MethodWrites, RunMethod
+from tz_ps_models import HAS_RESULTS, MethodPrecondition, MethodWrites, RunMethod
 
 from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS, OPERATE_SOLVE_OPTIONS
 
@@ -9,6 +9,16 @@ PLAN: Final = "plan"
 FIX_OPTIMAL_CAPACITIES: Final = "fix_optimal_capacities"
 
 OPERATE: Final = "operate"
+
+FIXED_CAPACITIES: Final = MethodPrecondition(
+    name="fixed_capacities",
+    unmet_detail="This version leaves some capacities free. Fix its capacities first.",
+)
+
+NO_CYCLIC_STORAGE: Final = MethodPrecondition(
+    name="no_cyclic_storage",
+    unmet_detail="This version holds cyclic storage. Turn cyclic storage off first.",
+)
 
 CALLIOPE_METHODS: Final = (
     RunMethod(
@@ -27,7 +37,7 @@ CALLIOPE_METHODS: Final = (
             "Each capacity takes the optimum that run found as both its minimum and its "
             "maximum, on a new version with no results, ready to operate."
         ),
-        preconditions=(MethodPrecondition.HAS_RESULTS,),
+        preconditions=(HAS_RESULTS,),
         writes=MethodWrites.INPUTS,
         has_objective=False,
     ),
@@ -39,7 +49,7 @@ CALLIOPE_METHODS: Final = (
             "capacities as they are fixed, one rolling window at a time, and writes the "
             "results onto a new version."
         ),
-        preconditions=(MethodPrecondition.FIXED_CAPACITIES, MethodPrecondition.NO_CYCLIC_STORAGE),
+        preconditions=(FIXED_CAPACITIES, NO_CYCLIC_STORAGE),
         options=OPERATE_SOLVE_OPTIONS,
     ),
 )

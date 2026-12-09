@@ -253,10 +253,9 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.error is not None
 
 
-@then("the failure names structured or MultiIndex timesteps as the reason")
+@then("the failure names a time axis of several labels as the reason")
 def _(netcdf_import_context: NetcdfImportContext) -> None:
-    message = str(netcdf_import_context.error).lower()
-    assert "multiindex" in message or "structured" in message
+    assert "several labels rather than one timestep" in str(netcdf_import_context.error)
 
 
 @then("the failure is not one of the load reason codes, because the load succeeded")

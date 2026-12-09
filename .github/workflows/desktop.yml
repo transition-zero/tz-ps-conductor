@@ -4,8 +4,11 @@ name: Desktop
 # its own OS. The installers, their blockmaps and electron-updater's metadata are kept as
 # workflow artifacts; nothing here publishes. release.yml and nightly-release.yml call
 # this workflow and attach those artifacts to the release they create.
-# The macOS leg runs on a self-hosted Mac, and a fork PR gets none. Path-filtered, so
-# this job must not be marked required.
+# A push or a signing call builds the macOS app on the self-hosted Mac, whose runner group
+# admits only workflows running from main; a PR from this repository or an unsigned call
+# builds it on GitHub's macOS runner instead, and a fork PR gets none. Only sign-mac
+# and sign-windows name the release environment, which holds the signing secrets. A PR
+# reaches this through ci.yml, whose `tests` is the required check.
 on:
   push:
     branches: [main]
@@ -13,16 +16,11 @@ on:
       - "desktop/**"
       - "!desktop/**/*.md"
       - ".github/workflows/desktop.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "desktop/**"
-      - "!desktop/**/*.md"
-      - ".github/workflows/desktop.yml"
+      - ".github/actions/desktop-build/**"
   workflow_call:
     inputs:
       version:
-        description: The app's semver, X.Y.Z or X.Y.Z-nightly.YYYYMMDD; electron-updater reads its channel from the pre-release id
+        description: The app's semver, X.Y.Z, X.Y.Z-rc.N, X.Y.Z-beta.N or X.Y.Z-nightly.YYYYMMDD; electron-builder names the update metadata for the pre-release id
         type: string
         required: true
       wheel_version:
@@ -33,12 +31,40 @@ on:
         description: Build the macOS app as well as the Windows and Linux ones
         type: boolean
         default: true
+      sign:
+        description: Sign the Windows app with Artifact Signing, and sign and notarize the macOS app on the self-hosted Mac, in the release environment, which admits only main
+        type: boolean
+        default: false
     secrets:
       RUNNER_STATUS_TOKEN:
-        description: A token with Administration read on this repository, to see whether the self-hosted Mac is online
+        description: A token with Self-hosted runners read on the organization, to see whether the self-hosted Mac is online
         required: false
       USER_PILOT_TOKEN:
         description: The Userpilot app token, stamped into a release build so its product tips can load
+        required: false
+      CSC_LINK:
+        description: The base64 of the Developer ID Application .p12 that signs a release's macOS app
+        required: false
+      CSC_KEY_PASSWORD:
+        description: The password of the CSC_LINK .p12
+        required: false
+      APPLE_ID:
+        description: The Apple ID that notarizes a release's macOS app
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        description: An app-specific password of APPLE_ID
+        required: false
+      APPLE_TEAM_ID:
+        description: The Apple developer team of the CSC_LINK certificate
+        required: false
+      AZURE_TENANT_ID:
+        description: The Entra tenant of the app registration that signs a release's Windows app
+        required: false
+      AZURE_CLIENT_ID:
+        description: The client id of that app registration, a Certificate Profile Signer on the Artifact Signing profile
+        required: false
+      AZURE_CLIENT_SECRET:
+        description: A client secret of that app registration
         required: false
 
 permissions:
@@ -53,10 +79,10 @@ defaults:
 
 jobs:
   # A queued job waits up to a day for a runner, and timeout-minutes counts only once it
-  # starts, so a release whose Mac is offline would hang rather than fail. A push or PR
-  # run is left to wait. GITHUB_TOKEN cannot read runners, hence the secret.
+  # starts, so a release whose Mac is offline would hang rather than fail. A push run is
+  # left to wait. GITHUB_TOKEN cannot read runners, hence the secret.
   mac-runner:
-    if: github.event_name != 'push' && github.event_name != 'pull_request' && inputs.macos
+    if: inputs.sign && inputs.macos
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -70,7 +96,7 @@ jobs:
             exit 1
           fi
           for attempt in {1..7}; do
-            online=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners" --jq '
+            online=$(gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/actions/runners" --jq '
               .runners[] | select(.status == "online")
               | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
             if [[ -n $online ]]; then
@@ -83,27 +109,28 @@ jobs:
           exit 1
 
   package:
-    needs: mac-runner
-    # !cancelled() so a skipped mac-runner, as on every push or PR run, does not skip this.
     if: >-
-      !cancelled() && needs.mac-runner.result != 'failure'
-      && (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
+      || github.event.pull_request.base.ref == 'main'
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    # A Windows leg runs an update test of about 19 min after a 20 min build; the rest is
+    # headroom for a slow hosted runner.
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      # A push or same-repository pull_request run has no inputs, so it builds every OS. The
-      # per-OS values are in `env`, not a matrix `include`: an include naming an OS the
-      # list leaves out adds that OS back as a job of its own.
+      # A push builds every OS on the self-hosted Mac, a same-repository pull_request or
+      # an unsigned call on GitHub's macos-15, and a signing call leaves Windows to
+      # sign-windows and the Mac to sign-mac. The Mac's runner group admits only
+      # workflows running from main, which an unsigned dry run need not be. The per-OS
+      # values are in `env`, not a matrix `include`: an include naming an OS the list
+      # leaves out adds that OS back as a job of its own.
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
-      # the dmg is arm64 only, hence the self-hosted runner's ARM64 label.
+      # the dmg is arm64 only, hence the self-hosted runner's ARM64 label; macos-15 is ARM64 too.
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request' && inputs.macos && !inputs.sign) && '["windows-latest", "ubuntu-22.04", "macos-15"]' || github.event_name != 'pull_request' && inputs.sign && '["ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
-      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
+      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
       DISPLAY_WRAPPER: ${{ matrix.os == 'ubuntu-22.04' && 'xvfb-run -a' || '' }}
       # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
@@ -112,122 +139,48 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Build, test and package the app
+        uses: ./.github/actions/desktop-build
         with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: |
-            frontend/pnpm-lock.yaml
-            desktop/pnpm-lock.yaml
-
-      # The root `make bundle`, spelt out: GNU make is not on the Windows runner's PATH.
-      - name: Build the frontend into the backend
-        working-directory: frontend
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-          static=../backend/libs/tz_ps_app/src/tz_ps_app/static
-          rm -rf "$static"
-          mkdir -p "$static"
-          cp -R dist/. "$static/"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Type-check the app and its tests
-        run: pnpm exec tsc --noEmit
-
-      # Runs on every OS so the Windows stop path is exercised on Windows.
-      - name: Run the Node tests
-        run: pnpm exec playwright test --project node
-
-      # The standalone Python with Conductor installed from the lock, and no Calliope,
-      # which the wheel leaves out too. Of the
-      # runner's own tools the app uses only git, which every runner image has.
-      - name: Build the payload
-        run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}
-
-      # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
-      # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
-      # secrets reaching a fork's code; this workflow has none.
-      # A push or same-repository pull_request run reads the repository's secrets too, so
-      # the token is stamped only when a release calls with a version. Stamped, the app
-      # shows its first-run notice, which the smoke tests do not expect.
-      - name: Build the installer
-        env:
-          CSC_FOR_PULL_REQUEST: "true"
-          USER_PILOT_TOKEN: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
-        run: |
-          pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
-            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}
-
-      # electron-builder names the metadata for the publish channel, `${channel}`, which
-      # is the version's pre-release id (nightly) or latest. A nightly's files must be
-      # nightly*.yml, which electron-updater asks a nightly release for first.
-      - name: Check the update metadata is for this version's channel
-        run: |
-          version=${APP_VERSION:-$(node -p 'require("./package.json").version')}
-          channel=latest
-          if [[ $version == *-* ]]; then
-            channel=${version#*-}
-            channel=${channel%%.*}
-          fi
-          shopt -s nullglob
-          files=(release/"$channel"*.yml)
-          if (( ${#files[@]} == 0 )); then
-            echo "::error::electron-builder wrote no $channel*.yml for $version."
-            exit 1
-          fi
-          for file in "${files[@]}"; do
-            if ! grep -qx "version: $version" "$file"; then
-              echo "::error::$file is not the update metadata for $version."
-              exit 1
-            fi
-          done
-          echo "CHANNEL=$channel" >> "$GITHUB_ENV"
-
-      # A nightly also carries its metadata as latest*.yml, the only names electron-updater's
-      # private GitHub provider reads; the script says why a stable user never sees them.
-      - name: Copy a nightly's update metadata to the latest names
-        if: env.CHANNEL != 'latest'
-        run: bash scripts/latest-metadata.sh release "$CHANNEL"
-
-      - name: Record the sizes
-        run: |
-          unpacked=${APP%%-unpacked/*}-unpacked
-          [[ $RUNNER_OS == macOS ]] && unpacked=release/mac-arm64
-          {
-            echo "### ${RUNNER_OS} sizes"
-            echo '```'
-            ls -l release/*.exe release/*.dmg release/*.AppImage 2>/dev/null || true
-            echo "installed (KiB): $(du -sk "$unpacked" | cut -f1)"
-            cat payload-build/sizes.json
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
-      # damaged.
-      - name: Check the app's ad-hoc signature
-        if: runner.os == 'macOS'
-        run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
+          sign: false
+          # A push or same-repository pull_request run reads the repository's secrets
+          # too, so the token is stamped only when a release calls with a version.
+          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
       - name: Install py-spy
         if: runner.os == 'Windows'
         run: uv tool install py-spy==0.4.2
+
+      # The runner image's own PostgreSQL, stopped until now, for the smoke test that keeps
+      # the projects there. The password is a throwaway, set only on this runner.
+      - name: Start PostgreSQL with an empty database
+        if: runner.os != 'macOS'
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            # The image installs the service disabled.
+            pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
+            bin="$PGBIN/"
+          else
+            sudo systemctl start postgresql.service
+            bin=""
+          fi
+          # One pg_isready answers at once while the server is still starting.
+          for _ in {1..30}; do "${bin}pg_isready" -h localhost -q && break; sleep 2; done
+          "${bin}pg_isready" -h localhost
+          if [[ $RUNNER_OS == Windows ]]; then
+            export PGUSER=postgres PGPASSWORD=root
+            "${bin}createdb" -h localhost conductor
+          else
+            sudo -u postgres psql -c "CREATE ROLE conductor LOGIN PASSWORD 'conductor'"
+            sudo -u postgres createdb -O conductor conductor
+            PGUSER=conductor PGPASSWORD=conductor
+          fi
+          {
+            echo "DESKTOP_POSTGRESQL_URL=postgresql+asyncpg://$PGUSER@localhost:5432/conductor"
+            echo "PGPASSWORD=$PGPASSWORD"
+          } >> "$GITHUB_ENV"
 
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.
@@ -238,7 +191,7 @@ jobs:
         run: $DISPLAY_WRAPPER pnpm exec playwright test --project app
 
       # N+1 for the update test: this build again as the next patch's nightly, so the test
-      # takes the nightly path through both of electron-updater's GitHub providers. Only
+      # takes the nightly path through electron-updater's GitHub provider. Only
       # on a push or pull_request run, which builds 0.0.0; a release's own build is not
       # held up by it.
       - name: Build the next version, for the update test
@@ -262,8 +215,8 @@ jobs:
         run: |
           {
             echo "### ${RUNNER_OS} update downloads"
-            echo '| OS | Feed | Installer | Size (bytes) | Downloaded (bytes) | Share |'
-            echo '| --- | --- | --- | --- | --- | --- |'
+            echo '| OS | Installer | Size (bytes) | Downloaded (bytes) | Share | Range requests | API requests |'
+            echo '| --- | --- | --- | --- | --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
           $DISPLAY_WRAPPER pnpm exec playwright test --project update
 
@@ -278,9 +231,13 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
+            desktop/release/rc*.yml
+            desktop/release/beta*.yml
           if-no-files-found: error
           retention-days: 14
 
@@ -289,6 +246,133 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-playwright-${{ runner.os }}
+          path: |
+            desktop/playwright-report/
+            desktop/test-results/
+          retention-days: 14
+
+  # The signing secrets are the release environment's, which admits only main, so only
+  # the signing jobs name it and the matrix above never signs.
+  sign-windows:
+    if: inputs.sign
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 90
+    env:
+      APP: release/win-unpacked/Conductor.exe
+      APP_VERSION: ${{ inputs.version }}
+      WHEEL_VERSION: ${{ inputs.wheel_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build, test, package and sign the app
+        uses: ./.github/actions/desktop-build
+        with:
+          sign: true
+          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+          azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure_client_secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+
+      # The image installs the service disabled. The password is the image's throwaway.
+      - name: Start PostgreSQL with an empty database
+        run: |
+          pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
+          for _ in {1..30}; do "$PGBIN/pg_isready" -h localhost -q && break; sleep 2; done
+          "$PGBIN/pg_isready" -h localhost
+          PGUSER=postgres PGPASSWORD=root "$PGBIN/createdb" -h localhost conductor
+          {
+            echo "DESKTOP_POSTGRESQL_URL=postgresql+asyncpg://postgres@localhost:5432/conductor"
+            echo "PGPASSWORD=root"
+          } >> "$GITHUB_ENV"
+
+      - name: Smoke-test the signed app
+        env:
+          DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
+        run: pnpm exec playwright test --project app
+
+      - name: Upload the installer, its blockmap and the update metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-app-Windows
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.exe.blockmap
+            desktop/release/*.dmg
+            desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
+            desktop/release/*.AppImage
+            desktop/release/latest*.yml
+            desktop/release/nightly*.yml
+            desktop/release/rc*.yml
+            desktop/release/beta*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-playwright-Windows
+          path: |
+            desktop/playwright-report/
+            desktop/test-results/
+          retention-days: 14
+
+  sign-mac:
+    needs: mac-runner
+    if: inputs.sign && inputs.macos
+    runs-on: [self-hosted, macOS, ARM64]
+    environment: release
+    # Apple's notarization took over 75 min for the first signed app.
+    timeout-minutes: 240
+    env:
+      APP: release/mac-arm64/Conductor.app/Contents/MacOS/Conductor
+      APP_VERSION: ${{ inputs.version }}
+      WHEEL_VERSION: ${{ inputs.wheel_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build, sign and notarize the app
+        uses: ./.github/actions/desktop-build
+        with:
+          sign: true
+          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          csc_link: ${{ secrets.CSC_LINK }}
+          csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}
+          apple_id: ${{ secrets.APPLE_ID }}
+          apple_app_specific_password: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          apple_team_id: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Remove the intermediate keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/intermediates.keychain-db" || true
+
+      - name: Upload the installer, its blockmap and the update metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-app-macOS
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.exe.blockmap
+            desktop/release/*.dmg
+            desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
+            desktop/release/*.AppImage
+            desktop/release/latest*.yml
+            desktop/release/nightly*.yml
+            desktop/release/rc*.yml
+            desktop/release/beta*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-playwright-macOS
           path: |
             desktop/playwright-report/
             desktop/test-results/

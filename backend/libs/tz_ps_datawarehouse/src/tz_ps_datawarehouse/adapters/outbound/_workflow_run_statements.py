@@ -42,7 +42,11 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     serialize_steps,
     serialize_values,
 )
-from tz_ps_datawarehouse.workflow_run_store import SavedStepOutputFilter, WorkflowRunFilter
+from tz_ps_datawarehouse.workflow_run_store import (
+    SavedProjectSpan,
+    SavedStepOutputFilter,
+    WorkflowRunFilter,
+)
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
@@ -167,16 +171,17 @@ class WorkflowRunStatements:
 
     def build_unowned_query(self, since: float) -> Select[Any]:
         runs = self._runs
-        beats = self._heartbeats
-        # A run that names no executor matches no beat, so it is unowned too.
-        has_a_live_owner = exists().where(
-            beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
-        )
         return (
             select(runs)
-            .where(runs.c.status.in_(_LIVE_STATUSES), ~has_a_live_owner)
+            .where(runs.c.status.in_(_LIVE_STATUSES), ~self._build_live_owner_test(since))
             .order_by(runs.c.created_at, runs.c.run_id)
         )
+
+    def _build_live_owner_test(self, since: float) -> ColumnElement[bool]:
+        """True where an executor with a beat at or after ``since`` holds the run. A run that
+        names no executor matches no beat, so it is unowned too."""
+        runs, beats = self._runs, self._heartbeats
+        return exists().where(beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since)
 
     def build_start(self, run_id: str) -> Update:
         # A repeated start must not move the time the run first started.
@@ -189,21 +194,18 @@ class WorkflowRunStatements:
         return self._build_run_update(run_id, {"is_cancel_requested": True})
 
     def build_unheld_cancel(self, run_id: str, since: float) -> Update:
-        """Ends a live run that no executor with a beat at or after ``since`` holds, so a
-        cancel of a run no process reads is not left waiting for one."""
-        runs, beats = self._runs, self._heartbeats
-        has_a_live_owner = exists().where(
-            beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
-        )
+        """Ends a live run that no executor with a beat at or after ``since`` holds. It
+        clears the note and starts the output cache, as the end of a held run does."""
+        now = self._build_now()
         ended = {
             "status": WorkflowRunStatus.CANCELLED.value,
-            "finished_at": self._build_now(),
+            "finished_at": now,
+            "note": None,
+            "outputs_used_at": self._build_later_use(now),
         }
-        return self._build_run_update(run_id, ended, ~has_a_live_owner)
+        return self._build_run_update(run_id, ended, ~self._build_live_owner_test(since))
 
     def build_running_steps_cancel(self, run_id: str) -> Update:
-        """Ends the steps of a run that ended with no process to end them, so no reader sees
-        a running step on an ended run."""
         steps = self._steps
         return (
             steps.update()
@@ -226,29 +228,42 @@ class WorkflowRunStatements:
             "status": status.value,
             "finished_at": now,
             "note": note,
-            "outputs_used_at": now,
+            "outputs_used_at": self._build_later_use(now),
         }
         return self._build_held_update(run_id, held_by, ended)
 
     def build_outputs_use(self, run_id: str, used_at: datetime) -> Update:
+        """A stale write still matches its row, because a caller reads no row as the outputs
+        being gone."""
         runs = self._runs
         return (
             runs.update()
             .where(runs.c.run_id == run_id, runs.c.outputs_deleted_at.is_(None))
-            .values(outputs_used_at=self._serialize_time(used_at))
+            .values(outputs_used_at=self._build_later_use(self._serialize_time(used_at)))
         )
 
+    def _build_later_use(self, used_at: object) -> ColumnElement[Any]:
+        """The last use of a run's outputs never moves back. Two writers can take their times
+        in one order and write them in the other, and a sweep whose limit falls between the
+        two would then delete outputs that the later one used."""
+        use = self._runs.c.outputs_used_at
+        return case((or_(use.is_(None), use < used_at), used_at), else_=use)
+
     def build_unused_outputs_query(self, unused_since: datetime) -> Select[Any]:
+        """The end of a run counts as the last use when no use is written, because a process
+        of the previous release ends a run without one, and the backfill reaches only the
+        rows that already had an end."""
         runs = self._runs
+        last_use = func.coalesce(runs.c.outputs_used_at, runs.c.finished_at)
         return (
             select(runs)
             .where(
                 ~runs.c.status.in_(_LIVE_STATUSES),
                 runs.c.outputs_deleted_at.is_(None),
-                runs.c.outputs_used_at.is_not(None),
-                runs.c.outputs_used_at < self._serialize_time(unused_since),
+                last_use.is_not(None),
+                last_use < self._serialize_time(unused_since),
             )
-            .order_by(runs.c.outputs_used_at, runs.c.run_id)
+            .order_by(last_use, runs.c.run_id)
         )
 
     def build_outputs_deletion(self, run_id: str, used_at: datetime | None) -> Update:
@@ -342,15 +357,30 @@ class WorkflowRunStatements:
         return select(reports).where(reports.c.run_id == run_id).order_by(reports.c.step_key)
 
     def build_save_upsert(self, saved: SavedStepOutput) -> Insert:
-        """A replay of the save writes the same row, so the key refuses a second one."""
-        statement = self._build_upsert(self._saves).values(self._build_save_row(saved))
-        return statement.on_conflict_do_nothing(
+        """The row is selected from the run it names, so a save of a run the store does not
+        hold writes nothing and the caller needs no read before the write. A replay of the
+        save writes the same row, which the ``where`` leaves as it is. The warehouse can
+        answer another version for one output and one name, after a save as a new network and
+        then as a new version of it, after a delete and a second save, and on a NON_VERSIONED
+        warehouse, so a row that names another version takes the new one."""
+        row = self._build_save_row(saved)
+        saves = self._saves
+        source = select(
+            *[literal(value, saves.c[name].type).label(name) for name, value in row.items()]
+        ).where(self._runs.c.run_id == saved.workflow_run_id)
+        statement = self._build_upsert(saves).from_select(list(row), source)
+        return statement.on_conflict_do_update(
             index_elements=[
                 self._saves.c.run_id,
                 self._saves.c.step_key,
                 self._saves.c.network_project,
                 self._saves.c.network_name,
-            ]
+            ],
+            set_={
+                "version_id": statement.excluded.version_id,
+                "saved_at": statement.excluded.saved_at,
+            },
+            where=self._saves.c.version_id != statement.excluded.version_id,
         )
 
     def build_saves_query(self, filter: SavedStepOutputFilter | None) -> Select[Any]:
@@ -372,7 +402,20 @@ class WorkflowRunStatements:
             self._saves.c.workflow_name: filter.workflow_name,
         }
         # A field left None is skipped, not compared: `== None` renders as IS NULL.
-        return [column == value for column, value in named.items() if value is not None]
+        columns = [column == value for column, value in named.items() if value is not None]
+        if filter.spans is not None:
+            inside = (self._build_columns_inside_span(span) for span in filter.spans)
+            columns.append(or_(false(), *inside))
+        return columns
+
+    def _build_columns_inside_span(self, span: SavedProjectSpan) -> ColumnElement[bool]:
+        saves = self._saves
+        columns = [saves.c.project == span.project]
+        if span.saved_from is not None:
+            columns.append(saves.c.saved_at >= self._serialize_time(span.saved_from))
+        if span.saved_before is not None:
+            columns.append(saves.c.saved_at < self._serialize_time(span.saved_before))
+        return and_(*columns)
 
     def _build_save_row(self, saved: SavedStepOutput) -> dict[str, object]:
         return {

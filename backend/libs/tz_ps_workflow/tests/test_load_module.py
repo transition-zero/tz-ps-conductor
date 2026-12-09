@@ -4,7 +4,7 @@ import random
 import sys
 import warnings
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -51,10 +51,19 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
+from tz_ps_workflow._arguments import build_written_call
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
+from tz_ps_workflow.graph import (
+    ConditionStep,
+    FinishCheck,
+    LoopStep,
+    Step,
+    StepCall,
+    WorkflowGraph,
+)
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -107,8 +116,8 @@ def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
                     "raise",
                     update_component,
                     LoopInput(),
-                    "Generator",
-                    "gas",
+                    component_type="Generator",
+                    name="gas",
                     p_nom=Add(Var("step_mw")),
                 )
             ),
@@ -228,7 +237,9 @@ def _build_nested_conditions() -> Workflow:
         .add_condition(
             "if-many",
             Output("if-loose").objective < 3.0,
-            then=Branch().add_step("first", calculate_component_count, Output("load"), "Generator"),
+            then=Branch().add_step(
+                "first", calculate_component_count, Output("load"), component_type="Generator"
+            ),
             otherwise=two_steps,
         )
     )
@@ -406,20 +417,20 @@ def _build_retire_coal() -> Workflow:
             set_component_values,
             component_type="Generator",
             name="gas-plant-1",
-            marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
+            marginal_cost=Var("gas_cost_per_mwh"),
         )
-        .add_step("count", calculate_component_count, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), component_type="Generator")
         .add_step(
             "change",
             update_component,
             Output("raise-gas"),
-            "Generator",
-            "gas-plant-2",
-            p_nom=Set(None),
+            component_type="Generator",
+            name="gas-plant-2",
             carrier=Set(Var("title")),
-            p_max_pu=Scale(0.5),
             marginal_cost=Add(-5.0),
+            p_max_pu=Scale(0.5),
+            p_nom=Set(None),
         )
         .add_step("save", save, as_new_version_of=Var("base"), title=Var("title"))
     )
@@ -450,6 +461,25 @@ def _build_right_brackets() -> Workflow:
     )
 
 
+def _build_output_suffix() -> Workflow:
+    """A step id that ends in -output: its read of the pass before generates the local
+    ``previous_wind_mw_output``, which the ``_output`` suffix would read as another step."""
+    wind = Output("wind-mw-output")
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw-output", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(wind - Previous(wind) < 1.0, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("output-suffix")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+    )
+
+
 _LONG_NAME = (
     "a-workflow-with-a-name-so-long-that-its-entry-function-cannot-fit-on-one-line-of-the-module"
 )
@@ -472,6 +502,7 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "three_valued.py": build_three_valued_workflow,
     "right_brackets.py": _build_right_brackets,
     "network_variables.py": _build_network_variables,
+    "output_suffix.py": _build_output_suffix,
     "empty.py": lambda: Workflow("empty"),
     "long_name.py": lambda: Workflow(_LONG_NAME).add_network_variable("base", framework="pypsa"),
 }
@@ -504,6 +535,37 @@ def test_every_construct_of_the_grammar_reads_back_to_an_equal_file(
     assert second == first
 
 
+def _build_written_graph(graph: WorkflowGraph) -> WorkflowGraph:
+    """The graph with each call in the one form that the generator writes, because the text
+    cannot carry which arguments the fluent call gave by position."""
+    return replace(graph, steps=_build_written_steps(graph.steps))
+
+
+def _build_written_steps(steps: tuple[Step, ...]) -> tuple[Step, ...]:
+    return tuple(_build_written_step(step) for step in steps)
+
+
+def _build_written_body(body: tuple[Step | FinishCheck, ...]) -> tuple[Step | FinishCheck, ...]:
+    return tuple(
+        item if isinstance(item, FinishCheck) else _build_written_step(item) for item in body
+    )
+
+
+def _build_written_step(step: Step) -> Step:
+    if isinstance(step, StepCall):
+        written = build_written_call(step)
+        return replace(step, arguments=written.positional, keywords=written.keywords)
+    if isinstance(step, ConditionStep):
+        return replace(
+            step,
+            then=_build_written_steps(step.then),
+            otherwise=_build_written_steps(step.otherwise),
+        )
+    if isinstance(step, LoopStep):
+        return replace(step, body=_build_written_body(step.body))
+    return step
+
+
 @pytest.mark.parametrize("file_name", sorted(_SAMPLES))
 def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_written_from(
     file_name: str,
@@ -514,9 +576,7 @@ def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_writ
 
     parsed = parse_module_text(build_module_text(graph, file_name))
 
-    # A call given by position and the same call given by keyword are written one way
-    # (#1438 decision 14), so two graphs compare by the module each one writes.
-    assert build_module_text(parsed.graph, file_name) == build_module_text(graph, file_name)
+    assert parsed.graph == _build_written_graph(graph)
 
 
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)
@@ -1416,6 +1476,13 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         "current_pass.previous(1)",
         "current_pass.previous(1)",
     ),
+    "a statement outside the grammar before a malformed read of the pass before": _Edit(
+        _CUT_GAS,
+        '    solve_output = solve(loop_input, id="solve")\n',
+        '    while True:\n        pass\n    solve_output = solve(loop_input, id="solve")\n',
+        "while True:",
+        more=(('current_pass.previous("wind-mw")', "current_pass.previous(1)"),),
+    ),
     "a read of the pass before of no step": _Edit(
         _CUT_GAS,
         'current_pass.previous("wind-mw")',
@@ -1719,6 +1786,18 @@ def test_the_parser_refuses_the_first_of_two_parts_outside_the_grammar(
         Workflow.load_module(tmp_path / "module.py")
 
     assert (refusal.value.line, refusal.value.column) == _find_position(text, edit.at)
+
+
+def test_a_named_argument_given_by_position_is_refused_at_that_argument(tmp_path: Path) -> None:
+    """The generated call holds fewer positional arguments than this one, and the place of the
+    whole call sorts before every argument in it."""
+    text = _CHEAP_GAS.replace('carrier="gas", cost_per_mwh=35.0', '"gas", 35.0')
+    (tmp_path / "module.py").write_text(text, encoding="utf-8")
+
+    with pytest.raises(NotGeneratedCodeError) as refusal:
+        Workflow.load_module(tmp_path / "module.py")
+
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, '"gas"')
 
 
 @pytest.mark.parametrize(

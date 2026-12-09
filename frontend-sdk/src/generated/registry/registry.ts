@@ -77,6 +77,7 @@ import type {
   ConstraintVocabulary,
   Error,
   Framework,
+  FrameworkFigures,
   FrameworkMeasures,
   FrameworkPage,
   GetFrameworkComponentTypeParams,
@@ -86,8 +87,7 @@ import type {
   RunMethodPage,
   SolveOptionPage,
   StandardTypePage,
-  WorkflowStepPage,
-  WorkflowVariableTypePage
+  ViewPresetPage
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -112,231 +112,6 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
-
-export const getListWorkflowStepsUrl = () => {
-
-
-
-
-  return `/workflow-steps`
-}
-
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export const listWorkflowSteps = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowStepPage> => {
-
-  return customFetch<WorkflowStepPage>(getListWorkflowStepsUrl(),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getListWorkflowStepsQueryKey = () => {
-    return [
-    `/workflow-steps`
-    ] as const;
-    }
-
-
-export const getListWorkflowStepsQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListWorkflowStepsQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowSteps>>> = ({ signal }) => listWorkflowSteps({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListWorkflowStepsQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowSteps>>>
-export type ListWorkflowStepsQueryError = ErrorType<void>
-
-
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listWorkflowSteps>>,
-          TError,
-          Awaited<ReturnType<typeof listWorkflowSteps>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listWorkflowSteps>>,
-          TError,
-          Awaited<ReturnType<typeof listWorkflowSteps>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListWorkflowStepsQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getListWorkflowStepsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListWorkflowStepsQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowSteps>>> = ({ signal }) => listWorkflowSteps({ signal, ...requestOptions });
-
-
-
-
-
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
-}
-
-export type ListWorkflowStepsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowSteps>>>
-export type ListWorkflowStepsSuspenseQueryError = ErrorType<void>
-
-
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
- * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
- *
- * The registry is read once per process, so the listing changes only when the
- * server starts again; revalidate with `If-None-Match`.
- * @summary List the steps that this server installs.
- */
-export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListWorkflowStepsSuspenseQueryOptions(options)
-
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
 
 export const getListFrameworksUrl = () => {
 
@@ -1308,6 +1083,195 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
 
 
 
+export const getListFrameworkViewPresetsUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/view-presets`
+}
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export const listFrameworkViewPresets = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ViewPresetPage> => {
+
+  return customFetch<ViewPresetPage>(getListFrameworkViewPresetsUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFrameworkViewPresetsQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/view-presets`
+    ] as const;
+    }
+
+
+export const getListFrameworkViewPresetsQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkViewPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkViewPresets>>> = ({ signal }) => listFrameworkViewPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFrameworkViewPresetsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
+export type ListFrameworkViewPresetsQueryError = ErrorType<void | Error>
+
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkViewPresetsQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkViewPresetsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkViewPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkViewPresets>>> = ({ signal }) => listFrameworkViewPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListFrameworkViewPresetsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
+export type ListFrameworkViewPresetsSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkViewPresetsSuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getListFrameworkSolveOptionsUrl = (framework: string,
     params?: ListFrameworkSolveOptionsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -1326,9 +1290,9 @@ export const getListFrameworkSolveOptionsUrl = (framework: string,
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export const listFrameworkSolveOptions = async (framework: string,
@@ -1380,9 +1344,9 @@ export type ListFrameworkSolveOptionsQueryError = ErrorType<void | Error>
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1398,9 +1362,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1416,9 +1380,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1428,9 +1392,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1476,9 +1440,9 @@ export type ListFrameworkSolveOptionsSuspenseQueryError = ErrorType<void | Error
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1488,9 +1452,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1500,9 +1464,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1512,9 +1476,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
- * offers only what this deployment can solve with.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as the solver,
+ * to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -2194,24 +2158,30 @@ export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeo
 
 
 
-export const getListWorkflowVariableTypesUrl = () => {
+export const getGetFrameworkFiguresUrl = (framework: string,) => {
 
 
 
 
-  return `/workflow-variable-types`
+  return `/frameworks/${encodeURIComponent(String(framework))}/figures`
 }
 
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export const listWorkflowVariableTypes = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowVariableTypePage> => {
+export const getFrameworkFigures = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<FrameworkFigures> => {
 
-  return customFetch<WorkflowVariableTypePage>(getListWorkflowVariableTypesUrl(),
+  return customFetch<FrameworkFigures>(getGetFrameworkFiguresUrl(framework),
   {
     ...options,
     method: 'GET'
@@ -2224,93 +2194,117 @@ export const listWorkflowVariableTypes = async ( options?: Parameters<typeof cus
 
 
 
-export const getListWorkflowVariableTypesQueryKey = () => {
+export const getGetFrameworkFiguresQueryKey = (framework: string,) => {
     return [
-    `/workflow-variable-types`
+    `/frameworks/${framework}/figures`
     ] as const;
     }
 
 
-export const getListWorkflowVariableTypesQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetFrameworkFiguresQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVariableTypesQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkFiguresQueryKey(framework);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVariableTypes>>> = ({ signal }) => listWorkflowVariableTypes({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkFigures>>> = ({ signal }) => getFrameworkFigures(framework, { signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
-export type ListWorkflowVariableTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVariableTypes>>>
-export type ListWorkflowVariableTypesQueryError = ErrorType<unknown>
+export type GetFrameworkFiguresQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkFigures>>>
+export type GetFrameworkFiguresQueryError = ErrorType<void | Error>
 
 
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>> & Pick<
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listWorkflowVariableTypes>>,
+          Awaited<ReturnType<typeof getFrameworkFigures>>,
           TError,
-          Awaited<ReturnType<typeof listWorkflowVariableTypes>>
+          Awaited<ReturnType<typeof getFrameworkFigures>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>> & Pick<
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listWorkflowVariableTypes>>,
+          Awaited<ReturnType<typeof getFrameworkFigures>>,
           TError,
-          Awaited<ReturnType<typeof listWorkflowVariableTypes>>
+          Awaited<ReturnType<typeof getFrameworkFigures>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListWorkflowVariableTypesQueryOptions(options)
+  const queryOptions = getGetFrameworkFiguresQueryOptions(framework,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -2322,74 +2316,98 @@ export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof l
 
 
 
-export const getListWorkflowVariableTypesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetFrameworkFiguresSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVariableTypesQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkFiguresQueryKey(framework);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVariableTypes>>> = ({ signal }) => listWorkflowVariableTypes({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkFigures>>> = ({ signal }) => getFrameworkFigures(framework, { signal, ...requestOptions });
 
 
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
-export type ListWorkflowVariableTypesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVariableTypes>>>
-export type ListWorkflowVariableTypesSuspenseQueryError = ErrorType<unknown>
+export type GetFrameworkFiguresSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkFigures>>>
+export type GetFrameworkFiguresSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Every type an editor offers for a workflow variable. The label is what a modeller
- * reads: the label of a saved network is `Network`, and no surface shows the name
- * the form carries. An Enum that a step package defines is a variable type as well,
- * and carries its own name, so it is not in this list.
- * @summary The types a workflow variable holds, each with its label.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
  */
-export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListWorkflowVariableTypesSuspenseQueryOptions(options)
+  const queryOptions = getGetFrameworkFiguresSuspenseQueryOptions(framework,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

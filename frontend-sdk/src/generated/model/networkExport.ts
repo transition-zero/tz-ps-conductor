@@ -54,6 +54,7 @@
  */
 import type { ExportFailureReason } from './exportFailureReason.ts';
 import type { ExportStatus } from './exportStatus.ts';
+import type { LocatedMessage } from './locatedMessage.ts';
 
 /**
  * One version of a network on its way to one file, or written to one. Download the file from `/exports/{id}/file` once `status` is `succeeded`.
@@ -73,6 +74,8 @@ export interface NetworkExport {
   format: string;
   /** The name the download offers: the network's name with the format's file extension. */
   file_name: string;
+  /** Whether the file is still there to download. A full download deletes it, and so does a restart of the server, so a succeeded export can have none. Read this before following the download link. */
+  has_file: boolean;
   submitted_at: string;
   /**
      * When the export began writing the file. Null until it does.
@@ -91,4 +94,6 @@ export interface NetworkExport {
   error?: string | null;
   /** Why the export failed, as a category. Null unless `status` is `failed`. */
   failure_reason?: ExportFailureReason | null;
+  /** Why the export failed, one message for each place in the network the format's writer refused. Empty until the export ends, and empty unless `failure_reason` is `network-file-unwritable`: every other failure is about the export as a whole, and `error` holds its words. It is also empty where the writer located nothing, such as a network the framework refused as a whole. Each `type` is a slug a writer uses, apart from `more-problems`, which counts what a capped list left out and which an import's `problems` holds too. */
+  problems: LocatedMessage[];
 }

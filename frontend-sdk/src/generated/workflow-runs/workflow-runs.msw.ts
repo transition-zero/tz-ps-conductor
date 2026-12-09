@@ -67,7 +67,6 @@ import type {
   SavedStepOutputPage,
   StepPreview,
   WorkflowPage,
-  WorkflowReport,
   WorkflowRun,
   WorkflowRunCreate,
   WorkflowRunGraph,
@@ -79,7 +78,6 @@ import type {
 import {
   getCancelWorkflowRunResponseMock,
   getCreateWorkflowRunResponseMock,
-  getGetWorkflowReportResponseMock,
   getGetWorkflowRunGraphResponseMock,
   getGetWorkflowRunResponseMock,
   getGetWorkflowRunStepPreviewResponseMock,
@@ -91,7 +89,7 @@ import {
   getSaveWorkflowRunStepOutputResponseMock
 } from './workflow-runs.faker.ts';
 
-export { getListWorkflowRunsResponseMock, getListWorkflowsResponseMock, getCreateWorkflowRunResponseMock, getListSavedStepOutputsResponseMock, getGetWorkflowRunResponseMock, getCancelWorkflowRunResponseMock, getListWorkflowRunStepsResponseMock, getGetWorkflowReportResponseMock, getGetWorkflowRunStepPreviewResponseMock, getSaveWorkflowRunStepOutputResponseMock, getGetWorkflowRunGraphResponseMock, getListWorkflowRunNodesResponseMock } from './workflow-runs.faker.ts';
+export { getListWorkflowRunsResponseMock, getListWorkflowsResponseMock, getCreateWorkflowRunResponseMock, getListSavedStepOutputsResponseMock, getGetWorkflowRunResponseMock, getCancelWorkflowRunResponseMock, getListWorkflowRunStepsResponseMock, getGetWorkflowRunStepPreviewResponseMock, getSaveWorkflowRunStepOutputResponseMock, getGetWorkflowRunGraphResponseMock, getListWorkflowRunNodesResponseMock } from './workflow-runs.faker.ts';
 
 
 export const getListWorkflowRunsMockHandler = (overrideResponse?: WorkflowRunPage | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<WorkflowRunPage> | WorkflowRunPage), options?: RequestHandlerOptions) => {
@@ -178,18 +176,6 @@ export const getListWorkflowRunStepsMockHandler = (overrideResponse?: WorkflowRu
   }, options)
 }
 
-export const getGetWorkflowReportMockHandler = (overrideResponse?: WorkflowReport | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<WorkflowReport> | WorkflowReport), options?: RequestHandlerOptions) => {
-  return http.get<{ id: string }>('*/workflow-runs/:id/report', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getGetWorkflowReportResponseMock(),
-      { status: 200
-      })
-  }, options)
-}
-
 export const getGetWorkflowRunStepPreviewMockHandler = (overrideResponse?: StepPreview | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<StepPreview> | StepPreview), options?: RequestHandlerOptions) => {
   return http.get<{ id: string }>('*/workflow-runs/:id/preview', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
@@ -245,7 +231,6 @@ export const getWorkflowRunsMock = () => [
   getGetWorkflowRunMockHandler(),
   getCancelWorkflowRunMockHandler(),
   getListWorkflowRunStepsMockHandler(),
-  getGetWorkflowReportMockHandler(),
   getGetWorkflowRunStepPreviewMockHandler(),
   getSaveWorkflowRunStepOutputMockHandler(),
   getGetWorkflowRunGraphMockHandler(),

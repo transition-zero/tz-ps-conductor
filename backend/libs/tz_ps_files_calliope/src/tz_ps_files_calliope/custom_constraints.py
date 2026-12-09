@@ -7,23 +7,27 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
-from tz_ps_calliope.constraints import (
-    CELL_DIMENSIONS,
-    TIMESTEPS,
-    ConstraintLookup,
+from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.constraints import CELL_DIMENSIONS, TIMESTEPS, ConstraintLookup
+from tz_ps_expressions import (
     list_form_problems,
+    parse_constraint,
 )
-from tz_ps_expressions import ConstraintSyntaxError, parse_constraint
 from tz_ps_models import (
+    ConstraintSyntaxError,
     CustomConstraint,
-    FailureReason,
     NetworkModel,
     ProblemSeverity,
 )
-from tz_ps_ports import SolveError
 
 from tz_ps_files_calliope._constraint_maths import CompiledSide, MathsBuilder, build_aligned
+from tz_ps_files_calliope.constraint_refusals import (
+    ConstraintRefusal,
+    UnresolvedConstraintsError,
+    build_refusal_error,
+)
 
+_DOES_NOT_RESOLVE: Final = "does not resolve on Calliope"
 _NO_VARIABLE: Final = (
     "holds no decision variable: every quantity in it matches nothing, so it cannot "
     "constrain the solve"
@@ -81,37 +85,47 @@ class CompiledConstraint:
 
 
 def build_compiled_constraints(network: NetworkModel) -> tuple[CompiledConstraint, ...]:
-    """Raises ``SolveError`` (``INVALID``) for a constraint the check refuses on this
-    network, or that holds no decision variable on it. A quantity matching nothing
-    counts as 0."""
+    """Raises ``UnresolvedConstraintsError`` with one refusal for each constraint the
+    check refuses on this network, or that holds no decision variable on it, so a caller
+    can report every one. A quantity matching nothing counts as 0."""
     lookup = ConstraintLookup(network)
-    return tuple(
-        _build_compiled_constraint(network, lookup, index, constraint)
-        for index, constraint in enumerate(network.constraints)
-    )
+    framework = CalliopeFramework()
+    compiled: list[CompiledConstraint] = []
+    refusals: list[ConstraintRefusal] = []
+    for index, constraint in enumerate(network.constraints):
+        try:
+            compiled.append(_build_compiled_constraint(lookup, framework, index, constraint))
+        except UnresolvedConstraintsError as refused:
+            refusals.extend(refused.refusals)
+    if refusals:
+        raise UnresolvedConstraintsError(refusals)
+    return tuple(compiled)
 
 
 def _build_compiled_constraint(
-    network: NetworkModel, lookup: ConstraintLookup, index: int, constraint: CustomConstraint
+    lookup: ConstraintLookup,
+    framework: CalliopeFramework,
+    index: int,
+    constraint: CustomConstraint,
 ) -> CompiledConstraint:
     try:
         parsed = parse_constraint(constraint.expression)
     except ConstraintSyntaxError as refusal:
-        raise _build_error(constraint.name, "does not resolve on Calliope") from refusal
+        raise build_refusal_error(constraint.name, _DOES_NOT_RESOLVE) from refusal
     errors = [
-        message
-        for message, _, _, severity in list_form_problems(network, parsed)
-        if severity is ProblemSeverity.ERROR
+        problem.message
+        for problem in list_form_problems(parsed, lookup, framework)
+        if problem.severity is ProblemSeverity.ERROR
     ]
     if errors:
-        raise _build_error(constraint.name, f"does not resolve on Calliope: {errors[0]}")
-    model_name = f"composer_{index}"
+        raise build_refusal_error(constraint.name, f"{_DOES_NOT_RESOLVE}: {errors[0]}")
+    model_name = f"conductor_{index}"
     builder = MathsBuilder(lookup, model_name, constraint.name)
     left, right = build_aligned(
         builder.build(parsed.left), builder.build(parsed.right), builder.build_error
     )
     if not (left.has_variable or right.has_variable):
-        raise _build_error(constraint.name, _NO_VARIABLE)
+        raise build_refusal_error(constraint.name, _NO_VARIABLE)
     written_left = left
     left, right = _build_normalised(left, right)
     dimensions = tuple(
@@ -145,10 +159,6 @@ def _build_normalised(left: CompiledSide, right: CompiledSide) -> tuple[Compiled
         )
     zero = CompiledSide("0.0", left.dimensions, left.cells, constant=0.0)
     return replace(left, text=f"({left.text} - {right.text})"), zero
-
-
-def _build_error(name: str, problem: str) -> SolveError:
-    return SolveError(FailureReason.INVALID, detail=f"Custom constraint `{name}` {problem}.")
 
 
 def build_constraint_math(compiled: Sequence[CompiledConstraint]) -> dict[str, Any]:

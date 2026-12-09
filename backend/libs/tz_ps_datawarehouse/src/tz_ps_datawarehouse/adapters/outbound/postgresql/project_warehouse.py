@@ -124,6 +124,10 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
                 await connection.execute(
                     delete(WORKFLOW).where(WORKFLOW.c.project_id == project_id)
                 )
+                # Each workflow's versions go with its row, through ON DELETE CASCADE.
+                await connection.execute(
+                    delete(WORKFLOW).where(WORKFLOW.c.project_id == project_id)
+                )
             await _validate_holds_no_networks(connection, name, project_id)
             await _validate_holds_no_workflows(connection, name, project_id)
             await connection.execute(delete(PROJECT).where(PROJECT.c.project_id == project_id))

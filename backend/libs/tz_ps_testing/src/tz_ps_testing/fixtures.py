@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
-    from sqlalchemy.engine import URL
     from tz_ps_datawarehouse import (
         DurableRunStore,
         NetworkWarehouse,
         ProjectWarehouse,
         Warehouse,
     )
+    from tz_ps_models import Framework, FrameworkGuide
     from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
     from tz_ps_testing.announced_entry_point import AnnouncedEntryPoint
@@ -45,7 +45,7 @@ def isolated_home(
 ) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
-    developer's real ~/tz-ps-composer.
+    developer's real ~/tz-ps-conductor.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -64,6 +64,17 @@ def _create_folder_link(link: Path, target: Path) -> None:
 
     # A junction, because a symbolic link needs a privilege a Windows runner may lack.
     _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.fixture(autouse=True)
+def logging_left_unconfigured() -> None:
+    """A lib test that reaches get_warehouse or get_runner configures logging, and caplog
+    in a later test in the same process then catches records it should not. Cleared before
+    the test, not after: a test's own patch of the entry points is still in place at
+    teardown, and the clear reads them."""
+    logging_config = sys.modules.get("tz_ps_conductor.logging_config")
+    if logging_config is not None:
+        logging_config.clear_logging_handlers()
 
 
 @pytest.fixture(autouse=True)
@@ -129,7 +140,7 @@ def run_project() -> Project:
 
 
 @pytest.fixture(scope="session")
-def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
+def postgresql_server(duckdb_folder: Path) -> Iterator[str]:
     """One server for each test process, so each pytest-xdist worker starts its own.
 
     DuckDB's ``postgres`` extension is installed here because the first series read would
@@ -145,7 +156,7 @@ def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
 
 
 @pytest.fixture()
-def postgresql_url(postgresql_server: URL) -> Iterator[str]:
+def postgresql_url(postgresql_server: str) -> Iterator[str]:
     """An empty database of its own for each test."""
     from tz_ps_testing.postgresql import create_test_database
 
@@ -190,9 +201,12 @@ def run_store(tmp_path: Path) -> DurableRunStore:
 @pytest.fixture
 def _temporary_warehouse(tmp_path: Path) -> Warehouse:
     from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
+    from tz_ps_testing.warehouses import build_warehouse_dependencies
 
     return build_warehouse(
-        StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.NON_VERSIONED)
+        build_warehouse_dependencies(
+            StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.NON_VERSIONED)
+        )
     )
 
 
@@ -266,3 +280,30 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
 
     yield _build_runner
     stop_durable_runtime()
+
+
+@pytest.fixture
+def register_stub_framework(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Framework]:
+    import tz_ps_models.framework as framework_registry
+    from tz_ps_testing.stub_framework import StubFramework
+
+    def _add(name: str, guide: FrameworkGuide | None = None) -> Framework:
+        stub = StubFramework(name, guide)
+        monkeypatch.setitem(framework_registry._frameworks, stub.normalised_name, stub)
+        return stub
+
+    return _add
+
+
+@pytest.fixture
+def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    import tz_ps_models.framework as framework_registry
+    from tz_ps_testing.stub_framework import StubFramework
+
+    def _remove(name: str) -> None:
+        normalised = StubFramework(name).normalised_name
+        monkeypatch.delitem(framework_registry._frameworks, normalised, raising=False)
+
+    return _remove

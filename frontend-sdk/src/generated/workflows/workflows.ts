@@ -81,12 +81,9 @@ import type {
   StoredWorkflow,
   StoredWorkflowCopy,
   StoredWorkflowCreate,
-  StoredWorkflowPage,
   StoredWorkflowRestore,
   StoredWorkflowUpdate,
-  StoredWorkflowVersionPage,
-  WorkflowCheck,
-  WorkflowCheckRequest
+  StoredWorkflowVersionPage
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -96,7 +93,7 @@ import type { ErrorType } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -105,10 +102,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -209,295 +206,6 @@ export const useCreateWorkflow = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getCreateWorkflowMutationOptions(options), queryClient);
-    }
-    export const getListStoredWorkflowsUrl = (project: string,) => {
-
-
-
-
-  return `/projects/${encodeURIComponent(String(project))}/stored-workflows`
-}
-
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export const listStoredWorkflows = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<StoredWorkflowPage> => {
-
-  return customFetch<StoredWorkflowPage>(getListStoredWorkflowsUrl(project),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getListStoredWorkflowsQueryKey = (project: string,) => {
-    return [
-    `/projects/${project}/stored-workflows`
-    ] as const;
-    }
-
-
-export const getListStoredWorkflowsQueryOptions = <TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListStoredWorkflowsQueryKey(project);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStoredWorkflows>>> = ({ signal }) => listStoredWorkflows(project, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListStoredWorkflowsQueryResult = NonNullable<Awaited<ReturnType<typeof listStoredWorkflows>>>
-export type ListStoredWorkflowsQueryError = ErrorType<Error>
-
-
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listStoredWorkflows>>,
-          TError,
-          Awaited<ReturnType<typeof listStoredWorkflows>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listStoredWorkflows>>,
-          TError,
-          Awaited<ReturnType<typeof listStoredWorkflows>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflows<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListStoredWorkflowsQueryOptions(project,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getListStoredWorkflowsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListStoredWorkflowsQueryKey(project);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStoredWorkflows>>> = ({ signal }) => listStoredWorkflows(project, { signal, ...requestOptions });
-
-
-
-
-
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
-}
-
-export type ListStoredWorkflowsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listStoredWorkflows>>>
-export type ListStoredWorkflowsSuspenseQueryError = ErrorType<Error>
-
-
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * Each workflow the project stores, at its current version. `list_workflows` lists
- * the workflows that runs name instead, so a workflow that is stored and never run
- * is in this list alone, and a run of a workflow the project does not store is in
- * that one alone.
- * @summary List the workflows a project stores.
- */
-export function useListStoredWorkflowsSuspense<TData = Awaited<ReturnType<typeof listStoredWorkflows>>, TError = ErrorType<Error>>(
- project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listStoredWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListStoredWorkflowsSuspenseQueryOptions(project,options)
-
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getCheckWorkflowUrl = (project: string,) => {
-
-
-
-
-  return `/projects/${encodeURIComponent(String(project))}/workflows:check`
-}
-
-/**
- * Replays the document as calls to the fluent API, as a save does, and answers the
- * Python module it writes. A document the builder refuses answers no code and the
- * refusal, with the step and the parameter it belongs to, so an editor shows it on
- * that node and that field. No version is written either way.
- * @summary Check a workflow document, writing nothing.
- */
-export const checkWorkflow = async (project: string,
-    workflowCheckRequest: WorkflowCheckRequest, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowCheck> => {
-
-  return customFetch<WorkflowCheck>(getCheckWorkflowUrl(project),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(workflowCheckRequest)
-  }
-);}
-
-
-
-
-
-export const getCheckWorkflowMutationKey = () => ['checkWorkflow'] as const;
-
-export const getCheckWorkflowMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkWorkflow>>, TError,CheckWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof checkWorkflow>>, TError,CheckWorkflowMutationVariables, TContext> => {
-
-const mutationKey = getCheckWorkflowMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkWorkflow>>, CheckWorkflowMutationVariables> = (props) => {
-          const {project,data} = props ?? {};
-
-          return  checkWorkflow(project,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CheckWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof checkWorkflow>>>
-    export type CheckWorkflowMutationBody = WorkflowCheckRequest
-    export type CheckWorkflowMutationError = ErrorType<Error>
-    export type CheckWorkflowMutationVariables = {project: string;data: WorkflowCheckRequest}
-
-    /**
- * Replays the document as calls to the fluent API, as a save does, and answers the
- * Python module it writes. A document the builder refuses answers no code and the
- * refusal, with the step and the parameter it belongs to, so an editor shows it on
- * that node and that field. No version is written either way.
- * @summary Check a workflow document, writing nothing.
- */
-export const useCheckWorkflow = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkWorkflow>>, TError,CheckWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof checkWorkflow>>,
-        TError,
-        CheckWorkflowMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCheckWorkflowMutationOptions(options), queryClient);
     }
     export const getGetWorkflowUrl = (project: string,
     name: string,
@@ -754,9 +462,10 @@ export const getSaveWorkflowUrl = (project: string,
  * at a time.
  *
  * A document that names another workflow renames this one. The move takes the whole
- * version history to the new name and writes no version of its own, the new version
- * sits on top of that history, and the old name then answers 404. `If-Match` still
- * names the version the editor read, under the old name.
+ * version history to the new name, the new version sits on top of that history, and
+ * the old name then answers 404. `If-Match` still names the version the editor read,
+ * under the old name. The move and the new version are one write: a refused save
+ * leaves the workflow under its old name at the version you read.
  * @summary Store a new version of a workflow.
  */
 export const saveWorkflow = async (project: string,
@@ -816,9 +525,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * at a time.
  *
  * A document that names another workflow renames this one. The move takes the whole
- * version history to the new name and writes no version of its own, the new version
- * sits on top of that history, and the old name then answers 404. `If-Match` still
- * names the version the editor read, under the old name.
+ * version history to the new name, the new version sits on top of that history, and
+ * the old name then answers 404. `If-Match` still names the version the editor read,
+ * under the old name. The move and the new version are one write: a refused save
+ * leaves the workflow under its old name at the version you read.
  * @summary Store a new version of a workflow.
  */
 export const useSaveWorkflow = <TError = ErrorType<Error>,
@@ -1137,6 +847,11 @@ export const useRestoreWorkflowVersion = <TError = ErrorType<Error>,
  * Stores a version of the workflow as the first version of a new one. The copy's
  * code holds its own name, so its hash differs from the source's, and its first
  * version records what it was copied from.
+ *
+ * `If-Match` names the version the editor read, and must be the version the copy
+ * takes. A copy that names no `version_id` takes the current version, so it carries
+ * the header: without it the copy could take a version another person saved after the
+ * editor read the workflow. A copy that names a `version_id` needs no header.
  * @summary Copy a workflow under a new name.
  */
 export const copyWorkflow = async (project: string,
@@ -1194,6 +909,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Stores a version of the workflow as the first version of a new one. The copy's
  * code holds its own name, so its hash differs from the source's, and its first
  * version records what it was copied from.
+ *
+ * `If-Match` names the version the editor read, and must be the version the copy
+ * takes. A copy that names no `version_id` takes the current version, so it carries
+ * the header: without it the copy could take a version another person saved after the
+ * editor read the workflow. A copy that names a `version_id` needs no header.
  * @summary Copy a workflow under a new name.
  */
 export const useCopyWorkflow = <TError = ErrorType<Error>,

@@ -2,6 +2,7 @@
 name = "tz-ps-calliope"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # pyyaml, not ruamel.yaml: math_yaml.py adds the YAML 1.2 scalar rules Calliope's maths
 # needs to PyYAML's safe loader, so one YAML library serves the registry generator and
 # the framework.
@@ -22,6 +23,9 @@ tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 [dependency-groups]
 dev = ["numpy>=2", "tz-ps-expressions"]
 
+[tool.tz-ps-conductor]
+released = false
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -30,7 +34,6 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_calliope"]
 
 [tool.uv.sources]
-tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

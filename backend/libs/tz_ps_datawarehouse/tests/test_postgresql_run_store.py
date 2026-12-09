@@ -40,6 +40,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -62,7 +63,7 @@ def storage(postgresql_url: str) -> StorageConfig:
 
 @pytest.fixture()
 def warehouse(storage: StorageConfig) -> Iterator[Warehouse]:
-    built = build_warehouse(storage)
+    built = build_warehouse(build_warehouse_dependencies(storage))
     try:
         built.projects.create(ProjectModel(name=KEY.project))
         built.networks.add(

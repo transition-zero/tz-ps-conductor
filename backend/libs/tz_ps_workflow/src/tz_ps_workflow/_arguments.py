@@ -90,6 +90,12 @@ def build_written_call(call: StepCall) -> WrittenCall:
     return WrittenCall(positional, _build_keyword_values(signature, bound, places, last))
 
 
+def build_call_as_given(call: StepCall) -> WrittenCall:
+    """Every argument in the form the call gave it, which the generator wrote before #1996.
+    Nothing writes this form: it reads a module stored then."""
+    return WrittenCall(call.arguments, call.keywords)
+
+
 def _find_last_positional_index(signature: inspect.Signature, bound: inspect.BoundArguments) -> int:
     """The last parameter written by position. A positional-only parameter must be, and so
     must every parameter before a ``*`` parameter the call gives members for, or a keyword
@@ -197,12 +203,12 @@ def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> insp
     try:
         return signature.bind(*call.arguments, **keywords)
     except TypeError as error:
-        name = _find_missing_parameter(signature, call, keywords)
-        if name is None:
+        missing = _find_missing_parameter(signature, call, keywords)
+        if missing is None:
             raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
-        with set_refusal_place(call.step_id, name):
+        with set_refusal_place(call.step_id, missing):
             raise MissingArgumentError(
-                f"step {call.step_id!r}: the argument {name!r} has no value"
+                f"step {call.step_id!r}: the argument {missing!r} has no value"
             ) from error
 
 

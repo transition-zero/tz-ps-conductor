@@ -82,6 +82,20 @@ Feature: What this server can do
     And workflow runs are not available, because "workflow-engine-not-installed"
     And the workflow runs detail is "This server installs no workflow engine, so it neither shows nor starts workflow runs. Install the 'tz-ps-workflow' package."
 
+  Scenario: A server with the workflow engine shows and starts workflow runs
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And workflow runs are available, because "configured"
+    And the workflow runs detail is "This server shows workflow runs, and starts them with the steps that it installs."
+
+  Scenario: A server without the workflow engine says that a run it starts never runs
+    Given a running API against an empty versioned warehouse, with no workflow engine
+    When the capabilities are read
+    Then the API answers 200
+    And workflow runs are not available, because "workflow-engine-not-installed"
+    And the workflow runs detail is "This server installs no workflow engine, so a run that starts here waits and never runs. Install the 'tz-ps-workflow' package, or read the server log for the error that stopped an installed engine from loading."
+
   Scenario: The capabilities are served with an ETag, to be revalidated before reuse
     Given a running API against an empty versioned warehouse
     When the capabilities are read
@@ -166,4 +180,4 @@ Feature: What this server can do
     When the capabilities are read
     Then the API answers 200
     And network files are not available, because "configured"
-    And the network files detail is "This server reads and writes no network files. Install a file package, such as the one the 'pypsa' extra installs."
+    And the network files detail is "This server reads and writes no network files. Install a file package for the framework you use."

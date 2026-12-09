@@ -39,6 +39,8 @@ _JOIN_SECONDS = 30.0
 
 _NOW = 1_800_000_000.0
 
+_NOW = 1_800_000_000.0
+
 
 @pytest.fixture
 def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:

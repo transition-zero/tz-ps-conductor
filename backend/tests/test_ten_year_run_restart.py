@@ -13,13 +13,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
 
-import httpx
+import httpx2
 import pytest
 import tz_ps_pypsa
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_testing.workflow_runs import build_ten_years_workflow
 
-from tests.acceptance.support.server import ComposerServer, start_server
+from tests.acceptance.support.server import ConductorServer, start_server
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 
 pytestmark = pytest.mark.slow
@@ -45,18 +45,18 @@ def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str
 
 
 @contextmanager
-def _build_client(server: ComposerServer) -> Iterator[httpx.Client]:
-    with httpx.Client(base_url=f"{server.url}api", timeout=TIMEOUT_SECONDS) as client:
+def _build_client(server: ConductorServer) -> Iterator[httpx2.Client]:
+    with httpx2.Client(base_url=f"{server.url}api", timeout=TIMEOUT_SECONDS) as client:
         yield client
 
 
-def _post(client: httpx.Client, path: str, body: Mapping[str, Any]) -> Any:
+def _post(client: httpx2.Client, path: str, body: Mapping[str, Any]) -> Any:
     answered = client.post(path, json=dict(body))
     assert answered.status_code in (200, 201, 202), answered.text
     return answered.json()
 
 
-def _create_the_ten_year_network(client: httpx.Client) -> None:
+def _create_the_ten_year_network(client: httpx2.Client) -> None:
     """Three hours of each of ten years, a load of 100 MW and a grid of 200 MW, so each
     year's solve is short."""
     _post(client, "/projects", {"name": _PROJECT})
@@ -87,7 +87,7 @@ def _create_the_ten_year_network(client: httpx.Client) -> None:
     )
 
 
-def _store_the_workflow(client: httpx.Client) -> None:
+def _store_the_workflow(client: httpx2.Client) -> None:
     form = build_workflow_form(build_ten_years_workflow()._graph).model_dump(mode="json")
     _post(
         client,
@@ -96,7 +96,7 @@ def _store_the_workflow(client: httpx.Client) -> None:
     )
 
 
-def _start_the_run(client: httpx.Client) -> str:
+def _start_the_run(client: httpx2.Client) -> str:
     started = _post(
         client,
         f"/projects/{_PROJECT}/workflows/{_WORKFLOW}/runs",
@@ -106,13 +106,13 @@ def _start_the_run(client: httpx.Client) -> str:
     return run_id
 
 
-def _read_steps(client: httpx.Client, run_id: str) -> dict[str, dict[str, Any]]:
+def _read_steps(client: httpx2.Client, run_id: str) -> dict[str, dict[str, Any]]:
     answered = client.get(f"/workflow-runs/{run_id}/steps", params={"limit": 200})
     assert answered.status_code == 200, answered.text
     return {step["step_key"]: step for step in answered.json()["items"]}
 
 
-def _read_status(client: httpx.Client, run_id: str) -> str:
+def _read_status(client: httpx2.Client, run_id: str) -> str:
     answered = client.get(f"/workflow-runs/{run_id}")
     assert answered.status_code == 200, answered.text
     status: str = answered.json()["status"]
@@ -123,7 +123,7 @@ def _build_solve_key(number: int) -> str:
     return f"years/{number}/solve"
 
 
-def _count_runs(client: httpx.Client) -> int:
+def _count_runs(client: httpx2.Client) -> int:
     answered = client.get("/runs", params={"limit": 200})
     assert answered.status_code == 200, answered.text
     return int(answered.json()["total"])

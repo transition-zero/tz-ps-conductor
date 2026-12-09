@@ -20,14 +20,16 @@ from tz_ps_datawarehouse.duckdb_limits import (
 )
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 
-DEFAULT_MAX_INLINE_SERIES_LENGTH = 512
-"""Above a multi-year annual series, which is tens of values, and below a year of
-hourly values, which is 8760."""
+DEFAULT_MAX_INLINE_SERIES_LENGTH = 0
+"""Every series leaves the document, whatever its length, so a stored document holds the
+topology alone. ``is_a_series`` answers False for a constant and for a curve, so both stay
+where they are, and a series of no values has none to take out."""
 
-DEFAULT_ROOT_PATH = "~/tz-ps-composer"
+DEFAULT_ROOT_PATH = "~/tz-ps-conductor"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
+DEFAULT_READ_MEMORY_BUDGET_BYTES = 6 * 1024**3
 
 
 class WarehouseKind(StrEnum):
@@ -66,6 +68,12 @@ class StorageConfig(Config):
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
 
+    read_memory_budget_bytes: int = DEFAULT_READ_MEMORY_BUDGET_BYTES
+    """How much memory the value queries' storage reads may use at once. Each read holds
+    ``duckdb_memory_limit_bytes`` and a share for each number it reads while it runs, and
+    waits until that much is free. A query that alone needs more than this is refused, so
+    it must be larger than ``duckdb_memory_limit_bytes``."""
+
     @model_validator(mode="before")
     @classmethod
     def _normalise_retired_keys(cls, raw: Any) -> Any:
@@ -73,6 +81,15 @@ class StorageConfig(Config):
             return raw
         kind = raw.get("warehouse_kind", cls.model_fields["warehouse_kind"].default)
         return normalise_retired_keys(raw, kind)
+
+    @model_validator(mode="after")
+    def _validate_read_memory_budget(self) -> StorageConfig:
+        if self.read_memory_budget_bytes <= self.duckdb_memory_limit_bytes:
+            raise ValueError(
+                "read_memory_budget_bytes must be larger than duckdb_memory_limit_bytes, "
+                "because each value query's read holds the DuckDB limit while it runs"
+            )
+        return self
 
     @field_validator("warehouse_kind")
     @classmethod

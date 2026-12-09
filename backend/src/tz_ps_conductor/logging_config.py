@@ -1,5 +1,5 @@
-"""Owns handler attachment for the packages that log: each calls
-logging.getLogger(__name__) and adds no handler beyond the NullHandler in its __init__.
+"""Owns handler attachment for the packages that log: each takes a logger under its
+package's name and adds no handler beyond the NullHandler in its __init__.
 
 Every package that logs needs naming here. A package left out reaches the handlers only
 through the root, at WARNING and above.
@@ -26,11 +26,13 @@ from tz_ps_ports import (
 
 _OWN_LOGGER_NAMES = (
     "tz_ps_datawarehouse",
+    "tz_ps_expressions",
     "tz_ps_conductor",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_http",
     "tz_ps_workflow",
+    "tz_ps_app",
 )
 _THIRD_PARTY_LOGGER_NAMES = (
     "uvicorn",
@@ -264,14 +266,17 @@ def configure_forwarded_logging(
 
 
 class _LogContextFilter(logging.Filter):
-    """Puts the ids of ``set_log_context`` on a record as ``context``. A record forwarded
-    from a solve process already holds the context it was made in, and keeps it."""
+    """Puts the ids of ``set_log_context`` on a record as ``context``, and then the place a
+    file reader's warning names, which its message leaves out. A record forwarded from a
+    solve process already holds the context it was made in, and keeps it."""
 
     @override
     def filter(self, record: logging.LogRecord) -> bool:
         if not hasattr(record, "context"):
             ids = " ".join(f"{name}={value}" for name, value in build_log_context().items())
-            record.context = f" [{ids}]" if ids else ""
+            warning = NetworkFileWarning.find_in_log_record(record)
+            place = f" {warning.location}:" if warning is not None else ""
+            record.context = (f" [{ids}]" if ids else "") + place
         return True
 
 
@@ -384,9 +389,8 @@ def clear_logging_handlers() -> None:
     default: a single NullHandler, propagation on, level unset. A third-party logger
     it routes is left bare, and the root loses a forwarding handler.
 
-    Test-only: the autouse fixture in tests/conftest.py calls this before
-    and after every test so configure_logging's module-level cache and the
-    loggers' handlers never leak between tests. It must restore the NullHandler
+    Test-only: autouse fixtures call this so configure_logging's module-level cache and
+    the loggers' handlers never leak between tests. It must restore the NullHandler
     (rather than leaving the logger bare) because each package's __init__ attaches
     one only once, at import time - the whole test suite shares those logger
     instances for the life of the process.

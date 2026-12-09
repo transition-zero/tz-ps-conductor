@@ -20,6 +20,8 @@ import pandas as pd
 import pytest
 from nbclient import NotebookClient
 
+from tz_ps_conductor.dependencies import ENV_VAR
+
 _ROOT = Path(__file__).resolve().parents[2]
 _EXAMPLES = _ROOT / "docs" / "examples"
 _KERNEL = "python3"
@@ -83,6 +85,30 @@ def test_there_is_at_least_one_example_to_run() -> None:
     # rglob finding nothing would make the parametrised test below vacuous, and a
     # moved or renamed examples directory would look like a passing suite.
     assert _notebooks(), f"no notebooks under {_EXAMPLES}"
+
+
+def _list_config_variables(cells: list[str]) -> set[str]:
+    """Each environment variable a cell writes whose name ends in _CONFIG. A notebook that
+    writes another name leaves the config unread, and the run then goes to the reader's own
+    warehouse rather than to the notebook's temporary folder."""
+    return set(_CONFIG_VARIABLE.findall("\n".join(cells)))
+
+
+def test_every_example_notebook_sets_the_config_variable_the_code_reads() -> None:
+    written = {
+        notebook.relative_to(_EXAMPLES).as_posix(): _list_config_variables(
+            _read_code_cells(notebook)
+        )
+        for notebook in _notebooks()
+    }
+    wrong = {name: variables - {ENV_VAR} for name, variables in written.items()}
+    assert not any(wrong.values()), f"notebooks that set another config variable: {wrong}"
+
+
+def test_the_config_variable_check_flags_a_notebook_that_drifts() -> None:
+    assert _list_config_variables(["os.environ['TZ_PS_COMPOSER_CONFIG'] = json.dumps({})"]) == {
+        "TZ_PS_COMPOSER_CONFIG"
+    }
 
 
 def test_only_the_calliope_notebooks_are_calliope_tests() -> None:
@@ -149,6 +175,8 @@ def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> 
 _DATA_CENTRE = _EXAMPLES / "pypsa" / "example-3" / "build_the_data_centre_network.ipynb"
 _PRE_COMMIT_CONFIG = _ROOT / ".pre-commit-config.yaml"
 _FRAMEWORK_IMPORTS = ("import pypsa", "from pypsa")
+
+_CONFIG_VARIABLE = re.compile(r"os\.environ\[[\"\']([A-Z_]+_CONFIG)[\"\']\]")
 
 
 def _read_code_cells(notebook: Path) -> list[str]:
@@ -992,8 +1020,11 @@ def test_the_done_when_check_flags_a_step_preview_example_that_drifts() -> None:
 
 
 def test_the_step_preview_example_checks_the_saved_network_against_plain_pypsa() -> None:
+    # The notebook solves the same network in plain PyPSA, so it takes the raise-gas rule;
+    # the loop runs before the run is awaited, so the search starts at the first cell.
+    rule = _RAISE_GAS_RULE
     cells = _read_code_cells(_STEP_PREVIEWS)
-    assert _list_tolerance_problems(cells, _RAISE_GAS_RULE) == []
-    plain_loop = _find_cell(cells, 0, "import pypsa", ".optimize(")
-    assert plain_loop is not None, "no cell solves the same network in plain PyPSA"
-    assert _list_comparison_problems(cells[plain_loop:], _RAISE_GAS_RULE) == []
+    assert _list_tolerance_problems(cells, rule) == []
+    plain_loop = _find_cell(cells, 0, *rule.loop_texts)
+    assert plain_loop is not None, rule.no_plain_loop
+    assert _list_comparison_problems(cells[plain_loop:], rule) == []

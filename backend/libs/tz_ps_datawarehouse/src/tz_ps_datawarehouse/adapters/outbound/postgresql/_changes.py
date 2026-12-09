@@ -17,8 +17,10 @@ from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_expressions import build_carried_figures
 from tz_ps_models import (
     ComponentKey,
+    CustomConstraint,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -35,6 +37,8 @@ from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     ParentHoldings,
+    build_changed_inputs,
+    build_replaced_series,
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
@@ -97,7 +101,7 @@ from tz_ps_datawarehouse.warehouse import (
     SolveResult,
     TimestepsChange,
     VersionContent,
-    build_network_as_written,
+    build_whole_network_to_write,
 )
 
 
@@ -210,7 +214,7 @@ async def build_model_change(
 
 
 def _build_incoming_as_written(request: UpdateRequest, network: NetworkModel) -> IncomingModel:
-    return build_incoming_model(build_network_as_written(request.key, network, request.status))
+    return build_incoming_model(build_whole_network_to_write(request.key, network, request.status))
 
 
 async def build_change_without_outputs(
@@ -226,9 +230,14 @@ async def build_constraints_change(
     request: UpdateRequest,
     content: ConstraintsChange,
 ) -> tuple[Change, VersionFields]:
-    constraints = normalise_constraints(content.constraints)
     change, fields = await build_change_without_outputs(connection, parent, request)
-    return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
+    return change, replace(fields, constraints=_serialize_constraints(content.constraints))
+
+
+def _serialize_constraints(
+    constraints: tuple[CustomConstraint, ...],
+) -> tuple[dict[str, Any], ...]:
+    return tuple(constraint.model_dump() for constraint in normalise_constraints(constraints))
 
 
 async def build_snapshot_weightings_change(
@@ -326,7 +335,15 @@ async def build_components_change(
     content: ComponentsChange,
 ) -> tuple[Change, VersionFields]:
     applied = await _read_applied_components_change(connection, parent, request, content)
-    return applied.build_change(frozenset(), None), applied.fields
+    # Only this write's whole content is the change, so only this one carries the parent's
+    # figures. A series write calls the same read and carries nothing.
+    fields = replace(
+        applied.fields,
+        metadata=build_carried_figures(
+            parent.row.metadata or {}, parent.row.framework_name, build_changed_inputs(content)
+        ),
+    )
+    return applied.build_change(frozenset(), None), fields
 
 
 async def _read_applied_components_change(
@@ -364,6 +381,8 @@ async def _read_applied_components_change(
     fields = _build_cleared_fields(parent, request)
     if content.network_description is not None:
         fields = replace(fields, network_description=content.network_description)
+    if content.constraints is not None:
+        fields = replace(fields, constraints=_serialize_constraints(content.constraints))
     kept = _list_kept_series(in_parent, content.put_components)
     return _ComponentsApplied(
         change,
@@ -558,7 +577,9 @@ async def build_series_change(
     written = build_value_keys(
         sorted(identity for identity in staged.lengths if identity in changed)
     )
-    removed = build_value_keys(sorted(removed_series & changed))
+    removed = build_value_keys(
+        sorted((removed_series & changed) - build_replaced_series(request.components_change))
+    )
     copied = _build_staged_series(staged, written, parent.row.framework_name)
     change = applied.build_change({*written, *removed}, copied)
     return SeriesChangeAgainstParent(change, applied.fields, changed, frozenset(unchanged))

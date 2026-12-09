@@ -56,6 +56,21 @@ Feature: The methods a run of a network may take
     And method "operate" offers the options backend, solver_options, zero_threshold, postprocessing_active, window and horizon
     And method "operate" is described as "Finds the dispatch that meets demand at the least operating cost with the capacities as they are fixed, one rolling window at a time, and writes the results onto a new version."
 
+  Scenario: PyPSA's optimize splits its options between HiGHS and PyPSA, and power flow's are one group
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read
+    Then the API answers 200
+    And method "optimize" lists its options under the groups "highs" labelled "HiGHS" and "pypsa" labelled "PyPSA"
+    And method "pf" lists every option under the group "pypsa" labelled "PyPSA"
+
+  @calliope
+  Scenario: Each Calliope method lists its options under the one Calliope group
+    Given a running API against an empty warehouse
+    When the methods of framework "calliope" are read
+    Then the API answers 200
+    And method "plan" lists every option under the group "calliope" labelled "Calliope"
+    And method "operate" lists every option under the group "calliope" labelled "Calliope"
+
   Scenario: The default method offers the solve options this deployment can honour
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read

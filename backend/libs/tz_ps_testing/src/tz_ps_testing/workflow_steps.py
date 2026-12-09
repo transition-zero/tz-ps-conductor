@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -146,6 +146,26 @@ def add_unmapped_name(net: Network, component_type: str, name: str) -> Network:
 def list_limits(net: Network) -> list[float]:
     """The three numbers JSON cannot hold, and one it can."""
     return [float("nan"), float("inf"), float("-inf"), 1.0]
+
+
+class LimitGroup(Enum):
+    """Two members whose values a preview must reach inside: a sequence longer than a
+    preview keeps, and a number JSON cannot hold."""
+
+    HOURLY = tuple(float(hour) for hour in range(12))
+    UNBOUNDED = float("inf")
+
+
+@step(name="testing.build_limit_group", version=1, recovery=Recovery.RECOMPUTE)
+def build_limit_group(net: Network, name: str) -> LimitGroup:
+    return LimitGroup[name]
+
+
+@step(name="testing.remove_absent_component", version=1, recovery=Recovery.RECOMPUTE)
+def remove_absent_component(net: Network, component_type: str) -> Network:
+    """Fails, so a test can read what a failed step left behind."""
+    net.remove_component(component_type, "no-such-component")
+    return net
 
 
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)

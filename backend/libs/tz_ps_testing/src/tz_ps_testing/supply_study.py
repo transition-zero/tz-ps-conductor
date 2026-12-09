@@ -1,4 +1,4 @@
-"""The two-zone grid that the hourly supply study runs on, as a Composer network.
+"""The two-zone grid that the hourly supply study runs on, as a Conductor network.
 
 The consumer's node carries one generator for each technology the study offers, and a
 battery, because ``supply.add_consumer`` copies the node's own cost and profile into the
@@ -194,17 +194,18 @@ def _add_battery(net: Network) -> None:
 
 
 def solve_into_network(net: Network) -> Network:
-    """Solve ``net`` in plain PyPSA and answer a Composer network that carries the
+    """Solve ``net`` in plain PyPSA and answer a Conductor network that carries the
     results beside its inputs, as a workflow solve hands one back.
 
     No write path brings an output into a network, so the results go in through a
     document, the way a stored solved version loads.
     """
+    from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
     from tz_ps_solver_pypsa._custom_constraints import (
         add_compiled_constraints,
         compile_constraints,
     )
-    from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network
+    from tz_ps_solver_pypsa.statics import SolveMeasurements
     from tz_ps_solver_pypsa.statics import build_solved_network as read_solution
 
     model = net.model
@@ -223,11 +224,11 @@ def solve_into_network(net: Network) -> Network:
 
 def solve_in_pypsa(net: Network) -> pypsa.Network:  # noqa: F821
     """The same solve, as the plain PyPSA network it ran on, for a reference to read."""
+    from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
     from tz_ps_solver_pypsa._custom_constraints import (
         add_compiled_constraints,
         compile_constraints,
     )
-    from tz_ps_solver_pypsa.statics import build_pypsa_network
 
     model = net.model
     built = build_pypsa_network(model)

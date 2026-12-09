@@ -230,7 +230,7 @@ Feature: A network's custom constraints
     When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]
     Then the API answers 200
     When network "baseline" of "acme" is fetched
-    Then the network reports status "not_run" and no metadata
+    Then the network reports status "not_run" and no metadata from a solve
 
     Examples:
       | backend     |

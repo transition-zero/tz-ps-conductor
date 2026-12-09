@@ -12,7 +12,7 @@ install:
 # and this target has to work on a setup that installed the backend alone. The root
 # `make lint` runs each through its subproject's own target.
 lint:
-	SKIP=frontend-sdk-biome,frontend-biome,frontend-next-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+	SKIP=frontend-sdk-biome,frontend-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
 
 # Check the package-boundary contracts on their own (also run inside `make lint`
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
@@ -92,17 +92,22 @@ ANTLR_VERSION = 4.13.2
 ANTLR_JAR = build/antlr/antlr-$(ANTLR_VERSION)-complete.jar
 ANTLR_JAR_URL = https://repo1.maven.org/maven2/org/antlr/antlr4/$(ANTLR_VERSION)/antlr4-$(ANTLR_VERSION)-complete.jar
 ANTLR_JAR_SHA256 = eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4d76
+CHECK_ANTLR_JAR = echo "$(ANTLR_JAR_SHA256)  $(1)" | shasum -a 256 -c -
 
 $(ANTLR_JAR):
 	mkdir -p $(dir $@)
-	curl -fsSL -o $@.download $(ANTLR_JAR_URL)
-	echo "$(ANTLR_JAR_SHA256)  $@.download" | shasum -a 256 -c -
+	curl -fsSL --retry 5 --retry-delay 10 -o $@.download $(ANTLR_JAR_URL)
+	$(call CHECK_ANTLR_JAR,$@.download)
 	mv $@.download $@
 
+# A jar already on disk, as CI restores from its cache, skips the recipe above, so each
+# use checks it again.
 grammar: $(ANTLR_JAR)
+	$(call CHECK_ANTLR_JAR,$(ANTLR_JAR))
 	uv run --no-project python ci_scripts/generate_grammar.py --jar $(ANTLR_JAR)
 
 grammar-check: $(ANTLR_JAR)
+	$(call CHECK_ANTLR_JAR,$(ANTLR_JAR))
 	uv run --no-project python ci_scripts/generate_grammar.py --jar $(ANTLR_JAR) --check
 
 # Prints the PyPSA reference values of every acceptance template, computed with PyPSA alone.

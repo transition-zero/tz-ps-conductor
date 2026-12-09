@@ -1,5 +1,5 @@
 """``TZ_PS_CONDUCTOR_CONFIG`` holds either JSON or a path to a JSON file. Unset,
-``~/tz-ps-composer/config.json`` is read when it exists, otherwise every package falls
+``~/tz-ps-conductor/config.json`` is read when it exists, otherwise every package falls
 back to its own defaults. Individual environment variables do not override it: a
 deployment ships its own config.
 """
@@ -62,6 +62,7 @@ from tz_ps_runner import (
 from tz_ps_conductor.capabilities import (
     Capabilities,
     CapabilityReason,
+    build_mcp_server_capability,
     build_network_files,
     build_network_history,
     build_run_history,
@@ -76,9 +77,14 @@ from tz_ps_conductor.durability import (
 )
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.export_space import ExportSpace
+from tz_ps_conductor.figures_backfill import FiguresBackfill
+from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.root_lock import RootLock
 from tz_ps_conductor.run_history import (
     RETENTION_BY_KEPT_RUNS,
@@ -92,11 +98,12 @@ from tz_ps_conductor.workflow_run_deletions import RunnerWorkflowRunDeletions
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
 
 ENV_VAR = "TZ_PS_CONDUCTOR_CONFIG"
-DEFAULT_CONFIG_DIRECTORY = "~/tz-ps-composer"
+DEFAULT_CONFIG_DIRECTORY = "~/tz-ps-conductor"
 DEFAULT_CONFIG_FILENAME = "config.json"
 LOG_DIRECTORY = "logs"
 LOG_FILENAME = "tz-ps-conductor.log"
@@ -112,10 +119,15 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
+_parsed_networks: ParsedNetworks | None = None
+_planned_reads: PlannedReads[PlannedRead] | None = None
+_read_limits: ReadLimits | None = None
+_read_budget: ReadBudget | None = None
 _root_lock: RootLock | None = None
-_workflow_runs: WorkflowRuns | None = None
 _run_history_sweep: RunHistorySweep | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
+_workflow_engine: WorkflowRuns | None = None
+_workflow_engine_discovered = False
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_conductor.frameworks"
@@ -174,10 +186,26 @@ def _register_installed_frameworks() -> None:
             "no framework packages found under %r: stored networks will load with "
             "every component degraded to a generic one and no value kind checked, "
             "and any series written afterwards will be refused as not "
-            "series-capable. Install a framework package; the 'pypsa' extra "
-            "installs the default one.",
+            "series-capable. Install the package of each framework "
+            "your networks use.",
             FRAMEWORK_ENTRY_POINT_GROUP,
         )
+
+
+def find_workflow_engine() -> WorkflowRuns | None:
+    """The one engine of this process, so the runner and the capability cannot answer
+    differently, and a package that fails to load is reported once rather than on each read.
+    ``None`` when no package announces one."""
+    global _workflow_engine, _workflow_engine_discovered
+    with _lock:
+        if not _workflow_engine_discovered:
+            _workflow_engine = discover_workflow_runs(
+                get_workflow_run_store(),
+                get_object_store(),
+                RunnerWorkflowRunDeletions(get_runner, get_workflow_run_executor),
+            )
+            _workflow_engine_discovered = True
+        return _workflow_engine
 
 
 def discover_workflow_runs(
@@ -188,7 +216,7 @@ def discover_workflow_runs(
     """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
     import it. The entry point names a callable that takes the two stores and the deletions,
     and answers the engine. ``None`` when no package announces one, or when it fails to
-    load; a run that reaches a runtime with none then fails."""
+    load; a run that reaches a runtime with none waits and never runs."""
     found = sorted(
         importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
         key=lambda entry_point: entry_point.name,
@@ -234,7 +262,7 @@ def _discover_on_first_lookup() -> None:
     # fail a registry read, and would fail it on every read after, because nothing is
     # discovered; get_runner and get_warehouse still raise it.
     try:
-        configure_logging(get_config(LoggingConfig))
+        configure_logging(build_logging_config())
     except (InvalidConfigError, OSError) as exc:
         logger.warning("discovering frameworks without the configured logging: %s", exc)
     discover_frameworks()
@@ -244,10 +272,12 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return _start_runner(submits_measures_backfill=True)
+    return start_runner(submits_the_backfills=True)
 
 
-def _start_runner(*, submits_measures_backfill: bool) -> Runner:
+def start_runner(*, submits_the_backfills: bool) -> Runner:
+    """``submits_the_backfills`` counts only on the call that builds the runner; a runner
+    already started is answered as it is."""
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -257,7 +287,7 @@ def _start_runner(*, submits_measures_backfill: bool) -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner(submits_measures_backfill=submits_measures_backfill)
+            _runner = build_runner(submits_the_backfills=submits_the_backfills)
         return _runner
 
 
@@ -266,7 +296,7 @@ def run_measures_backfill() -> list[MeasuresWritten]:
     answers what each run gained. A runner this starts queues no backfill of its own, so
     the one this waits for is the one that does the work. On a runner already started,
     it waits for the one that lists the runs after the call."""
-    _start_runner(submits_measures_backfill=False)
+    start_runner(submits_the_backfills=False)
     return get_measures_backfill_result(submit_measures_backfill())
 
 
@@ -294,11 +324,15 @@ def get_warehouse() -> Warehouse:
 
 
 def stop_persistence() -> None:
-    global _persistence
+    global _persistence, _workflow_engine, _workflow_engine_discovered
     with _lock:
         if _persistence is not None:
             _persistence.stop()
         _persistence = None
+        # The engine holds the workflow run store this persistence built, so a kept engine
+        # would read through a store that has stopped.
+        _workflow_engine = None
+        _workflow_engine_discovered = False
 
 
 def start_root_lock() -> None:
@@ -324,6 +358,51 @@ def get_object_store() -> ObjectStore:
         if _object_store is None:
             _object_store = build_object_store(get_config(StorageConfig))
         return _object_store
+
+
+def get_parsed_networks() -> ParsedNetworks:
+    """One per process, so a page of charts against one version parses it once."""
+    global _parsed_networks
+    with _lock:
+        if _parsed_networks is None:
+            _parsed_networks = ParsedNetworks()
+        return _parsed_networks
+
+
+def get_planned_reads() -> PlannedReads[PlannedRead]:
+    """One per process, so a page of charts asked again plans none of its formulas."""
+    global _planned_reads
+    with _lock:
+        if _planned_reads is None:
+            _planned_reads = PlannedReads()
+        return _planned_reads
+
+
+def get_read_limits() -> ReadLimits:
+    global _read_limits
+    with _lock:
+        if _read_limits is None:
+            _read_limits = build_read_limits(get_config(StorageConfig))
+        return _read_limits
+
+
+def build_read_limits(storage: StorageConfig) -> ReadLimits:
+    return ReadLimits(storage.read_memory_budget_bytes, storage.duckdb_memory_limit_bytes)
+
+
+def get_read_budget() -> ReadBudget:
+    """One per process. A value query waits here for its bytes before its storage reads, so
+    a read that does not fit waits without holding a thread."""
+    global _read_budget
+    limits = get_read_limits()
+    with _lock:
+        if _read_budget is None:
+            _read_budget = build_read_budget(limits)
+        return _read_budget
+
+
+def build_read_budget(limits: ReadLimits) -> ReadBudget:
+    return ReadBudget(limits.budget_bytes)
 
 
 def get_series_staging_space() -> SeriesStagingSpace:
@@ -374,8 +453,9 @@ def clear_dependencies() -> None:
     sweep stops before the lock is taken, because each deletion reads the runner from here
     and ``_lock`` is reentrant: a stop inside the lock would keep the lock the sweep is
     waiting for, and the sweep would read a runner this call has already stopped."""
-    global _sections, _object_store, _frameworks_discovered, _workflow_runs
-    global _run_history_sweep, _network_file_formats
+    global _sections, _object_store, _frameworks_discovered, _network_file_formats
+    global _run_history_sweep, _parsed_networks, _planned_reads, _read_limits, _read_budget
+    global _workflow_engine, _workflow_engine_discovered
     stop_run_history_sweep()
     with _lock:
         try:
@@ -390,8 +470,13 @@ def clear_dependencies() -> None:
                 _network_file_formats = None
                 _sections = None
                 _object_store = None
-                _workflow_runs = None
                 _run_history_sweep = None
+                _parsed_networks = None
+                _planned_reads = None
+                _read_limits = None
+                _read_budget = None
+                _workflow_engine = None
+                _workflow_engine_discovered = False
 
 
 def build_logging_config() -> LoggingConfig:
@@ -406,18 +491,18 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner(*, submits_measures_backfill: bool = True) -> Runner:
+def build_runner(*, submits_the_backfills: bool = True) -> Runner:
     storage = get_config(StorageConfig)
     return start_durable_runner(
         _build_durable_runner_dependencies(storage, get_object_store()),
-        submits_measures_backfill=submits_measures_backfill,
+        submits_the_backfills=submits_the_backfills,
     )
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:
     """The one store the warehouse, the runner and every solver read and write through.
 
-    This is the only package that may name an object store adapter (#208 §5).
+    This is the only package that may name an object store adapter.
     """
     return LocalObjectStore(storage.object_store_path)
 
@@ -427,8 +512,9 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     whether it is provisioned and which options it offers."""
     settings = build_solve_process_settings(storage)
     discard_left_solve_directories(settings.work_directory)
+    gurobi_licence_file = configure_gurobi(get_config(GurobiConfig))
     solvers = SolverRegistry(
-        build_solver_dependencies(storage, object_store),
+        build_solver_dependencies(storage, object_store, gurobi_licence_file),
         lambda solver: LocalProcessSolver(solver, settings),
     )
     solvers.discover()
@@ -451,11 +537,16 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
 
 
 def build_solver_dependencies(
-    storage: StorageConfig, object_store: ObjectStore
+    storage: StorageConfig, object_store: ObjectStore, gurobi_licence_file: Path | None = None
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
     limits = build_memory_limits().build_limits(storage.resolved_root_path)
-    return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
+    return SolverDependencies(
+        object_store,
+        limits,
+        get_config(DurableConfig).log_poll_seconds,
+        gurobi_licence_file,
+    )
 
 
 def build_memory_limits() -> MemoryLimits:
@@ -489,25 +580,12 @@ def _build_durable_runner_dependencies(
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
         export_store=get_export_store(),
         export_space=get_export_space(),
-        workflow_runs=get_workflow_runs(),
+        workflow_runs=find_workflow_engine(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
+        figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
         scheduled_jobs=_find_scheduled_jobs(),
     )
-
-
-def get_workflow_runs() -> WorkflowRuns | None:
-    """``None`` when no package announces an engine, so a run that reaches this process
-    fails and a sweep deletes nothing."""
-    global _workflow_runs
-    with _lock:
-        if _workflow_runs is None:
-            _workflow_runs = discover_workflow_runs(
-                get_workflow_run_store(),
-                get_object_store(),
-                RunnerWorkflowRunDeletions(get_runner, get_workflow_run_executor),
-            )
-        return _workflow_runs
 
 
 def _find_scheduled_jobs() -> ScheduledJobs | None:
@@ -524,7 +602,13 @@ def _build_import_steps() -> ImportSteps:
 
     store = get_import_store()
     return NetworkImports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
+        ),
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
@@ -537,7 +621,13 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
     from tz_ps_conductor.project import Project
 
     return NetworkExports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
+        ),
         networks=get_warehouse().networks,
         store=get_export_store(),
         space=get_export_space(),
@@ -552,7 +642,13 @@ def build_persistence() -> Persistence:
     storage = _build_warehouse_storage_config()
     location = datawarehouse.build_log_location(storage)
     logger.info("opening a %s warehouse at %s", storage.warehouse_kind, location)
-    return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
+    return datawarehouse.build_persistence(
+        datawarehouse.WarehouseDependencies(
+            storage=storage,
+            object_store=get_object_store(),
+            log_cap=get_config(DurableConfig).log_cap,
+        )
+    )
 
 
 def _build_warehouse_storage_config() -> StorageConfig:
@@ -581,7 +677,9 @@ def _is_git_fallback(storage: StorageConfig) -> bool:
     )
 
 
-def build_capabilities() -> Capabilities:
+def build_capabilities(
+    *, serves_mcp: bool = False, mcp_own_port: int | None = None, mcp_failure: str | None = None
+) -> Capabilities:
     reason = (
         CapabilityReason.GIT_NOT_INSTALLED
         if _is_git_fallback(get_config(StorageConfig))
@@ -594,19 +692,7 @@ def build_capabilities() -> Capabilities:
         workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
         run_history=build_run_history(get_run_retention()),
         network_files=build_network_files(get_network_file_formats()),
-    )
-
-
-def _has_a_workflow_engine() -> bool:
-    """Read through ``discover_workflow_runs``, the call the runner uses, so the capability
-    and the runner cannot disagree about what this server installs."""
-    return (
-        discover_workflow_runs(
-            get_workflow_run_store(),
-            get_object_store(),
-            RunnerWorkflowRunDeletions(get_runner, get_workflow_run_executor),
-        )
-        is not None
+        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port, mcp_failure),
     )
 
 
@@ -623,7 +709,7 @@ def start_run_history_sweep() -> None:
     with _lock:
         if _root_lock is None or is_run_history_sweep_running():
             return
-        runs = get_workflow_runs()
+        runs = find_workflow_engine()
         if runs is None:
             return
         retention = get_run_retention()
@@ -649,6 +735,10 @@ def is_run_history_sweep_running() -> bool:
         return _run_history_sweep is not None and _run_history_sweep.is_running
 
 
+def _has_a_workflow_engine() -> bool:
+    return find_workflow_engine() is not None
+
+
 def _read_raw_sections() -> dict[str, object]:
     global _sections
     with _lock:
@@ -659,12 +749,27 @@ def _read_raw_sections() -> dict[str, object]:
 
 def _read_sections() -> dict[str, object]:
     raw = os.environ.get(ENV_VAR)
-    return _read_default_file() if raw is None else _validate_sections(_parse(raw))
+    return _read_default_file() if raw is None else _validate_sections(_parse(raw), ENV_VAR)
+
+
+def build_default_document(overrides: dict[str, dict[str, object]]) -> dict[str, object]:
+    """The default config file with each section of ``overrides`` laid over its own."""
+    document = _read_default_file()
+    for key, values in overrides.items():
+        section = document.get(key, {})
+        if not isinstance(section, dict):
+            path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
+            raise InvalidConfigError(f"{path}: {key!r} must be a mapping")
+        document[key] = {**section, **values}
+    return document
 
 
 def _read_default_file() -> dict[str, object]:
     path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-    return _validate_sections(_read_json_file(path, str(path))) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    source = repr(str(path))
+    return _validate_sections(_read_json_file(path, source), source)
 
 
 def _parse(raw: str) -> object:
@@ -672,27 +777,25 @@ def _parse(raw: str) -> object:
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        return _read_json_file(Path(raw).expanduser(), raw)
+        return _read_json_file(Path(raw).expanduser(), f"{ENV_VAR} points at {raw!r}, which")
 
 
-def _read_json_file(path: Path, raw: str) -> object:
+def _read_json_file(path: Path, source: str) -> object:
+    """``source`` begins each error, and names the default file by its path: a user who
+    never set the variable would look for it in vain."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise InvalidConfigError(
-            f"{ENV_VAR} is neither valid JSON nor a readable file path: {raw!r}"
-        ) from exc
+        raise InvalidConfigError(f"{source} is not valid JSON or a readable file") from exc
     try:
         return json.loads(text) if text.strip() else {}
     except json.JSONDecodeError as exc:
-        raise InvalidConfigError(
-            f"{ENV_VAR} points at {raw!r}, which does not contain valid JSON"
-        ) from exc
+        raise InvalidConfigError(f"{source} does not contain valid JSON") from exc
 
 
-def _validate_sections(parsed: object) -> dict[str, object]:
+def _validate_sections(parsed: object, source: str) -> dict[str, object]:
     if not isinstance(parsed, dict):
-        raise InvalidConfigError(f"{ENV_VAR} must resolve to a mapping of config keys")
+        raise InvalidConfigError(f"{source} must resolve to a mapping of config keys")
     # An unclaimed key is ignored by design, so a stale section would silently fall
     # back to defaults and move where the service reads and writes.
     if REPLACED_KEY in parsed:

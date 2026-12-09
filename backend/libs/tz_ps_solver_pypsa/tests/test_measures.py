@@ -13,7 +13,7 @@ import pytest
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel
 from tz_ps_ports import NetworkHandover
-from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_solver_pypsa._measures import build_measure_values
 from tz_ps_solver_support import open_connection
 
@@ -246,6 +246,35 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
         "congestion_rent",
         "load_weighted_price",
     }
+
+
+def test_a_solve_computes_every_measure_pypsa_declares(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    handover, _ = solved
+
+    found = _read(
+        handover,
+        "SELECT decode(value) FROM parquet_kv_metadata('handover://run_values') "
+        "WHERE decode(key) = ?",
+        COMPUTED_MEASURES_KEY,
+    )
+
+    assert set(found[0][0].split(",")) == {measure.name for measure in PyPSAFramework().measures}
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", CAPACITIES)
+def test_a_capacity_in_mw_declares_every_branch_and_one_port_type_but_store(
+    measure: str,
+) -> None:
+    network = pypsa.Network()
+    expected = frozenset(network.branch_components | network.one_port_components) - {"Store"}
+
+    declared = PyPSAFramework().find_measure(measure)
+
+    assert declared is not None
+    assert declared.component_types == expected
 
 
 _STORAGE_UNIT = {

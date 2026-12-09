@@ -11,7 +11,7 @@ import pytest
 import xarray as xr
 import yaml
 from tz_ps_calliope import CalliopeFramework
-from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE
+from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE
 from tz_ps_calliope.export import SeriesKey, build_model_definition
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_files_calliope import CalliopeNetCDF
@@ -22,8 +22,8 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_math,
 )
 from tz_ps_files_calliope.loader import load_calliope_model
-from tz_ps_models import CustomConstraint, FailureReason, NetworkFileWarning, NetworkModel
-from tz_ps_ports import SolveError
+from tz_ps_models import CustomConstraint, DerivedValue, NetworkFileWarning, NetworkModel
+from tz_ps_ports import UnwritableNetworkError
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
@@ -148,6 +148,81 @@ def test_a_new_import_of_the_file_gives_the_same_constraints(
     assert imported.constraints == constraints
 
 
+def test_a_new_import_of_the_file_gives_the_same_description(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale(_CAP)
+    model.description = "A national grid, written to a file and read back."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert _import_again(path).description == model.description
+
+
+def test_a_new_import_of_the_file_gives_the_same_derived_values(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale(_CAP)
+    model.derived_values = (
+        DerivedValue(
+            name="total_capacity",
+            expression="sum(TechNode.flow_cap)",
+            unit="kW",
+            description="How much the country can run.",
+        ),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert _import_again(path).derived_values == model.derived_values
+
+
+def test_a_network_with_no_constraint_still_gives_its_description_and_derived_values(
+    tmp_path: Path,
+) -> None:
+    """The writer adds the constraints maths only for a network that holds a constraint, so
+    the attribute of a network without one must keep everything else it carries."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+    model.derived_values = (
+        DerivedValue(name="total_capacity", expression="sum(TechNode.flow_cap)", unit="kW"),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    imported = _import_again(path)
+    assert imported.description == model.description
+    assert imported.derived_values == model.derived_values
+
+
+def test_a_network_with_no_constraint_reports_no_constraint_left_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing is left out, so a reader that said so would make a warning of the ordinary
+    case."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+    with caplog.at_level(logging.WARNING):
+        _import_again(path)
+
+    # Assert
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    assert [warning for warning in found if warning is not None] == []
+
+
 def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_maths(
     tmp_path: Path,
 ) -> None:
@@ -182,19 +257,19 @@ def test_a_new_import_of_the_file_gives_no_warning(
     assert _list_warnings(caplog) == []
 
 
-def _remove_composer_attribute(inputs: xr.Dataset) -> xr.Dataset:
+def _remove_conductor_attribute(inputs: xr.Dataset) -> xr.Dataset:
     changed = inputs.copy()
-    del changed.attrs[COMPOSER_ATTRIBUTE]
+    del changed.attrs[CONDUCTOR_ATTRIBUTE]
     return changed
 
 
-def test_a_file_with_the_constraints_maths_and_no_composer_attribute_imports_with_a_warning(
+def test_a_file_with_the_constraints_maths_and_no_conductor_attribute_imports_with_a_warning(
     tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
     written = tmp_path / "national.nc"
     CalliopeNetCDF().write(_load_national_scale(_CAP), written)
-    path = rewrite_calliope_file(written, inputs=_remove_composer_attribute)
+    path = rewrite_calliope_file(written, inputs=_remove_conductor_attribute)
 
     # Act
     with caplog.at_level(logging.WARNING):
@@ -204,7 +279,7 @@ def test_a_file_with_the_constraints_maths_and_no_composer_attribute_imports_wit
     (warning,) = _list_warnings(caplog)
     assert (imported.constraints, warning.location) == ((), "constraints")
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
-    assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
+    assert f"`{CONDUCTOR_ATTRIBUTE}`" in warning.message
 
 
 def _without_the_constraints_maths(decoded: dict[str, Any]) -> dict[str, Any]:
@@ -215,7 +290,7 @@ def _without_the_constraints_maths(decoded: dict[str, Any]) -> dict[str, Any]:
 
 def _drop_constraint_inputs(inputs: xr.Dataset) -> xr.Dataset:
     return inputs.drop_vars(
-        [str(name) for name in inputs.data_vars if str(name).startswith("composer_")]
+        [str(name) for name in inputs.data_vars if str(name).startswith("conductor_")]
     )
 
 
@@ -249,7 +324,7 @@ def test_a_file_whose_constraints_maths_was_removed_imports_without_them_and_war
     # Assert
     (warning,) = _list_warnings(caplog)
     assert (imported.constraints, warning.location) == ((), "constraints")
-    assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
+    assert f"`{CONDUCTOR_ATTRIBUTE}`" in warning.message
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
 
 
@@ -299,12 +374,12 @@ def test_a_timestep_that_is_not_a_date_is_refused_as_invalid(tmp_path: Path) -> 
     path = tmp_path / "national.nc"
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnwritableNetworkError) as raised:
         CalliopeNetCDF().write(model, path)
 
     # Assert
-    assert (raised.value.reason, path.exists()) == (FailureReason.INVALID, False)
-    assert "`h0` is not one" in str(raised.value.detail)
+    assert path.exists() is False
+    assert "`h0` is not one" in str(raised.value)
 
 
 def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_naming_it(
@@ -315,26 +390,26 @@ def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_na
     path = tmp_path / "national.nc"
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnwritableNetworkError) as raised:
         CalliopeNetCDF().write(_load_national_scale(_CAP, ghost), path)
 
     # Assert
-    assert (raised.value.reason, path.exists()) == (FailureReason.INVALID, False)
-    assert "Custom constraint `ghost`" in str(raised.value.detail)
+    assert path.exists() is False
+    assert [problem.name for problem in raised.value.problems] == ["ghost"]
 
 
-def test_a_network_calliope_refuses_is_a_solve_error_that_gives_calliopes_reason(
+def test_a_network_calliope_refuses_is_unwritable_with_calliopes_own_reason(
     tmp_path: Path,
 ) -> None:
     # Arrange
     model = _build_without_series(_load_national_scale())
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnwritableNetworkError) as raised:
         CalliopeNetCDF().write(model, tmp_path / "national.nc")
 
     # Assert
-    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert raised.value.problems == ()
     assert raised.value.detail == (
         "calliope refused the model: Must define at least one timeseries data input in a "
         "Calliope model."

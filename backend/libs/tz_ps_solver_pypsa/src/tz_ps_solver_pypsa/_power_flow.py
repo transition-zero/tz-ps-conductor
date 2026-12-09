@@ -14,8 +14,6 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from pandas import DataFrame
 from tz_ps_models import (
-    PF_MAX_ERROR,
-    PF_NOT_CONVERGED,
     ComponentType,
     FailureReason,
     LogLine,
@@ -23,6 +21,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import SolveError, SolveLimits, SolveRequest, SolverLog
+from tz_ps_pypsa.run_warnings import PF_MAX_ERROR, PF_NOT_CONVERGED
 from tz_ps_pypsa.solve_options import DISTRIBUTE_SLACK, SLACK_WEIGHTS, USE_SEED, X_TOL
 from tz_ps_solver_support import (
     SolvedFrame,
@@ -47,7 +46,8 @@ class _Convergence:
     not_converged: list[str]
     timestep_count: int
     max_error: float | None
-    """Over the timesteps that converged; None when none did."""
+    """The largest error of a sub-network at a timestep where that sub-network converged;
+    None when there is none, or it is not a finite number."""
 
 
 def build_pf_arguments(params: Mapping[str, object]) -> dict[str, Any]:
@@ -61,7 +61,7 @@ def solve_power_flow(
     arguments = build_pf_arguments(request.params)
     listed = ", ".join(f"{name}={value!r}" for name, value in arguments.items())
     request.log.write(
-        [LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=f"Running pf({listed})")]
+        [LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=f"Running pf({listed})")]
     )
     read = read_input_handover(request.input_handover, limits)
     declared_types = build_component_types_by_name(read.model)
@@ -144,7 +144,7 @@ def _build_convergence_lines(result: Mapping[str, DataFrame]) -> list[LogLine]:
             )
         )
     at = datetime.now(UTC)
-    return [LogLine(at=at, source=LogSource.COMPOSER, text=text) for text in texts]
+    return [LogLine(at=at, source=LogSource.CONDUCTOR, text=text) for text in texts]
 
 
 def _validate_no_dc_lines(network: pypsa.Network) -> None:

@@ -2,6 +2,10 @@
 
 Owner: @jdunkerley
 
+> The frontend's expression code, and its `make grammar`, moved from
+> `frontend/src/lib/expressions/` to `frontend-sdk/src/expressions/` in #2312. The paths
+> below are as they were when this was written.
+
 This epic holds the design. It is the source of the design until the first sub-issue's PR
 commits it to `docs/specs/2026-10-27-expressions-and-results-design.md`; after that the spec is, and
 this body links to it.
@@ -553,6 +557,10 @@ duals meanwhile.
 row's own bus, and the component's `bus` only for a row that has none, so a branch is no
 longer read as its `bus0`. A file written before the column, such as every solve on `main`
 before #1228, reads as if each row's bus were NULL.
+
+**Amended** for #2630: the key that reads the column is the framework's `location_key`, `bus`
+on PyPSA. The column keeps the name `bus` for every framework, because an older desktop app
+must read a newer file.
 
 ### 30. The handover — **Decided**
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import re
+import shutil
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -307,10 +308,21 @@ def _find_shipped_example(name: str) -> Path:
     return package / "example_models" / name / "model.yaml"
 
 
-@given("Calliope's shipped national_scale model.yaml and the committed national_scale.nc")
-def _(calliope_import_context: CalliopeImportContext) -> None:
+@given(
+    "Calliope's national_scale model.yaml with the committed series, and the committed "
+    "national_scale.nc"
+)
+def _(calliope_import_context: CalliopeImportContext, tmp_path: Path) -> None:
+    """The committed NetCDF holds series of our own in place of the example's, so the
+    example is copied and its series table swapped for the same series."""
+    example = tmp_path / "national_scale"
+    shutil.copytree(_find_shipped_example("national_scale").parent, example)
+    shutil.copyfile(
+        _FIXTURES / "national_scale_time_varying_params.csv",
+        example / "data_tables" / "time_varying_params.csv",
+    )
     calliope_import_context.pair = {
-        "model.yaml": _find_shipped_example("national_scale"),
+        "model.yaml": example / "model.yaml",
         "national_scale.nc": _FIXTURES / "national_scale.nc",
     }
 

@@ -5,7 +5,7 @@ import json
 import math
 import warnings
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence, Set
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -40,7 +40,7 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.component_selection import ComponentKeyPage
+from tz_ps_models.component_selection import ColumnSelection, ComponentKeyPage
 from tz_ps_models.constraints import CustomConstraint, normalise_constraints
 from tz_ps_models.derived_values import (
     DerivedValue,
@@ -53,25 +53,28 @@ from tz_ps_models.errors import (
     InvalidSnapshotWeightingsError,
     MalformedParameterError,
     SeriesLengthMismatchError,
+    StructuredTimestepsError,
     UndeclaredComponentWarning,
 )
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
-from tz_ps_models.references import UnresolvedReference, list_unresolved_references
+from tz_ps_models.references import (
+    UnresolvedReference,
+    build_standard_type_names,
+    list_unresolved_references,
+)
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.snapshot_weightings import (
     HOURS_IN_A_YEAR,
-    INVESTMENT_COST,
-    OBJECTIVE_WEIGHTING,
     PartYearInvestment,
     SnapshotWeightings,
     WeightingProblem,
     build_full_snapshot_weightings,
     list_declared_weighting_names,
     list_snapshot_weighting_problems,
-    list_zero_objective_problems,
+    list_zero_weighting_problems,
     normalise_snapshot_weightings,
 )
 from tz_ps_models.types import (
@@ -130,12 +133,22 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     except TypeError as exc:
         raise ValueError("timesteps must be an iterable") from exc
 
-    timesteps = [validate_storable_text(normalise_timestep(item)) for item in raw]
+    timesteps = [validate_storable_text(_normalise_one_timestep(item)) for item in raw]
 
     duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
     if duplicates:
         raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
     return tuple(timesteps)
+
+
+def _normalise_one_timestep(item: Any) -> str:
+    """One timestep of the network's own axis, which names that axis when it refuses a
+    label: the same refusal also reads one series's index, where the axis is not at fault.
+    """
+    try:
+        return normalise_timestep(item)
+    except StructuredTimestepsError as structured:
+        raise StructuredTimestepsError(f"the time axis holds {structured}") from structured
 
 
 def _build_problem(key: ComponentKey, parameter: Parameter, message: str) -> Inconsistency:
@@ -416,9 +429,9 @@ class NetworkModel(NamedModel):
         # Not set_components: reading a stored network is not an edit, and clearing
         # its results is what an edit does.
         result._install_components(components)
-        # Restore series last, once the components they attach to exist, routing
+        # The parameters go on last, once the components they attach to exist, routing
         # each onto its owning component.
-        result._restore_parameters(raw_parameters)
+        result._add_parameters(raw_parameters)
         if result.status is NetworkStatus.NOT_RUN and not result.metadata:
             # A document claiming it never ran must hold no output, or clear_results
             # returns early and keeps one for ever.
@@ -426,7 +439,7 @@ class NetworkModel(NamedModel):
 
         return result
 
-    def _restore_parameters(self, raw_parameters: Any) -> None:
+    def _add_parameters(self, raw_parameters: Any) -> None:
         # A ValueError (not TypeError) so a malformed ``parameters`` field surfaces
         # as a ValidationError to a caller wrapping ``model_validate``.
         if not isinstance(raw_parameters, (list, tuple)):
@@ -580,6 +593,41 @@ class NetworkModel(NamedModel):
         awaiting.add_series_values(series_values)
         return awaiting.build_network()
 
+    def has_a_generic_component_its_framework_declares(self) -> bool:
+        """Whether a component is a plain ``ComponentModel`` of a type the framework
+        declares.
+
+        Such a component holds each value as the caller gave it, where a parse of this
+        network's document builds the framework's own model and takes the value through
+        that model's validation, so the two disagree about a value such as the text
+        ``"false"``. A caller that must answer the same as a parse asks this first.
+        """
+        from tz_ps_models.framework import get_framework_or_fallback
+
+        framework = get_framework_or_fallback(self.framework_name)
+        return any(
+            type(component) is ComponentModel
+            and framework.find_component_type(component.component_type) is not None
+            for component in self._components.values()
+        )
+
+    def build_without_series(self) -> NetworkModel:
+        """This network with every per-timestep series dropped.
+
+        It must answer what ``parse_network_without_series`` answers for the document this
+        network serializes to: a caller that holds the model takes this rather than
+        parsing that document again. That holds while
+        ``has_a_generic_component_its_framework_declares`` is False.
+        """
+        built: NetworkModel = self.model_copy()
+        built._components = {}
+        built._install_components(
+            [_build_component_without_series(held) for held in self._components.values()]
+        )
+        if built.status is NetworkStatus.NOT_RUN and not built.metadata:
+            built._drop_every_output()
+        return built
+
     def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
         """The array each series holds, with no copy."""
         for key, component in self._components_by_key():
@@ -702,22 +750,26 @@ class NetworkModel(NamedModel):
 
     # -- parameters ---------------------------------------------------------
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
+        """Every reference of ``components``, or of every component this network holds, that
+        names no component this network holds. A scoped call resolves each reference against
+        the whole network, so it answers what a whole-network call answers for those
+        components."""
         if not Framework.is_registered(self.framework_name):
             return []
         framework = self.framework
-        standard_types = {
-            component_type.name: [
-                standard_type.name
-                for standard_type in framework.list_standard_types(component_type.name)
-            ]
-            for component_type in framework.component_types
-        }
         return list_unresolved_references(
-            self._components.values(), framework.component_types, standard_types
+            self._components.values() if components is None else components,
+            framework.component_types,
+            build_standard_type_names(framework),
+            resolved_by=self._components.values(),
         )
 
-    def validate_values(self) -> None:
+    def validate_values(
+        self, unresolved_references: Sequence[UnresolvedReference] | None = None
+    ) -> None:
         """Check every held parameter against what its framework declares, every
         required reference against the components held, and the network against the
         framework's own rules (``Framework.list_network_problems``), and raise one error
@@ -729,19 +781,33 @@ class NetworkModel(NamedModel):
         are each reported alone, because the other checks of that value assume they
         hold.
 
+        Every component this model holds, whatever a caller is about to write: a write to
+        one component is refused while another holds a required reference that names nothing
+        (``component_references.feature``).
+
+        A model that holds every component of its network therefore checks every component.
+        A caller holding part of one passes ``unresolved_references``, read from storage,
+        because a reference of a component this model does not hold cannot be walked here;
+        the parameter checks still read only what this model holds.
+
         Called explicitly, and by save and solve. Not called when a parameter or a
         component is attached: a component does not know the network's timesteps,
         and a network may be built in any order, so a reference need not resolve
         until then.
         """
         problems: list[Inconsistency | UnresolvedReference] = []
-        for key, component in self._components.items():
+        for component in self._components.values():
             for parameter in component.parameters:
-                problems.extend(self._list_parameter_problems(key, component, parameter))
+                problems.extend(
+                    self._list_parameter_problems(component.component_key, component, parameter)
+                )
+        held = (
+            self.list_unresolved_references()
+            if unresolved_references is None
+            else unresolved_references
+        )
         problems.extend(
-            unresolved
-            for unresolved in self.list_unresolved_references()
-            if unresolved.strength is ReferenceStrength.REQUIRED
+            unresolved for unresolved in held if unresolved.strength is ReferenceStrength.REQUIRED
         )
         problems.extend(self._list_framework_problems())
         if problems:
@@ -768,31 +834,39 @@ class NetworkModel(NamedModel):
             self.clear_results()
 
     def find_part_year_investment(self) -> PartYearInvestment | None:
-        """The hours the objective weighting stands for, when they are less than a year and
-        a component holds an investment cost, which the solve then charges for those hours
-        only. None for a framework that declares no objective weighting."""
-        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+        """The hours the framework's money weighting stands for, when they are less than a
+        year and a component holds its ``part_year_cost_attribute``, which the solve then
+        charges for those hours only. None unless the framework declares both."""
+        framework = self._find_framework()
+        if framework is None or (name := framework.money_weighting_name) is None:
             return None
-        hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
+        cost = framework.part_year_cost_attribute
+        if cost is None:
+            return None
+        hours = sum(self.build_snapshot_weightings()[name])
         if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
             return None
-        if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
+        if all(component.find_value(cost) is None for component in self.components):
             return None
-        return PartYearInvestment(hours)
+        return PartYearInvestment(hours, name)
 
     def validate_snapshot_weightings(self) -> None:
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
         network, such as one whose count is not the snapshot count."""
         self._validate_snapshot_weightings(self.snapshot_weightings)
 
-    def validate_objective_weighting(self) -> None:
-        """Raises InvalidSnapshotWeightingsError for an objective weighting of 0 at any
-        snapshot. A network may hold one, so only a solve makes this check."""
-        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+    def validate_money_weighting(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for a money weighting of 0 at any snapshot,
+        where the framework refuses one. A network may hold one, so only a solve makes this
+        check."""
+        framework = self._find_framework()
+        if framework is None or (name := framework.money_weighting_name) is None:
             return
-        objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
-        if problems := list_zero_objective_problems(objective, self.timesteps):
-            raise InvalidSnapshotWeightingsError(problems, objective.count(0) - len(problems))
+        if not framework.is_zero_money_weighting_refused:
+            return
+        held = self.build_snapshot_weightings()[name]
+        if problems := list_zero_weighting_problems(name, held, self.timesteps):
+            raise InvalidSnapshotWeightingsError(problems, held.count(0) - len(problems))
 
     def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
         """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is
@@ -875,17 +949,11 @@ class NetworkModel(NamedModel):
             )
         return _build_problem(key, parameter, message)
 
-    @staticmethod
     def _list_curve_problems(
-        key: ComponentKey, component: ComponentModel, parameter: Parameter
+        self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
-        """A curve has to describe the component's whole operating range, and one
-        on a per-unit axis is scaled by a capacity when the solver builds its
-        model, so that capacity must be fixed, positive and finite.
-
-        Checked here rather than left to the solver: save calls this, so without
-        it a network stores and then cannot be solved.
-        """
+        """Checked here rather than left to the solver: save calls this, so without
+        it a network stores and then cannot be solved."""
         holder = type(component)
         # ``set_parameter`` settles capability when a curve is written, but the
         # restore and import paths trust what was validated when the network was
@@ -901,14 +969,18 @@ class NetworkModel(NamedModel):
                     "curve-capable for this component",
                 )
             ]
-        found = [NetworkModel._find_curve_start_problem(key, parameter)]
+        found: list[Inconsistency | None] = []
+        framework = self._find_framework()
+        if framework is not None and framework.has_curve_start_rule:
+            found.append(NetworkModel._find_curve_start_problem(key, parameter))
         if holder.has_one_sign_rule(parameter.attribute):
             found.append(NetworkModel._find_curve_sign_problem(key, parameter))
         nominal = holder.find_scaling_capacity(parameter.attribute)
         if nominal is not None:
+            if holder.has_curve_reach_rule:
+                found.append(NetworkModel._find_curve_reach_problem(key, parameter, nominal))
             found += [
-                NetworkModel._find_curve_reach_problem(key, parameter, nominal),
-                NetworkModel._find_extendable_curve_capacity(key, component, parameter, nominal),
+                NetworkModel._find_free_curve_capacity(key, component, parameter, nominal),
                 NetworkModel._find_unusable_curve_capacity(key, component, parameter, nominal),
             ]
         return [problem for problem in found if problem is not None]
@@ -972,16 +1044,16 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _find_extendable_curve_capacity(
+    def _find_free_curve_capacity(
         key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
     ) -> Inconsistency | None:
-        # The flag is looked up rather than assumed: a framework that does not
-        # name it this way simply has no flag to find. Both places it can be
-        # held are read: as a constant parameter, which clears the field, and as
-        # the field itself, which find_value cannot see because a bool is
-        # not a number.
-        flag = f"{nominal}_extendable"
-        if not (component.find_value(flag) or getattr(component, flag, False)):
+        # Both places the switch can be held are read: as a constant parameter, which
+        # clears the field, and as the field itself, which find_value cannot see because
+        # a bool is not a number.
+        switch = type(component).curve_capacity_switches.get(nominal)
+        if switch is None or not (
+            component.find_value(switch) or getattr(component, switch, False)
+        ):
             return None
         return _build_problem(
             key,
@@ -1263,6 +1335,13 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     return cleared
 
 
+def list_parameters_without_results(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Each parameter of a stored document that is not an output, which is what
+    ``document_without_results`` puts under ``parameters``, for a caller that reads the
+    parameters and none of the components."""
+    return _parameters_without_outputs(_framework_of(document), document)
+
+
 def build_results_only_document(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document whose parameters are only the last solve's outputs.
 
@@ -1292,6 +1371,16 @@ _LENGTH = "length"
 STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
+
+
+def _build_component_without_series(component: ComponentModel) -> ComponentModel:
+    # ``ComponentModel``'s own copy, never the subclass's: a PyPSA ``Link`` checks its
+    # extra attributes on a copy and refuses a series the framework declares nowhere,
+    # which the loop below is about to remove. A parse drops the series first too.
+    copied: ComponentModel = ComponentModel.model_copy(component)
+    for attribute in component.list_series_attributes():
+        copied.remove_parameter(attribute)
+    return copied
 
 
 def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
@@ -1360,8 +1449,10 @@ def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:
     ``ComponentModel`` a caller passed in, which carries no output to strip."""
     if not isinstance(raw, (list, tuple)):
         return raw
+    bodies = [entry for entry in raw if isinstance(entry, Mapping)]
+    outputs = _build_output_attributes_by_type(framework, bodies)
     return [
-        _component_without_outputs(framework, entry) if isinstance(entry, Mapping) else entry
+        _component_without_outputs(entry, outputs) if isinstance(entry, Mapping) else entry
         for entry in raw
     ]
 
@@ -1370,29 +1461,51 @@ def _components_without_outputs(
     framework: Framework | None, components: Any
 ) -> list[Mapping[str, Any]]:
     """A generic component holds an output as a plain key in its own body, which the
-    document's parameters list does not name at all."""
+    document's parameters list does not name at all.
+
+    Each type is asked about an attribute name once, rather than once for each component
+    that holds it.
+    """
     if framework is None:
         return list(components)
-    return [_component_without_outputs(framework, component) for component in components]
+    held = list(components)
+    outputs = _build_output_attributes_by_type(framework, held)
+    return [_component_without_outputs(component, outputs) for component in held]
+
+
+def _build_output_attributes_by_type(
+    framework: Framework, components: Iterable[Mapping[str, Any]]
+) -> dict[str, frozenset[str]]:
+    """Which attribute names are outputs, for each type the components name. A type the
+    framework does not declare answers none, so its components are kept whole."""
+    named: dict[str, set[str]] = {}
+    for component in components:
+        named.setdefault(str(component.get("component_type", "")), set()).update(component)
+    built: dict[str, frozenset[str]] = {}
+    for type_name, attributes in named.items():
+        declared = framework.find_component_type(type_name)
+        built[type_name] = (
+            frozenset()
+            if declared is None
+            else frozenset(
+                attribute for attribute in attributes if declared.is_output_attribute(attribute)
+            )
+        )
+    return built
 
 
 def _component_without_outputs(
-    framework: Framework, component: Mapping[str, Any]
+    component: Mapping[str, Any], outputs_by_type: Mapping[str, frozenset[str]]
 ) -> Mapping[str, Any]:
-    component_type = framework.find_component_type(str(component.get("component_type", "")))
-    if component_type is None:
-        return component
-    outputs = [
-        attribute for attribute in component if component_type.is_output_attribute(attribute)
-    ]
-    if not outputs:
+    outputs = outputs_by_type[str(component.get("component_type", ""))]
+    if not outputs or component.keys().isdisjoint(outputs):
         return component
     return {attribute: value for attribute, value in component.items() if attribute not in outputs}
 
 
 def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """This helper is the only boundary the field meets: the caller holds raw JSON, and
-    no pydantic model has read it. ``NetworkModel._restore_parameters`` holds the same
+    no pydantic model has read it. ``NetworkModel._add_parameters`` holds the same
     boundary for a document a model does read."""
     if "parameters" not in document:
         return []
@@ -1411,7 +1524,7 @@ def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
-    """The two keys ``NetworkModel._restore_parameters`` requires, and no more: the
+    """The two keys ``NetworkModel._add_parameters`` requires, and no more: the
     component checks the rest when a model reads the document."""
     for key in ("component_type", "component_name"):
         if key not in entry:
@@ -1441,7 +1554,7 @@ def list_input_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any]
 def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:
     """The component type and name of every component a stored network document holds.
 
-    ``NetworkModel._restore_parameters`` raises on a parameter naming a component the
+    ``NetworkModel._add_parameters`` raises on a parameter naming a component the
     document has not got, so a caller merging parameters from a second document has to
     check them against this first.
     """
@@ -1473,6 +1586,31 @@ def build_component_page_document(
             in held
         ],
     }
+
+
+def build_column_document(
+    document: Mapping[str, Any], columns: ColumnSelection
+) -> tuple[dict[str, Any], int]:
+    """The stored document with only the components and attributes ``columns`` keeps, and
+    their parameter entries, and how many components it kept."""
+    kept: list[dict[str, Any]] = []
+    for component in document.get("components") or []:
+        found = columns.find_type_columns(str(component.get("component_type", "")))
+        if found is not None:
+            kept.append(
+                {
+                    field: value
+                    for field, value in component.items()
+                    if field in ComponentKey._fields or found.is_attribute_selected(field)
+                }
+            )
+    kept.sort(key=lambda component: ComponentKey(component["name"], component["component_type"]))
+    parameters = []
+    for parameter in _parameters_of(document):
+        found = columns.find_type_columns(str(parameter["component_type"]))
+        if found is not None and found.is_attribute_selected(str(parameter["attribute"])):
+            parameters.append(parameter)
+    return {**document, "components": kept, "parameters": parameters}, len(kept)
 
 
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
@@ -1553,6 +1691,10 @@ class NetworkRecord(BaseModel):
 
 class NetworkOrder(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    PROJECT = "project"
+    PROJECT_DESCENDING = "-project"
+    LAST_UPDATED_LAST = "updated_at"
     LAST_UPDATED_FIRST = "-updated_at"
 
 

@@ -30,7 +30,7 @@ def executed_notebook(tmp_path_factory: pytest.TempPathFactory) -> nbformat.Note
     stopping at the first.
 
     The kernel is a subprocess and so misses the suite's autouse config fixture;
-    without its own the notebook solves against the real ``~/tz-ps-composer``. It
+    without its own the notebook solves against the real ``~/tz-ps-conductor``. It
     inherits this process's environment, which is why the env var is patched here.
     """
     state = tmp_path_factory.mktemp("notebook-state")

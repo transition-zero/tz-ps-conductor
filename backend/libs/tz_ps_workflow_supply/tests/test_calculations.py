@@ -1,7 +1,7 @@
 """The two calculation steps against the reference loop own `calculate_grid_supply`.
 
-The solved network both read is the same solve: the Composer network goes to PyPSA once,
-and the reference reads the PyPSA network while the step reads the Composer one.
+The solved network both read is the same solve: the Conductor network goes to PyPSA once,
+and the reference reads the PyPSA network while the step reads the Conductor one.
 """
 
 from __future__ import annotations

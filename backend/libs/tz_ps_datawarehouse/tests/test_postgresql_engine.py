@@ -29,8 +29,11 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import ProjectModel
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
-_SHORT_SECONDS = 0.5
+_SHORT_SECONDS = 3.0
+"""A limit applies to the warehouse's own statements as it starts, too: on a loaded CI
+runner those took longer than 0.5 s."""
 _LOCK_HELD_SECONDS = 10.0
 """Longer than a short limit, and short enough that a missing limit fails the test rather
 than stopping it."""
@@ -61,7 +64,7 @@ def _start_warehouse(url: str, **limits: Any) -> Iterator[Warehouse]:
         warehouse_settings=PostgresqlSettings(url=url, limits=PostgresqlLimits(**limits)),
     )
     with ExitStack() as running:
-        warehouse = build_warehouse(storage)
+        warehouse = build_warehouse(build_warehouse_dependencies(storage))
         running.callback(warehouse.stop)
         yield warehouse
 
@@ -130,7 +133,10 @@ def test_a_statement_that_waits_on_a_lock_fails_after_the_configured_command_tim
 
 def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: str) -> None:
     # Arrange
-    limits = {"command_timeout_seconds": 2 * _LOCK_HELD_SECONDS, "call_timeout_seconds": 0.5}
+    limits = {
+        "command_timeout_seconds": 2 * _LOCK_HELD_SECONDS,
+        "call_timeout_seconds": _SHORT_SECONDS,
+    }
     with (
         _start_warehouse(postgresql_url, **limits) as warehouse,
         _hold_a_lock_on(postgresql_url, "project"),
@@ -219,7 +225,7 @@ def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
         warehouse_settings=PostgresqlSettings(url=url, limits=PostgresqlLimits(**limits)),
     )
     with ExitStack() as running:
-        persistence = build_persistence(storage)
+        persistence = build_persistence(build_warehouse_dependencies(storage))
         running.callback(persistence.stop)
         yield persistence
 
@@ -298,7 +304,7 @@ def test_a_persistence_that_fails_to_build_leaves_no_loop_thread(
 
     # Act
     with pytest.raises(OSError, match=_BUILD_FAILURE):
-        build_persistence(storage)
+        build_persistence(build_warehouse_dependencies(storage))
 
     # Assert
     assert _count_loop_threads() == before
@@ -336,7 +342,7 @@ def test_a_start_against_a_server_that_never_answers_fails_after_the_connect_tim
 
         # Act
         with pytest.raises(TimeoutError):
-            build_warehouse(storage)
+            build_warehouse(build_warehouse_dependencies(storage))
         waited = time.monotonic() - started
 
     # Assert

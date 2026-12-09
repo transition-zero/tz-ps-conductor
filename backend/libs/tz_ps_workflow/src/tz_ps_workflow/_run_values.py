@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from tz_ps_datawarehouse import NetworkNotFoundError, ProjectNotFoundError
-from tz_ps_models import NetworkRef
+from tz_ps_models import NetworkRecord, NetworkRef
 
 from tz_ps_conductor import Network, Project
+from tz_ps_workflow._frameworks import is_other_framework
 from tz_ps_workflow._graph import Variable, WorkflowGraph
 from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
+    FrameworkMismatchError,
     InvalidRunValuesError,
     MissingArgumentError,
     RunValueFailure,
@@ -22,7 +24,7 @@ from tz_ps_workflow.errors import (
 
 
 def build_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[str, object]:
-    """A value for every variable, a default included, with each ``NetworkRef`` pinned to a
+    """A value for every variable, a default included, with each network variable pinned to a
     version, so a run reads what was current when it started."""
     for name in given:
         graph.get_variable(name)
@@ -82,6 +84,9 @@ def parse_run_values(
     }
 
 
+_REF: Final = TypeAdapter(NetworkRef)
+
+
 def _build_adapter(variable: Variable) -> TypeAdapter[Any]:
     return TypeAdapter(variable.value_type)
 
@@ -103,8 +108,8 @@ def _serialize_value(variable: Variable, value: object) -> JsonValue:
 
 def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
     value = _get_given_value(variable, given)
-    if variable.value_type is NetworkRef:
-        return _get_pinned_network(_build_network_ref(variable, value))
+    if variable.framework is not None:
+        return _get_pinned_network(variable, value)
     return _validate_plain_value(variable, value)
 
 
@@ -125,47 +130,64 @@ def _get_given_value(variable: Variable, given: Mapping[str, object]) -> object:
     )
 
 
-def _build_network_ref(variable: Variable, value: object) -> NetworkRef:
+def _get_pinned_network(variable: Variable, value: object) -> NetworkRef:
+    network = _build_network_ref(variable.name, value)
+    record = Project.get(network.project).get_network_record(
+        network.name, version_id=network.version_id
+    )
+    _validate_the_framework(variable, network, record)
+    return network.model_copy(update={"version_id": record.version.version_id})
+
+
+def _validate_the_framework(variable: Variable, network: NetworkRef, record: NetworkRecord) -> None:
+    if is_other_framework(record.framework_name, variable.framework):
+        raise FrameworkMismatchError(
+            f"the variable {variable.name!r} must be a {variable.framework} network; "
+            f"{network.name!r} is {record.framework_name}"
+        )
+
+
+def _build_network_ref(name: str, value: object) -> NetworkRef:
     if isinstance(value, NetworkRef):
         return value
     if not isinstance(value, Network):
         raise TypeMismatchError(
-            f"the variable {variable.name!r} holds {value!r}, which is not "
+            f"the variable {name!r} holds {value!r}, which is not "
             f"{build_type_text(NetworkRef)} or a saved Network"
         )
     if value.has_unsaved_changes:
         raise UnsavedNetworkError(
-            f"the variable {variable.name!r} holds the network {value.name!r}, which has "
+            f"the variable {name!r} holds the network {value.name!r}, which has "
             "changes that are not saved; save it, or give a NetworkRef"
         )
     return NetworkRef(project=value.project_name, name=value.name, version_id=value.version)
 
 
-def _get_pinned_network(network: NetworkRef) -> NetworkRef:
-    if network.version_id is not None:
-        return network
-    return network.model_copy(update={"version_id": _read_current_version(network)})
-
-
 def _build_current_value(variable: Variable, given: Mapping[str, object]) -> object:
-    value = _parse_json_value(variable, _get_given_value(variable, given))
+    value = _get_given_value(variable, given)
     if variable.value_type is not NetworkRef:
         return _validate_plain_value(variable, value)
-    return _get_current_network(variable, _build_network_ref(variable, value))
+    return _get_current_network(variable, _build_network_ref(variable.name, _parse_ref(value)))
 
 
-def _parse_json_value(variable: Variable, value: object) -> object:
-    """A value the HTTP route took from JSON becomes the variable's own type, so a mapping
-    becomes a ``NetworkRef``. A value the type refuses is answered unchanged, so the checks
-    below raise this package's own error rather than pydantic's."""
+def _parse_ref(value: object) -> object:
+    """A network a route took from JSON arrives as a mapping, which becomes a ``NetworkRef``.
+    Only a network: a plain value must reach the strict check as the caller sent it, or the
+    lax conversion here would take ``"20"`` for a float and ``"yes"`` for a bool. A value
+    the type refuses is answered unchanged, so the check raises this package's own error
+    rather than pydantic's."""
     try:
-        return _build_adapter(variable).validate_python(value)
+        return _REF.validate_python(value)
     except ValidationError:
         return value
 
 
 def _get_current_network(variable: Variable, network: NetworkRef) -> NetworkRef:
-    current = _read_current_version(network)
+    """Reads the record for the framework as well as the version: a stored run checks the
+    framework of a network variable, as a run of a builder does."""
+    record = Project.get(network.project).get_network_record(network.name)
+    _validate_the_framework(variable, network, record)
+    current = record.version.version_id
     if network.version_id in (None, current):
         return network.model_copy(update={"version_id": current})
     raise TypeMismatchError(
@@ -173,10 +195,6 @@ def _get_current_network(variable: Variable, network: NetworkRef) -> NetworkRef:
         f"network {network.name!r}, which is not its current version {current!r}; "
         "reload the network, or give no version"
     )
-
-
-def _read_current_version(network: NetworkRef) -> str:
-    return Project.get(network.project).get_network_record(network.name).version.version_id
 
 
 def _read_message(refused: Exception) -> str:

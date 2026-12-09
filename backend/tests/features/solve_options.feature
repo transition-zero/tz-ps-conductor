@@ -8,10 +8,11 @@
 Feature: Choosing how a run is solved
 
   Scenario: A framework publishes the options its solve takes
-    Given a running API against an empty warehouse
+    Given no Gurobi licence file is named
+    And a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
     Then the API answers 200
-    And option "solver" is a string defaulting to "highs", offering the solvers licensed here
+    And option "solver" is a string defaulting to "highs", offering the solvers licensed here but gurobi
     And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, declares no default, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |
@@ -49,6 +50,21 @@ Feature: Choosing how a run is solved
       | assign_all_duals           |
       | compute_infeasibilities    |
 
+  Scenario: Gurobi is offered only while its licence file exists, with no restart
+    Given the config names a Gurobi package folder and a licence file that exists
+    And a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" offers "gurobi"
+    When the Gurobi licence file is removed
+    And the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" does not offer "gurobi"
+    When the Gurobi licence file is put back
+    And the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" offers "gurobi"
+
   Scenario: Each option of a framework carries the label a client shows
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
@@ -59,6 +75,35 @@ Feature: Choosing how a run is solved
       | algorithm                  | Algorithm                  |
       | mip_gap                    | MIP gap                    |
       | linearized_unit_commitment | Linearised unit commitment |
+
+  Scenario: Each option of a framework names the group a client lists it under
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And the options are grouped as follows
+      | name                       | slug  | label |
+      | solver                     | pypsa | PyPSA |
+      | algorithm                  | highs | HiGHS |
+      | threads                    | highs | HiGHS |
+      | crossover                  | highs | HiGHS |
+      | time_limit                 | highs | HiGHS |
+      | mip_gap                    | highs | HiGHS |
+      | solver_options             | highs | HiGHS |
+      | pass_names_to_solver       | highs | HiGHS |
+      | limits_as_bounds           | highs | HiGHS |
+      | sparse_kirchhoff           | highs | HiGHS |
+      | include_objective_constant | pypsa | PyPSA |
+      | linearized_unit_commitment | pypsa | PyPSA |
+      | transmission_losses        | pypsa | PyPSA |
+      | assign_all_duals           | pypsa | PyPSA |
+      | compute_infeasibilities    | pypsa | PyPSA |
+
+  @calliope
+  Scenario: Each Calliope option is listed under the one Calliope group
+    Given a running API against an empty warehouse
+    When the solve options of framework "calliope" are read
+    Then the API answers 200
+    And every option is grouped under "calliope" labelled "Calliope"
 
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse
@@ -156,7 +201,7 @@ Feature: Choosing how a run is solved
   Scenario: A raw solver option that could write to the server's disk is refused, and no run starts
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-composer-solution.txt"}}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-conductor-solution.txt"}}'
     Then the API answers 422
     And the problem is a "invalid-solve-params"
     And the refusal locates "body.solve_params.solver_options.solution_file", "body.solve_params.solver_options.write_solution_to_file" in that order

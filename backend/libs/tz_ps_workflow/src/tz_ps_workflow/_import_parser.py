@@ -58,6 +58,10 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
         function.__name__: ImportedName(three_valued.__name__, function.__name__, function)
         for function in THREE_VALUED_FUNCTIONS.values()
     },
+    three_valued.__name__: {
+        function.__name__: ImportedName(three_valued.__name__, function.__name__, function)
+        for function in THREE_VALUED_FUNCTIONS.values()
+    },
 }
 
 

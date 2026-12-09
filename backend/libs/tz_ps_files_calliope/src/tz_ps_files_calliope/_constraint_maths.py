@@ -30,17 +30,20 @@ from tz_ps_expressions import (
     Operator,
     is_one_name,
 )
-from tz_ps_models import FailureReason
 from tz_ps_models.expressions import (
     Quantity,
 )
-from tz_ps_ports import SolveError
+
+from tz_ps_files_calliope.constraint_refusals import (
+    UnresolvedConstraintsError,
+    build_refusal_error,
+)
 
 _WEIGHTS: Final = "timestep_weights"
 _HOURS: Final = f"sum({_WEIGHTS}, over={TIMESTEPS})"
 
 Labels = tuple[str, ...]
-ErrorBuilder = Callable[[str], SolveError]
+ErrorBuilder = Callable[[str], UnresolvedConstraintsError]
 
 
 @dataclass(frozen=True)
@@ -59,19 +62,16 @@ class CompiledSide:
 
 @dataclass
 class MathsBuilder:
-    """Raises ``SolveError`` (``INVALID``) naming the constraint where its maths cannot be
-    built: a division by zero, or a form the check refuses."""
+    """Raises ``UnresolvedConstraintsError`` naming the constraint where its maths cannot
+    be built: a division by zero, or a form the check refuses."""
 
     lookup: ConstraintLookup
     model_name: str
     constraint_name: str
     lookups: dict[str, tuple[tuple[str, ...], tuple[Labels, ...]]] = field(default_factory=dict)
 
-    def build_error(self, problem: str) -> SolveError:
-        return SolveError(
-            FailureReason.INVALID,
-            detail=f"Custom constraint `{self.constraint_name}` {problem}.",
-        )
+    def build_error(self, problem: str) -> UnresolvedConstraintsError:
+        return build_refusal_error(self.constraint_name, problem)
 
     def build(self, node: Expression) -> CompiledSide:
         match node:

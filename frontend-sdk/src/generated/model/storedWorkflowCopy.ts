@@ -56,8 +56,9 @@
 export interface StoredWorkflowCopy {
   name: string;
   /**
-     * The version to copy. Left out, the workflow's current version.
+     * The version to copy. Left out, the workflow's current version, which the request must then name in `If-Match`. A value starting with `@` is refused: `VersionId` keeps those tokens for its own sentinels, and no stored version holds one, so `@latest` would copy the current version with no `If-Match`.
      * @nullable
+     * @pattern ^[^@]
      */
   version_id?: string | null;
   /** @nullable */
