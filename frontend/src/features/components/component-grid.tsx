@@ -115,6 +115,7 @@ export interface ComponentGridProps
 		| "clearOf"
 		| "onQuickFiltered"
 		| "onFocusCellHidden"
+		| "noMatch"
 	> {
 	label: string;
 	// The url token of the type shown.

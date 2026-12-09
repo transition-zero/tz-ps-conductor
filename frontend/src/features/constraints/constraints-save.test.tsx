@@ -639,7 +639,11 @@ async function refusedAtCoal() {
 		await dialog.findByRole("list", { name: "Refused changes" }),
 	);
 	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
 }
 
 test("Go to cell clears a filter that hides the refused constraint", async () => {

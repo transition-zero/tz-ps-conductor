@@ -448,6 +448,19 @@ test("a reference's list hides with its editor and keeps what was typed", async 
 	await expect(input).toHaveValue("nor");
 });
 
+const chipsOf = (page: Page) =>
+	page.getByRole("list", { name: "Column filters", exact: true });
+const moreOf = (page: Page) =>
+	page.getByRole("button", { name: /^\+\d+ more column filters?$/ });
+
+const FIVE_FILTERS = {
+	name: { not: ["generator 01"] },
+	bus: { not: ["south"] },
+	carrier: { not: ["coal"] },
+	p_nom: { min: 0, max: 600 },
+	p_max_pu: { notKind: ["series"], min: 0, max: 1 },
+};
+
 for (const [width, list] of [
 	[1440, "open"],
 	[1440, "closed"],
@@ -456,41 +469,139 @@ for (const [width, list] of [
 	[768, "absent"],
 	[390, "absent"],
 ] as const) {
-	test(`at ${width}px wide with the components list ${list}, beside Changed and Only, a column filter's ✕ and Clear all take a click`, async ({
+	test(`at ${width}px wide with the components list ${list}, beside Changed and Only, every column filter and Clear all take a click`, async ({
 		page,
 		request,
 	}) => {
 		// Arrange
 		const base = await networkWith(request, 0, 4);
-		const filter = {
-			name: { not: ["generator 01"] },
-			bus: { not: ["south"] },
-			carrier: { not: ["coal"] },
-		};
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto(
-			`${base}/components/generators?changed=true&only=generator%2002&filter=${encodeURIComponent(JSON.stringify(filter))}`,
+			`${base}/components/generators?changed=true&only=generator%2002&filter=${encodeURIComponent(JSON.stringify(FIVE_FILTERS))}`,
 		);
 		const hide = page.getByRole("button", { name: "Hide components list" });
-		const chips = page
-			.getByRole("list", { name: "Column filters" })
-			.getByRole("listitem");
-		await expect(chips).toHaveCount(3);
 		await expect(hide).toBeVisible({ visible: list !== "absent" });
 		if (list === "closed") await hide.click();
+		const more = moreOf(page);
+		await expect(more).toBeInViewport({ ratio: 1 });
+		for (const chip of await chipsOf(page).getByRole("button").all())
+			await chip.click({ trial: true });
+		await more.click();
+		const all = page.getByRole("list", { name: "All column filters" });
+		await expect(all.getByRole("listitem")).toHaveCount(5);
 
 		// Act
-		await page
+		await all
 			.getByRole("button", { name: "Remove the carrier filter" })
 			.click();
 
 		// Assert
-		await expect(chips).toHaveCount(2);
+		await expect(all.getByRole("listitem")).toHaveCount(4);
+		await expect(
+			all.getByRole("button", { name: "Remove the p_nom filter" }),
+		).toBeFocused();
+
+		// Act
+		await page.keyboard.press("Enter");
+		await expect(all.getByRole("listitem")).toHaveCount(3);
+		await page.keyboard.press("Enter");
+
+		// Assert
+		await expect(all.getByRole("listitem")).toHaveCount(2);
 
 		// Act
 		await page.getByRole("button", { name: "Clear all", exact: true }).click();
 
 		// Assert
-		await expect(chips).toHaveCount(0);
+		await expect(all).toBeHidden();
+		await expect(page.locator("[data-slot=column-filters]")).toHaveCount(0);
+		expect(new URL(page.url()).searchParams.has("filter")).toBe(false);
 	});
 }
+
+test("as the toolbar narrows, the chips shrink to their column names, then fold into +N, and focus stays with them", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4, (index) => ({
+		carrier: ["coal", "wind", "solar", "gas"][index],
+	}));
+	const { name, bus, carrier } = FIVE_FILTERS;
+	await page.setViewportSize({ width: 1800, height: 900 });
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify({ name, bus, carrier }))}`,
+	);
+	const chips = chipsOf(page).getByRole("listitem");
+	const value = page.getByText("not coal");
+	await expect(chips).toHaveCount(3);
+	const full = (await box(value)).width;
+	expect(full).toBeGreaterThan(20);
+	const last = page.getByRole("button", { name: "Remove the carrier filter" });
+	await last.focus();
+
+	// Act
+	const seen: string[] = [];
+	for (let width = 1800; width >= 840; width -= 30) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.evaluate(
+			() =>
+				new Promise((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(resolve)),
+				),
+		);
+		const count = await chips.count();
+		const state =
+			count < 3
+				? `${count} +${3 - count}`
+				: (await box(value)).width < 5
+					? "names"
+					: "full";
+		if (seen.at(-1) !== state) seen.push(state);
+		expect(
+			await page
+				.locator("[data-slot=column-filters]")
+				.evaluate((room) => room.scrollWidth <= room.clientWidth),
+		).toBe(true);
+	}
+
+	// Assert
+	expect(seen.slice(0, 3)).toEqual(["full", "names", "2 +1"]);
+	await expect(moreOf(page)).toBeFocused();
+
+	// Act
+	await page.setViewportSize({ width: 1800, height: 900 });
+
+	// Assert
+	await expect(chips).toHaveCount(3);
+	await expect(last).toBeFocused();
+});
+
+test("the empty grid's Clear filters is reached with Tab, and Enter on it shows the rows and focuses one", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.goto(
+		`${base}/components/generators?filter=${encodeURIComponent(JSON.stringify({ bus: { not: ["north"] } }))}`,
+	);
+	const clear = page.getByRole("button", { name: "Clear filters" });
+	await expect(clear).toBeInViewport({ ratio: 1 });
+	await clear.click({ trial: true });
+	await page.getByRole("button", { name: "Add a row" }).focus();
+
+	// Act
+	await page.keyboard.press("Shift+Tab");
+
+	// Assert
+	await expect(clear).toBeFocused();
+
+	// Act
+	await page.keyboard.press("Enter");
+
+	// Assert
+	await expect(
+		page.getByRole("gridcell", { name: "generator 01" }),
+	).toBeFocused();
+});

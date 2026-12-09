@@ -1409,6 +1409,60 @@ test("Enter after an edit that filters its own row out leaves the focus on the r
 });
 
 test.each([
+	["Escape leaves the focus on the row that was below it", "{Escape}"],
+	["Enter leaves the focus on the row it moved to", "{Enter}"],
+])(
+	"a row an update filters out while its editor is open stays until the editor closes, when %s",
+	async (_, key) => {
+		// Arrange
+		const grid = (rows: Plant[]) =>
+			sortedByCapacity([], (plant) => plant.capacity > 50)(rows);
+		const { rerender } = render(grid(PLANTS));
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		);
+		const input = await screen.findByRole("textbox", {
+			name: "Capacity of Tarifa",
+		});
+
+		// Act
+		rerender(
+			grid(
+				PLANTS.map((plant) =>
+					plant.id === "p3"
+						? { ...plant, capacity: 10 }
+						: plant.id === "p1"
+							? { ...plant, name: "Alqueva II" }
+							: plant,
+				),
+			),
+		);
+
+		// Assert
+		await screen.findByText("Alqueva II");
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		});
+		expect(input).toHaveFocus();
+		expect(screen.getByText("Tarifa")).toBeInTheDocument();
+
+		// Act
+		await userEvent.clear(input);
+		await userEvent.type(input, `10${key}`);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByText("Tarifa")).not.toBeInTheDocument(),
+		);
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("p2", "capacity")),
+			).toHaveFocus(),
+		);
+	},
+);
+
+test.each([
 	["Enter that changed nothing", "{Enter}", []],
 	["Enter whose edit never lands", "{Backspace}{Backspace}400{Enter}", [400]],
 ])(

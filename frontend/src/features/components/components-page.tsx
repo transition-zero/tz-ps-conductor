@@ -53,6 +53,7 @@ import {
 	type DroppedFiles,
 	ImportDialog,
 } from "@/features/components/import-dialog";
+import { NoMatchingRows } from "@/features/components/no-matching-rows";
 import { ResultsBanner } from "@/features/components/results-banner";
 import {
 	TypeCard,
@@ -689,6 +690,8 @@ export function ComponentsPageCard({
 	// Undefined until the type's fields have answered.
 	const targetColumn =
 		target === undefined || !loaded ? undefined : columnOf(target.field);
+	// The cell about to take focus had a filter cleared for it.
+	const clearedFilters = useRef(false);
 	const seenTarget = useRef<typeof target>(undefined);
 	useEffect(() => {
 		if (
@@ -698,10 +701,16 @@ export function ComponentsPageCard({
 		)
 			return;
 		seenTarget.current = target;
+		// The grid's own effect has run, and may have set it, or have used the target.
+		if (
+			(quickFilter !== "" || target.unfiltered) &&
+			useSaveVersion.getState().focus !== null
+		)
+			clearedFilters.current = true;
 		setQuickFilter("");
 		if (targetColumn !== "name" && !visible.has(targetColumn))
 			reveal(targetColumn);
-	}, [target, targetColumn, visible, reveal]);
+	}, [target, targetColumn, visible, reveal, quickFilter]);
 	const [addedFocus, setAddedFocus] = useState<{
 		rowId: string;
 		colId: string;
@@ -730,10 +739,20 @@ export function ComponentsPageCard({
 			seriesPageLink(project, name, version ?? null, type, { attribute }),
 		[project, name, version, type],
 	);
-	const onFocusCellUsed = useCallback(() => {
+	const onFocusCellUsed = () => {
+		const cleared =
+			clearedFilters.current ||
+			(target !== undefined &&
+				target !== seenTarget.current &&
+				(quickFilter !== "" || target.unfiltered));
+		clearedFilters.current = false;
+		const shown =
+			cleared &&
+			draftRows.find((row) => row.key === focusCell?.rowId)?.body.name;
+		if (shown) toast.add({ title: t`Filters cleared to show ${shown}` });
 		if (target === undefined) setAddedFocus(undefined);
 		else useSaveVersion.getState().consumeFocus();
-	}, [target]);
+	};
 	const base = current?.version;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
@@ -895,7 +914,7 @@ export function ComponentsPageCard({
 	const glyphOf = (token: string) =>
 		typeItems?.find((each) => each.url_token === token)?.display?.glyph ??
 		"generic";
-	// Clears what would hide the new row.
+	// Clears what would hide the new row, and answers whether anything was set.
 	const unhide = () => {
 		setQuickFilter("");
 		if (only.size > 0)
@@ -906,11 +925,12 @@ export function ComponentsPageCard({
 				// column filters and put them back.
 				ignoreBlocker: true,
 			});
+		return quickFilter !== "" || only.size > 0;
 	};
 	// Only the Add menu changes what its main click remembers.
 	const addRow = async (remember: boolean) => {
 		if (editing === undefined) return;
-		unhide();
+		const cleared = unhide();
 		const base = noun.one;
 		const generation = scopeGeneration.current;
 		const starting = await start();
@@ -918,6 +938,7 @@ export function ComponentsPageCard({
 		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");
+		clearedFilters.current = cleared;
 		setAddedFocus({ rowId: added, colId: "name" });
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
@@ -1118,6 +1139,24 @@ export function ComponentsPageCard({
 			return;
 		}
 		gridAwaits.current = quickFilter;
+		toolbar.current?.focusFilter();
+	};
+	// The button that calls it goes once rows show, so focus waits in the row filter.
+	const clearFilters = () => {
+		if (filtersRows)
+			void navigate({
+				to: ".",
+				search: ({
+					filter: _filter,
+					only: _only,
+					changed: _changed,
+					...rest
+				}: Record<string, unknown>) => rest,
+				resetScroll: false,
+				ignoreBlocker: true,
+			});
+		setQuickFilter("");
+		gridAwaits.current = "";
 		toolbar.current?.focusFilter();
 	};
 	const focusAwaitingGrid = () => {
@@ -1919,7 +1958,9 @@ export function ComponentsPageCard({
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
 									onFocusCellHidden={(rowId) => {
-										if (hidden.has(rowId)) columnFilters.clear();
+										if (!hidden.has(rowId)) return;
+										clearedFilters.current = true;
+										columnFilters.clear();
 									}}
 									checklists={checklists}
 									onQuickFiltered={onQuickFiltered}
@@ -1935,6 +1976,24 @@ export function ComponentsPageCard({
 										onShownChange(count, filtered);
 										focusAwaitingGrid();
 									}}
+									noMatch={
+										<NoMatchingRows
+											noun={lower}
+											columns={columnFilters.chips
+												.filter(
+													({ key }) => !columnFilters.columns.get(key)?.pending,
+												)
+												.map((chip) => chip.label)}
+											others={[
+												...(quickFilter === "" ? [] : [t`the search`]),
+												...(changedOnly ? [t`Changed`] : []),
+												...(only.size > 0 ? [t`Only`] : []),
+											]}
+											// Every row may be struck, and a filter hides those too.
+											total={liveRows || draftRows.length}
+											onClear={clearFilters}
+										/>
+									}
 									noRows={
 										addsRows ? undefined : !summary?.description ? null : (
 											<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
@@ -2216,6 +2275,7 @@ export function ComponentsPageCard({
 											}
 											onAdded={(names, mounted) => {
 												if (!mounted || !focusInForm()) return;
+												const cleared = quickFilter !== "" || only.size > 0;
 												setQuickFilter("");
 												// One history step for both, so neither undoes the other.
 												if (askedToAdd) takeOff(["add", "only"]);
@@ -2229,8 +2289,10 @@ export function ComponentsPageCard({
 																	each.body.name === first,
 															)?.key
 														: first;
-												if (added !== undefined)
+												if (added !== undefined) {
+													clearedFilters.current = cleared;
 													setAddedFocus({ rowId: added, colId: "name" });
+												}
 											}}
 											onUnsavedChange={onPanelUnsaved}
 											onDone={() => showPanel(undefined, true, focusInForm())}

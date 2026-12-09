@@ -1161,6 +1161,9 @@ test.each([
 		expect(router.history.location.search).toBe(
 			router.state.location.searchStr,
 		);
+		expect(
+			await screen.findAllByText("Filters cleared to show Z1 gas"),
+		).toHaveLength(1);
 	},
 );
 
