@@ -8,9 +8,14 @@ import {
 	useState,
 } from "react";
 import type { ResizeHandleAxis } from "react-grid-layout";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { widthName } from "@/features/visualisation/grid";
 import type { ChartCardCols } from "@/features/visualisation/model";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 
 // While a card is resized its content lays out again once the card is this many pixels
 // from the size it was last laid out at, or once the pointer rests this many ms.
@@ -57,6 +62,13 @@ export interface CardFrameProps {
 	/** Where a card hands the grid its `onFit`, for the bottom edge it does not draw. */
 	fits: Map<string, () => void>;
 	id: string;
+	/** What a card that throws while drawing still shows, so it can be moved, edited or removed. */
+	broken: {
+		title: string;
+		handle: ReactNode;
+		menu: ReactNode;
+		onEdit?: () => void;
+	};
 	children: () => ReactNode;
 }
 
@@ -66,6 +78,7 @@ export function CardFrame({
 	onFit,
 	fits,
 	id,
+	broken,
 	children,
 }: CardFrameProps) {
 	const { t, i18n } = useLingui();
@@ -127,7 +140,40 @@ export function CardFrame({
 				// Off screen, the browser skips the card's style, layout and paint.
 				style={laid ?? { contentVisibility: "auto" }}
 			>
-				{content}
+				<ErrorBoundary
+					fallback={(error, reset) => (
+						<section className="flex size-full min-w-0 flex-col rounded-lg bg-card">
+							<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+								{broken.handle}
+								<h2 className="truncate font-medium">{broken.title}</h2>
+								<div className="ms-auto flex shrink-0 items-center">
+									{broken.menu}
+								</div>
+							</header>
+							<ErrorBoundaryFallback
+								title={t`This card could not be drawn`}
+								hint={t`The other cards are fine. Try it again, change its settings, or remove it.`}
+								error={error}
+								onRetry={reset}
+							>
+								{broken.onEdit && (
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={() => {
+											reset();
+											broken.onEdit?.();
+										}}
+									>
+										{t`Customise`}
+									</Button>
+								)}
+							</ErrorBoundaryFallback>
+						</section>
+					)}
+				>
+					{content}
+				</ErrorBoundary>
 			</div>
 			<div
 				aria-hidden

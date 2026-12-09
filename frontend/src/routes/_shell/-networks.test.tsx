@@ -428,7 +428,7 @@ test("a failed read shows the server's detail, and Retry shows the networks once
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["gb/n001", "gb/n002"]));
@@ -861,7 +861,7 @@ test("when page 2 fails to load, page 1's ticks do not come back, before or afte
 	// Assert
 	expect(await screen.findByText("The page could not be read.")).toBeVisible();
 	expect(bar()).toBeNull();
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	await waitFor(() => expect(rowNames()).toContain("gb/n051"));
 	expect(bar()).toBeNull();
 });

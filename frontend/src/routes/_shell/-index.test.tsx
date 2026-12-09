@@ -617,6 +617,42 @@ test("a failed project read shows its detail in Projects alone", async () => {
 	).toBeVisible();
 });
 
+test("a failed section shows an alert, and Try again reads that section again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		http.get("*/projects", () =>
+			failing
+				? HttpResponse.json(
+						{
+							title: "Server error",
+							status: 500,
+							detail: "The warehouse is down.",
+						},
+						{ status: 500 },
+					)
+				: HttpResponse.json(page([project("gb")])),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const alert = await (await section("Projects")).findByRole("alert");
+
+	// Assert
+	expect(alert).toHaveTextContent("Could not load the projects");
+	expect(alert).toHaveTextContent("The warehouse is down.");
+
+	// Act
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
+	).toBeVisible();
+});
+
 test("networks list as the server orders them, even after a header click, each with its project, counts and last solve", async () => {
 	// Arrange
 	let listed: URL | undefined;

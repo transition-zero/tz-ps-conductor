@@ -365,8 +365,13 @@ function VisualisationTabCover({
 }
 
 // An editor's address for a chart this version does not draw.
+// Leaves once: a navigation still in flight draws this again, and leaving on each draw
+// would never let it land.
 function VisualisationTabLeave({ onLeave }: { onLeave: () => void }) {
+	const left = useRef(false);
 	useEffect(() => {
+		if (left.current) return;
+		left.current = true;
 		onLeave();
 	});
 	return null;
@@ -1387,32 +1392,39 @@ function VisualisationTabCharts({
 								const leastCols =
 									card.kind === "table" ? TABLE_COLS : undefined;
 								const title = titled(card);
+								const grip = gripOf(card, title);
+								const menuProps: ChartCardMenuProps = {
+									title,
+									...sizing(card, least),
+									leastCols,
+									onDuplicate: () =>
+										onChange((held) => duplicateCard(held, id)),
+									onRemove: remove,
+									moved: card.kind !== "table" &&
+										card.kind !== "unreadable" && (
+											<>
+												<CardMenuItem onClick={() => edit(id)}>
+													{card.kind === "markdown" ? t`Edit` : t`Customise`}
+												</CardMenuItem>
+												<CardMenuSeparator />
+											</>
+										),
+								};
+								const menu = <ChartCardMenu {...menuProps} />;
 								return (
 									<div key={id} {...cellProps(card)}>
-										<CardFrame {...frame(card)}>
+										<CardFrame
+											{...frame(card)}
+											broken={{
+												title,
+												handle: grip,
+												menu,
+												onEdit:
+													card.kind === "metric" ? () => edit(id) : undefined,
+											}}
+										>
 											{() => {
 												if (editing !== undefined) return null;
-												const grip = gripOf(card, title);
-												const menuProps: ChartCardMenuProps = {
-													title,
-													...sizing(card, least),
-													leastCols,
-													onDuplicate: () =>
-														onChange((held) => duplicateCard(held, id)),
-													onRemove: remove,
-													moved: card.kind !== "table" &&
-														card.kind !== "unreadable" && (
-															<>
-																<CardMenuItem onClick={() => edit(id)}>
-																	{card.kind === "markdown"
-																		? t`Edit`
-																		: t`Customise`}
-																</CardMenuItem>
-																<CardMenuSeparator />
-															</>
-														),
-												};
-												const menu = <ChartCardMenu {...menuProps} />;
 												// A right-click on the card opens the same menu.
 												const withMenu = (body: ReactNode) => (
 													<CardContextMenu
@@ -1730,7 +1742,7 @@ function VisualisationTabChart({
 }: Omit<ChartCardProps, "handle" | "menu" | "editor"> & {
 	/** Under the editor, the card keeps its place and draws nothing. */
 	covered: boolean;
-	frame: Omit<CardFrameProps, "children" | "onFit">;
+	frame: Omit<CardFrameProps, "children" | "onFit" | "broken">;
 	grip: ReactNode;
 	onFitted: (rows: number, cols: ChartCardCols) => void;
 	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved" | "onFit">;
@@ -1753,7 +1765,16 @@ function VisualisationTabChart({
 		if (rows !== undefined) onFitted(rows, props.settings.cols);
 	};
 	return (
-		<CardFrame {...frame} onFit={fit}>
+		<CardFrame
+			{...frame}
+			onFit={fit}
+			broken={{
+				title,
+				handle: grip,
+				menu: <ChartCardMenu title={title} {...actions} onFit={fit} />,
+				onEdit: props.onEdit && (() => props.onEdit?.()),
+			}}
+		>
 			{() =>
 				!covered && (
 					<ChartCard

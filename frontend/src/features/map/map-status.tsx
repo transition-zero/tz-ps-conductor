@@ -37,10 +37,10 @@ export function MapStatus({
 						variant="ghost"
 						size="sm"
 						className="rounded-full"
-						aria-label={t`Retry the map refresh`}
+						aria-label={t`Try the map refresh again`}
 						onClick={onRefreshRetry}
 					>
-						{t`Retry`}
+						{t`Try again`}
 					</Button>
 				</span>
 			)}
@@ -53,7 +53,7 @@ export function MapStatus({
 						className="rounded-full"
 						onClick={onRetry}
 					>
-						{t`Retry`}
+						{t`Try again`}
 					</Button>
 				</span>
 			)}

@@ -142,7 +142,7 @@ export function NetworksPage() {
 							void refetch();
 						}}
 					>
-						{t`Retry`}
+						{t`Try again`}
 					</Button>
 				</EmptyState>
 			</Card>

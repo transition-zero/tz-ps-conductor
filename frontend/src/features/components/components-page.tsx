@@ -26,6 +26,10 @@ import {
 	useState,
 } from "react";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import {
@@ -1778,85 +1782,100 @@ export function ComponentsPageCard({
 							) : !loaded ? (
 								<TypeCardSkeleton />
 							) : (
-								<ComponentGrid
-									ref={grid}
-									type={type}
-									timesteps={axis}
-									timestepsFailed={axisError !== undefined}
-									label={label}
-									seriesLink={seriesLink}
-									fields={shownFields}
-									visible={visible}
-									rows={draftRows}
-									series={shownSeries}
-									draftSeries={draftSeries}
-									editing={editing}
-									refusals={refusals}
-									ticked={ticked}
-									onTickedChange={version === undefined ? setTicked : undefined}
-									shownTicked={shownTicked}
-									onShownTickedChange={
-										version === undefined ? setShownTicked : undefined
-									}
-									noun={noun}
-									onEditRow={openRow("edit")}
-									onDuplicateRow={openRow("duplicate")}
-									onDeleteRows={deleteRows}
-									onRestoreRow={restoreRow}
-									{...(constraints && {
-										onOpenInForm: (row: DraftRow, field: string) =>
-											requestPanel({
-												source: {
-													mode:
-														editing === undefined || row.status === "deleted"
-															? "view"
-															: "edit",
-													row,
-													field,
-												},
-											}),
-									})}
-									deletedReference={deletedReferenceOf}
-									expressionMarks={expressionMarks}
-									onOpenSeries={(row, field) =>
-										requestPanel({ series: { row, field } })
-									}
-									seriesCard={hoverCard}
-									onAddSeries={
-										editing === undefined ||
-										current === undefined ||
-										!axis?.length
-											? undefined
-											: (row, field) =>
-													requestPanel({ series: { row, field }, add: true })
-									}
-									opensSeries={opensSeries}
-									openedSeries={openedSeries}
-									focusCell={focusCell}
-									onFocusCellUsed={onFocusCellUsed}
-									outputs={outputValues}
-									{...(results && {
-										beside: results.beside,
-										besideFields: results.besideFields,
-									})}
-									{...(globals && { nameNote: globals.nameNote })}
-									quickFilter={quickFilter}
-									rowFilter={filtersRows ? rowFilter : undefined}
-									onShownChange={onShownChange}
-									noRows={
-										addsRows ? undefined : !summary?.description ? null : (
-											<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
-												{summary.description}
-											</p>
-										)
-									}
-									foot={
-										addsRows ? (
-											<AddRow onAdd={() => addRow(false)} />
-										) : undefined
-									}
-									clearOf={barUp ? bar : undefined}
-								/>
+								<ErrorBoundary
+									key={type}
+									fallback={(error, reset) => (
+										<ErrorBoundaryFallback
+											title={t`The ${lower} table could not be drawn`}
+											hint={t`Your draft is kept. Try again, or pick another type on the left.`}
+											error={error}
+											onRetry={reset}
+											className="p-10"
+										/>
+									)}
+								>
+									<ComponentGrid
+										ref={grid}
+										type={type}
+										timesteps={axis}
+										timestepsFailed={axisError !== undefined}
+										label={label}
+										seriesLink={seriesLink}
+										fields={shownFields}
+										visible={visible}
+										rows={draftRows}
+										series={shownSeries}
+										draftSeries={draftSeries}
+										editing={editing}
+										refusals={refusals}
+										ticked={ticked}
+										onTickedChange={
+											version === undefined ? setTicked : undefined
+										}
+										shownTicked={shownTicked}
+										onShownTickedChange={
+											version === undefined ? setShownTicked : undefined
+										}
+										noun={noun}
+										onEditRow={openRow("edit")}
+										onDuplicateRow={openRow("duplicate")}
+										onDeleteRows={deleteRows}
+										onRestoreRow={restoreRow}
+										{...(constraints && {
+											onOpenInForm: (row: DraftRow, field: string) =>
+												requestPanel({
+													source: {
+														mode:
+															editing === undefined || row.status === "deleted"
+																? "view"
+																: "edit",
+														row,
+														field,
+													},
+												}),
+										})}
+										deletedReference={deletedReferenceOf}
+										expressionMarks={expressionMarks}
+										onOpenSeries={(row, field) =>
+											requestPanel({ series: { row, field } })
+										}
+										seriesCard={hoverCard}
+										onAddSeries={
+											editing === undefined ||
+											current === undefined ||
+											!axis?.length
+												? undefined
+												: (row, field) =>
+														requestPanel({ series: { row, field }, add: true })
+										}
+										opensSeries={opensSeries}
+										openedSeries={openedSeries}
+										focusCell={focusCell}
+										onFocusCellUsed={onFocusCellUsed}
+										outputs={outputValues}
+										{...(results && {
+											beside: results.beside,
+											besideFields: results.besideFields,
+										})}
+										{...(globals && { nameNote: globals.nameNote })}
+										quickFilter={quickFilter}
+										rowFilter={filtersRows ? rowFilter : undefined}
+										onShownChange={onShownChange}
+										noRows={
+											addsRows ? undefined : !summary?.description ? null : (
+												<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
+													{summary.description}
+												</p>
+											)
+										}
+										foot={
+											addsRows ? (
+												<AddRow onAdd={() => addRow(false)} />
+											) : undefined
+										}
+										clearOf={barUp ? bar : undefined}
+									/>
+								</ErrorBoundary>
 							)}
 							{showsGrid && version === undefined && (
 								<SelectionBar

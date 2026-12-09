@@ -426,7 +426,7 @@ test("a failed read shows the server's detail, and Retry reads it again", async 
 	await user.click(chip("Z2 wind"));
 	const alert = await within(await panel()).findByRole("alert");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent("Could not read the series.");
@@ -1111,7 +1111,7 @@ test("a series only the draft holds says so when its version's time axis cannot 
 	const shown = await screen.findByRole("region", { name: "Z1 gas" });
 	const alert = await within(shown).findByRole("alert");
 	failing.recover();
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent("The network did not answer in time.");
@@ -2579,7 +2579,7 @@ test("a save whose new version cannot be read leaves the panel showing that fail
 	await screen.findByText("Generators could not be read");
 	const shown = await panel();
 	expect(
-		await within(shown).findByRole("button", { name: "Retry" }),
+		await within(shown).findByRole("button", { name: "Try again" }),
 	).toBeVisible();
 	expect(
 		within(shown).queryByRole("button", { name: "Download CSV" }),

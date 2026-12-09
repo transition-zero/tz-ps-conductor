@@ -1,6 +1,11 @@
+import { useLingui } from "@lingui/react/macro";
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
@@ -66,6 +71,7 @@ export function MapView({
 	// Set while a failed read of a newer map leaves this one drawn.
 	onRefreshRetry?: () => void;
 }) {
+	const { t } = useLingui();
 	const [basemap, setBasemap] = useState({
 		attempt: 0,
 		loaded: false,
@@ -270,51 +276,64 @@ export function MapView({
 					render={<div className="absolute inset-0" />}
 					onTouchStart={pointer.onTouchStart}
 				>
-					<MapCanvas
-						map={map}
-						basemap={basemap}
-						bounds={bounds}
-						fitOptions={fitOptions}
-						drawn={drawn}
-						live={pointer.live}
-						cursor={pointer.cursor}
-						mapEvents={pointer.mapEvents}
-						onZoom={setZoom}
-						onResize={() => {
-							if (!refit.current) return;
-							refit.current = false;
-							if (bounds) map.current?.fitBounds(bounds, fitOptions());
-						}}
-						onIdle={() => {
-							followVersion();
-							pointer.rehover();
-						}}
-						onLoad={() => {
-							const linked = parseSelected(selected);
-							if (basemap.attempt === 0 && !basemap.loaded && linked)
-								inspect(linked);
-							setBasemap((was) => ({ ...was, loaded: true }));
-						}}
-						onError={(event: ErrorEvent) => {
-							if (event.error?.name === "GPUInitializationError") {
-								setNoWebGL(true);
-								return;
-							}
-							const url = (event.error as Partial<AJAXError> | undefined)?.url;
-							const styleFailed = Object.values(BASEMAP_STYLE).some(
-								(style) => style === url,
-							);
-							if (basemap.failed) return;
-							if (basemap.loaded && !styleFailed) {
-								if (url?.startsWith(BASEMAP_ORIGIN))
-									setBasemap((was) => ({ ...was, tilesFailed: true }));
-								return;
-							}
-							if (section.current?.contains(document.activeElement))
-								section.current.focus();
-							setBasemap((was) => ({ ...was, failed: true }));
-						}}
-					/>
+					<ErrorBoundary
+						fallback={(error, reset) => (
+							<ErrorBoundaryFallback
+								title={t`The map could not be drawn`}
+								hint={t`The table below still works. Try again, or switch to another tab.`}
+								error={error}
+								onRetry={reset}
+								className="bg-background"
+							/>
+						)}
+					>
+						<MapCanvas
+							map={map}
+							basemap={basemap}
+							bounds={bounds}
+							fitOptions={fitOptions}
+							drawn={drawn}
+							live={pointer.live}
+							cursor={pointer.cursor}
+							mapEvents={pointer.mapEvents}
+							onZoom={setZoom}
+							onResize={() => {
+								if (!refit.current) return;
+								refit.current = false;
+								if (bounds) map.current?.fitBounds(bounds, fitOptions());
+							}}
+							onIdle={() => {
+								followVersion();
+								pointer.rehover();
+							}}
+							onLoad={() => {
+								const linked = parseSelected(selected);
+								if (basemap.attempt === 0 && !basemap.loaded && linked)
+									inspect(linked);
+								setBasemap((was) => ({ ...was, loaded: true }));
+							}}
+							onError={(event: ErrorEvent) => {
+								if (event.error?.name === "GPUInitializationError") {
+									setNoWebGL(true);
+									return;
+								}
+								const url = (event.error as Partial<AJAXError> | undefined)
+									?.url;
+								const styleFailed = Object.values(BASEMAP_STYLE).some(
+									(style) => style === url,
+								);
+								if (basemap.failed) return;
+								if (basemap.loaded && !styleFailed) {
+									if (url?.startsWith(BASEMAP_ORIGIN))
+										setBasemap((was) => ({ ...was, tilesFailed: true }));
+									return;
+								}
+								if (section.current?.contains(document.activeElement))
+									section.current.focus();
+								setBasemap((was) => ({ ...was, failed: true }));
+							}}
+						/>
+					</ErrorBoundary>
 				</ContextMenuTrigger>
 				<MapMenu
 					menu={pointer.menu.target}

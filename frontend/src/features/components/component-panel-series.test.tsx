@@ -1014,7 +1014,7 @@ test("a duplicate whose time axis cannot be read says it is not available, and R
 	// Act
 	const alert = await duplicate.findByRole("alert");
 	read.recover();
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent(

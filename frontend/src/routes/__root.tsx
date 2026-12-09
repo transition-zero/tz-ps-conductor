@@ -3,6 +3,11 @@ import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ProductTips } from "@/features/product-tips/product-tips";
 import { RunEndTracking } from "@/features/product-tips/run-end-tracking";
+import {
+	ErrorPageCodeLoad,
+	ErrorPageWindow,
+} from "@/features/shell/error-page";
+import { useCodeLoadFailed } from "@/features/shell/use-code-load-failed";
 import { TooltipProvider } from "@/ui/tooltip";
 import "@/styles.css";
 
@@ -12,15 +17,17 @@ export interface RouterContext {
 
 export const Route = createRootRouteWithContext<RouterContext>()({
 	component: RootComponent,
+	errorComponent: ErrorPageWindow,
 });
 
 function RootComponent() {
 	const { queryClient } = Route.useRouteContext();
+	const codeLoadFailed = useCodeLoadFailed();
 	return (
 		<QueryClientProvider client={queryClient}>
 			<ThemeProvider>
 				<TooltipProvider>
-					<Outlet />
+					{codeLoadFailed ? <ErrorPageCodeLoad /> : <Outlet />}
 					<ProductTips />
 					<RunEndTracking />
 				</TooltipProvider>

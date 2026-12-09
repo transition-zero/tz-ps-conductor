@@ -26,7 +26,7 @@ export const recentNetworksQueryOptions = () =>
 export function RecentNetworks() {
 	const { t } = useLingui();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const { data, error } = useQuery({
+	const { data, error, refetch } = useQuery({
 		...recentNetworksQueryOptions(),
 		refetchInterval: pollListsWhileMcpServed(capabilities),
 	});
@@ -44,7 +44,11 @@ export function RecentNetworks() {
 				</Link>
 			</HomeSectionHeader>
 			{error && !data ? (
-				<HomeSectionError error={error} />
+				<HomeSectionError
+					title={t`Could not load the networks`}
+					error={error}
+					onRetry={() => void refetch()}
+				/>
 			) : data ? (
 				<NetworksTable networks={data.items} />
 			) : (

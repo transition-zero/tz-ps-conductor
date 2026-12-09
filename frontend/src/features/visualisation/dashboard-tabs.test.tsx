@@ -302,7 +302,7 @@ test("a rename the server refuses for another reason puts the old name back, and
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
 	expect(await tab("Overview")).toBeVisible();
 	expect(screen.queryByRole("textbox", { name: "Dashboard name" })).toBeNull();
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	expect(await tab("Summary")).toBeVisible();
 	await waitFor(() =>
 		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),
@@ -462,7 +462,7 @@ test("a title rename the server refuses for another reason puts the old name bac
 	// Assert
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
 	expect(await title()).toHaveTextContent("Overview");
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	expect(await title()).toHaveTextContent("Summary");
 	await waitFor(() =>
 		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),

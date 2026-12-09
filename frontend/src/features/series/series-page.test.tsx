@@ -975,7 +975,7 @@ test("a failed read says so with the server's detail, and Retry reads again", as
 	expect(alert).toHaveTextContent("The server did not answer in time.");
 
 	// Act
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(await screen.findByRole("grid", { name: "Values" })).toBeVisible();

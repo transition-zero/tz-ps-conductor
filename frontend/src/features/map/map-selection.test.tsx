@@ -1249,7 +1249,7 @@ test("a tiles Retry does not open an inspector the user left closed", async () =
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	act(() => fireMapEvent("onLoad", {}));
 
 	// Assert
@@ -4816,7 +4816,7 @@ describe("editing", () => {
 			}),
 		);
 		const retry = await screen.findByRole("button", {
-			name: "Retry the map refresh",
+			name: "Try the map refresh again",
 		});
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"The map didn't refresh",
@@ -4832,7 +4832,7 @@ describe("editing", () => {
 		);
 		await waitFor(() =>
 			expect(
-				screen.queryByRole("button", { name: "Retry the map refresh" }),
+				screen.queryByRole("button", { name: "Try the map refresh again" }),
 			).toBeNull(),
 		);
 		expect(power).toBeVisible();
