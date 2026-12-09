@@ -25,10 +25,10 @@
     "package": "pnpm build && electron-builder --publish never"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@playwright/test": "1.65.1",
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
     "@types/node": "22.20.7",
-    "electron": "45.5.0",
+    "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "typescript": "7.0.2"
   },

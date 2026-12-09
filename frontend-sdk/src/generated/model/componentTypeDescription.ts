@@ -67,7 +67,7 @@ export interface ComponentTypeDescription {
   display: ComponentTypeDisplay;
   /** By group, in the order of the `group` values. Within a group the inputs come in the framework's order, each followed by the outputs paired with it, and the outputs with no paired input come last. */
   fields: FieldDescription[];
-  /** The families of fields the type grows members of beyond those it declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]` on a Calliope Tech. Empty for a type with no such fields. */
+  /** The families of fields the type grows members of beyond those it declares, e.g. `bus2` or `cost_flow_cap[costs=monetary]`. Empty for a type with no such fields. */
   port_families: PortFamily[];
   /** The fields and port families, of any type in the framework, whose value can name a component of this type: in `url_token` order, then each type's fields in declared order before its port families. A reference whose type another field chooses, such as a Shape's `idx`, can name a component of any type, so it is listed for every type. A reference that names an attribute is not listed. */
   referenced_by: IncomingReference[];

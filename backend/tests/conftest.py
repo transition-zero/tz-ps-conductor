@@ -5,13 +5,14 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_models import Framework, NetworkModel
+from tz_ps_runner import Runner
 from tz_ps_workflow._engine import start_runs_in_this_process
 
 from tests.acceptance.support.server import ConductorServer, start_server
@@ -20,7 +21,7 @@ from tests.support.expected_failures import (
     mark_expected_failures,
     read_expected_failures,
 )
-from tz_ps_conductor import logging_config, update_check
+from tz_ps_conductor import dependencies, logging_config, update_check
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
 from tz_ps_conductor.seed import SEED_ENV_VAR
 
@@ -150,6 +151,13 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture
+def served_storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
+    """A storage root of its own for a server a test starts. The settings stay a mapping: on
+    PostgreSQL they carry the warehouse URL under ``url``."""
+    return {"root_path": str(tmp_path), **versioned_storage}
+
+
+@pytest.fixture
 def versioned_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     if _is_on_postgresql(request.config):
         url: str = request.getfixturevalue("postgresql_url")
@@ -226,6 +234,22 @@ def isolated_dependencies(
     # until a start, so a test that builds the engine itself needs this to run as a fresh
     # process does.
     start_runs_in_this_process()
+
+
+@pytest.fixture(autouse=True)
+def no_backfill_under_a_memory_test(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """tracemalloc counts every thread, and a backfill outlives the stop of its runner into
+    the next test on the worker. A memory test that starts no runner gets none from this."""
+    if request.node.get_closest_marker("memory") is None:
+        return
+    start = dependencies.start_runner
+
+    def start_with_no_backfill(*, submits_the_backfills: bool) -> Runner:
+        return start(submits_the_backfills=False)
+
+    monkeypatch.setattr(dependencies, "start_runner", start_with_no_backfill)
 
 
 @pytest.fixture(autouse=True)

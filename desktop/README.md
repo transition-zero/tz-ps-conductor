@@ -71,15 +71,15 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
 
 ### Product tips and surveys
 
-A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to
-show tips, checklists and short surveys. Userpilot receives an anonymous id for the
-install, which kind of page you are on, which actions you take, such as saving a version
-or starting a run, with counts, the framework and the kind of component, and what you do
-in its tips and surveys; never a project, network or file name, nor any model data. On
-first launch a notice says what is sent, and Userpilot loads only once it is dismissed.
-**Settings → Diagnostics → Product tips and surveys** turns it off, and the app then
-blocks every request to a Userpilot host. A local or pull request build carries no
-Userpilot token, so it never loads Userpilot.
+A release build can load [Userpilot](https://userpilot.com) to show tips, checklists and
+short surveys. It is on unless you turn off **Share usage data with TransitionZero**, on
+the welcome dialog's Data step or in **Settings → Diagnostics**. Userpilot receives an
+id for the install, which kind of page you are on, which actions you take, such as
+saving a version or starting a run, with counts, the framework and the kind of
+component, and what you do in its tips and surveys; never a project, network or file
+name, nor any model data. While it is off, the app blocks every request to a Userpilot
+host. A local or pull request build carries no Userpilot token, so it never loads
+Userpilot.
 
 Userpilot is told each page's route pattern, such as `/projects/$project`, never its
 address, which holds project and network names; guides target those patterns. The one
@@ -168,8 +168,8 @@ takes its own pre-releases and the stable releases, never another label's. On ch
 channel the app offers that channel's newest build, even when it is older than the one you
 run. A pre-release build starts on its own channel. The choice is kept by the app, not in
 the Conductor config.
-A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
-backend's tests pass on all three.
+A nightly is built for Windows, Linux and macOS each night that `main` has moved and every
+test leg it waits on passes. [Releases](../CONTRIBUTING.md#releases) in `CONTRIBUTING.md` lists the legs.
 
 ## Building the app
 

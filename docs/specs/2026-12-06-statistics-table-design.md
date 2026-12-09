@@ -33,9 +33,10 @@ Settled with the owner on 6 December 2026. Each lists its options and the one ch
    - B: inside Visualisation, as a fixed dashboard or table card.
    - C: an Overview card that opens a drawer.
    - D: a Statistics card on the Overview, between Network and Constraints, at the version the Overview shows.
-1a. **Whether the Overview card is the whole table or a summary of a Statistics tab.** Chosen: **B**.
+1a. **Whether the Overview card is the whole table or a summary of a Statistics tab.** Chosen: **C** (owner, 2026-12-08; was B).
    - A: the whole table on the Overview; no new tab or route.
    - B: a summary card at one grouping (by carrier) with the custom statistics; **Open table** goes to a Statistics tab with every Group by key, filters and every measure.
+   - C: a card laid out as the Constraints card is, with no Export CSV, Group by or table. Unsolved, it says only "No solve yet." ("No solve wrote this version's results." at an earlier version). Solved, a **Built-in** section lists the run's objective and four network totals (`optimal_capacity`, `supply`, `capex` and `opex` where the framework has them, any gap filled with its other measures in their own order), each with its unit (none for `currency`) and an ⓘ with its description, then **All N** for the framework's measures; a **Custom** section, shown only when the network holds custom statistics, lists each with its value and unit and an ⓘ with its expression, with no actions menu: editing and deleting are on the Statistics tab only. Every row and **Open table** go to the Statistics tab. Money units (`currency`, `cost`) are not shown on the card, and a solve whose results have expired still shows the Objective row, which comes from the run record.
 2. **Whose results the table shows.** Chosen: **A**.
    - A: the tab's version's results; an earlier version is read-only at `versions/$version/statistics`.
    - B: a run picker, as the old page had.
@@ -87,7 +88,7 @@ Settled with the owner on 6 December 2026. Each lists its options and the one ch
 
 - `frontend/src/styles.css`, `frontend/src/components/data-grid/theme.ts`: the output fill token and theme part (decision 8).
 - `frontend/src/features/components/component-grid.tsx`, `features/constraints/use-constraint-results.ts`, `use-global-constraint-results.ts`: apply the fill.
-- `frontend/src/features/networks/network-overview.tsx`: the Statistics card below the Network card, at the version the Overview shows (decisions 1, 1a).
+- `frontend/src/features/networks/network-overview.tsx`: the Statistics card below the Network card, at the version the Overview shows (decisions 1, 1a). `features/statistics/statistics-card.tsx` and `built-in-totals.tsx` draw it, with the list parts it shares with the Constraints card in `features/networks/overview-list.tsx`.
 - `frontend/src/routes/_shell/projects/$project/networks/$name/` (and its `versions/$version/`): the Statistics tab's route, which the card's Open table opens; `features/shell/network-tabs.tsx`, `tab-links.ts`: the tab.
 - `frontend/src/features/statistics/` (new): the built-in table (Group by, filters, CSV, unsolved, computing and unavailable states), the custom statistics list, and the custom statistic panel. Takes `measureLabel`, `isOffered` and the measures polling out of `features/components/use-statistic-fields.ts` and `use-statistic-values.ts`.
 - `frontend/src/features/components/`: remove statistics from the grid, the column views, the chooser and the Map's table; drop stored names quietly; keep the network-at-the-rows'-version read for the series hover card.
@@ -102,11 +103,11 @@ Settled with the owner on 6 December 2026. Each lists its options and the one ch
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | Output cells (component grids, constraints' results) carry the fill in light and dark; a range, a ticked row and hover still show over it | Page test on the components and constraints pages; screenshots light and dark |
-| The Overview shows the Statistics card below the map, grouped by the framework's default (carrier for PyPSA, tech for Calliope), with the custom statistics and Open table; an earlier version's Overview shows that version's, read only | Page test on the Overview |
+| The Overview shows the Statistics card between the Network and Constraints cards: "No solve yet." alone before a solve; after one, the objective and four totals with All N, and the custom statistics only when there are any, with no actions; an earlier version's Overview shows that version's, read only (decision 1a, C) | Page test on the Overview (PyPSA and Calliope fixtures) |
 | The Statistics tab opens at its URL and at an earlier version's URL, between Components and Visualisation | Route test |
 | An unsolved version, a computing one and a server without `run_measures` each show their state | Page test with MSW handlers |
 | The built-in table groups by component, component type and each `measure_keys` key, filters by key, and exports CSV | Page test (PyPSA and Calliope fixtures) |
 | Each custom statistic shows by its shape (a figure, by component, over time), with its problem when it fails | Page test |
 | Add, edit and delete a custom statistic: the check refuses an error, the value previews, Save writes a new version that keeps results; a 412 asks to reload; an earlier version is read only | Page test with `derived-values:check`, `:calculate` and `PUT` handlers |
 | Components and the Map's table show no statistics; a saved view naming one still opens, without it; the series hover card still reads its run | Page tests (from `statistic-columns.test.tsx`, `saved-statistic-views.test.tsx`, `map-table-views.test.tsx`) |
-| End to end: solve, open Statistics, group by carrier, add a custom statistic, read its value | Playwright journey on a real backend |
+| End to end: solve, read the card's totals, open Statistics, add a custom statistic, read its value on the tab and the card | Playwright journey on a real backend |

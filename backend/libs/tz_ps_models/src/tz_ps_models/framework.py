@@ -8,7 +8,14 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
-from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.build_years import CarriedAsset
+from tz_ps_models.component import (
+    NOT_ATTRIBUTES,
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    StandardType,
+)
 from tz_ps_models.constraints import ConstraintVocabulary
 from tz_ps_models.errors import (
     Inconsistency,
@@ -24,7 +31,7 @@ from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.network_map import NetworkMap
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
-from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_method import MethodPrecondition, MethodWarning, RunMethod
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
@@ -176,8 +183,8 @@ class Framework(Protocol):
 
     @property
     def methods(self) -> tuple[RunMethod, ...]:
-        """The methods a run of this framework's networks may take. The first is the
-        default method, which a run naming none takes, and its options are
+        """The methods a run of this framework's networks may take. The first offered is
+        the default method, which a run naming none takes, and its options are
         ``solve_options``."""
         return (
             RunMethod(
@@ -190,7 +197,9 @@ class Framework(Protocol):
 
     @property
     def default_method(self) -> str:
-        return self.methods[0].name
+        """Falls back to the first method when none is offered."""
+        methods = self.methods
+        return next((method for method in methods if method.is_offered), methods[0]).name
 
     def find_method(self, name: str) -> RunMethod | None:
         return next((method for method in self.methods if method.name == name), None)
@@ -210,6 +219,12 @@ class Framework(Protocol):
         without its series values, so an implementer must read none. A kind the
         framework does not check is not met, so a method declaring it is refused."""
         return False
+
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
+        """What a run of ``method`` on ``model`` may not do as a user expects, though it can
+        run. ``model`` is loaded without its series values, so an implementer must read
+        none."""
+        return []
 
     def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
         """What a run that succeeded reports about its results, read from the metadata its
@@ -410,6 +425,24 @@ class Framework(Protocol):
         shared grammar alone; ``supports_constraints`` decides whether a network of this
         framework may hold constraints at all."""
         return None
+
+    @property
+    def supports_build_years(self) -> bool:
+        """Whether a workflow may cut a network of this framework to one calendar year, and
+        carry the assets that a solve of that year built into the network of later years."""
+        return False
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        """Each asset of ``network`` that is not available in ``year``, which a network cut to
+        that year leaves out. Never an asset that a solve can build. Called only while
+        ``supports_build_years`` is True."""
+        return []
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        """A fixed copy of each asset that the solve of ``year`` built, with the capacity that
+        it built and the build year ``year``. Called only while ``supports_build_years`` is
+        True."""
+        return []
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

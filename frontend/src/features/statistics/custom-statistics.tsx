@@ -31,11 +31,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 	const actions = !edits
 		? undefined
 		: (name: string) => (
-				<CustomStatisticActions
-					network={network}
-					statistic={name}
-					place="tab"
-				/>
+				<CustomStatisticActions network={network} statistic={name} />
 			);
 	const outcomes = new Map(
 		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
@@ -122,11 +118,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 					{t`Custom statistics`}
 				</h2>
 				{edits && (
-					<AddCustomStatistic
-						project={network.project}
-						name={network.name}
-						place="tab"
-					/>
+					<AddCustomStatistic project={network.project} name={network.name} />
 				)}
 			</div>
 			{body}
