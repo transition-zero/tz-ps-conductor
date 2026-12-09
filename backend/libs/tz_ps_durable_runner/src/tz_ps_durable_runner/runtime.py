@@ -10,7 +10,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
@@ -190,6 +190,10 @@ class DurableRuntime:
     executor_mark: ExecutorMark | None = None
     """``None`` for a process that owns no storage root, such as a notebook. The work of a
     process that ended without its stop then waits the take-over limit."""
+    stop_the_solves: Callable[[], None] | None = None
+    """Called by the stop once no take-over can start, and before it decides whether the
+    beat goes. It must end each solve this process runs and refuse every later one, because
+    a solve that still runs keeps the beat. ``None`` leaves each solve to keep it."""
 
 
 _lock = threading.Lock()
@@ -323,6 +327,8 @@ def stop_durable_runtime() -> None:
         if _runtime is None:
             return
         _stop_take_over()
+        if _runtime.stop_the_solves is not None:
+            _runtime.stop_the_solves()
         _stop_the_work_of_this_process(_runtime, _dbos)
         _dbos = None
         _runtime = None

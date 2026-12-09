@@ -63,17 +63,25 @@ def start_a_server_that_holds_one_solve(
     config: Mapping[str, object] | None = None,
     *,
     is_held_until_released: bool = False,
+    ending_signal: int | None = None,
 ) -> Iterator[ConductorServer]:
     """``state_dir`` holds the gate's files, so it goes outside the storage root. The hold
     means the stop always leaves a solve running, which keeps this server's beat, so the
     server that follows takes the run over on the short limit. ``config`` adds sections to
     the server's config file. With ``is_held_until_released`` the solve waits for
-    ``release_the_solve`` instead of a time, and the stop of the server ends it."""
+    ``release_the_solve`` instead of a time, and the stop of the server ends it.
+    ``ending_signal`` is the signal the test ends the server with, as ``start_server``
+    takes it."""
     state_dir.mkdir(parents=True, exist_ok=True)
     command = [sys.executable, "-m", _MODULE, str(state_dir), str(gated_pass)]
     if is_held_until_released:
         command.append(_UNTIL_RELEASED)
-    with start_server(storage, {**SHORT_TAKEOVER, **(config or {})}, command=command) as server:
+    with start_server(
+        storage,
+        {**SHORT_TAKEOVER, **(config or {})},
+        command=command,
+        ending_signal=ending_signal,
+    ) as server:
         yield server
 
 

@@ -35,6 +35,7 @@ class McpContext:
     refusal: str = ""
     read_version_id: str = ""
     run: dict[str, Any] = field(default_factory=dict)
+    progress: list[float] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -316,7 +317,11 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
         "solve_network",
         {"project": project, "network": network, "version_id": current["version_id"]},
     )
-    mcp_context.run = _call(mcp_context, "get_run", {"run_id": started["run_id"]})
+    result = _call_tool(
+        mcp_context, "get_run", {"run_id": started["run_id"]}, records_progress=True
+    )
+    assert not result.is_error, result.content
+    mcp_context.run = result.structured_content or {}
 
 
 @when("an MCP client exports the version the run wrote and waits for the file")
@@ -355,9 +360,10 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     assert Project.get(project).has_results(network)
 
 
-@then("the MCP run has not ended")
+@then("the MCP run has not ended, and its read waited for nothing")
 def _(mcp_context: McpContext) -> None:
-    assert mcp_context.run["status"] not in _ENDED_RUNS, mcp_context.run
+    # A read that waits reports its progress before its first poll, however short the wait.
+    assert (mcp_context.run["status"] not in _ENDED_RUNS, mcp_context.progress) == (True, [])
 
 
 @then("the MCP summary names the version the run wrote, and holds an objective")
@@ -458,14 +464,25 @@ def _call(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> dict
 _WRITES = frozenset({"add_components", "update_components", "remove_components", "write_series"})
 
 
-def _call_tool(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> CallToolResult:
+def _call_tool(
+    mcp_context: McpContext,
+    tool: str,
+    arguments: dict[str, Any],
+    *,
+    records_progress: bool = False,
+) -> CallToolResult:
     """A write is sent at the network's current version unless the step names one."""
     if tool in _WRITES and "expected_version_id" not in arguments:
         current = Project.get(arguments["project"]).get_network_record(arguments["network"])
         arguments = {**arguments, "expected_version_id": str(current.version.version_id)}
 
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        mcp_context.progress.append(progress)
+
     async def call() -> CallToolResult:
         async with Client(build_mcp_server(mcp_context.settings)) as client:
-            return await client.call_tool(tool, arguments)
+            return await client.call_tool(
+                tool, arguments, progress_callback=record if records_progress else None
+            )
 
     return anyio.run(call)

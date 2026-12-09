@@ -110,6 +110,9 @@ def start_durable_runner(
         handover=handover,
     )
     discard_ended_export_objects(dependencies.export_space, dependencies.export_store)
+    # Here and not at the stop: a solve step that outlived the stop's wait must still be
+    # refused, or it starts a solve after the runtime has gone.
+    start_solves_in_this_process()
     start_durable_runtime(
         DurableRuntime(
             system_database_url=build_workflows_url(dependencies.storage),
@@ -124,6 +127,7 @@ def start_durable_runner(
             figures=dependencies.figures,
             scheduled_jobs=dependencies.scheduled_jobs,
             executor_mark=dependencies.executor_mark,
+            stop_the_solves=_stop_the_solves,
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
@@ -158,13 +162,9 @@ def _submit_the_figures_job(figures: FiguresSteps | None) -> None:
 
 
 def stop_durable_runner() -> None:
-    """The solves stop first: the runtime discards its beat only when no workflow still runs
-    here, and the next process continues at once only the work of an executor with no beat.
-    The solves start again after the stop, because a process that goes on, such as a
-    notebook, can start a runner again."""
+    stop_durable_runtime()
+
+
+def _stop_the_solves() -> None:
     for job_id in stop_solves_in_this_process(_SOLVE_STOP_SECONDS):
         logger.warning("the solve of job %r still runs after the stop of its process", job_id)
-    try:
-        stop_durable_runtime()
-    finally:
-        start_solves_in_this_process()

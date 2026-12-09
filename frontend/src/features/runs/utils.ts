@@ -35,6 +35,19 @@ export function isInFlight(
 	return run?.status === "queued" || run?.status === "running";
 }
 
+/**
+ * Whether `run` ended since the read `before`: in flight then, or absent then and newer
+ * than every run it held. A run can start and end between two reads. An older one
+ * absent then is a run a delete brought into the page, and it ended long ago.
+ */
+export function hasEndedSince(before: readonly Run[], run: Run) {
+	if (isInFlight(run)) return false;
+	const was = before.find((each) => each.id === run.id);
+	if (was !== undefined) return isInFlight(was);
+	const submitted = Date.parse(run.submitted_at);
+	return before.every((each) => Date.parse(each.submitted_at) < submitted);
+}
+
 export const isPartlyConverged = (run: Run) =>
 	run.status === "succeeded" &&
 	run.warnings.some(({ type }) => type === "pf-not-converged");

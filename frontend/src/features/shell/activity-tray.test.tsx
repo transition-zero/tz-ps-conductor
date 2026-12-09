@@ -636,6 +636,64 @@ test("a solve that partly converges is notified as such", async () => {
 	);
 });
 
+test("a solve that starts and fails between two reads is notified", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			id: "run-2",
+			status: "failed",
+			failure_reason: "infeasible",
+			submitted_at: minutesAgo(0),
+			finished_at: minutesAgo(0),
+		}),
+		aRun(),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Couldn't solve base-2030",
+			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+			run: { ...northSea, id: "run-2" },
+		}),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("an older run that a delete brings into the list is not notified", async () => {
+	// Arrange
+	const { show } = notifications();
+	const failed = { status: "failed", failure_reason: "infeasible" } as const;
+
+	// Act
+	await settle(
+		aRun({
+			...failed,
+			id: "run-2",
+			submitted_at: minutesAgo(0),
+			finished_at: minutesAgo(0),
+		}),
+		aRun(),
+		aRun({
+			...failed,
+			id: "run-0",
+			submitted_at: minutesAgo(60),
+			finished_at: minutesAgo(59),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith(
+			expect.objectContaining({ run: { ...northSea, id: "run-2" } }),
+		),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
 test("the desktop app opening a run's notice opens its Solve page", async () => {
 	// Arrange
 	const { opened } = notifications();

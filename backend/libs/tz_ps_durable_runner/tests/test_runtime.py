@@ -31,6 +31,7 @@ from tz_ps_durable_runner.runtime import (
     import_durably,
     submit_workflow_run,
 )
+from tz_ps_durable_runner.takeover import TakeOverLoop
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
@@ -389,6 +390,33 @@ def test_a_start_writes_its_executor_to_the_mark(
         assert mark.written == [DBOS.executor_id]
     finally:
         stop_durable_runtime()
+
+
+def test_a_stop_ends_the_solves_after_the_take_over_and_before_the_beat_goes(
+    runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    calls: list[str] = []
+    stop_the_take_over = TakeOverLoop.stop
+
+    def record_the_take_over_stop(loop: TakeOverLoop) -> None:
+        calls.append("take-over")
+        stop_the_take_over(loop)
+
+    monkeypatch.setattr(TakeOverLoop, "stop", record_the_take_over_stop)
+    runtime = runtime_for(recording_work())
+
+    def record_the_solves_stop() -> None:
+        is_beating = DBOS.executor_id in runtime.heartbeats.list_live_executor_ids(since=0.0)
+        calls.append(f"solves, beating={is_beating}")
+
+    start_durable_runtime(replace(runtime, stop_the_solves=record_the_solves_stop))
+
+    # Act
+    stop_durable_runtime()
+
+    # Assert
+    assert calls == ["take-over", "solves, beating=True"]
 
 
 class _BlockingImportSteps:

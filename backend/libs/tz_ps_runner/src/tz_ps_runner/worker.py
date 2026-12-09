@@ -61,6 +61,7 @@ from tz_ps_ports import (
     SolveError,
     Solver,
     SolveRequest,
+    SolveStoppedError,
     SolveTask,
     TransientSolveError,
     build_log_context,
@@ -443,7 +444,7 @@ class LocalSolveWorker:
         decides, whatever the solver gave."""
         try:
             handover = solver.solve(request)
-        except Exception:
+        except (Exception, SolveStoppedError):
             if request.cancellation.is_cancelled():
                 return self._discard_the_cancelled_attempt(job_id)
             raise
