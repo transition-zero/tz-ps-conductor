@@ -44,7 +44,6 @@ import {
 	revertName,
 	rowCreate,
 	sameValue,
-	shadowedIn,
 } from "@/features/drafts/draft";
 import {
 	draftKey,
@@ -423,10 +422,10 @@ export function useTypeEditScope({
 					name,
 					base,
 					(record) => {
-						const kept = writes.filter(({ row }) =>
-							row.status === "created"
-								? rowCreate(record, type, row) !== undefined
-								: !shadowedIn(record, type, row),
+						const kept = writes.filter(
+							({ row }) =>
+								row.status !== "created" ||
+								rowCreate(record, type, row) !== undefined,
 						);
 						applied = kept;
 						const edited =
@@ -501,9 +500,8 @@ export function useTypeEditScope({
 				write((record) => {
 					const key = { type, name: row.key };
 					if (
-						row.status === "created"
-							? rowCreate(record, type, row) === undefined
-							: shadowedIn(record, type, row)
+						row.status === "created" &&
+						rowCreate(record, type, row) === undefined
 					) {
 						return record;
 					}
@@ -520,9 +518,7 @@ export function useTypeEditScope({
 				const key = { type, name: row.key };
 				if (field !== "name") {
 					void write((record) =>
-						shadowedIn(record, type, row)
-							? record
-							: holding(record, revertField(record, key, field), row),
+						holding(record, revertField(record, key, field), row),
 					).then((outcome) => {
 						if (outcome === "stored") clear(row, field);
 					});
@@ -534,10 +530,7 @@ export function useTypeEditScope({
 					row,
 					row.key,
 					t`Couldn't put back the name of ${component}.`,
-					(current, scope) =>
-						shadowedIn(current, type, row)
-							? current
-							: revertName(current, key, scope),
+					(current, scope) => revertName(current, key, scope),
 				);
 			},
 			revertCells: (cells) => {
@@ -547,11 +540,8 @@ export function useTypeEditScope({
 				}));
 				const rows = new Map(cells.map(({ row }) => [row.key, row]));
 				void write((current) => {
-					const own = cells
-						.filter(({ row }) => !shadowedIn(current, type, row))
-						.map(({ row, field }) => ({ name: row.key, field }));
 					const held = holdTypedFieldsOf(
-						revertFields(current, type, own),
+						revertFields(current, type, reverts),
 						current,
 						type,
 						[...rows.values()].map((row) => ({
@@ -604,19 +594,17 @@ export function useTypeEditScope({
 						to,
 						t`Couldn't rename ${from}.`,
 						(current, scope, refuse) =>
-							shadowedIn(current, type, row)
-								? refuse(t`Your draft adds another component named ${from}.`)
-								: taken(current, row.key).has(to)
-									? refuse(
-											t`${to} is already in use, so the rename of ${from} was not kept.`,
-										)
-									: renameComponent(
-											current,
-											{ type, name: row.key },
-											to,
-											row.saved,
-											scope,
-										),
+							taken(current, row.key).has(to)
+								? refuse(
+										t`${to} is already in use, so the rename of ${from} was not kept.`,
+									)
+								: renameComponent(
+										current,
+										{ type, name: row.key },
+										to,
+										row.saved,
+										scope,
+									),
 					);
 				},
 			}),
@@ -639,7 +627,7 @@ export function useTypeEditScope({
 				);
 			},
 			nameKey: (text) => text.trim(),
-			editable: (row) => !shadowedIn(readDraft(project, name), type, row),
+			editable: () => true,
 			coloursInUse: (draft = readDraft(project, name)) =>
 				new Set(
 					overlayRows(draft, type, componentType, items)

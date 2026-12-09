@@ -12,7 +12,6 @@ import { delay, HttpResponse, http } from "msw";
 import {
 	afterEach,
 	beforeEach,
-	describe,
 	expect,
 	onTestFinished,
 	test,
@@ -3434,50 +3433,4 @@ test("Tab from a rename of a create the old app wrote without an id edits the ne
 		],
 	});
 	expect(cell("Z5", "v_nom")).toHaveTextContent("9");
-});
-
-describe("a saved row whose name a stale draft's create holds", () => {
-	const CREATED_Z1 = {
-		op: "create",
-		type: "buses",
-		name: "Z1",
-		id: "cz",
-		body: { v_nom: 5 },
-	};
-	const saved = (column: string) =>
-		screen.getByTestId(gridTestId.cell("Z1", column));
-
-	test("opens no editor, and the create keeps its value", async () => {
-		// Arrange
-		storeEntries([CREATED_Z1]);
-		await open();
-		expect(created("cz", "v_nom")).toHaveTextContent("5");
-
-		// Act
-		await userEvent.dblClick(saved("v_nom"));
-
-		// Assert
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 50));
-		});
-		expect(screen.queryByRole("textbox")).toBeNull();
-		await storedBecomes({ entries: [CREATED_Z1] });
-	});
-
-	test("takes no paste, and the create keeps its value", async () => {
-		// Arrange
-		storeEntries([CREATED_Z1]);
-		const user = userEvent.setup();
-		await open();
-		await user.click(saved("v_nom"));
-
-		// Act
-		await user.paste("9");
-
-		// Assert
-		expect(await screen.findByText(/is read-only/)).toBeVisible();
-		await storedBecomes({ entries: [CREATED_Z1] });
-		expect(created("cz", "v_nom")).toHaveTextContent("5");
-		expect(saved("v_nom")).toHaveTextContent("400");
-	});
 });

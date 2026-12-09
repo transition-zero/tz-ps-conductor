@@ -112,6 +112,7 @@ import {
 	findEntry,
 	overlayRows,
 	sameValue,
+	withoutShadowed,
 } from "@/features/drafts/draft";
 import {
 	constraintPart,
@@ -466,7 +467,9 @@ export function ComponentsPageCard({
 		() =>
 			constraints
 				? keyedConstraintRows(constraintsHeld, savedConstraints)
-				: overlayRows(draft, type, componentType, items, references),
+				: withoutShadowed(
+						overlayRows(draft, type, componentType, items, references),
+					),
 		[
 			constraints,
 			constraintsHeld,
@@ -491,8 +494,11 @@ export function ComponentsPageCard({
 	// range. A row a filter hides is loaded. A saved draft's created or renamed row comes
 	// back keyed by its name, so its tick follows from the draft id or old key to that
 	// name. The draft can clear before the refetch lands, so the name is held until it
-	// appears or the rows refresh.
-	const createdKeys = useRef(new Map<string, string>());
+	// appears or the rows refresh. A create first seen holding a saved row's name cannot
+	// be saved before Re-apply settles the clash, so its tick never follows to that row.
+	const createdKeys = useRef(
+		new Map<string, { name: string; follows: boolean }>(),
+	);
 	const awaited = useRef(
 		new Map<string, { name: string; rows: typeof items }>(),
 	);
@@ -508,8 +514,9 @@ export function ComponentsPageCard({
 		};
 		const followed: string[] = [];
 		for (const id of tickedNow.current) {
-			const name = createdKeys.current.get(id);
-			if (ids.has(id) || name === undefined) continue;
+			const created = createdKeys.current.get(id);
+			if (ids.has(id) || created?.follows !== true) continue;
+			const { name } = created;
 			if (ids.has(savedRowId(name))) followed.push(savedRowId(name));
 			else awaited.current.set(id, { name, rows: items });
 		}
@@ -524,14 +531,25 @@ export function ComponentsPageCard({
 			return added.length === 0 ? kept : [...kept, ...added];
 		});
 		setShownTicked(prune);
+		const savedNames = new Set(items.map(({ name }) => name));
+		const before = createdKeys.current;
 		createdKeys.current = new Map(
-			loadedRows.flatMap((row) =>
-				row.id === undefined &&
-				row.status !== "created" &&
-				row.body.name === row.key
-					? []
-					: [[tickId(row), row.body.name] as const],
-			),
+			loadedRows.flatMap((row) => {
+				if (
+					row.id === undefined &&
+					row.status !== "created" &&
+					row.body.name === row.key
+				)
+					return [];
+				const id = tickId(row);
+				const name = row.body.name;
+				const seen = before.get(id);
+				const follows =
+					seen?.name === name
+						? seen.follows
+						: row.saved !== undefined || !savedNames.has(name);
+				return [[id, { name, follows }] as const];
+			}),
 		);
 	}, [loadedRows, items]);
 	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
@@ -1412,11 +1430,13 @@ export function ComponentsPageCard({
 					constraintPart(readDraftRecord(project, name)),
 					savedConstraints,
 				)
-			: overlayRows(
-					readDraft(project, name),
-					type,
-					componentType,
-					itemsNow.current,
+			: withoutShadowed(
+					overlayRows(
+						readDraft(project, name),
+						type,
+						componentType,
+						itemsNow.current,
+					),
 				);
 	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
 	// its input, and Apply says the row is gone.
