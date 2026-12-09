@@ -1712,6 +1712,19 @@ class UnavailableMeasure(BaseModel):
     detail: str
 
 
+class NetworkMeasures(BaseModel):
+    version_id: str
+    timesteps: list[str]
+    group_by: list[str]
+    measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the version's framework declares that the version does not hold yet.
+    The measures job adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the version does not hold that the measures job could not work out,
+    and will not try again until the application changes how measures are worked out."""
+
+
 class RunMeasures(BaseModel):
     run_id: str
     timesteps: list[str]

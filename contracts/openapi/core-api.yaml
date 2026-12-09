@@ -5235,6 +5235,35 @@ components:
             Whether a measure that varies over time answers each group's
             values per timestep beside its total.
 
+    NetworkMeasures:
+      type: object
+      required: [version_id, timesteps, group_by, measures, measures_computing, measures_unavailable]
+      properties:
+        version_id: {type: string}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels a row's `values` are indexed by.
+        group_by:
+          type: array
+          items: {type: string}
+        measures:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureValues'}
+        measures_computing:
+          type: array
+          items: {type: string}
+          description: >-
+            The measures the version's framework declares that the version does
+            not hold yet. The measures job works them out; until then each
+            answers no rows.
+        measures_unavailable:
+          type: array
+          items: {$ref: '#/components/schemas/UnavailableMeasure'}
+          description: >-
+            The measures the version does not hold that the measures job could
+            not work out. Each answers no rows, and the job does not try it again
+            until a release changes how measures are worked out.
     RunMeasures:
       type: object
       required: [run_id, timesteps, group_by, measures, measures_computing, measures_unavailable]
@@ -8488,6 +8517,68 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/measures:query:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: query_network_measures
+      summary: Query the measures a version holds, grouped and filtered.
+      description: |
+        Sums the measures the version holds per component into the groups the body
+        names, keeping the components its filters match, and answers each measure
+        with its unit. With no `version`, the version `GET …/results` answers. A
+        version holding none of a measure answers it with no rows, and
+        `measures_computing` names each one the measures job is still to work out,
+        or `measures_unavailable` each one it could not work out, with why. The
+        version a file import wrote is read as one a solve wrote, so an imported
+        solved network answers here with no run of its own. Writes nothing.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the one holding the latest results.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureQuery'}
+      responses:
+        '200':
+          description: The measures.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMeasures'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version carries no results (`/problems/network-not-solved`), as
+            `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: >-
+            The body is not valid, such as a measure the network's framework does
+            not declare.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures
+            (`/problems/measures-not-kept`); `GET /capabilities` says so as
+            `run_measures`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

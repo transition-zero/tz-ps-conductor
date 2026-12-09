@@ -98,11 +98,13 @@ import type {
   GroupedValues,
   ListAllNetworksParams,
   ListNetworkVersionsParams,
+  MeasureQuery,
   Network,
   NetworkConstraints,
   NetworkCopy,
   NetworkCreate,
   NetworkDerivedValues,
+  NetworkMeasures,
   NetworkPage,
   NetworkResults,
   NetworkSeries,
@@ -116,6 +118,7 @@ import type {
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage,
+  QueryNetworkMeasuresParams,
   QueryNetworkValuesParams,
   SeriesCsvSelection,
   SeriesPatch,
@@ -4877,7 +4880,108 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
 
 
 
-export const getGetNetworkOutputSeriesUrl = (project: string,
+export const getQueryNetworkMeasuresUrl = (project: string,
+    name: string,
+    params?: QueryNetworkMeasuresParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results/measures:query?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results/measures:query`
+}
+
+/**
+ * Sums the measures the version holds per component into the groups the body
+ * names, keeping the components its filters match, and answers each measure
+ * with its unit. With no `version`, the version `GET …/results` answers. A
+ * version holding none of a measure answers it with no rows, and
+ * `measures_computing` names each one the measures job is still to work out,
+ * or `measures_unavailable` each one it could not work out, with why. The
+ * version a file import wrote is read as one a solve wrote, so an imported
+ * solved network answers here with no run of its own. Writes nothing.
+ * @summary Query the measures a version holds, grouped and filtered.
+ */
+export const queryNetworkMeasures = async (project: string,
+    name: string,
+    measureQuery: MeasureQuery,
+    params?: QueryNetworkMeasuresParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkMeasures> => {
+
+  return customFetch<NetworkMeasures>(getQueryNetworkMeasuresUrl(project,name,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(measureQuery)
+  }
+);}
+
+
+
+
+
+export const getQueryNetworkMeasuresMutationKey = () => ['queryNetworkMeasures'] as const;
+
+export const getQueryNetworkMeasuresMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkMeasures>>, TError,QueryNetworkMeasuresMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof queryNetworkMeasures>>, TError,QueryNetworkMeasuresMutationVariables, TContext> => {
+
+const mutationKey = getQueryNetworkMeasuresMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof queryNetworkMeasures>>, QueryNetworkMeasuresMutationVariables> = (props) => {
+          const {project,name,data,params} = props ?? {};
+
+          return  queryNetworkMeasures(project,name,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type QueryNetworkMeasuresMutationResult = NonNullable<Awaited<ReturnType<typeof queryNetworkMeasures>>>
+    export type QueryNetworkMeasuresMutationBody = MeasureQuery
+    export type QueryNetworkMeasuresMutationError = ErrorType<Error>
+    export type QueryNetworkMeasuresMutationVariables = {project: string;name: string;data: MeasureQuery;params?: QueryNetworkMeasuresParams}
+
+    /**
+ * Sums the measures the version holds per component into the groups the body
+ * names, keeping the components its filters match, and answers each measure
+ * with its unit. With no `version`, the version `GET …/results` answers. A
+ * version holding none of a measure answers it with no rows, and
+ * `measures_computing` names each one the measures job is still to work out,
+ * or `measures_unavailable` each one it could not work out, with why. The
+ * version a file import wrote is read as one a solve wrote, so an imported
+ * solved network answers here with no run of its own. Writes nothing.
+ * @summary Query the measures a version holds, grouped and filtered.
+ */
+export const useQueryNetworkMeasures = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkMeasures>>, TError,QueryNetworkMeasuresMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof queryNetworkMeasures>>,
+        TError,
+        QueryNetworkMeasuresMutationVariables,
+        TContext
+      > => {
+      return useMutation(getQueryNetworkMeasuresMutationOptions(options), queryClient);
+    }
+    export const getGetNetworkOutputSeriesUrl = (project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams,) => {
   const normalizedParams = new URLSearchParams();

@@ -262,6 +262,7 @@ from tz_ps_http.framework_bodies import (
 )
 from tz_ps_http.grouped_values_json import serialize_grouped_values
 from tz_ps_http.measures import (
+    build_network_measures,
     build_run_measures,
     build_run_values_query,
     build_unavailable_measures,
@@ -3825,11 +3826,75 @@ def get_network_derived_value_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
+    runner: RunnerDep,
     live_limits: LiveEvaluationLimitsDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
     results = projects.get(project).calculate_derived_values(name, version_id=version)
-    return build_derived_value_results(results, live_limits=live_limits)
+    record = results.record
+    status = read_measure_status(
+        runner.networks,
+        record.key,
+        record.version.version_id,
+        runner.solvers,
+        framework=record.framework_name,
+    )
+    return build_derived_value_results(
+        results,
+        status.computing,
+        build_unavailable_measures(status.failed),
+        live_limits=live_limits,
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/results/measures:query",
+    operation_id="query_network_measures",
+    response_model=schemas.NetworkMeasures,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["networks"],
+    description=(
+        "Sums the measures the version holds per component into the groups the body "
+        "names, keeping the components its filters match, and answers each measure with "
+        "its unit. With no `version`, the version `GET …/results` answers. A version "
+        "holding none of a measure answers it with no rows, and a measure the measures "
+        "job is still to work out is named in `measures_computing`, or in "
+        "`measures_unavailable`, with why, when the job could not work it out. The "
+        "version a file import wrote is read as one a solve wrote."
+    ),
+)
+def query_network_measures(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.MeasureQuery,
+    projects: ProjectsDep,
+    runner: RunnerDep,
+    version: VersionQuery = None,
+) -> schemas.NetworkMeasures:
+    holder = projects.get(project)
+    record = _read_solved_record(holder, name, version)
+    framework = get_framework_or_fallback(record.framework_name)
+    validate_declared_measures(body.measures, [framework])
+    held = record.version.version_id
+    status = read_measure_status(
+        runner.networks, record.key, held, runner.solvers, framework=record.framework_name
+    )
+    table = holder.read_run_values(name, build_run_values_query(body), version_id=held)
+    return build_network_measures(
+        held, body, table, framework, status.computing, build_unavailable_measures(status.failed)
+    )
+
+
+def _read_solved_record(holder: Project, name: str, version: VersionId | None) -> NetworkRecord:
+    """The record of the version to read results from, refusing one that holds none."""
+    record = (
+        holder.get_results_record(name)
+        if version is None
+        else holder.get_network_record(name, version_id=version)
+    )
+    if record.version.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, record.version.status.value)
+    return record
 
 
 @router.get(
