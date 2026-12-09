@@ -275,11 +275,11 @@ from tz_ps_http.multipart import (
     open_leading_and_streamed_parts,
 )
 from tz_ps_http.results import (
-    build_component_outputs,
     build_constraint_results,
     build_global_constraint_results,
     build_outputs,
     find_objective,
+    read_page_outputs,
 )
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -3511,7 +3511,7 @@ def list_components(
         total=page.component_total,
         limit=limit,
         offset=offset,
-        outputs=_build_page_outputs(holder, name, page, declared) if outputs else None,
+        outputs=read_page_outputs(holder, name, page, declared) if outputs else None,
     )
 
 
@@ -3554,30 +3554,6 @@ def _build_component_page_etag(
             ]
         )
     )
-
-
-def _build_page_outputs(
-    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
-) -> schemas.ComponentOutputs:
-    status = page.record.version.status
-    names = [body["name"] for body in page.bodies]
-    if status is not NetworkStatus.SUCCEEDED or not names:
-        return build_component_outputs(status, {}, {}, {})
-    version_id = page.record.version.version_id
-    token = declared.url_token
-    held = build_outputs(build_run_result(page.results_model)).get(token, {})
-    index = holder.get_output_series_index(
-        name, version_id=version_id, url_tokens=(token,), component_names=names
-    )
-    single_values = holder.read_single_value_outputs(index).get(token, {})
-    longer_lengths: dict[str, dict[str, int]] = {}
-    for series in index.series:
-        if series.length > 1:
-            identity = series.identity
-            longer_lengths.setdefault(identity.attribute, {})[identity.component_name] = (
-                series.length
-            )
-    return build_component_outputs(status, held, single_values, longer_lengths)
 
 
 @router.get(

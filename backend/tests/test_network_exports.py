@@ -134,6 +134,18 @@ def test_a_submitted_export_names_the_current_version_and_the_file_name(
     assert held.export_ids == [submitted.export_id]
 
 
+def test_a_submitted_export_takes_the_file_name_its_caller_gives(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Act
+    submitted = exports.submit(
+        "acme", "iberia", file_format=_PYPSA_NETCDF, file_name="iberia-2030.nc"
+    )
+
+    # Assert
+    assert submitted.request.file_name == "iberia-2030.nc"
+
+
 def test_an_export_writes_a_file_that_pypsa_opens_holding_the_version(
     exports: NetworkExports, iberia: VersionId, tmp_path: Path
 ) -> None:

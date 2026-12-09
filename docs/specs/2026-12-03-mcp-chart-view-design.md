@@ -110,7 +110,7 @@ The model never draws a chart of text characters.
 
 The description also says what MCP cannot do, so the model does not promise it:
 
-- No tool writes one chart as an image or as CSV. `export_results` writes the whole solved network.
+- No tool writes one chart as an image or as CSV. `export_network` writes the whole network.
 - No tool gives a link that opens a chart in Conductor's UI, and the UI does not hold a chart the tool drew.
 - The user can make the chart in the Visualisation tab, which exports a chart as PNG, SVG or CSV.
 - A file the model writes from the answer holds the buckets and the largest groups, not every value. The model says so.

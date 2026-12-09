@@ -157,3 +157,11 @@ class UncomparedSeriesValuesError(McpError):
             "compared; compare two versions of one time axis, or read each with "
             "read_input_series"
         )
+
+
+class NoComponentsToExportError(McpError):
+    def __init__(self, network: str, type_name: str) -> None:
+        super().__init__(
+            f"network {network!r} holds no {type_name}; get_network counts its components "
+            "of each type"
+        )

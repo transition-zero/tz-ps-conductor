@@ -175,7 +175,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         write the numbers as a table. Never draw a chart of text characters.
 
         This tool writes no file, and no tool writes one chart as an image or as CSV:
-        export_results writes the whole solved network. No tool gives a link that opens
+        export_network writes the whole network. No tool gives a link that opens
         a chart in Conductor's UI, and the UI does not hold the charts this tool draws.
         When the user asks for a chart file or for a link, say so. The user can make the
         chart in the Visualisation tab of the network in Conductor's UI, which exports

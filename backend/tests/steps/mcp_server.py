@@ -414,7 +414,7 @@ def _(mcp_context: McpContext) -> None:
     run = mcp_context.run
     started = _call(
         mcp_context,
-        "export_results",
+        "export_network",
         {
             "project": run["project"],
             "network": run["network"],

@@ -78,11 +78,18 @@ class NetworkExports:
     executor: ExportExecutor
 
     def submit(
-        self, project: str, name: str, *, file_format: str, version_id: VersionId | None = None
+        self,
+        project: str,
+        name: str,
+        *,
+        file_format: str,
+        version_id: VersionId | None = None,
+        file_name: str | None = None,
     ) -> NetworkExport:
         """Pins the version: with no ``version_id``, the version that is current now. Refuses
         a missing project, network or version, and a format that no writer of the network's
-        framework has."""
+        framework has. ``file_name`` is kept as given, so the caller gives the format's
+        file extension; with none, the name is the network's with that extension."""
         owner = self.projects.get(project)
         record = owner.get_network_record(name, version_id=version_id)
         exportable = get_exportable_format(self.formats, file_format, record.framework_name)
@@ -92,7 +99,7 @@ class NetworkExports:
             version_id=record.version.version_id,
             framework=exportable.framework,
             format=exportable.format,
-            file_name=f"{name}{exportable.file_extension}",
+            file_name=file_name or f"{name}{exportable.file_extension}",
         )
         return self._submit_to_the_executor(self.store.submit(request))
 

@@ -8,7 +8,7 @@ from typing import Annotated, Any, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.types import CallToolResult, ToolAnnotations
+from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_datawarehouse import RunFilter
 from tz_ps_models import (
@@ -33,6 +33,7 @@ from tz_ps_conductor import (
 from tz_ps_conductor.dependencies import get_runner
 from tz_ps_http.mcp.errors import NoRoomForLogError
 from tz_ps_http.mcp.tool_support import (
+    CANCELS,
     CREATES,
     MAX_FOLLOW_UP_SECONDS,
     READ_ONLY,
@@ -51,9 +52,6 @@ MAX_RUN_PAGE = 100
 MAX_DETAIL_CHARACTERS = 4_000
 """How much of a failure's or a warning's detail a run answers; the log holds the rest."""
 _Tool = TypeVar("_Tool", bound=Callable[..., Any])
-_CANCELS = ToolAnnotations(
-    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
-)
 
 
 class RunWarningEntry(TypedDict):
@@ -251,7 +249,7 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             return cap.build_result_within_cap(build_page, len(views))
 
-    @server.tool(annotations=_CANCELS)
+    @server.tool(annotations=CANCELS)
     def cancel_run(run_id: str) -> FollowedRun:
         """Stop a run that has not ended. A run that succeeded, failed or began to write
         its results is refused; one already cancelled is answered as it is."""

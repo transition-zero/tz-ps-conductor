@@ -379,6 +379,19 @@ The owner chose each shape on 2026-12-08.
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
   named for the network, its version number, the type and the attribute, and a later
   call for the same four replaces it.
+- `export_components` writes the table of one component type at a version as a CSV file
+  into the export folder, and answers the file's path and its columns. It writes at
+  once, as `export_series` does, and starts no durable export (owner, 2026-12-09). The
+  cells are those of the Components tab's export of every column: a `name` column, then
+  each input, then each output of a solved version; a component's own value, and an
+  empty cell where it holds none; `series · <timesteps>` for a series and
+  `curve · <points> points` for a curve; a leading `'` on a text that a spreadsheet
+  would run as a formula; a number as ECMAScript writes it. The inputs are in the tab's
+  order: by group, then by rank, each followed by the members of its port family that a
+  component holds. The outputs follow the inputs, where the tab puts each output beside
+  its input. `mcp/component_table.py` holds these rules a second time, beside the
+  frontend's. The file is named for the network, its version number and the type, and a
+  later call for the same three replaces it.
 - `write_series` takes `csv` in place of `series`: one attribute's series in such a file
   in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
   network's timestep labels in order, so a file made for another time axis writes
@@ -452,9 +465,13 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 - `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
   of one custom constraint, through `Project.read_run_values` grouped by component type,
   component and bus, so each group is one row.
-- `export_results` submits the durable export the REST API uses, in the format of
+- `export_network` submits the durable export the REST API uses, in the format of
   the network's framework whose file holds results, and `get_export` waits for it and
-  writes the file into the export folder (see below).
+  writes the file into the export folder (see below). It exports any version: a version
+  with no results gives a file of its inputs. Its name was `export_results` while it
+  refused a version with no results (owner, 2026-12-09). It takes an optional
+  `file_name`. `cancel_export` stops an export that has not ended, through
+  `NetworkExports.cancel`, and refuses one that succeeded or failed.
 - `show_chart` answers the grouped values of one formula, through
   `Project.read_grouped_values`, and names an MCP Apps view that draws them with the
   Visualisation tab's chart components. A client that shows views shows the chart at the
@@ -604,14 +621,27 @@ storage root's `mcp-exports` folder when that is unset. The server creates the d
 folder at start-up and never a configured one, as for the import folder. It may not be,
 hold or sit inside the `imports` staging folder or the import folder.
 
-The server names the file `<project>/<network>-v<version number>-<export id>.<extension>`,
+The server names the file `<project>/<network>-v<version number>-<token>.<extension>`,
 with the format's own extension and each character of the two names outside letters,
-digits, `.`, `_` and `-` written as `_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
-file is an export's by the export id its name ends in, never by the rest. `get_export`
-copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
-whole. A copy that outlasts its call goes on: that call, and any call during the copy,
-answers the status `writing`, and a later call answers the file. Start-up removes each
-`.part` file.
+digits, `.`, `_` and `-` written as `_`. The token is eight hexadecimal digits made for
+the export, because two names can share one safe name and two versions can share one
+number. A `file_name` from the caller takes the place of the whole name: it is made safe
+the same way, and takes the format's extension. So no argument of a tool is a path, and
+no file leaves the folder. The name is fixed when the export is submitted, as the
+request's `file_name`, so `get_export` builds the same path after a restart.
+
+`get_export` writes the export's file over any file at its path (owner, 2026-12-09). An
+agent that exports a network again under the name of an earlier export so replaces that
+export's file, which is the common case: a second export after an edit. A new name
+keeps both files. The answer holds the size of the file it wrote, never of a file that
+was there before. One limit stays: the server holds no record of which export wrote a
+file, so `get_export` for the earlier export then answers the later export's file.
+
+`get_export` takes `<file>.part`, opened exclusively, copies to `<file>.copy.part`,
+renames the copy, deletes the export's object, and only then removes `<file>.part`. So
+a file that exists is whole, and of two calls for one path only one copies. A copy that
+outlasts its call goes on: that call, and any call during the copy, answers the status
+`writing`, and a later call answers the file. Start-up removes each `.part` file.
 
 An export the server has not written out is kept only until the server restarts, as an
 export nobody downloaded is: `get_export` is then refused, and the client exports again.
@@ -656,8 +686,8 @@ left is never read under.
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
-  `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
+  `test_read_results.py`, `test_export_network.py` and `test_component_files.py` cover the
+  run, result and export tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
   the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
@@ -692,7 +722,12 @@ says a deleted network cannot be brought back.
   restart. Until then `mcp.enabled` and a restart are the switch.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
-- A cancel of an export, and a file name of the user's own for it.
+- The Components tab's place for each output, beside its input, in the file
+  `export_components` writes.
+- An export of one component type as a durable export, for a table too large to build
+  in one call.
+- A record of which export wrote a file, so `get_export` for an earlier export does
+  not answer the file of a later export under the same name.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
 - A write of series from a CSV that decodes no value. `write_series` reads the file's
   values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB

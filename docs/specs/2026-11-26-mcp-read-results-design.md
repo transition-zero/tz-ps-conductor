@@ -244,6 +244,9 @@ The reads after a wait have 5 seconds.
 
 ### The export
 
+The tool is now `export_network`: it exports a version with no results too, takes a `file_name`, and `get_export` writes over a file at its path, where the name no longer ends in the export id.
+`2026-11-03-mcp-server-design.md`, "The export folder", holds these rules; the text below is the design as first built.
+
 `export_results` submits the existing durable export with `NetworkExports.submit` and the format `pypsa-netcdf`.
 The file holds the framework outputs and the objective. It does not hold Conductor's constraint cells.
 The tool refuses a version with no successful results.
@@ -386,4 +389,3 @@ Run only the affected tests locally. CI runs the full suite.
 
 - **ENG-8530, diagnostics.** A diagnostic of a run, an export or an import is an optional field of `get_run`, `get_export` or `get_import`.
   It gets a tool of its own only when it holds its own pages, as a diagnostic archive does.
-- **A cancel of an export**, and a user's own file name for it.
