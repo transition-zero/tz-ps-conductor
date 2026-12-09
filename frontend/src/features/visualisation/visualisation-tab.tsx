@@ -1112,7 +1112,7 @@ function VisualisationTabCharts({
 								fallback={(error, reset) => (
 									<ErrorBoundaryFallback
 										title={t`This card could not be drawn`}
-										hint={t`Change its settings, or close the editor.`}
+										hint={t`Try again, or close the editor.`}
 										error={error}
 										onRetry={reset}
 									/>
@@ -1436,7 +1436,9 @@ function VisualisationTabCharts({
 												handle: grip,
 												menu,
 												onEdit:
-													card.kind === "metric" ? () => edit(id) : undefined,
+													card.kind === "metric" || card.kind === "table"
+														? () => edit(id)
+														: undefined,
 											}}
 										>
 											{() => {
@@ -1788,7 +1790,7 @@ function VisualisationTabChart({
 				card: props.settings,
 				title,
 				handle: grip,
-				menu: <ChartCardMenu title={title} {...actions} onFit={fit} />,
+				menu: <ChartCardMenu title={title} {...actions} />,
 				onEdit: props.onEdit,
 			}}
 		>

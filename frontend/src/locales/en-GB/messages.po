@@ -3177,10 +3177,6 @@ msgstr "Change any of these later in Settings."
 msgid "Change any of this later in Settings."
 msgstr "Change any of this later in Settings."
 
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "Change its settings, or close the editor."
-msgstr "Change its settings, or close the editor."
-
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Change…"
 msgstr "Change…"
@@ -10466,6 +10462,14 @@ msgstr "Try again"
 msgid "Try again to read the objective"
 msgstr "Try again to read the objective"
 
+#: src/features/map/map-status.tsx
+msgid "Try again to refresh the map"
+msgstr "Try again to refresh the map"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Try again, or close the editor."
+msgstr "Try again, or close the editor."
+
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
@@ -10474,10 +10478,6 @@ msgstr "Try again."
 #: src/features/networks/use-import-failure-action.ts
 msgid "Try another file"
 msgstr "Try another file"
-
-#: src/features/map/map-status.tsx
-msgid "Try the map refresh again"
-msgstr "Try the map refresh again"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Turn it on to see the address and a prompt that sets up your agent."

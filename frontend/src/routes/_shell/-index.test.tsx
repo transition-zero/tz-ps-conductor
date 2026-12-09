@@ -621,18 +621,18 @@ test("a failed section shows an alert, and Try again reads that section again", 
 	// Arrange
 	let failing = true;
 	server.use(
-		http.get("*/projects", () =>
-			failing
-				? HttpResponse.json(
-						{
-							title: "Server error",
-							status: 500,
-							detail: "The warehouse is down.",
-						},
-						{ status: 500 },
-					)
-				: HttpResponse.json(page([project("gb")])),
-		),
+		getListProjectsMockHandler(() => {
+			if (failing)
+				throw HttpResponse.json(
+					{
+						title: "Server error",
+						status: 500,
+						detail: "The warehouse is down.",
+					},
+					{ status: 500 },
+				);
+			return page([project("gb")]);
+		}),
 	);
 	await renderWithRouter({ initialLocation: "/" });
 	const alert = await (await section("Projects")).findByRole("alert");

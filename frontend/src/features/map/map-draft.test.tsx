@@ -346,7 +346,7 @@ test("a rename made mid-visit whose types cannot be read keeps the map, with Try
 
 	// Assert
 	const retry = await screen.findByRole("button", {
-		name: "Try the map refresh again",
+		name: "Try again to refresh the map",
 	});
 	expect(names("buses")).toContain("North");
 
@@ -522,7 +522,7 @@ test("a failed read of the saved version's map keeps the draft drawn with Try ag
 
 	// Assert
 	const retry = await screen.findByRole("button", {
-		name: "Try the map refresh again",
+		name: "Try again to refresh the map",
 	});
 	expect(names("branches")).toContain("n-e");
 

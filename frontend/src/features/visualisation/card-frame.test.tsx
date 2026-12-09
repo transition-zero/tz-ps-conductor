@@ -45,7 +45,7 @@ test("a card that throws keeps its title, grip and menu, offers Try again and Cu
 	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
 
 	// Assert
-	expect(onEdit).toHaveBeenCalledOnce();
+	expect(onEdit).toHaveBeenCalledWith();
 
 	// Act
 	broken = false;

@@ -164,7 +164,11 @@ export function CardFrame({
 								onRetry={reset}
 							>
 								{broken.onEdit && (
-									<Button variant="outline" size="sm" onClick={broken.onEdit}>
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={() => broken.onEdit?.()}
+									>
 										{t`Customise`}
 									</Button>
 								)}

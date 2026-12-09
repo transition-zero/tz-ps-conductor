@@ -4833,7 +4833,7 @@ describe("editing", () => {
 			}),
 		);
 		const retry = await screen.findByRole("button", {
-			name: "Try the map refresh again",
+			name: "Try again to refresh the map",
 		});
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"The map didn't refresh",
@@ -4849,7 +4849,7 @@ describe("editing", () => {
 		);
 		await waitFor(() =>
 			expect(
-				screen.queryByRole("button", { name: "Try the map refresh again" }),
+				screen.queryByRole("button", { name: "Try again to refresh the map" }),
 			).toBeNull(),
 		);
 		expect(power).toBeVisible();
