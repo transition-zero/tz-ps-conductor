@@ -281,29 +281,33 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 	expect(reads).toBe(first);
 });
 
-test("while MCP is served, a solve started elsewhere appears in the recent runs", async () => {
-	// Arrange
-	vi.useFakeTimers({ shouldAdvanceTime: true });
-	let answer: Run[] = [];
-	server.use(
-		getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
-		getListRunsMockHandler(() => page(answer)),
-	);
-	await renderWithRouter({ initialLocation: "/" });
-	await (await section("Projects")).findByRole("link", { name: /^gb/ });
-	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
-	answer = [run("r1", "running", 1)];
+test.each([
+	["running", /^r1Running/],
+	["succeeded", /^r1Succeeded/],
+] as const)(
+	"while MCP is served, a solve started elsewhere that is %s at the next read appears in the recent runs",
+	async (status, name) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let answer: Run[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
+			getListRunsMockHandler(() => page(answer)),
+		);
+		await renderWithRouter({ initialLocation: "/" });
+		await (await section("Projects")).findByRole("link", { name: /^gb/ });
+		expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
+		answer = [run("r1", status, 1)];
 
-	// Act
-	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+		// Act
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
-	// Assert
-	expect(
-		await (await section("Recent runs")).findByRole("link", {
-			name: /^r1Running/,
-		}),
-	).toBeVisible();
-});
+		// Assert
+		expect(
+			await (await section("Recent runs")).findByRole("link", { name }),
+		).toBeVisible();
+	},
+);
 
 test("while MCP is served, a failed read of the capabilities stops the project list poll", async () => {
 	// Arrange

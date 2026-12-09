@@ -452,10 +452,11 @@ left is never read under.
 
 A solve an MCP client starts shows in the frontends without a reload (#3183). While the
 capability is available, the Activity tray reads the newest runs on the same poll, with or
-without a run in flight, so its count and its row show each status the run moves to:
-queued, running, then succeeded, failed or cancelled. When that read finds a run in flight
-that the read before it did not hold, every other list of runs on the page is read again,
-so the network's own pages follow the run and say when it ends. The frontends listen to no
+without a run in flight, so its count and its row show the status the run holds at each
+read. A run can move through more than one status between two reads, and the tray then
+shows only the last. When that read finds a run that the read before it did not hold, in
+flight or already ended, every other list of runs on the page is read again, so the
+network's own pages follow the run and say when it ends. The frontends listen to no
 event of the server, and the run list carries each run's status, so this needs no backend
 part. It adds no new notice: the tray, the toast for a solve that ends on the open network
 and the desktop notification are the notices the design has.

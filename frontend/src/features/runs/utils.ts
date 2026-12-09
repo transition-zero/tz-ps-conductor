@@ -71,9 +71,11 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
 
-const hasStarted = (was: readonly Run[] | undefined, now: readonly Run[]) =>
-	was !== undefined &&
-	now.some((run) => isInFlight(run) && !was.some((each) => each.id === run.id));
+// A run can start and end between two reads, so a new run counts whatever its status.
+const findNewRuns = (was: readonly Run[] | undefined, now: readonly Run[]) =>
+	was === undefined
+		? []
+		: now.filter((run) => !was.some((each) => each.id === run.id));
 
 const runsRefetchInterval = ({
 	state,
@@ -134,9 +136,14 @@ export const activityRunsQueryOptions = (polls = false) => {
 		queryFn: async ({ client, queryKey, signal }) => {
 			const was = client.getQueryData<RunPage>(queryKey)?.items;
 			const page = await listRuns(params, { signal });
-			if (hasSettled(was, page.items)) void refreshAfterRun(client);
+			const newRuns = findNewRuns(was, page.items);
+			if (
+				hasSettled(was, page.items) ||
+				newRuns.some((run) => !isInFlight(run))
+			)
+				void refreshAfterRun(client);
 			// Not this read: an invalidation of a read in flight cancels it and reads again.
-			if (hasStarted(was, page.items))
+			if (newRuns.length > 0)
 				void client.invalidateQueries({
 					queryKey: getListRunsQueryKey(),
 					predicate: (query) => query.queryHash !== hashKey(queryKey),
