@@ -32,6 +32,7 @@ from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.scheduled_jobs import (
     MAX_PARTS_PER_FIRING,
+    JobSize,
     ScheduledJob,
     ScheduledJobs,
     ScheduledJobSubmitter,
@@ -86,6 +87,7 @@ __all__ = [
     "ObjectNotFoundError",
     "ObjectStore",
     "Published",
+    "JobSize",
     "MAX_PARTS_PER_FIRING",
     "ScheduledJob",
     "ScheduledJobSubmitter",

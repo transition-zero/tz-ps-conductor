@@ -9,13 +9,14 @@ import pytest
 from dbos import DBOS, WorkflowStatusString
 from tz_ps_durable_runner import runtime, start_durable_runtime, stop_durable_runtime
 from tz_ps_durable_runner.runtime import (
+    IN_PROCESS_JOB_QUEUE_NAME,
     SCHEDULED_JOB_QUEUE_NAME,
     DurableRuntime,
     _build_scheduled_part_workflow_id,
     _get_scheduled_jobs,
     run_scheduled_job,
 )
-from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
+from tz_ps_ports import JobSize, ScheduledJob, SolveSteps, UnknownScheduledJobError
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -35,6 +36,15 @@ LATER = datetime(2026, 11, 4, 12, 10, tzinfo=UTC)
 
 DUE_AT_START = ScheduledJob("fill-missing-answers", "0 */5 * * * *", is_due_at_start=True)
 
+IN_PROCESS_JOB = ScheduledJob(
+    "write-missing-query-answers", "0 */5 * * * *", size=JobSize.IN_PROCESS
+)
+
+_QUEUE_OF_EACH_SIZE = [
+    (IN_PROCESS_JOB, IN_PROCESS_JOB_QUEUE_NAME),
+    (JOB, SCHEDULED_JOB_QUEUE_NAME),
+]
+
 
 def _build_cron_firing_id(fired_at: datetime) -> str:
     return f"sched-{JOB.name}-{fired_at.isoformat()}"
@@ -47,15 +57,16 @@ def _build_start_firing_id(fired_at: datetime) -> str:
 class CountedJobs:
     """Answers that more is left until it has run ``parts`` parts."""
 
-    def __init__(self, parts: int) -> None:
+    def __init__(self, parts: int, job: ScheduledJob = JOB) -> None:
         self.parts = parts
+        self.job = job
         self.runs: list[str] = []
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
-        return [JOB]
+        return [self.job]
 
     def run_scheduled_job(self, name: str) -> bool:
-        if name != JOB.name:
+        if name != self.job.name:
             raise UnknownScheduledJobError(name)
         self.runs.append(name)
         return len(self.runs) < self.parts
@@ -292,15 +303,21 @@ def test_a_runtime_with_scheduled_jobs_applies_their_schedules_to_their_queue(
         stop_durable_runtime()
 
 
-def test_the_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
+@pytest.mark.parametrize(
+    "queue_name",
+    [SCHEDULED_JOB_QUEUE_NAME, IN_PROCESS_JOB_QUEUE_NAME],
+    ids=["solve-sized-queue", "in-process-queue"],
+)
+def test_a_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
     start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    queue_name: str,
 ) -> None:
     # Act
     start_with_jobs((CountedJobs(parts=1),))
 
     # Assert
     try:
-        queue = DBOS.retrieve_queue(SCHEDULED_JOB_QUEUE_NAME)
+        queue = DBOS.retrieve_queue(queue_name)
         assert queue is not None
         assert queue.global_concurrency == 1
     finally:
@@ -456,3 +473,55 @@ def test_the_routing_refuses_a_job_name_no_provider_claims(
             _get_scheduled_jobs("not-a-job")
     finally:
         stop_durable_runtime()
+
+
+@pytest.mark.parametrize(
+    ("job", "expected_queue"), _QUEUE_OF_EACH_SIZE, ids=["in-process", "solve-sized"]
+)
+def test_a_job_is_scheduled_on_the_queue_its_size_names(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    job: ScheduledJob,
+    expected_queue: str,
+) -> None:
+    # Act
+    start_with_jobs((CountedJobs(parts=1, job=job),))
+
+    # Assert
+    try:
+        (schedule,) = DBOS.list_schedules(schedule_name_prefix=job.name)
+        assert schedule["queue_name"] == expected_queue
+    finally:
+        stop_durable_runtime()
+
+
+@pytest.mark.parametrize(
+    ("job", "expected_queue"), _QUEUE_OF_EACH_SIZE, ids=["in-process", "solve-sized"]
+)
+def test_each_part_after_the_first_goes_on_the_queue_the_job_size_names(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    job: ScheduledJob,
+    expected_queue: str,
+) -> None:
+    """The part runs as well as waits, which shows that a process holding the job listens
+    to the queue its size names."""
+    # Arrange
+    jobs = CountedJobs(parts=2, job=job)
+    start_with_jobs((jobs,))
+
+    # Act
+    try:
+        DBOS.start_workflow(run_scheduled_job, FIRED_AT, job.name)
+        _wait_until(lambda: len(jobs.runs) == 2, "the job ran both of its parts")
+        queues = _list_queues_of_the_second_part(job.name)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert queues == {expected_queue}
+
+
+def _list_queues_of_the_second_part(job_name: str) -> set[str | None]:
+    second = _build_scheduled_part_workflow_id(job_name, FIRED_AT, 2)
+    return {
+        workflow.queue_name for workflow in DBOS.list_workflows() if workflow.workflow_id == second
+    }

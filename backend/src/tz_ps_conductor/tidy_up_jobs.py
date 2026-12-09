@@ -32,6 +32,7 @@ from tz_ps_models.query_answers import (
 )
 from tz_ps_ports import (
     MAX_PARTS_PER_FIRING,
+    JobSize,
     ScheduledJob,
     UnknownScheduledJobError,
     set_log_context,
@@ -170,8 +171,18 @@ class TidyUpJobs:
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
         return [
-            ScheduledJob(QUERY_ANSWERS_JOB, _EVERY_FIFTH_MINUTE, is_due_at_start=True),
-            ScheduledJob(SERIES_AGGREGATES_JOB, _EVERY_FIFTH_MINUTE, is_due_at_start=True),
+            ScheduledJob(
+                QUERY_ANSWERS_JOB,
+                _EVERY_FIFTH_MINUTE,
+                is_due_at_start=True,
+                size=JobSize.IN_PROCESS,
+            ),
+            ScheduledJob(
+                SERIES_AGGREGATES_JOB,
+                _EVERY_FIFTH_MINUTE,
+                is_due_at_start=True,
+                size=JobSize.IN_PROCESS,
+            ),
         ]
 
     def run_scheduled_job(self, name: str) -> bool:

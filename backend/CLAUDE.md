@@ -320,6 +320,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
   too), and that queue runs one part at a time across every process, so a measures part
   and an export never run at once. Work that spawns such a process goes on that queue.
+- **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
+  the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
+  `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at
+  a time, so a job that works on a thread of the API process under the read budget never
+  waits behind a solve-sized job. **Only a job the read budget bounds takes
+  `IN_PROCESS`.** A job that starts a process keeps the default, and so does a job that
+  works in this process without that bound, such as the figures job: what it holds beside a
+  measures part is a memory decision, not a queue decision.
 
 ### Errors
 
