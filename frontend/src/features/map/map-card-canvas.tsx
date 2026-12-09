@@ -11,7 +11,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
+import {
+	CLUSTER_MAX_ZOOM,
+	FIT_MAX_ZOOM,
+	type MapKind,
+} from "@/features/map/constants";
 import { holds } from "@/features/map/draw-zoom";
 import { MapCanvas } from "@/features/map/map-canvas";
 import { MapControlsZoom } from "@/features/map/map-controls";
@@ -111,7 +115,8 @@ export function MapCardCanvas({
 						pane.current?.clientWidth ?? 0,
 						pane.current?.clientHeight ?? 0,
 					),
-					maxZoom: FIT_MAX_ZOOM,
+					// Past the clustering, so the branch is drawn however short.
+					maxZoom: CLUSTER_MAX_ZOOM + 1,
 				},
 			);
 		};

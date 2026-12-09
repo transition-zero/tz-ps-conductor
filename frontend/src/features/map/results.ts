@@ -39,12 +39,16 @@ export interface MapResults {
 
 type Drawn = ReturnType<typeof drawZoom>;
 
+// In half-pixel steps: MapLibre keeps each distinct link dash pattern in a 512-row atlas.
 const flowWidth = (flow: number, largest: number) =>
 	Math.min(
 		FLOW_PX.max,
-		FLOW_PX.min +
-			(FLOW_PX.max - FLOW_PX.min) *
-				Math.sqrt(largest > 0 ? Math.abs(flow) / largest : 0),
+		Math.round(
+			2 *
+				(FLOW_PX.min +
+					(FLOW_PX.max - FLOW_PX.min) *
+						Math.sqrt(largest > 0 ? Math.abs(flow) / largest : 0)),
+		) / 2,
 	);
 
 /** The sign of a flow along a drawing, which runs from `bus0` unless `reversed`. */
@@ -127,7 +131,6 @@ export function withResults(
 	const flows = branches?.flows ?? null;
 	const arrows: Feature<Point, BranchSymbol>[] = [];
 	const flowing = new Set<string>();
-	const legsSeen = new Map<string, number>();
 	const styled = <G extends LineString | MultiLineString, P extends object>(
 		each: Feature<G, P & { name: string; offsetInPixels: number }>,
 		key: string,
@@ -212,6 +215,24 @@ export function withResults(
 					...each.properties,
 					colour: results.busColour(value),
 				});
+	// A flow arrow replaces the static arrow on the leg it marks, and on any leg drawn
+	// over it. Called after the links are styled, which fills `flowing`.
+	const unreplaced = () => {
+		const legsSeen = new Map<string, number>();
+		const replaced = new Map<string, string>();
+		for (const { geometry, properties } of drawn.symbols.features) {
+			const { glyph, name } = properties;
+			if (glyph !== "arrow" || !flowing.has(`link ${name}`)) continue;
+			const seen = (legsSeen.get(name) ?? -1) + 1;
+			legsSeen.set(name, seen);
+			if (seen === drawn.primaryLegs.get(name))
+				replaced.set(name, JSON.stringify(geometry));
+		}
+		return drawn.symbols.features.filter(
+			({ geometry, properties: { glyph, name } }) =>
+				glyph !== "arrow" || replaced.get(name) !== JSON.stringify(geometry),
+		);
+	};
 	return {
 		...drawn,
 		branches: collection(
@@ -255,16 +276,7 @@ export function withResults(
 				return [rest, result(only)];
 			}),
 		),
-		// A flow arrow replaces the static arrow on the leg it marks.
-		symbols: collection(
-			drawn.symbols.features.filter((symbol) => {
-				const { glyph, name } = symbol.properties;
-				if (glyph !== "arrow" || !flowing.has(`link ${name}`)) return true;
-				const seen = (legsSeen.get(name) ?? -1) + 1;
-				legsSeen.set(name, seen);
-				return seen !== drawn.primaryLegs.get(name);
-			}),
-		),
+		symbols: collection(unreplaced()),
 		merged: collection(merged),
 		buses: {
 			...drawn.buses,

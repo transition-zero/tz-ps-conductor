@@ -2144,6 +2144,43 @@ test("Add card offers Map when it could not check whether the network has buses"
 	).not.toHaveAttribute("aria-disabled", "true");
 });
 
+test("Add card turns Map off until it knows whether the network has buses", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await answered;
+			return {
+				items: Object.entries(TYPES).map(([url_token, component_type]) => ({
+					component_type,
+					url_token,
+					field_count: 1,
+					display: display(),
+				})),
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const [add] = await screen.findAllByRole("button", { name: "Add card" });
+	await userEvent.click(add as HTMLElement);
+	const map = await screen.findByRole("menuitem", { name: /Map/ });
+	expect(map).toHaveAttribute("aria-disabled", "true");
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("menuitem", { name: /Map/ })).not.toHaveAttribute(
+			"aria-disabled",
+			"true",
+		),
+	);
+});
+
 test("Chart opens the editor on a new card at its own address, and Cancel leaves the dashboard as it was", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: PAGE });

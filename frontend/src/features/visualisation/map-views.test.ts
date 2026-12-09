@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+	meanPerStep,
 	rampColour,
 	scaled,
 	scaleOf,
@@ -18,4 +19,22 @@ test("an unlimited value stays off the scale and takes the ramp's top colour", (
 		),
 	).toBe(rampColour(false, 1));
 	expect(rampColour(false, Number.NaN)).toBe(rampColour(false, 0));
+});
+
+test("the timeline's mean skips an unlimited value", () => {
+	// Act
+	const mean = meanPerStep([
+		{
+			starts: [0, 1],
+			values: new Map([
+				["a", [2, Number.POSITIVE_INFINITY]],
+				["b", [4, 6]],
+			]),
+			unit: null,
+			ignored: [],
+		},
+	]);
+
+	// Assert
+	expect(mean).toEqual([3, 6]);
 });

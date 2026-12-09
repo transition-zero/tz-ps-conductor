@@ -273,7 +273,12 @@ export function useMapReads({
 		Partial<Record<Layer, { key: string; status: LayerStatus }>>
 	>({});
 	const readsKey = (layer: Layer) =>
-		JSON.stringify(layers[layer]?.reads ?? null);
+		JSON.stringify([
+			layers[layer]?.reads ?? null,
+			conditions,
+			network.version_id,
+			network.results_run_id,
+		]);
 	const heldFor = (layer: Layer) => {
 		const held = last.current[layer];
 		return held?.key === readsKey(layer) && held.status.status === "ready"

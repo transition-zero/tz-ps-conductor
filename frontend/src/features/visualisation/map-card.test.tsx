@@ -1,5 +1,6 @@
 import type {
 	ComponentTypeDescription,
+	FilterCondition,
 	GroupedValues,
 	Network,
 	ValueQuery,
@@ -355,6 +356,45 @@ test("a still answer colours over its range, which the legend gives", async () =
 	// Assert: lines answer 0.2 and 0.3, the link 0.5
 	expect(await screen.findByText("0.2 MWh")).toBeVisible();
 	expect(screen.getByText("0.5 MWh")).toBeVisible();
+});
+
+test("a network that could not be read offers to try again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		...mapHandlers(() => {
+			if (failing) throw HttpResponse.json({}, { status: 500 });
+			return MAP;
+		}),
+	);
+	show(map({ branches: { view: "energy-moved" } }));
+	const retry = await screen.findByRole("button", { name: "Try again" });
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await screen.findByText("0.5 MWh")).toBeVisible();
+});
+
+test("a new page filter does not hold the old filter's answer while its own loads", async () => {
+	// Arrange
+	const card = map({ branches: { view: "energy-moved" } });
+	const under = (conditions: FilterCondition[]) => (
+		<PageFilterContext value={{ conditions, window: null }}>
+			<MapCard network={network} card={card} catalogue={catalogue()} />
+		</PageFilterContext>
+	);
+	const { rerender } = renderWithQuery(under([]));
+	expect(await screen.findByText("0.5 MWh")).toBeVisible();
+	server.use(getQueryNetworkValuesMockHandler(() => new Promise(() => {})));
+
+	// Act
+	rerender(under([{ key: "carrier", operator: "in", values: ["gas"] }]));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText("0.5 MWh")).toBeNull());
 });
 
 test("no capacity added reads in the layer's own unit", async () => {
@@ -1052,6 +1092,27 @@ async function hover(layer: string, properties: Record<string, unknown>) {
 
 test("a link flowing from bus1 to bus0 says so, with its backward limit as a positive number", async () => {
 	// Arrange: the link answers -0.5 everywhere, so it flows c to a.
+	const limits: Record<string, number> = {
+		"where(Link.p_nom_opt * Link.p_max_pu > 0, Link.p_nom_opt * Link.p_max_pu)": 3,
+		"where(Link.p_nom_opt * Link.p_min_pu < 0, Link.p_nom_opt * Link.p_min_pu)":
+			-2,
+	};
+	server.use(
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			const held = answer(body);
+			const limit = limits[body.expression ?? ""];
+			return limit === undefined
+				? held
+				: {
+						...held,
+						series: held.series.map((series) => ({
+							...series,
+							values: series.values.map(() => limit),
+						})),
+					};
+		}),
+	);
 	show(map({ branches: { view: "power-flow" } }));
 	await screen.findByRole("button", { name: "Play" });
 
@@ -1061,7 +1122,7 @@ test("a link flowing from bus1 to bus0 says so, with its backward limit as a pos
 	// Assert
 	expect(tooltip).toHaveTextContent("Link dc");
 	expect(tooltip).toHaveTextContent("Directionc → a");
-	expect(tooltip).toHaveTextContent("Limit1 MW");
+	expect(tooltip).toHaveTextContent("Limit2 MW");
 });
 
 test("a multi-port link's other leg names the link and shows none of its bus0–bus1 leg's results", async () => {

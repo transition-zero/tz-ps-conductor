@@ -263,3 +263,37 @@ test("a multi-port link whose bus1 and bus2 share a place takes results on its b
 	// Assert
 	expect(drawn.primaryLegs.get("fan")).toBe(0);
 });
+
+test("a multi-port link whose bus1 and bus2 share a place keeps no static arrow under its flow arrow", () => {
+	// Arrange
+	const map = networkMap({
+		buses: [
+			{ name: "a", x: 1, y: 50 },
+			{ name: "b", x: 3, y: 50 },
+			{ name: "c", x: 3, y: 50 },
+		],
+		links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c", p_nom: 50 }],
+	});
+	const drawn = drawZoom(drawNetwork(map, FORMAT), MAX_ZOOM, null);
+
+	// Act
+	const shown = withResults(
+		drawn,
+		results({
+			branches: {
+				values: new Map([["link fan", 0.5]]),
+				flows: new Map([["link fan", -20]]),
+				largestFlow: 20,
+				merge: "highest",
+			},
+		}),
+	);
+
+	// Assert
+	expect(
+		shown.symbols.features.filter(
+			({ properties }) => properties.glyph === "arrow",
+		),
+	).toHaveLength(0);
+	expect(shown.arrows.features).toHaveLength(1);
+});

@@ -4,8 +4,8 @@ const STEP_MS = 250;
 
 /**
  * A map card's timeline over `steps` steps. A new `window` pauses at once; a new `frame`,
- * the window once its answers show, goes back to the first step. It advances only while
- * `seen` and the page is visible, and pauses at the last step.
+ * the window once its answers show, pauses and goes back to the first step. It advances
+ * only while `seen` and the page is visible, and pauses at the last step.
  */
 export function useMapPlayback({
 	steps,
@@ -31,6 +31,7 @@ export function useMapPlayback({
 	if (stepKey !== frameKey) {
 		setStepKey(frameKey);
 		setStep(0);
+		setRunning(false);
 	}
 	const shown = Math.min(step, Math.max(0, steps - 1));
 	const [hidden, setHidden] = useState(

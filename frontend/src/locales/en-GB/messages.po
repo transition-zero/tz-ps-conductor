@@ -3326,6 +3326,10 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Check again"
 msgstr "Check again"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Checking whether this network has buses…"
+msgstr "Checking whether this network has buses…"
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Checks out"
 msgstr "Checks out"
@@ -6289,8 +6293,8 @@ msgid "Loading {title}"
 msgstr "Loading {title}"
 
 #: src/features/visualisation/map-card.tsx
-msgid "Loading against each branch’s limit: s_nom_opt × s_max_pu for a line, p_nom_opt × p_max_pu for a link"
-msgstr "Loading against each branch’s limit: s_nom_opt × s_max_pu for a line, p_nom_opt × p_max_pu for a link"
+msgid "Loading against each branch’s usable limit in the direction of flow"
+msgstr "Loading against each branch’s usable limit in the direction of flow"
 
 #: src/features/visualisation/map-settings.tsx
 msgid "Loading against each line's and link's limit, with flow as width and arrows. Plays over the card's time window."

@@ -287,7 +287,7 @@ export function MapCard({
 		goTo,
 	} = useMapPlayback({
 		steps: stepCount,
-		window: [pageKey, asked],
+		window: [pageKey, shownWindow],
 		frame: [pageKey, loaded.window],
 		seen,
 	});
@@ -350,7 +350,7 @@ export function MapCard({
 	};
 	const loadingView = branchData?.loading === true;
 	const what = loadingView
-		? t`Loading against each branch’s limit: s_nom_opt × s_max_pu for a line, p_nom_opt × p_max_pu for a link`
+		? t`Loading against each branch’s usable limit in the direction of flow`
 		: [branchData, busData]
 				.flatMap((data) => (data ? [valueName(i18n, data.value)] : []))
 				.join(" · ");
@@ -416,7 +416,15 @@ export function MapCard({
 	);
 	const refused = statuses.find(({ status }) => status.status === "refused");
 	const failed = statuses.find(({ status }) => status.status === "failed");
-	if (statuses.length === 0)
+	if (map.isError && map.data === undefined)
+		overlay = (
+			<ReadFailed
+				error={map.error}
+				onRetry={() => void map.refetch()}
+				className="items-center"
+			/>
+		);
+	else if (statuses.length === 0)
 		overlay = (
 			<p className="text-muted-foreground text-sm">
 				{t`Pick a view for lines and links, buses, or both`}
@@ -594,7 +602,7 @@ export function MapCard({
 					</Suspense>
 				</MapChunkBoundary>
 			)}
-			{(noWebGL || map.error !== null) && countsLine}
+			{noWebGL && countsLine}
 			{drawnNetwork && drawnNetwork.bounds === null && (
 				<div className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-4 text-center text-sm">
 					<p>

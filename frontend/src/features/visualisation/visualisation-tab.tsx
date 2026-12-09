@@ -700,9 +700,10 @@ function VisualisationTabCharts({
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
-	const refusedKinds =
-		summaries.data &&
-		!summaries.data.items.some(({ url_token }) => url_token === "buses")
+	const refusedKinds = summaries.isPending
+		? { map: t`Checking whether this network has buses…` }
+		: summaries.data &&
+				!summaries.data.items.some(({ url_token }) => url_token === "buses")
 			? { map: t`Maps are for PyPSA networks only` }
 			: undefined;
 	const filterable = framework.toLowerCase() === "pypsa";
