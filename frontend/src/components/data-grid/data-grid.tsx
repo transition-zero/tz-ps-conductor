@@ -638,12 +638,15 @@ export function DataGrid<TRow>({
 		if (selected !== undefined) selectOnly(grid.current?.api, selected);
 	}, [selected]);
 
-	// The callbacks never change: the grid ends an open edit when they do.
+	// The callbacks never change: the grid ends an open edit when they do. The grid reads
+	// whether the row filter is present only when told the filters changed, which also
+	// ends an edit, so it is always present, and a row filter going on or off as a whole
+	// refreshes as one that changes does.
 	const latestFilter = useRef(rowFilter);
 	latestFilter.current = rowFilter;
 	const filteredInEdit = useRef(false);
 	const [rowFilters] = useState(() => ({
-		isExternalFilterPresent: () => latestFilter.current !== undefined,
+		isExternalFilterPresent: () => true,
 		doesExternalFilterPass: ({ data }: IRowNode<TRow>) =>
 			data !== undefined && latestFilter.current?.(data) !== false,
 		alwaysPassFilter: (node: IRowNode<TRow>) => {
@@ -666,15 +669,10 @@ export function DataGrid<TRow>({
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
-		const was = appliedFilter.current;
-		if (was === rowFilter) return;
+		if (appliedFilter.current === rowFilter) return;
 		appliedFilter.current = rowFilter;
 		const api = grid.current?.api;
-		if (
-			api === undefined ||
-			!isEditing(api) ||
-			(was === undefined) !== (rowFilter === undefined)
-		) {
+		if (api === undefined || !isEditing(api)) {
 			api?.onFilterChanged();
 			return;
 		}
@@ -1058,7 +1056,12 @@ export function DataGrid<TRow>({
 					fitToRows(api);
 					fitRoom();
 					range.shownChanged();
-					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
+					onShownChange?.(
+						shownCount(api, uncounted),
+						latestFilter.current !== undefined ||
+							api.isQuickFilterPresent() ||
+							api.isColumnFilterPresent(),
+					);
 					onQuickFiltered?.(quickFiltered(api));
 					reportShownTicks?.(api);
 					rowsRead.current = true;

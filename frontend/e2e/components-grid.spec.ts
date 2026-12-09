@@ -150,6 +150,36 @@ test("on a long table the add row stays at the foot under the selection bar, the
 	}).toPass();
 });
 
+test("renaming a row just added, then Tab, edits its next cell, which takes what is typed", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 1);
+	await page.goto(`${base}/components/carriers`);
+	await expect(
+		page.getByRole("gridcell", { name: "carrier 01" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Add a row" }).click();
+	await expect(page.locator(":focus")).toContainText("New carrier 1");
+	await page.keyboard.press("Enter");
+	const input = page.getByRole("textbox", { name: "Name" });
+	await expect(input).toBeFocused();
+	await page.keyboard.type("zeta");
+
+	// Act
+	await page.keyboard.press("Tab");
+	const next = page.getByRole("textbox", { name: "Display name of zeta" });
+	await expect(next).toBeFocused();
+	await page.keyboard.type("Zeta power");
+
+	// Assert
+	await expect(next).toHaveValue("Zeta power");
+	await expect(
+		page.locator('.ag-row[row-id="zeta"] [col-id="name"]'),
+	).toContainText("zeta");
+});
+
 test("on a table whose rows fit but end under the selection bar, the last row scrolls clear of the bar", async ({
 	page,
 	request,
@@ -801,6 +831,69 @@ test("a row above an open editor that goes and comes back leaves its text, selec
 		await overCell();
 		expect(await state()).toEqual(kept);
 	}
+
+	// Act
+	await page.keyboard.type("9");
+	await page.keyboard.press("Tab");
+
+	// Assert
+	await expect(row.locator('[col-id="p_nom"]')).toContainText("1,945");
+	await expect(page.locator(":focus")).toHaveAccessibleName(
+		/ of generator 03$/,
+	);
+});
+
+test("an open editor stays as it was when the first filter goes on and Back takes it off, and Tab goes on from it", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 0, 4);
+	await page.goto(`${base}/components/generators`);
+	const first = page.getByRole("gridcell", { name: "generator 01" });
+	const row = page.locator('.ag-row[row-id="generator 03"]');
+	await row.locator('[col-id="p_nom"]').dblclick();
+	const input = page.getByRole("textbox", { name: / of generator 03$/ });
+	await input.fill("12345");
+	await input.evaluate((element: HTMLInputElement) => {
+		element.setSelectionRange(1, 3, "backward");
+		element.addEventListener("blur", () => {
+			element.dataset.blurred = "";
+		});
+	});
+	const state = () =>
+		input.evaluate((element: HTMLInputElement) => [
+			element.value,
+			element.selectionStart,
+			element.selectionEnd,
+			element.selectionDirection,
+			element === document.activeElement,
+			element.dataset.blurred,
+		]);
+	const kept = ["12345", 1, 3, "backward", true, undefined];
+	const overCell = () =>
+		expect
+			.poll(async () => {
+				const cell = await box(row.locator('[col-id="p_nom"]'));
+				return Math.abs((await box(input)).y - cell.y);
+			})
+			.toBeLessThan(4);
+
+	// Act
+	await filterInPlace(page, { name: { not: ["generator 01"] } });
+
+	// Assert
+	await expect(first).toHaveCount(0);
+	await overCell();
+	expect(await state()).toEqual(kept);
+
+	// Act
+	await page.goBack();
+
+	// Assert
+	await expect(first).toHaveCount(1);
+	await overCell();
+	expect(await state()).toEqual(kept);
 
 	// Act
 	await page.keyboard.type("9");

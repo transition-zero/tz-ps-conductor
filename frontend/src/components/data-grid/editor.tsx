@@ -1,4 +1,9 @@
-import type { Column, GridApi, IRowNode } from "ag-grid-community";
+import type {
+	CellEditingStartedEvent,
+	Column,
+	GridApi,
+	IRowNode,
+} from "ag-grid-community";
 import type { CustomCellEditorProps } from "ag-grid-react";
 import {
 	type ComponentType,
@@ -16,12 +21,14 @@ import type { CellRange } from "@/components/data-grid/use-cell-range";
 // spreadsheet (see `enterMove`); past the first or last row it stays. Inside a range of
 // more than one cell it moves within the range, wrapping on to the next column. An editor that
 // has just written an edit passes `kept`, so the focus follows a re-sort that edit
-// causes. It opens over its cell, whose size `cell` gives, so an editor that fills it
-// reads as the cell itself.
+// causes. An edit that gives its row a new ID ends a Tab itself, passing `next` or
+// `previous` with `kept`: the grid's own Tab would move on in the row that goes. It
+// opens over its cell, whose size `cell` gives, so an editor that fills it reads as the
+// cell itself.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
-	close: (move?: EditorMove, kept?: KeptEdit<TRow>) => void;
+	close: (move?: EditorMove | TabMove, kept?: KeptEdit<TRow>) => void;
 	cell: { width: number; height: number };
 	// While its cell is scrolled out of the grid's view, the editor is hidden and takes
 	// no pointer, keeping its focus and text; a portal it opens must hide with it.
@@ -34,6 +41,8 @@ export interface DataGridEditorProps<TRow> {
 }
 
 export type EditorMove = "down" | "up";
+
+export type TabMove = "next" | "previous";
 
 // How the grid knows an edit's own update has arrived: the row then passes `landed`.
 // An edit that gives the row a new ID names it in `rowId`, as a rename can.
@@ -169,6 +178,10 @@ export function PopupEditor<TRow>({
 				const range = context?.selected();
 				stopEditing();
 				if (at === null) return;
+				if (move === "next" || move === "previous") {
+					tabFrom(api, node, column, move, kept, before, eGridCell);
+					return;
+				}
 				const inRange =
 					move === undefined || node.id === undefined || range === undefined
 						? undefined
@@ -301,6 +314,62 @@ function outOfView(cell: Element) {
 	);
 }
 
+// Tab from the cell once the edit's own update has arrived, editing the next cell as the
+// grid's own Tab does. The grid starts an edit only once the cell is drawn, which a row
+// that has just arrived is not, and Tab moves on from an edit only once it has started.
+// Until the update arrives the grid's keys are swallowed: one would start an edit in the
+// row that is going.
+function tabFrom<TRow>(
+	api: GridApi<TRow>,
+	node: IRowNode<TRow>,
+	column: Column,
+	move: TabMove,
+	kept: KeptEdit<TRow> | undefined,
+	before: TRow | undefined,
+	cell: HTMLElement,
+) {
+	const tab = (row: IRowNode<TRow>) => {
+		if (row.rowIndex === null) return;
+		focusCell(api, row, column);
+		if (!column.isCellEditable(row)) return;
+		let over = false;
+		const started = (event: CellEditingStartedEvent<TRow>) => {
+			if (over) return;
+			over = true;
+			api.removeEventListener("cellEditingStarted", started);
+			if (event.node !== row || event.column !== column) return;
+			if (move === "next") api.tabToNextCell();
+			else api.tabToPreviousCell();
+		};
+		api.addEventListener("cellEditingStarted", started);
+		api.startEditingCell({
+			rowIndex: row.rowIndex,
+			colKey: column,
+			rowPinned: row.rowPinned,
+		});
+	};
+	focusCell(api, node, column);
+	if (kept === undefined || before === undefined || kept.landed(before)) {
+		tab(node);
+		return;
+	}
+	const root = cell.closest(".ag-root-wrapper");
+	const swallow = (event: KeyboardEvent) => {
+		if (
+			!(event.target instanceof Node) ||
+			root?.contains(event.target) !== true
+		)
+			return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	};
+	window.addEventListener("keydown", swallow, true);
+	followKept(api, node, kept, undefined, column, root, {
+		arrive: tab,
+		ended: () => window.removeEventListener("keydown", swallow, true),
+	});
+}
+
 const focusCell = <TRow,>(
 	api: GridApi<TRow>,
 	row: IRowNode<TRow>,
@@ -353,16 +422,22 @@ function followKept<TRow>(
 	next: IRowNode<TRow> | undefined,
 	column: Column,
 	root: Element | null,
+	tab?: { arrive: (row: IRowNode<TRow>) => void; ended: () => void },
 ) {
 	const landed = (row: IRowNode<TRow> | undefined) =>
 		row !== undefined && row.data !== undefined && kept.landed(row.data)
 			? row
 			: undefined;
+	// The grid queues its events, so a listener it has removed can still be called.
+	let over = false;
 	const done = () => {
+		over = true;
+		tab?.ended();
 		api.removeEventListener("modelUpdated", settled);
 		for (const type of SUPERSEDED) api.removeEventListener(type, done);
 	};
 	const settled = () => {
+		if (over) return;
 		const at =
 			landed(edited) ??
 			(kept.rowId === undefined
@@ -374,10 +449,12 @@ function followKept<TRow>(
 		const focused = api.getFocusedCell();
 		const active = document.activeElement;
 		if (
-			focused?.column === column &&
-			(focused.rowIndex !== row.rowIndex || !root?.contains(active)) &&
-			(active === document.body || root?.contains(active))
+			focused?.column !== column ||
+			(active !== document.body && !root?.contains(active))
 		)
+			return;
+		if (tab !== undefined) tab.arrive(row);
+		else if (focused.rowIndex !== row.rowIndex || !root?.contains(active))
 			focusCell(api, row, column);
 	};
 	api.addEventListener("modelUpdated", settled);

@@ -1464,7 +1464,7 @@ test.each([
 );
 
 describe("a row above an open editor", () => {
-	const grid = (kept: (row: Plant) => boolean, rows = PLANTS) =>
+	const grid = (kept: ((row: Plant) => boolean) | undefined, rows = PLANTS) =>
 		sortedByCapacity([], kept)(rows);
 	const all = () => true;
 	const notFirst = (plant: Plant) => plant.id !== FIRST.id;
@@ -1474,6 +1474,8 @@ describe("a row above an open editor", () => {
 	test.each([
 		["dropped by a filter", grid(all), grid(notFirst)],
 		["returned by a filter", grid(notFirst), grid(all)],
+		["dropped by a filter put on", grid(undefined), grid(notFirst)],
+		["returned by a filter taken off", grid(notFirst), grid(undefined)],
 		["removed by an update", grid(all), grid(all, PLANTS.filter(notFirst))],
 		[
 			"moved below it by an update",
@@ -1562,28 +1564,34 @@ describe("a row above an open editor", () => {
 		},
 	);
 
-	test("that a filter drops just before Tab is pressed does not send Tab to another row", async () => {
-		// Arrange
-		const { rerender } = render(grid(all));
-		await userEvent.dblClick(
-			await screen.findByTestId(gridTestId.cell(SECOND.id, "capacity")),
-		);
-		const input = await screen.findByRole("textbox", {
-			name: `Capacity of ${SECOND.name}`,
-		});
+	test.each([
+		["changes", all],
+		["is put on", undefined],
+	])(
+		"that a filter which %s drops just before Tab is pressed does not send Tab to another row",
+		async (_, before) => {
+			// Arrange
+			const { rerender } = render(grid(before));
+			await userEvent.dblClick(
+				await screen.findByTestId(gridTestId.cell(SECOND.id, "capacity")),
+			);
+			const input = await screen.findByRole("textbox", {
+				name: `Capacity of ${SECOND.name}`,
+			});
 
-		// Act
-		// In one task, so the grid has not yet told its listeners of the new rows.
-		rerender(grid(notFirst));
-		fireEvent.keyDown(input, { key: "Tab", code: "Tab" });
+			// Act
+			// In one task, so the grid has not yet told its listeners of the new rows.
+			rerender(grid(notFirst));
+			fireEvent.keyDown(input, { key: "Tab", code: "Tab" });
 
-		// Assert
-		await waitFor(() =>
-			expect(
-				screen.getByRole("textbox", { name: `Capacity of ${THIRD.name}` }),
-			).toHaveFocus(),
-		);
-	});
+			// Assert
+			await waitFor(() =>
+				expect(
+					screen.getByRole("textbox", { name: `Capacity of ${THIRD.name}` }),
+				).toHaveFocus(),
+			);
+		},
+	);
 });
 
 test("closing the editor of a row the filter keeps does not filter the rows again", async () => {

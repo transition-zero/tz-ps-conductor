@@ -33,6 +33,7 @@ export function NameEditor({
 				rename(row, name);
 				return { landed: (each) => each.body.name === name, rowId: name };
 			}}
+			rekeys={(name) => row.status === "created" && name !== row.key}
 			onKeep={retry}
 			close={close}
 		/>

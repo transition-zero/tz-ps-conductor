@@ -201,6 +201,50 @@ test("Add a row lands and takes focus when the browser refuses to store the way"
 	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
 });
 
+test("renaming a row just added, then Tab, edits its next cell under the new name", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "G9");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	const next = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: / of G9$/,
+	});
+	await waitFor(() => expect(next).toHaveFocus());
+	await userEvent.keyboard("x");
+	expect(next.value).toMatch(/x$/);
+	expect(cell("G9", "name")).toBeInTheDocument();
+});
+
+test("renaming a row just added, then Shift+Tab, edits the cell before it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "G9");
+
+	// Act
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	await waitFor(() => expect(cell("G9", "name")).toBeInTheDocument());
+	await waitFor(() =>
+		expect(document.activeElement?.closest(".ag-popup-editor")).not.toBeNull(),
+	);
+	expect(document.activeElement).not.toBe(input);
+});
+
 test("Import CSV… is never remembered: the main click still adds a row", async () => {
 	// Arrange
 	await open();
