@@ -192,10 +192,21 @@ export function useColumnFilters({
 				const { [colId]: _, ...rest } = all;
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}, replace),
-		tick: (colId: string, ids: readonly string[], on: boolean) =>
+		/** `listed` holds the ids the open checklist lists, every row's among them. */
+		tick: (
+			colId: string,
+			ids: readonly string[],
+			on: boolean,
+			listed: readonly string[],
+		) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
-				const filter = withTicks(columnFilterOf(all, colId), ids, on);
+				const filter = withTicks(
+					columnFilterOf(all, colId),
+					ids,
+					on,
+					columns.get(colId)?.unread ? undefined : listed,
+				);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
 		remove: without,

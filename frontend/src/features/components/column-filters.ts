@@ -108,8 +108,8 @@ const isColumnFilter = (held: unknown): held is ColumnFilter => {
 	)
 		return false;
 	if (!isNumberFilter(held as Record<string, unknown>)) return false;
-	const hides = not !== undefined || notKind !== undefined;
-	if (keep !== undefined || keepKind !== undefined) return !hides;
+	if (keepsList({ keep, keepKind }))
+		return not === undefined && notKind === undefined;
 	return (
 		(not?.length ?? 0) + (notKind?.length ?? 0) > 0 ||
 		filtersNumbers(held as NumberFilter)
@@ -250,6 +250,27 @@ const listedIds = (filter: ColumnFilter) => {
 	];
 };
 
+const listing = (
+	listed: readonly FilterCell[],
+	kept: boolean,
+): ColumnFilter => {
+	const values = listed.flatMap((cell) =>
+		cell.kind === "value" ? [cell.value] : [],
+	);
+	const kinds = listed.flatMap((cell) =>
+		cell.kind === "value" ? [] : [cell.kind],
+	);
+	if (!kept)
+		return {
+			...(values.length > 0 && { not: values }),
+			...(kinds.length > 0 && { notKind: kinds }),
+		};
+	return {
+		...((values.length > 0 || kinds.length === 0) && { keep: values }),
+		...(kinds.length > 0 && { keepKind: kinds }),
+	};
+};
+
 /**
  * The filter that hides `hidden` of a column's `cells`, as whichever lists fewer: what it
  * hides or, when shorter, what it keeps. Empty when it hides nothing.
@@ -263,52 +284,46 @@ export function filterOf(
 		...new Set(cells.map(entryId).filter((id) => !hiddenIds.has(id))),
 	].map(cellOf);
 	const hides = hiddenIds.size <= kept.length;
-	const listed = hides ? [...hiddenIds].map(cellOf) : kept;
-	const values = listed.flatMap((cell) =>
-		cell.kind === "value" ? [cell.value] : [],
-	);
-	const kinds = listed.flatMap((cell) =>
-		cell.kind === "value" ? [] : [cell.kind],
-	);
-	if (hides)
-		return {
-			...(values.length > 0 && { not: values }),
-			...(kinds.length > 0 && { notKind: kinds }),
-		};
-	return {
-		...((values.length > 0 || kinds.length === 0) && { keep: values }),
-		...(kinds.length > 0 && { keepKind: kinds }),
-	};
+	return listing(hides ? [...hiddenIds].map(cellOf) : kept, !hides);
 }
 
-const hiddenIds = ({ not = [], notKind = [] }: ColumnFilter) => [
-	...not.map((value) => entryId({ kind: "value", value })),
-	...notKind.map((kind) => entryId({ kind })),
-];
-
-/** The filter once the entries `ids` are ticked or unticked; undefined hides nothing. */
+/**
+ * The filter once the entries `ids` are ticked or unticked; undefined hides nothing.
+ * `listed`, the entries of every row of the column, are weighed with the filter's own by
+ * `filterOf`. Without them, as while the column is unread and each row reads Empty, the
+ * filter's own list is edited in place.
+ */
 export function withTicks(
 	filter: ColumnFilter | undefined,
 	ids: readonly string[],
 	on: boolean,
+	listed?: readonly string[],
 ): ColumnFilter | undefined {
-	const hidden = new Set(hiddenIds(filter ?? {}));
+	const kept = filter !== undefined && keepsList(filter);
+	if (listed === undefined) {
+		const own = new Set(listedIds(filter ?? {}));
+		for (const id of ids) {
+			if (on === kept) own.add(id);
+			else own.delete(id);
+		}
+		return !kept && own.size === 0
+			? undefined
+			: listing([...own].map(cellOf), kept);
+	}
+	const all = [...new Set([...listed, ...listedIds(filter ?? {}), ...ids])].map(
+		cellOf,
+	);
+	const keeps = filter === undefined ? () => true : listKeeps(filter);
+	const hidden = new Map(
+		all.flatMap((cell) =>
+			keeps(cell) ? [] : ([[entryId(cell), cell]] as const),
+		),
+	);
 	for (const id of ids) {
 		if (on) hidden.delete(id);
-		else hidden.add(id);
+		else hidden.set(id, cellOf(id));
 	}
-	if (hidden.size === 0) return undefined;
-	const cells = [...hidden].map(cellOf);
-	const not = cells.flatMap((each) =>
-		each.kind === "value" ? [each.value] : [],
-	);
-	const notKind = cells.flatMap((each) =>
-		each.kind === "value" ? [] : [each.kind],
-	);
-	return {
-		...(not.length > 0 && { not }),
-		...(notKind.length > 0 && { notKind }),
-	};
+	return hidden.size === 0 ? undefined : filterOf(all, [...hidden.values()]);
 }
 
 export interface FilterEntry {
@@ -349,6 +364,8 @@ export function filterEntries(
 	});
 }
 
+const byLabel = new Intl.Collator(undefined, { numeric: true });
+
 /** Sorts in the order a person reads them: True, the other values, then the kinds. */
 export function inReadingOrder(
 	{ field, numbers }: FilterColumn,
@@ -363,9 +380,7 @@ export function inReadingOrder(
 				? 0
 				: 1;
 	return [...entries].sort(
-		(a, b) =>
-			rank(a) - rank(b) ||
-			a.label.localeCompare(b.label, undefined, { numeric: true }),
+		(a, b) => rank(a) - rank(b) || byLabel.compare(a.label, b.label),
 	);
 }
 
@@ -386,7 +401,7 @@ export const filterSummary = (
 	filter: ColumnFilter,
 ): string =>
 	[
-		...(keepsList(filter) || hiddenIds(filter).length > 0
+		...(keepsList(filter) || listedIds(filter).length > 0
 			? [
 					entriesSummary(
 						column,
@@ -400,7 +415,7 @@ export const filterSummary = (
 			: []),
 	].join(" · ");
 
-// The values kept or, when those are many, left out.
+// The values kept or, when those are many, left out, or else how many of either.
 function entriesSummary(
 	column: FilterColumn,
 	entries: readonly FilterEntry[],
@@ -413,7 +428,13 @@ function entriesSummary(
 		inReadingOrder(column, each)
 			.map(({ label }) => label)
 			.join(", ");
+	if (kept.length === 0 && keepsList(filter)) return t`every value hidden`;
 	if (kept.length > 0 && kept.length <= NAMED) return named(kept);
+	if (hidden.length === 0)
+		return plural(kept.length, {
+			one: "# value kept",
+			other: "# values kept",
+		});
 	if (hidden.length <= NAMED) {
 		const values = named(hidden);
 		return t`not ${values}`;

@@ -37,7 +37,12 @@ export interface ColumnChecklistSource {
 	cellsOf: (colId: string) => FilterCell[];
 	shown: number;
 	total: number;
-	onTick: (colId: string, ids: readonly string[], on: boolean) => void;
+	onTick: (
+		colId: string,
+		ids: readonly string[],
+		on: boolean,
+		listed: readonly string[],
+	) => void;
 	onClear: (colId: string) => void;
 	// Undefined removes the filter; `replace` adds no step of Back. Settles once the page
 	// shows the URL it wrote.
@@ -107,7 +112,7 @@ function Checklist({
 	const held = new Map(source.entriesOf(colId).map((each) => [each.id, each]));
 	// Every entry since the checklist opened, as ticking a value no row holds would otherwise
 	// remove its own box. Sorted again only for a new entry: a column of 20,000 values takes
-	// most of a second.
+	// about 50 ms.
 	const listed = useRef<ReadonlyMap<string, FilterEntry>>(new Map());
 	if ([...held.keys()].some((id) => !listed.current.has(id)))
 		listed.current = new Map(
@@ -133,7 +138,9 @@ function Checklist({
 			total={source.total}
 			ticked={ticksOf(filter)}
 			filtered={filter !== undefined}
-			onTick={(ids, on) => source.onTick(colId, ids, on)}
+			onTick={(ids, on) =>
+				source.onTick(colId, ids, on, [...listed.current.keys()])
+			}
 			onClear={() => source.onClear(colId)}
 		/>
 	);
