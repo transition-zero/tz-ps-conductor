@@ -19,6 +19,7 @@ type EditionNeutralKeys =
 	| "field"
 	| "headerName"
 	| "cellRenderer"
+	| "cellRendererParams"
 	| "valueGetter"
 	| "valueFormatter"
 	| "equals"

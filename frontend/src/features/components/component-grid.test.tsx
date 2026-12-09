@@ -268,7 +268,7 @@ test("a column fitted to its content is never narrower than its header", async (
 	);
 });
 
-test("a cell shows its value and an unset field its default, a true/false one as text", async () => {
+test("a cell shows its value and an unset field its default, a true/false one as a tick box", async () => {
 	// Act
 	await open();
 
@@ -276,7 +276,9 @@ test("a cell shows its value and an unset field its default, a true/false one as
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(cell("Z1 gas", "efficiency")).toHaveTextContent("0.5");
 	expect(cell("Z2 gas", "efficiency")).toHaveTextContent("1");
-	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
+	expect(
+		within(cell("Z1 gas", "p_nom_extendable")).getByRole("checkbox"),
+	).not.toBeChecked();
 	expect(cell("Z1 gas", "carrier")).toHaveTextContent("gas");
 	expect(within(cell("Z2 gas", "efficiency")).getByText("1")).toHaveClass(
 		"text-foreground-faint",
@@ -1637,7 +1639,34 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 	expect(
 		screen.queryByRole("dialog", { name: "Generators, full view" }),
 	).toBeNull();
-	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
+});
+
+test("Full view fills the window under the map's bar, naming Components, and Exit full view hands focus back", async () => {
+	// Arrange
+	await open();
+	const trigger = screen.getByRole("button", { name: "Full view" });
+
+	// Act
+	await userEvent.click(trigger);
+
+	// Assert
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+	expect(within(full).getByRole("link", { name: "Conductor" })).toBeVisible();
+	expect(within(full).getByText("Components")).toBeVisible();
+	expect(full).toHaveFocus();
+	expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
+
+	// Act
+	await userEvent.click(
+		within(full).getByRole("button", { name: "Exit full view" }),
+	);
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
+	).toBeNull();
+	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });
 
 test("Escape leaves Full view from a cell of the grid", async () => {
@@ -1727,7 +1756,10 @@ describe("an earlier version", () => {
 		expect(shownNames()).toEqual(["Z1 gas"]);
 		expect(cell("Z1 gas", "p_nom")).toHaveTextContent("10");
 		expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
-		expect(screen.queryByRole("checkbox")).toBeNull();
+		const boxes = screen.queryAllByRole("checkbox");
+		expect(boxes).not.toHaveLength(0);
+		for (const box of boxes)
+			expect(box).toHaveAttribute("aria-readonly", "true");
 		await waitFor(() => expect(downloads).toHaveLength(1));
 	});
 });
