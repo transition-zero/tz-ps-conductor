@@ -116,6 +116,7 @@ export const SHEET_SELECTION_COLUMN = {
 	width: 44,
 	minWidth: 44,
 	resizable: false,
+	suppressSizeToFit: true,
 	lockPinned: true,
 	suppressSpanHeaderHeight: true,
 } as const;
@@ -1121,6 +1122,10 @@ export function DataGrid<TRow>({
 				onColumnResized={({ api, finished, source, columns }) => {
 					if (finished && source === "uiColumnResized")
 						keepWidths(columns ?? []);
+					if (finished && source === "autosizeColumns") {
+						keepWidths(columns ?? []);
+						fillColumns(api);
+					}
 					if (finished) fitToRows(api);
 				}}
 				onGridSizeChanged={({ api }) => {

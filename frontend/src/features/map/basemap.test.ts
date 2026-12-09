@@ -168,6 +168,26 @@ describe("quietBasemap", () => {
 		expect(zoom("boundary_2")).toBeUndefined();
 	});
 
+	test("lets a capital's label reach as high a zoom as the city labels", () => {
+		// Arrange
+		const style: StyleSpecification = {
+			...STYLE,
+			layers: [
+				{ ...label("place_city_large", 3), maxzoom: 12 },
+				{ ...label("place_city", 3), maxzoom: 14 },
+			],
+		};
+
+		// Act
+		const quiet = quietBasemap(style, BASEMAP_INK.dark);
+
+		// Assert
+		const capital = quiet.layers.find(
+			(layer) => layer.id === "place_city_large",
+		);
+		expect(capital?.maxzoom).toBe(14);
+	});
+
 	test("names a city to the left of its dot", () => {
 		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);

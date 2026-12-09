@@ -139,6 +139,9 @@ export function quietBasemap(
 	style: StyleSpecification,
 	ink: (typeof BASEMAP_INK)[keyof typeof BASEMAP_INK],
 ): StyleSpecification {
+	const cityMaxZoom = style.layers.find(
+		(layer) => BASEMAP_LABELS[layer.id] === "city",
+	)?.maxzoom;
 	return {
 		...style,
 		"font-faces": {
@@ -222,6 +225,12 @@ export function quietBasemap(
 				{
 					...layer,
 					filter: PLACE_FILTER[label],
+					...(label === "capital" &&
+						layer.maxzoom !== undefined &&
+						cityMaxZoom !== undefined &&
+						cityMaxZoom > layer.maxzoom && {
+							maxzoom: cityMaxZoom,
+						}),
 					...(label === "city" && {
 						minzoom: Math.max(layer.minzoom ?? 0, BASEMAP_DETAIL_MIN_ZOOM),
 					}),

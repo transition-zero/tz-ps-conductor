@@ -175,7 +175,9 @@ export function MapPane({
 								const from =
 									event.clientY +
 									(event.currentTarget.parentElement?.offsetHeight ?? 0);
+								const { pointerId } = event;
 								const move = (next: PointerEvent) => {
+									if (next.pointerId !== pointerId) return;
 									const px = from - next.clientY;
 									if (useMapLayout.getState().split)
 										tablePanel.current?.resize(px);
@@ -186,6 +188,7 @@ export function MapPane({
 										});
 								};
 								const end = (last: PointerEvent) => {
+									if (last.pointerId !== pointerId) return;
 									window.removeEventListener("pointermove", move);
 									window.removeEventListener("pointerup", end);
 									window.removeEventListener("pointercancel", end);

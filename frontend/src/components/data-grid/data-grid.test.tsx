@@ -3091,6 +3091,43 @@ describe("a sheet", () => {
 		},
 	);
 
+	test("with fillWidth, a selectable sheet keeps its checkbox column at 44px", async () => {
+		// Arrange
+		const style = document.createElement("style");
+		style.textContent = ".ag-root { width: 600px !important; }";
+		document.head.append(style);
+		onTestFinished(() => style.remove());
+
+		// Act
+		const { container } = render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fillWidth
+				rowId={plantId}
+				columns={[
+					{ colId: "name", field: "name", headerName: "name", width: 100 },
+					{
+						colId: "technology",
+						field: "technology",
+						headerName: "technology",
+						width: 100,
+					},
+				]}
+				rows={PLANTS}
+				onSelectionChange={vi.fn()}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).toBe("278px"));
+		const checkbox = container.querySelector<HTMLElement>(
+			'.ag-header-cell[col-id="ag-Grid-SelectionColumn"]',
+		);
+		expect(checkbox?.style.width).toBe("44px");
+	});
+
 	test("a muted group's header is marked muted", async () => {
 		// Act
 		render(
