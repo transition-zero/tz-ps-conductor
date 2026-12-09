@@ -52,6 +52,7 @@ from tz_ps_conductor.dependencies import (
     get_persistence,
     get_runner,
     get_workflow_run_store,
+    start_runner,
     stop_runner,
 )
 
@@ -798,10 +799,16 @@ def test_a_run_whose_first_read_fails_ends_in_this_process_with_the_error_of_the
         ended.result()
 
 
+def _start_the_runner_with_no_backfill() -> None:
+    """A stop keeps its beat while the measures backfill that get_runner queues still runs,
+    which a slow machine reaches, so a test of the beat starts the runner without it."""
+    start_runner(submits_the_backfills=False)
+
+
 def test_a_clean_stop_leaves_no_beat() -> None:
     """Decision 5 of #1439: a deploy does not hold a run for the take-over limit."""
     # Arrange
-    get_runner()
+    _start_the_runner_with_no_backfill()
     heartbeats = get_persistence().heartbeat_store
     assert heartbeats.list_live_executor_ids(since=0.0) != []
 
@@ -837,7 +844,7 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
 ) -> None:
     """The next process then waits the take-over limit, which is what a crash costs."""
     # Arrange
-    get_runner()
+    _start_the_runner_with_no_backfill()
     heartbeats = get_persistence().heartbeat_store
     refused: list[str] = []
 
@@ -860,6 +867,7 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
 
 
 def _run_the_held_step(held_step: Callable[..., object], calls: Path) -> WorkflowRun:
+    _start_the_runner_with_no_backfill()
     workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
     workflow.add_step("wait", held_step, Var("start"), path=Var("path"))
     run = workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls))

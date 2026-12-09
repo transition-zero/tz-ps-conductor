@@ -128,11 +128,14 @@ jobs:
       # once every asset is attached. It deletes the draft on a failed upload, which leaves
       # the next attempt free to release the same version; --draft would leave it behind.
       # A pre-release is never GitHub's latest release, which a stable install reads.
+      # The notes and electron-updater name only the versioned installers, not the copies
+      # fixed_name_installers.py makes.
       - name: Tag the commit and release the wheel, the sdist and the desktop app
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
+          APP_VERSION: ${{ needs.plan.outputs.app_version }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
           PRERELEASE: ${{ inputs.prerelease != 'none' && '--prerelease' || '' }}
         run: |
@@ -140,8 +143,11 @@ jobs:
             ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
           python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
             --notes "$RUNNER_TEMP/generated.md" "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* $PRERELEASE --target "$GITHUB_SHA" --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+          python3 backend/ci_scripts/fixed_name_installers.py --version "$APP_VERSION" --out "$RUNNER_TEMP/fixed" \
+            "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/fixed.txt"
+          mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"
+          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* "${fixed[@]}" $PRERELEASE \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
   prune:
     needs: [plan, release]
