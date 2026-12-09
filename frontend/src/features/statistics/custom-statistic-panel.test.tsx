@@ -363,6 +363,8 @@ afterEach(() => {
 });
 
 const card = () => screen.findByRole("region", { name: "Statistics" });
+const cardList = async () =>
+	within(await within(await card()).findByRole("list", { name: "Custom" }));
 const panel = () =>
 	screen.findByRole("dialog", { name: "Add custom statistic" });
 const builtInRows = () =>
@@ -551,20 +553,20 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 		},
 	]);
 	await act(async () => router.navigate({ href: NETWORK }));
-	const list = within(
-		await within(await card()).findByRole("list", {
-			name: "Custom statistics",
-		}),
-	);
+	const list = await cardList();
 	await waitFor(() =>
 		expect(
 			list.getAllByRole("listitem").map((item) => item.textContent),
-		).toEqual([
-			`Wind share${WIND_SHARE.expression}42.5%`,
-			`Solar output${SOLAR.expression}1,250MWh`,
-		]),
+		).toEqual(["Wind share42.5%", "Solar output1,250MWh"]),
 	);
-	await waitFor(() => expect(builtInRows()).toHaveLength(2));
+	const builtIn = within(
+		await within(await card()).findByRole("list", { name: "Built-in" }),
+	);
+	await waitFor(() =>
+		expect(
+			builtIn.getAllByRole("listitem").map((item) => item.textContent),
+		).toContain("Supply4,000MWh"),
+	);
 });
 
 test("a valid statistic saved from the tab shows there with its value", async () => {
@@ -609,14 +611,10 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 	expect(calls.writes[0]?.ifMatch).toBeNull();
 	await closed();
 	await act(async () => router.navigate({ href: NETWORK }));
-	const list = within(
-		await within(await card()).findByRole("list", {
-			name: "Custom statistics",
-		}),
-	);
+	const list = await cardList();
 	await waitFor(() =>
 		expect(list.getAllByRole("listitem").at(-1)).toHaveTextContent(
-			`Solar output${SOLAR.expression}1,250MWh`,
+			"Solar output1,250MWh",
 		),
 	);
 });
@@ -1135,21 +1133,6 @@ test("Cancel with no input closes at once", async () => {
 	).toBeNull();
 });
 
-test("an earlier version's card offers no Add", async () => {
-	// Arrange
-	setUp();
-
-	// Act
-	await openOverview(`${NETWORK}/versions/v6`);
-
-	// Assert
-	const body = within(await card());
-	await body.findByRole("list", { name: "Custom statistics" });
-	expect(
-		body.queryByRole("button", { name: "Add custom statistic" }),
-	).toBeNull();
-});
-
 test("an earlier version's tab offers no Add", async () => {
 	// Arrange
 	setUp();
@@ -1447,7 +1430,7 @@ test("a successful Add shows no notice that the network changed", async () => {
 test("a successful Edit shows no notice that the network changed", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -1473,7 +1456,7 @@ test("a successful Edit shows no notice that the network changed", async () => {
 test("an edit that only adds trailing space to a field leaves Save off, and leaving still asks first", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 
@@ -1736,11 +1719,9 @@ test("the name field takes the focus once the network is read, when the panel op
 	// Arrange
 	const read = deferred();
 	setUp({ otherHold: read.held });
-	await openOverview();
+	await openTab();
 	act(() =>
-		useCustomStatisticPanel
-			.getState()
-			.open({ project: "gb", name: "other" }, "card"),
+		useCustomStatisticPanel.getState().open({ project: "gb", name: "other" }),
 	);
 	const dialog = await panel();
 	expect(within(dialog).queryByRole("textbox", { name: "name" })).toBeNull();
@@ -1952,12 +1933,12 @@ const PEAK: DerivedValue = {
 
 const editor = () =>
 	screen.findByRole("dialog", { name: "Edit custom statistic" });
-const cardList = async () =>
-	within(
-		await within(await card()).findByRole("list", {
-			name: "Custom statistics",
-		}),
-	);
+const tabList = async () =>
+	within(await screen.findByRole("region", { name: "Custom statistics" }));
+const articleNames = async () =>
+	(await tabList())
+		.getAllByRole("article")
+		.map((article) => within(article).getByRole("heading").textContent);
 const tabSection = () =>
 	within(screen.getByRole("region", { name: "Custom statistics" }));
 const actions = (name: string) =>
@@ -1974,8 +1955,8 @@ const confirm = () =>
 test("Edit opens the panel filled in and saves the changed statistic in place with If-Match", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
-	await (await cardList()).findByText(WIND_SHARE.expression);
+	await openTab();
+	await (await tabList()).findByRole("article", { name: "Wind share" });
 
 	// Act
 	await choose("Wind share", "Edit");
@@ -2007,21 +1988,17 @@ test("Edit opens the panel filled in and saves the changed statistic in place wi
 		},
 	]);
 	await waitFor(async () =>
-		expect(
-			(await cardList())
-				.getAllByRole("listitem")
-				.map((item) => item.textContent),
-		).toEqual([
-			`Wind share${WIND_SHARE.expression}42.5pct`,
-			`Solar output${SOLAR.expression}1,250MWh`,
-		]),
+		expect(await articleNames()).toEqual(["Wind share", "Solar output"]),
 	);
+	expect(
+		(await tabList()).getByRole("article", { name: "Wind share" }),
+	).toHaveTextContent("42.5pct");
 });
 
 test("renaming a statistic keeps its place in the list and titles the version with the new name", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	const name = within(dialog).getByRole("textbox", { name: "name" });
@@ -2043,7 +2020,7 @@ test("renaming a statistic keeps its place in the list and titles the version wi
 test("an edit leaves out its own name when it checks the name, in any case, but refuses another statistic's", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	const name = within(dialog).getByRole("textbox", { name: "name" });
@@ -2070,7 +2047,7 @@ test("an edit leaves out its own name when it checks the name, in any case, but 
 test("Cancel on an edit with nothing changed closes at once", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Solar output", "Edit");
 	const dialog = await editor();
 	await waitFor(() =>
@@ -2136,7 +2113,7 @@ test("an edit refused because the network changed asks to reload, and the next s
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2173,7 +2150,7 @@ test("an edit whose statistic is gone once Reload reads the network says so and 
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2203,7 +2180,7 @@ test("an edit whose statistic is gone once Reload reads the network says so and 
 test("Delete asks first, and Cancel keeps the statistic", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await waitFor(() =>
@@ -2224,13 +2201,13 @@ test("Delete asks first, and Cancel keeps the statistic", async () => {
 		).toBeNull(),
 	);
 	expect(calls.writes).toEqual([]);
-	expect(await (await cardList()).findAllByRole("listitem")).toHaveLength(2);
+	expect(await (await tabList()).findAllByRole("article")).toHaveLength(2);
 });
 
-test("confirming Delete saves the list without the statistic with If-Match, removes it from the card and moves focus to the card's Open table link", async () => {
+test("confirming Delete saves the list without the statistic with If-Match, removes it from the tab and moves focus to the tab's Add", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 
 	// Act
@@ -2256,13 +2233,9 @@ test("confirming Delete saves the list without the statistic with If-Match, remo
 		},
 	]);
 	await waitFor(async () =>
-		expect(
-			(await cardList())
-				.getAllByRole("listitem")
-				.map((item) => item.textContent),
-		).toEqual([`Solar output${SOLAR.expression}1,250MWh`]),
+		expect(await articleNames()).toEqual(["Solar output"]),
 	);
-	await waitFor(async () => expect(await openTable()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
 test("a statistic deleted from the tab is gone from the tab", async () => {
@@ -2311,7 +2284,7 @@ test("a delete refused because the network changed asks to reload, and the next 
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 
@@ -2343,18 +2316,6 @@ test("a delete refused because the network changed asks to reload, and the next 
 	});
 });
 
-test("an earlier version's card offers no actions on a statistic", async () => {
-	// Arrange
-	setUp({ derived: TWO });
-
-	// Act
-	await openOverview(`${NETWORK}/versions/v6`);
-
-	// Assert
-	await (await cardList()).findByText(WIND_SHARE.expression);
-	expect(screen.queryByRole("button", { name: /^Actions for / })).toBeNull();
-});
-
 test("an earlier version's tab offers no actions on a statistic", async () => {
 	// Arrange
 	setUp({ derived: TWO });
@@ -2377,7 +2338,7 @@ test("an edit reloaded after another change to the same statistic shows its new 
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2431,7 +2392,7 @@ test("a delete whose statistic is gone once Reload reads the network says so and
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -2455,7 +2416,7 @@ test("a delete whose statistic is gone once Reload reads the network says so and
 test("saving an edit returns focus to the statistic's actions, with its new name after a rename", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	const name = within(dialog).getByRole("textbox", { name: "name" });
@@ -2473,7 +2434,7 @@ test("saving an edit returns focus to the statistic's actions, with its new name
 test("saving an edit with the name unchanged returns focus to the statistic's actions", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2492,7 +2453,7 @@ test("saving an edit with the name unchanged returns focus to the statistic's ac
 test("Escape on the delete confirm keeps the statistic", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await waitFor(() =>
@@ -2558,7 +2519,7 @@ test("Escape and Cancel are blocked while a delete is saving", async () => {
 		release = resolve;
 	});
 	const { calls } = setUp({ derived: TWO, writeHold: gate });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 
@@ -2583,7 +2544,7 @@ test("Escape and Cancel are blocked while a delete is saving", async () => {
 test("an edit discarded and opened again starts from the saved statistic", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2611,9 +2572,6 @@ test("an edit discarded and opened again starts from the saved statistic", async
 	).toHaveValue("%");
 });
 
-const openTable = async () =>
-	within(await card()).findByRole("link", { name: "Open table" });
-
 async function chooseByKeyboard(name: string, item: "Edit" | "Delete") {
 	(await actions(name)).focus();
 	await userEvent.keyboard("{Enter}");
@@ -2639,7 +2597,7 @@ test("a delete reloaded after another tab replaced the statistic under the same 
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -2694,34 +2652,14 @@ test("a failed results read keeps the tab's rows and their actions, and says so 
 	expect(await actions("Solar output")).toBeVisible();
 });
 
-test("a failed results read keeps the card's rows and their actions, and says so with Try again", async () => {
-	// Arrange
-	setUp({
-		derived: TWO,
-		refuseSaved: () =>
-			problem(500, "/problems/internal", "The warehouse did not answer."),
-	});
-
-	// Act
-	await openOverview();
-
-	// Assert
-	const alert = await within(await card()).findByRole("alert", {
-		name: "",
-	});
-	expect(alert).toHaveTextContent("Couldn't read the custom statistics.");
-	expect(await actions("Wind share")).toBeVisible();
-	expect(await actions("Solar output")).toBeVisible();
-});
-
-test("Cancel on a delete confirm whose statistic is gone once Reload reads the network returns focus to the card's Open table link", async () => {
+test("Cancel on a delete confirm whose statistic is gone once Reload reads the network returns focus to the tab's Add", async () => {
 	// Arrange
 	const { state } = setUp({
 		derived: TWO,
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -2737,17 +2675,17 @@ test("Cancel on a delete confirm whose statistic is gone once Reload reads the n
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 	// Assert
-	await waitFor(async () => expect(await openTable()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
-test("Discarding an edit whose statistic is gone once Reload reads the network returns focus to the card's Open table link", async () => {
+test("Discarding an edit whose statistic is gone once Reload reads the network returns focus to the tab's Add", async () => {
 	// Arrange
 	const { state } = setUp({
 		derived: TWO,
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2773,7 +2711,7 @@ test("Discarding an edit whose statistic is gone once Reload reads the network r
 	);
 
 	// Assert
-	await waitFor(async () => expect(await openTable()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
 test("the tab keeps its rows and their actions while the version's values are first read", async () => {
@@ -2885,8 +2823,8 @@ test("Discarding an edit on the tab after Reload focuses the statistic's current
 test("Edit chosen from the keyboard moves focus into the panel, and Escape closes it", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
-	await (await cardList()).findByText(WIND_SHARE.expression);
+	await openTab();
+	await (await tabList()).findByRole("article", { name: "Wind share" });
 
 	// Act
 	await chooseByKeyboard("Wind share", "Edit");
@@ -2907,8 +2845,8 @@ test("Edit chosen from the keyboard moves focus into the panel, and Escape close
 test("Delete chosen from the keyboard moves focus into the confirm, and Escape closes it", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	await openOverview();
-	await (await cardList()).findByText(WIND_SHARE.expression);
+	await openTab();
+	await (await tabList()).findByRole("article", { name: "Wind share" });
 
 	// Act
 	await chooseByKeyboard("Wind share", "Delete");
@@ -2934,7 +2872,7 @@ test("Delete chosen from the keyboard moves focus into the confirm, and Escape c
 test("Save stays off on an edit until something differs from the statistic, and goes off again when it is typed back", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await checked(dialog);
@@ -2957,7 +2895,7 @@ test("a later Reload that finds the statistic gone shows only that notice, not t
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -2997,7 +2935,7 @@ test("a delete reloaded after only the unit changed shows that field as it is no
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -3029,7 +2967,7 @@ test("a field the person edited that the saved statistic also changed shows the 
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3055,7 +2993,7 @@ test("a field the person edited that the saved statistic also changed shows the 
 	);
 });
 
-test("Escape while Reload is still reading a version without the statistic returns focus to the card's Open table link once it settles", async () => {
+test("Escape while Reload is still reading a version without the statistic returns focus to the tab's Add once it settles", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
@@ -3065,7 +3003,7 @@ test("Escape while Reload is still reading a version without the statistic retur
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -3089,48 +3027,41 @@ test("Escape while Reload is still reading a version without the statistic retur
 	release();
 
 	// Assert
-	await waitFor(async () => expect(await openTable()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
 test("after an edit on a warehouse that keeps no versions the card hides the old outcome until the values are read again", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
-	setUp({ unversioned: true, derived: TWO, holdResults: () => gate });
-	await openOverview();
-	await waitFor(async () =>
-		expect(
-			(await cardList()).getAllByRole("listitem")[0]?.textContent,
-		).toContain("42.5"),
-	);
-	await choose("Wind share", "Edit");
-	const dialog = await editor();
-	await userEvent.type(
-		within(dialog).getByRole("textbox", { name: "expression" }),
-		"+0",
-	);
-	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	const { state } = setUp({
+		unversioned: true,
+		derived: TWO,
+		holdResults: () => gate,
+	});
+	const { queryClient } = await openOverview();
+	const firstRow = async () =>
+		(await cardList()).getAllByRole("listitem")[0]?.textContent;
+	await waitFor(async () => expect(await firstRow()).toBe("Wind share42.5%"));
 	gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	// The panel holds the page inert until the values are read.
-	const firstRow = () =>
-		screen
-			.getByRole("list", { name: "Custom statistics", hidden: true })
-			.querySelectorAll("li")[0]?.textContent;
+	const edited = `${WIND_SHARE.expression}+0`;
 
 	// Act
-	await userEvent.click(save(dialog));
+	state.derived = [{ ...WIND_SHARE, expression: edited }, SOLAR];
+	await act(async () => {
+		void queryClient.invalidateQueries();
+	});
 
 	// Assert
-	await waitFor(() => expect(firstRow()).toContain("+0"));
-	expect(firstRow()).not.toContain("42.5");
-	release();
-	await waitFor(async () =>
-		expect(
-			(await cardList()).getAllByRole("listitem")[0]?.textContent,
-		).toContain("42.5"),
+	await userEvent.click(
+		await (await cardList()).findByRole("button", { name: "About Wind share" }),
 	);
+	expect(await screen.findByText(edited)).toBeVisible();
+	expect(await firstRow()).not.toContain("42.5");
+	release();
+	await waitFor(async () => expect(await firstRow()).toBe("Wind share42.5%"));
 });
 
 test("after an edit on a warehouse that keeps no versions the tab hides the old outcome until the values are read again", async () => {
@@ -3183,11 +3114,11 @@ test("after an edit on a warehouse that keeps no versions a failed read of the v
 				? problem(500, "/problems/internal", "The warehouse did not answer.")
 				: undefined,
 	});
-	await openOverview();
+	await openTab();
 	await waitFor(async () =>
-		expect(
-			(await cardList()).getAllByRole("listitem")[0]?.textContent,
-		).toContain("42.5"),
+		expect((await tabList()).getAllByRole("article")[0]?.textContent).toContain(
+			"42.5",
+		),
 	);
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
@@ -3203,23 +3134,22 @@ test("after an edit on a warehouse that keeps no versions a failed read of the v
 
 	// Assert
 	await waitFor(async () =>
-		expect(
-			(await cardList()).getAllByRole("listitem")[0]?.textContent,
-		).toContain("+0"),
+		expect((await tabList()).getAllByRole("article")[0]?.textContent).toContain(
+			"+0",
+		),
 	);
-	expect(await within(await card()).findByRole("alert")).toHaveTextContent(
+	expect(await (await tabList()).findByRole("alert")).toHaveTextContent(
 		"Couldn't read the custom statistics.",
 	);
 	expect(
-		(await cardList()).getAllByRole("listitem")[0]?.textContent,
+		(await tabList()).getAllByRole("article")[0]?.textContent,
 	).not.toContain("42.5");
 });
 
 test("a focus request for a statistic does not move focus to the same statistic name on another network", async () => {
 	// Arrange
 	setUp({ derived: TWO });
-	const { router } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	const { router } = await openTab();
 	await choose("Wind share", "Delete");
 	await userEvent.click(
 		within(await confirm()).getByRole("button", { name: "Cancel" }),
@@ -3234,10 +3164,15 @@ test("a focus request for a statistic does not move focus to the same statistic 
 
 	// Act
 	await router.navigate({
-		to: "/projects/$project/networks/$name",
+		to: "/projects/$project/networks/$name/statistics",
 		params: { project: "gb", name: "other" },
 	});
-	await screen.findByRole("heading", { level: 1, name: "other" });
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/other/statistics",
+		),
+	);
+	await screen.findByRole("heading", { level: 1, name: "Statistics" });
 
 	// Assert
 	const trigger = await actions("Wind share");
@@ -3252,7 +3187,7 @@ const multilineActions = () =>
 test("a statistic whose saved name holds a line break edits with a one-line version title", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: [MULTILINE, SOLAR] });
-	await openOverview();
+	await openTab();
 	await userEvent.click(await multilineActions());
 	await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
 	const dialog = await editor();
@@ -3273,7 +3208,7 @@ test("a statistic whose saved name holds a line break edits with a one-line vers
 test("a statistic whose saved name holds a line break deletes with a one-line version title", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: [MULTILINE, SOLAR] });
-	await openOverview();
+	await openTab();
 	await userEvent.click(await multilineActions());
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Delete" }),
@@ -3302,7 +3237,7 @@ test("an edit saved while the first read of the values is still going gets a fre
 		derived: TWO,
 		holdResults: () => (++reads === 1 ? first.held : second.held),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3311,9 +3246,7 @@ test("an edit saved while the first read of the values is still going gets a fre
 	);
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
 	const firstRow = () =>
-		screen
-			.getByRole("list", { name: "Custom statistics", hidden: true })
-			.querySelectorAll("li")[0]?.textContent;
+		screen.getAllByRole("article", { hidden: true })[0]?.textContent;
 
 	try {
 		// Act
@@ -3328,7 +3261,7 @@ test("an edit saved while the first read of the values is still going gets a fre
 		second.release();
 		await waitFor(async () =>
 			expect(
-				(await cardList()).getAllByRole("listitem")[0]?.textContent,
+				(await tabList()).getAllByRole("article")[0]?.textContent,
 			).toContain("42.5"),
 		);
 	} finally {
@@ -3344,7 +3277,7 @@ async function reloadWithUnitClash(refuseAgain: boolean) {
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3403,7 +3336,7 @@ test("Tabbing away after closing during a slow Reload keeps the settled Reload f
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -3429,13 +3362,13 @@ test("Tabbing away after closing during a slow Reload keeps the settled Reload f
 
 	// Assert
 	await waitFor(async () =>
-		expect((await cardList()).getAllByRole("listitem")).toHaveLength(1),
+		expect((await tabList()).getAllByRole("article")).toHaveLength(1),
 	);
 	await new Promise((resolve) => setTimeout(resolve, 300));
-	expect(await openTable()).not.toHaveFocus();
+	expect(tabAdd()).not.toHaveFocus();
 });
 
-test("Discarding an edit while Reload is still reading a version without the statistic returns focus to the card's Open table link once it settles", async () => {
+test("Discarding an edit while Reload is still reading a version without the statistic returns focus to the tab's Add once it settles", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
@@ -3445,7 +3378,7 @@ test("Discarding an edit while Reload is still reading a version without the sta
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3477,13 +3410,13 @@ test("Discarding an edit while Reload is still reading a version without the sta
 	release();
 
 	// Assert
-	await waitFor(async () => expect(await openTable()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
 test("an edit whose page could not be read again says it was saved, and closes", async () => {
 	// Arrange
 	const { calls, state } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3514,7 +3447,7 @@ test("an edit whose page could not be read again says it was saved, and closes",
 test("a delete whose page could not be read again says it was saved, and closes", async () => {
 	// Arrange
 	const { calls, state } = setUp({ derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	state.networkFails = true;
@@ -3559,7 +3492,7 @@ test("an edit of a statistic that holds an error is checked with its repaired te
 			};
 		}),
 	);
-	await openOverview();
+	await openTab();
 	await choose("Broken", "Edit");
 	const dialog = await editor();
 	const expression = within(dialog).getByRole("textbox", {
@@ -3586,7 +3519,7 @@ test("an edit is blocked while another statistic holds an error", async () => {
 		derived: [WIND_SHARE, BROKEN],
 		held: { Broken: [BROKEN_PROBLEM] },
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 
@@ -3608,7 +3541,7 @@ test("an edit is blocked while another statistic holds an error", async () => {
 test("on a warehouse that keeps no versions, an edit whose values cannot be read again says it was saved, and closes", async () => {
 	// Arrange
 	const { calls, state } = setUp({ unversioned: true, derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3638,7 +3571,7 @@ test("on a warehouse that keeps no versions, an edit whose values cannot be read
 test("on a warehouse that keeps no versions, a delete whose values cannot be read again says it was saved, and closes", async () => {
 	// Arrange
 	const { calls, state } = setUp({ unversioned: true, derived: TWO });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	state.savedFails = true;
@@ -3666,7 +3599,7 @@ test("a delete that ends after its confirm was replaced leaves the newer confirm
 	// Arrange
 	const hold = deferred();
 	setUp({ derived: TWO, writeHold: hold.held });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -3675,7 +3608,7 @@ test("a delete that ends after its confirm was replaced leaves the newer confirm
 			project: "gb",
 			name: "zonal",
 			statistic: "Solar output",
-			path: NETWORK,
+			path: `${NETWORK}/statistics`,
 		}),
 	);
 	await screen.findByRole("dialog", {
@@ -3703,7 +3636,7 @@ test("a network deleted while the delete confirm is open closes it and says so",
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -3731,9 +3664,7 @@ test("a network deleted while the delete confirm is open closes it and says so",
 test("browser Back from the page a delete confirm opened on dismisses it without deleting", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
-	const { router } = await openTab(`${NETWORK}/statistics`, true);
-	await act(async () => router.navigate({ href: NETWORK }));
-	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	const router = await backToCardAndForwardToTab();
 	await choose("Wind share", "Delete");
 	await confirm();
 
@@ -3741,9 +3672,7 @@ test("browser Back from the page a delete confirm opened on dismisses it without
 	await act(async () => router.history.back());
 
 	// Assert
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
-	);
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", {
@@ -3758,7 +3687,7 @@ test("an edit of the unit alone saves the untouched fields as they were stored",
 	// Arrange
 	const stored = { ...WIND_SHARE, description: "  Model notes" };
 	const { calls } = setUp({ derived: [stored, SOLAR] });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3785,7 +3714,7 @@ test("a clash notice stays when a later Reload reads the value the panel opened 
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3889,7 +3818,7 @@ test("once Reload has found the statistic missing, a statistic of that name read
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	const { queryClient } = await openOverview();
+	const { queryClient } = await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -3932,7 +3861,7 @@ test("once Reload has found the statistic missing, a statistic of that name read
 	expect(save(dialog)).toBeDisabled();
 });
 
-test("a Reload from an editor that was closed does not send the next editor's close to the card's Open table link", async () => {
+test("a Reload from an editor that was closed does not send the next editor's close to the tab's Add", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
@@ -3942,7 +3871,7 @@ test("a Reload from an editor that was closed does not send the next editor's cl
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const first = await editor();
 	await userEvent.type(
@@ -3996,7 +3925,7 @@ test("editing stored whitespace away is a change: Save is on and the text is wri
 	// Arrange
 	const stored = { ...WIND_SHARE, description: "  Model notes" };
 	const { calls } = setUp({ derived: [stored, SOLAR] });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	const description = within(dialog).getByRole("textbox", {
@@ -4036,10 +3965,14 @@ test("an earlier version's tab shows no statistic while its values are first rea
 	await tabSection().findByRole("article", { name: "Wind share" });
 });
 
-async function backToTabAndForwardToCard() {
-	const { router } = await openTab(`${NETWORK}/statistics`, true);
-	await act(async () => router.navigate({ href: NETWORK }));
+async function backToCardAndForwardToTab() {
+	const { router } = await renderWithRouter({
+		initialLocation: NETWORK,
+		browser: true,
+	});
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	await act(async () => router.navigate({ href: `${NETWORK}/statistics` }));
+	await screen.findByRole("heading", { level: 1, name: "Statistics" });
 	return router;
 }
 
@@ -4047,18 +3980,16 @@ async function backAndForward(
 	router: Awaited<ReturnType<typeof openTab>>["router"],
 ) {
 	await act(async () => router.history.back());
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
-	);
-	await act(async () => router.navigate({ href: NETWORK }));
-	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
+	await act(async () => router.navigate({ href: `${NETWORK}/statistics` }));
+	await screen.findByRole("heading", { level: 1, name: "Statistics" });
 }
 
 test("a delete still sending when Back closed its confirm leaves the next confirm free to dismiss", async () => {
 	// Arrange
 	const hold = deferred();
 	const { calls } = setUp({ derived: TWO, writeHold: hold.held });
-	const router = await backToTabAndForwardToCard();
+	const router = await backToCardAndForwardToTab();
 	await choose("Wind share", "Delete");
 	await userEvent.click(
 		within(await confirm()).getByRole("button", { name: "Delete" }),
@@ -4095,7 +4026,7 @@ test("an older delete finishing does not unlock a newer one that is still sendin
 		derived: TWO,
 		writeHolds: [older.held, newer.held],
 	});
-	const router = await backToTabAndForwardToCard();
+	const router = await backToCardAndForwardToTab();
 	await choose("Wind share", "Delete");
 	await userEvent.click(
 		within(await confirm()).getByRole("button", { name: "Delete" }),
@@ -4129,11 +4060,11 @@ test("an older delete finishing does not unlock a newer one that is still sendin
 	}
 });
 
-test("a delete that finishes after navigation closed its confirm does not send the next confirm's close to the card's Open table link", async () => {
+test("a delete that finishes after navigation closed its confirm does not send the next confirm's close to the tab's Add", async () => {
 	// Arrange
 	const hold = deferred();
 	const { calls } = setUp({ derived: TWO, writeHold: hold.held });
-	const router = await backToTabAndForwardToCard();
+	const router = await backToCardAndForwardToTab();
 	await choose("Wind share", "Delete");
 	await userEvent.click(
 		within(await confirm()).getByRole("button", { name: "Delete" }),
@@ -4142,7 +4073,9 @@ test("a delete that finishes after navigation closed its confirm does not send t
 	await backAndForward(router);
 	hold.release();
 	await screen.findByText("Custom statistic deleted");
-	await within(await card()).findByText("4,000");
+	await waitFor(async () =>
+		expect(await (await tabList()).findAllByRole("article")).toHaveLength(1),
+	);
 	await choose("Solar output", "Delete");
 	await screen.findByRole("dialog", {
 		name: "Delete custom statistic Solar output?",
@@ -4161,7 +4094,7 @@ test("on a server that keeps no history but numbers its versions, an edit names 
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
 	capabilities({ history: false });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
 	await userEvent.type(
@@ -4178,9 +4111,9 @@ test("on a server that keeps no history but numbers its versions, an edit names 
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
 	expect(calls.writes[0]?.ifMatch).toBe('"v7"');
 	await waitFor(async () =>
-		expect(
-			(await cardList()).getAllByRole("listitem")[0]?.textContent,
-		).toContain("%!"),
+		expect((await tabList()).getAllByRole("article")[0]?.textContent).toContain(
+			"%!",
+		),
 	);
 });
 
@@ -4188,7 +4121,7 @@ test("on a server that keeps no history but numbers its versions, a delete names
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
 	capabilities({ history: false });
-	await openOverview();
+	await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 
@@ -4199,6 +4132,6 @@ test("on a server that keeps no history but numbers its versions, a delete names
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
 	expect(calls.writes[0]?.ifMatch).toBe('"v7"');
 	await waitFor(async () =>
-		expect(await (await cardList()).findAllByRole("listitem")).toHaveLength(1),
+		expect(await (await tabList()).findAllByRole("article")).toHaveLength(1),
 	);
 });

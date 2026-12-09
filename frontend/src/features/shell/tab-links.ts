@@ -1,5 +1,4 @@
 import { linkOptions } from "@tanstack/react-router";
-import type { StatisticsSeriesSearch } from "@/features/statistics/utils";
 import { pageSearch } from "@/features/visualisation/dashboards";
 
 export function tabLinks(
@@ -89,19 +88,15 @@ export function statisticsLink(
 	project: string,
 	name: string,
 	version: string | null,
-	group?: string,
-	series?: StatisticsSeriesSearch,
 ) {
 	return version === null
 		? linkOptions({
 				to: "/projects/$project/networks/$name/statistics",
 				params: { project, name },
-				search: { group, series },
 			})
 		: linkOptions({
 				to: "/projects/$project/networks/$name/versions/$version/statistics",
 				params: { project, name, version },
-				search: { group, series },
 			});
 }
 
