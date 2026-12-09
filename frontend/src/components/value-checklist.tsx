@@ -204,13 +204,7 @@ export function ValueChecklist({
 						))}
 				</div>
 			</ScrollArea>
-			{typed === ""
-				? footer
-				: tickAll && (
-						<p className="px-3 pt-1 pb-2.5 text-muted-foreground">
-							{t`Searching ticks or unticks every value that matches, in one step.`}
-						</p>
-					)}
+			{typed === "" && footer}
 		</>
 	);
 }

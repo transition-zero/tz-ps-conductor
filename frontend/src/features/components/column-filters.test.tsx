@@ -391,19 +391,17 @@ describe("the checklist", () => {
 		await shows("Z3 coal");
 	});
 
-	test("a search puts what its box does in place of Only selected and Clear filter", async () => {
+	test("a search hides Only selected and Clear filter", async () => {
 		// Arrange
 		await open();
 		const popover = await openFilter("carrier");
-		const hint =
-			"Searching ticks or unticks every value that matches, in one step.";
-		expect(popover.queryByText(hint)).toBeNull();
+		expect(popover.getByRole("button", { name: "Clear filter" })).toBeVisible();
 
 		// Act
 		await userEvent.type(popover.getByRole("searchbox"), "wind");
 
 		// Assert
-		expect(popover.getByText(hint)).toBeVisible();
+		expect(popover.queryByRole("button", { name: "Only selected" })).toBeNull();
 		expect(popover.queryByRole("button", { name: "Clear filter" })).toBeNull();
 	});
 
