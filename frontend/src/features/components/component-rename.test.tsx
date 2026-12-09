@@ -17,7 +17,6 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
@@ -29,6 +28,7 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	deleteInIndexedDb,
@@ -102,14 +102,14 @@ async function open(type = "buses", first = "Z1", search = "") {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/${type}${search}`,
 	});
-	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await findCellOf(first, "name");
 	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
 	await act(async () => queryObserversNotified());
 	return rendered;
 }
 
 function cell(row: string, column: string) {
-	return screen.getByTestId(gridTestId.cell(row, column));
+	return cellOf(row, column);
 }
 
 const marked = (row: string, column: string) =>
@@ -526,7 +526,7 @@ async function goTo(
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/${type}` }),
 	);
-	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await findCellOf(first, "name");
 }
 
 async function editIdx(row: string, to: string) {
@@ -1634,7 +1634,7 @@ test("an earlier version reads no referring type's description", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/buses`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1", "name"));
+	await findCellOf("Z1", "name");
 	await act(async () => draftsSettled());
 
 	// Assert
@@ -2072,7 +2072,7 @@ test("a rename that waits on a read still applies after a Revert empties the dra
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	await findCellOf("Z3", "name");
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
@@ -2081,7 +2081,7 @@ test("a rename that waits on a read still applies after a Revert empties the dra
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/shapes` }),
 	);
-	await screen.findByTestId(gridTestId.cell("S-bus", "idx"));
+	await findCellOf("S-bus", "idx");
 	await userEvent.click(
 		within(cell("S-bus", "idx")).getByRole("button", {
 			name: "Revert Idx of S-bus",
@@ -2224,7 +2224,7 @@ test("a rename that waits on a read still applies after Undo empties the draft",
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	await findCellOf("Z3", "name");
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
@@ -2290,7 +2290,7 @@ test("a rename that waits on a read still applies after Undo empties a draft who
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	await findCellOf("Z3", "name");
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
@@ -2361,7 +2361,7 @@ test.each([
 		await act(async () =>
 			router.navigate({ href: `${NETWORK}/components/buses` }),
 		);
-		await screen.findByTestId(gridTestId.cell("Z3", "name"));
+		await findCellOf("Z3", "name");
 		queryClient.removeQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7")
 				.queryKey,
@@ -2913,14 +2913,12 @@ test("a rename whose saved rows cannot be read is refused with its reason", asyn
 test("a renamed row stays shown under the saved name ?only= picked", async () => {
 	// Arrange
 	await open("buses", "Z3", "?only=Z3");
-	expect(screen.queryByTestId(gridTestId.cell("Z1", "name"))).toBeNull();
+	expect(queryCellOf("Z1", "name")).toBeNull();
 	await rename("Z3", "Z9");
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
 	await userEvent.type(filter, "Q");
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z3", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3", "name")).toBeNull());
 
 	// Act
 	await userEvent.clear(filter);
@@ -3264,21 +3262,18 @@ const CREATED_Z4 = {
 	body: { v_nom: 1 },
 };
 
-async function renameByTab(row: string, to: string) {
+async function renameTo(row: string, to: string) {
 	await userEvent.dblClick(cell(row, "name"));
 	const input = await screen.findByRole("textbox", { name: "Name" });
 	await userEvent.clear(input);
 	await userEvent.type(input, to);
-	return async () => {
-		await userEvent.tab();
-	};
 }
 
-test("Tab from a rename another tab's create took the name from stays on the row, and keys work again", async () => {
+test("Tab from a rename another tab's create took the name from edits the next cell of its own row", async () => {
 	// Arrange
 	storeEntries([CREATED_Z4]);
 	await open();
-	const tab = await renameByTab("Z4", "Z5");
+	await renameTo("c4", "Z5");
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [
@@ -3290,7 +3285,7 @@ test("Tab from a rename another tab's create took the name from stays on the row
 	});
 
 	// Act
-	await tab();
+	await userEvent.keyboard("{Tab}9");
 
 	// Assert
 	expect(
@@ -3298,45 +3293,38 @@ test("Tab from a rename another tab's create took the name from stays on the row
 			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
-	await waitFor(() => expect(cell("Z5", "name")).toBeInTheDocument());
-	await act(async () => {
-		await new Promise((resolve) => setTimeout(resolve, 100));
+	await waitFor(() => expect(cell("c5", "name")).toHaveTextContent("Z5"));
+	const next = screen.getByRole<HTMLInputElement>("textbox", {
+		name: "V nom of Z4",
 	});
-	expect(screen.queryByRole("textbox", { name: /of Z5$/ })).toBeNull();
-	expect(cell("Z4", "name")).toHaveFocus();
+	expect(next).toHaveFocus();
+	expect(next.value).toMatch(/9$/);
 
 	// Act
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
-		"Z4",
-	);
+	await waitFor(() => expect(cell("c4", "v_nom")).toHaveTextContent("9"));
+	expect(cell("c4", "name")).toHaveTextContent("Z4");
+	expect(cell("c5", "v_nom")).not.toHaveTextContent("9");
 });
 
-test("Tab from a rename whose saved rows cannot be read stays on the row, and keys work again", async () => {
+test("Tab from a rename whose saved rows cannot be read edits the next cell of its row", async () => {
 	// Arrange
 	storeEntries([CREATED_Z4, { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } }]);
 	server.use(
 		http.get(SHAPE_ROWS, () => HttpResponse.json({}, { status: 500 })),
 	);
 	await open();
-	const tab = await renameByTab("Z4", "Z5");
+	await renameTo("c4", "Z5");
 
 	// Act
-	await tab();
+	await userEvent.keyboard("{Tab}9{Enter}");
 
 	// Assert
 	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
-	await waitFor(() => expect(cell("Z4", "name")).toHaveFocus());
-
-	// Act
-	await userEvent.keyboard("{Enter}");
-
-	// Assert
-	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
-		"Z4",
-	);
+	await waitFor(() => expect(cell("c4", "v_nom")).toHaveTextContent("9"));
+	expect(cell("c4", "name")).toHaveTextContent("Z4");
 });
 
 test("Tab from a rename of a created row with a column filter on edits its next cell under the new name", async () => {
@@ -3347,17 +3335,13 @@ test("Tab from a rename of a created row with a column filter on edits its next 
 		"Z2",
 		`?filter=${encodeURIComponent(JSON.stringify({ name: { not: ["Z1"] } }))}`,
 	);
-	expect(screen.queryByTestId(gridTestId.cell("Z1", "name"))).toBeNull();
-	const tab = await renameByTab("Z4", "Z5");
+	expect(queryCellOf("Z1", "name")).toBeNull();
+	await renameTo("c4", "Z5");
 
 	// Act
-	await tab();
+	await userEvent.keyboard("{Tab}9{Enter}");
 
 	// Assert
-	const next = await screen.findByRole<HTMLInputElement>("textbox", {
-		name: /of Z5$/,
-	});
-	await waitFor(() => expect(next).toHaveFocus());
-	await userEvent.keyboard("9");
-	expect(next.value).toMatch(/9$/);
+	await waitFor(() => expect(cell("c4", "v_nom")).toHaveTextContent("9"));
+	expect(cell("c4", "name")).toHaveTextContent("Z5");
 });

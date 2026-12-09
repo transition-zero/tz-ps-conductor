@@ -78,11 +78,7 @@ export interface EditScope {
 	// refers to.
 	revertsNames?: boolean;
 	// Absent while the framework's types are read, which tell what can name the row.
-	// Settles as `applyEdit` does, where the scope can tell.
-	rename?: (
-		row: DraftRow,
-		name: string,
-	) => Promise<"applied" | "told" | "dropped"> | undefined;
+	rename?: (row: DraftRow, name: string) => void;
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;

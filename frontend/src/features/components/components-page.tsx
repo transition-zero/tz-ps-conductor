@@ -226,8 +226,7 @@ interface SeriesSource {
 	field: FieldDescription;
 }
 
-// The grid knows a row by its key, and an added constraint by its create's id, which
-// the save's refusals and Go to cell name it by.
+// The save's refusals and Go to cell name an added constraint by its create's id.
 const keyedConstraintRows = (
 	...args: Parameters<typeof constraintRows>
 ): DraftRow[] =>
@@ -731,12 +730,16 @@ export function ComponentsPageCard({
 		else if (shown?.hasShownRows()) shown.focus();
 		else addTrigger.current?.focus();
 	}, [handOff]);
+	const targetRow = draftRows.find((row) => row.key === target?.key);
+	const targetId = targetRow === undefined ? target?.key : tickId(targetRow);
 	const focusCell = useMemo(
 		() =>
-			target === undefined || targetColumn === undefined
+			target === undefined ||
+			targetId === undefined ||
+			targetColumn === undefined
 				? addedFocus
-				: { rowId: target.key, colId: targetColumn },
-		[target, targetColumn, addedFocus],
+				: { rowId: targetId, colId: targetColumn },
+		[target, targetId, targetColumn, addedFocus],
 	);
 	const seriesLink = useCallback(
 		(attribute: string) =>
@@ -752,7 +755,7 @@ export function ComponentsPageCard({
 		clearedFilters.current = false;
 		const shown =
 			cleared &&
-			draftRows.find((row) => row.key === focusCell?.rowId)?.body.name;
+			draftRows.find((row) => tickId(row) === focusCell?.rowId)?.body.name;
 		if (shown) toast.add({ title: t`Filters cleared to show ${shown}` });
 		if (target === undefined) setAddedFocus(undefined);
 		else useSaveVersion.getState().consumeFocus();
@@ -791,10 +794,13 @@ export function ComponentsPageCard({
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
 			if (focusMovedOn(deleting.opener())) return;
+			const names = new Set(
+				deleted.filter((key) => key.type === type).map((key) => key.name),
+			);
 			setHandOff({
-				rowIds: deleted
-					.filter((key) => key.type === type)
-					.map((key) => key.name),
+				rowIds: draftRowsNow()
+					.filter((row) => names.has(row.key))
+					.map(tickId),
 			});
 		},
 		onConfirmFailed: () => {
@@ -839,7 +845,7 @@ export function ComponentsPageCard({
 			: (chosen: DraftRow[]) => {
 					editing.deleteRows?.(chosen);
 					setTicked(NO_TICKS);
-					setHandOff({ rowIds: chosen.map((row) => row.key) });
+					setHandOff({ rowIds: chosen.map(tickId) });
 				};
 	const restoreRow = editing?.restoreRow ?? deleting.restore;
 	const start = useStartingValues(editing);
@@ -943,7 +949,11 @@ export function ComponentsPageCard({
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");
 		clearedFilters.current = cleared;
-		setAddedFocus({ rowId: added, colId: "name" });
+		const row = draftRowsNow().find((each) => each.key === added);
+		setAddedFocus({
+			rowId: row === undefined ? added : tickId(row),
+			colId: "name",
+		});
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
 	// discarded input starts afresh.
@@ -976,8 +986,11 @@ export function ComponentsPageCard({
 	useEffect(() => {
 		if (refocusCells === undefined) return;
 		setRefocusCells(undefined);
-		if (grid.current?.isShown(refocusCells.row.key))
-			setAddedFocus({ rowId: refocusCells.row.key, colId: refocusCells.colId });
+		if (grid.current?.isShown(tickId(refocusCells.row)))
+			setAddedFocus({
+				rowId: tickId(refocusCells.row),
+				colId: refocusCells.colId,
+			});
 		else grid.current?.focus();
 	}, [refocusCells]);
 	const cellsOpened = panel?.cells === undefined ? undefined : panel.opened;
@@ -1369,19 +1382,19 @@ export function ComponentsPageCard({
 			from !== undefined &&
 			visible.has(from.field.name) &&
 			shownFields.some((each) => each.name === from.field.name) &&
-			grid.current?.isShown((liveSeriesRow ?? from.row).key) === true
+			grid.current?.isShown(tickId(liveSeriesRow ?? from.row)) === true
 		)
 			setAddedFocus({
-				rowId: (liveSeriesRow ?? from.row).key,
+				rowId: tickId(liveSeriesRow ?? from.row),
 				colId: from.field.name,
 			});
 	};
 	const closeCells = () => {
 		const back = panel?.cells;
 		requestPanel(undefined);
-		if (back !== undefined && grid.current?.isShown(back.key))
+		if (back !== undefined && grid.current?.isShown(tickId(back)))
 			setAddedFocus({
-				rowId: back.key,
+				rowId: tickId(back),
 				colId: panel?.cellsFrom ?? "result:value",
 			});
 	};
@@ -1464,8 +1477,8 @@ export function ComponentsPageCard({
 	const closeConstraint = () => {
 		const back = panel?.source?.row;
 		showPanel(undefined);
-		if (back !== undefined && grid.current?.isShown(back.key))
-			setAddedFocus({ rowId: back.key, colId: "expression" });
+		if (back !== undefined && grid.current?.isShown(tickId(back)))
+			setAddedFocus({ rowId: tickId(back), colId: "expression" });
 	};
 	const retryRead = () => {
 		if (network.isError) void network.refetch();
@@ -1968,7 +1981,10 @@ export function ComponentsPageCard({
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
 									onFocusCellHidden={(rowId) => {
-										if (!hidden.has(rowId)) return;
+										const row = draftRows.find(
+											(each) => tickId(each) === rowId,
+										);
+										if (row === undefined || !hidden.has(row.key)) return;
 										clearedFilters.current = true;
 										columnFilters.clear();
 									}}
@@ -2291,14 +2307,15 @@ export function ComponentsPageCard({
 												if (askedToAdd) takeOff(["add", "only"]);
 												else unhide();
 												const [first] = names;
-												const added =
-													constraints && first !== undefined
-														? draftRowsNow().find(
+												const row =
+													first === undefined
+														? undefined
+														: draftRowsNow().find(
 																(each) =>
-																	each.status === "created" &&
+																	(!constraints || each.status === "created") &&
 																	each.body.name === first,
-															)?.key
-														: first;
+															);
+												const added = row === undefined ? first : tickId(row);
 												if (added !== undefined) {
 													clearedFilters.current = cleared;
 													setAddedFocus({ rowId: added, colId: "name" });

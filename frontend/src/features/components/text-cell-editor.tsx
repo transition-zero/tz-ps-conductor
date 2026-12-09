@@ -9,7 +9,6 @@ import {
 	type EditorMove,
 	enterMove,
 	type KeptEdit,
-	type TabMove,
 } from "@/components/data-grid";
 import { usePopupEditGuard } from "@/components/data-grid/editor";
 import type { DraftRow } from "@/features/drafts/draft";
@@ -42,9 +41,7 @@ export interface TextCellEditorProps<T> {
 	// Enter on the text the editor opened with; it must change nothing, but has the
 	// store retry a write that failed.
 	onKeep: () => void;
-	// Whether keeping the value gives the row a new ID.
-	rekeys?: (value: T) => boolean;
-	close: (move?: EditorMove | TabMove, kept?: KeptEdit<DraftRow>) => void;
+	close: (move?: EditorMove, kept?: KeptEdit<DraftRow>) => void;
 }
 
 // Enter, Tab or a click elsewhere keeps a valid edit, Enter then moving as `enterMove`
@@ -63,7 +60,6 @@ export function TextCellEditor<T>({
 	onCommit,
 	onCommitRange,
 	onKeep,
-	rekeys,
 	close,
 }: TextCellEditorProps<T>) {
 	const [text, setText] = useState(typed ?? initial);
@@ -164,20 +160,10 @@ export function TextCellEditor<T>({
 						// Capture, ahead of the grid, which would end the edit and move on.
 						if (composing(event) || text === initial) return;
 						const checked = check(text);
-						if ("error" in checked) {
-							event.preventDefault();
-							event.stopPropagation();
-							setError(checked.error);
-							return;
-						}
-						if (rekeys?.(checked.value) !== true) return;
+						if (!("error" in checked)) return;
 						event.preventDefault();
 						event.stopPropagation();
-						pending.current.settled = true;
-						close(
-							event.shiftKey ? "previous" : "next",
-							onCommit(checked.value),
-						);
+						setError(checked.error);
 						return;
 					}
 					if (event.key !== "Escape") return;

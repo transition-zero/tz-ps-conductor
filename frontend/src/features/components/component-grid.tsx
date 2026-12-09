@@ -49,6 +49,7 @@ import {
 	EditScopeContext,
 } from "@/features/components/use-edit-scope";
 import { useGroupLabels } from "@/features/components/use-group-labels";
+import { LiveRowsContext } from "@/features/components/use-live-row";
 import {
 	SetCellsContext,
 	type TypeNoun,
@@ -491,8 +492,6 @@ const NO_OUTPUTS: OutputValues = {};
 // the name a letter or two.
 const NOTED_NAME_WIDTH = 270;
 
-const rowId = (row: DraftRow) => row.key;
-
 const sameKeys = (a: readonly string[], b: readonly string[]) =>
 	a.length === b.length && a.every((key, at) => key === b[at]);
 
@@ -775,6 +774,10 @@ export function ComponentGrid({
 		onDeleteRows,
 		onRestoreRow,
 	});
+	const liveRows = useMemo(
+		() => new Map(rows.map((row) => [tickId(row), row])),
+		[rows],
+	);
 	const onSelectionChange = useMemo(
 		() =>
 			onTickedChange === undefined
@@ -791,7 +794,7 @@ export function ComponentGrid({
 		const ids = new Set(rows.map(tickId));
 		if (ticked.some((id) => !ids.has(id))) return lastKeys.current;
 		const wanted = new Set(ticked);
-		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
+		const keys = rows.filter((row) => wanted.has(tickId(row))).map(tickId);
 		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
 		return lastKeys.current;
 	}, [rows, ticked]);
@@ -856,7 +859,7 @@ export function ComponentGrid({
 		return (cells: CellRange) => {
 			const [rowId] = cells.rowIds;
 			const [colId] = cells.colIds;
-			const row = rows.find((each) => each.key === rowId);
+			const row = rows.find((each) => tickId(each) === rowId);
 			const own =
 				rowMenuItems === undefined ||
 				row === undefined ||
@@ -1301,39 +1304,41 @@ export function ComponentGrid({
 					<SeriesOpensContext value={chipOpens}>
 						<SeriesOpenedContext value={openedSeries}>
 							<EditScopeContext value={editorScope}>
-								<SetCellsContext value={writes?.set}>
-									<ColumnChecklistContext value={checklists}>
-										<DataGrid<DraftRow>
-											{...grid}
-											ref={ref}
-											aria-label={label}
-											look="sheet"
-											fitContent
-											framed={false}
-											columns={columns}
-											rows={shownRows}
-											rowId={rowId}
-											rowClasses={shownClasses}
-											uncounted={isDeleted}
-											quickFilter={quickFilter}
-											rowFilter={rowFilter}
-											onShownChange={onShownChange}
-											noRows={noRows}
-											focusCell={focusCell}
-											onSelectionChange={onSelectionChange}
-											onShownSelectionChange={onShownSelectionChange}
-											selected={onSelectionChange && tickedKeys}
-											cellRange
-											onCellRangeClear={writes?.clear}
-											onCellRangeFillDown={writes?.fillDown}
-											onCellRangeSpace={writes?.space}
-											onPaste={writes?.paste}
-											menuItems={menuItems}
-											onFocusCellUsed={onFocusCellUsed}
-										/>
-									</ColumnChecklistContext>
-								</SetCellsContext>
-								{writes?.dialog}
+								<LiveRowsContext value={liveRows}>
+									<SetCellsContext value={writes?.set}>
+										<ColumnChecklistContext value={checklists}>
+											<DataGrid<DraftRow>
+												{...grid}
+												ref={ref}
+												aria-label={label}
+												look="sheet"
+												fitContent
+												framed={false}
+												columns={columns}
+												rows={shownRows}
+												rowId={tickId}
+												rowClasses={shownClasses}
+												uncounted={isDeleted}
+												quickFilter={quickFilter}
+												rowFilter={rowFilter}
+												onShownChange={onShownChange}
+												noRows={noRows}
+												focusCell={focusCell}
+												onSelectionChange={onSelectionChange}
+												onShownSelectionChange={onShownSelectionChange}
+												selected={onSelectionChange && tickedKeys}
+												cellRange
+												onCellRangeClear={writes?.clear}
+												onCellRangeFillDown={writes?.fillDown}
+												onCellRangeSpace={writes?.space}
+												onPaste={writes?.paste}
+												menuItems={menuItems}
+												onFocusCellUsed={onFocusCellUsed}
+											/>
+										</ColumnChecklistContext>
+									</SetCellsContext>
+									{writes?.dialog}
+								</LiveRowsContext>
 							</EditScopeContext>
 						</SeriesOpenedContext>
 					</SeriesOpensContext>

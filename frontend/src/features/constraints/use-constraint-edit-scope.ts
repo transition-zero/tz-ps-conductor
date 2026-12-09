@@ -463,12 +463,10 @@ export function useConstraintEditScope({
 						if (outcome === "stored" && refused.length === 0) clearMarks(cells);
 					},
 				),
-			rename: (row, to) => {
+			rename: (row, to) =>
 				void writeCells([{ row, field: "name", value: to }], {
 					tells: "every",
-				});
-				return undefined;
-			},
+				}),
 			namesInUse: (key) => {
 				const rows = rowsNow();
 				return new Set(

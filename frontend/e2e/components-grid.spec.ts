@@ -169,15 +169,13 @@ test("renaming a row just added, then Tab, edits its next cell, which takes what
 
 	// Act
 	await page.keyboard.press("Tab");
-	const next = page.getByRole("textbox", { name: "Display name of zeta" });
-	await expect(next).toBeFocused();
 	await page.keyboard.type("Zeta power");
 
 	// Assert
+	const next = page.getByRole("textbox", { name: "Display name of zeta" });
+	await expect(next).toBeFocused();
 	await expect(next).toHaveValue("Zeta power");
-	await expect(
-		page.locator('.ag-row[row-id="zeta"] [col-id="name"]'),
-	).toContainText("zeta");
+	await expect(page.getByRole("gridcell", { name: "zeta" })).toBeVisible();
 });
 
 test("on a table whose rows fit but end under the selection bar, the last row scrolls clear of the bar", async ({

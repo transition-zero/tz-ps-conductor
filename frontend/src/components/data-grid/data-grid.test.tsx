@@ -2389,7 +2389,7 @@ function RenamingEditor({ row, close }: DataGridEditorProps<Plant>) {
 				if (event.key !== "Enter") return;
 				const to = event.currentTarget.value;
 				rename(row.name, to);
-				close("down", { landed: (each) => each.name === to, rowId: to });
+				close("down", { landed: (each) => each.name === to });
 			}}
 		/>
 	);
@@ -2409,7 +2409,7 @@ function RenamingGrid() {
 		>
 			<DataGrid
 				aria-label="Plants"
-				rowId={(plant) => plant.name}
+				rowId={plantId}
 				columns={[
 					{
 						field: "name",
@@ -2442,9 +2442,7 @@ test("Enter after a rename that re-sorts within a range moves to the next column
 
 	// Assert
 	await waitFor(() =>
-		expect(
-			screen.getByTestId(gridTestId.cell("Zeta", "capacity")),
-		).toHaveFocus(),
+		expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).toHaveFocus(),
 	);
 });
 

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useLayoutEffect, useRef } from "react";
 import { type DataGridEditorProps, enterMove } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { useLiveRow } from "@/features/components/use-live-row";
 import { resetLabel } from "@/features/components/utils";
 import { type DraftRow, findEntry } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -12,11 +13,12 @@ import { Switch } from "@/ui/switch";
 // `enterMove` says rather than flipping. The value is the draft's, not the row's, which
 // the grid hands over once.
 export function BoolEditor({
-	row,
+	row: opened,
 	colId,
 	close,
 	cell,
 }: DataGridEditorProps<DraftRow>) {
+	const row = useLiveRow(opened, colId);
 	const { t, i18n } = useLingui();
 	const { project, name, type, fields, edit } = useEditScope();
 	const draft = useDraft(project, name);

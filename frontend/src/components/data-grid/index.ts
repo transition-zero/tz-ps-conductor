@@ -24,7 +24,6 @@ export {
 	enterMove,
 	inGridPopup,
 	type KeptEdit,
-	type TabMove,
 } from "@/components/data-grid/editor";
 export type { PastedCell } from "@/components/data-grid/paste";
 export type {
