@@ -18,12 +18,15 @@ export const useRestoreVersion = create<{
 	target: RestoreTarget | null;
 	wrote: RestoreWrite | null;
 	open: (target: RestoreTarget) => void;
-	close: () => void;
+	// Closes only the target given, so a restore that settles late leaves a later
+	// confirmation open.
+	close: (target: RestoreTarget) => void;
 	settle: (wrote: RestoreWrite) => void;
 }>((set) => ({
 	target: null,
 	wrote: null,
 	open: (target) => set({ target }),
-	close: () => set({ target: null }),
+	close: (target) =>
+		set((state) => (state.target === target ? { target: null } : {})),
 	settle: (wrote) => set({ wrote }),
 }));

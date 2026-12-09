@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getGetNetworkQueryKey,
@@ -9,7 +10,7 @@ import {
 	useRestoreNetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import {
@@ -34,12 +35,24 @@ import { toast } from "@/ui/toast";
 export function RestoreVersionDialog() {
 	const target = useRestoreVersion((state) => state.target);
 	const close = useRestoreVersion((state) => state.close);
-	const [isBusy, setIsBusy] = useState(false);
+	const [busyTarget, setBusyTarget] = useState<RestoreTarget | null>(null);
+	const isBusy = target !== null && busyTarget === target;
+	// The dialog outlives the control that opened it, so a move to another page closes
+	// it, whichever page that control was on.
+	const pathname = useRouterState({
+		select: ({ location }) => location.pathname,
+	});
+	const openedAt = useRef<string>(undefined);
+	useEffect(() => {
+		if (target === null) openedAt.current = undefined;
+		else if (openedAt.current === undefined) openedAt.current = pathname;
+		else if (openedAt.current !== pathname) close(target);
+	}, [target, pathname, close]);
 	return (
 		<Dialog
 			open={target !== null}
 			onOpenChange={(next) => {
-				if (!next && !isBusy) close();
+				if (!next && !isBusy && target !== null) close(target);
 			}}
 		>
 			<DialogContent showCloseButton={!isBusy}>
@@ -48,7 +61,7 @@ export function RestoreVersionDialog() {
 						key={`${target.project}/${target.name}/${target.version}`}
 						target={target}
 						isBusy={isBusy}
-						onBusyChange={setIsBusy}
+						onBusyChange={(busy) => setBusyTarget(busy ? target : null)}
 					/>
 				)}
 			</DialogContent>
@@ -57,7 +70,7 @@ export function RestoreVersionDialog() {
 }
 
 function RestoreVersionForm({
-	target: { project, name, version },
+	target,
 	isBusy,
 	onBusyChange,
 }: {
@@ -65,6 +78,7 @@ function RestoreVersionForm({
 	isBusy: boolean;
 	onBusyChange: (isBusy: boolean) => void;
 }) {
+	const { project, name, version } = target;
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const [problem, setProblem] = useState<string>();
@@ -84,8 +98,9 @@ function RestoreVersionForm({
 	const restore = useRestoreNetworkVersion({
 		request: { headers: { "If-Match": `"${ifMatch}"` } },
 	});
-	const close = useRestoreVersion((state) => state.close);
+	const closeTarget = useRestoreVersion((state) => state.close);
 	const settle = useRestoreVersion((state) => state.settle);
+	const close = () => closeTarget(target);
 	useEffect(() => {
 		if (isReader && !isBusy) close();
 	});
@@ -188,7 +203,10 @@ function RestoreVersionForm({
 				<Button
 					size="lg"
 					disabled={
-						isBusy || restoring.data === undefined || current.data === undefined
+						isBusy ||
+						isReader ||
+						restoring.data === undefined ||
+						current.data === undefined
 					}
 					onClick={() => void submit()}
 				>

@@ -7809,7 +7809,7 @@ msgstr "Resize the solver log"
 msgid "Restart and go to Home"
 msgstr "Restart and go to Home"
 
-#: src/features/history/version-panel.tsx
+#: src/features/networks/restore-row-button.tsx
 #: src/features/networks/restore-version-dialog.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -7828,7 +7828,7 @@ msgstr "Restore this version…"
 
 #. placeholder {0}: i18n.number(version.version_number)
 #. placeholder {1}: version.title
-#: src/features/history/version-panel.tsx
+#: src/features/networks/restore-row-button.tsx
 msgid "Restore v{0}, {1}"
 msgstr "Restore v{0}, {1}"
 

@@ -30,15 +30,6 @@ export function RestoreVersion({
 				params: { project, name },
 			});
 	});
-	// The dialog outlives this button, so a move to another version closes it.
-	useEffect(
-		() => () => {
-			const { target, close } = useRestoreVersion.getState();
-			if (target?.version === version) close();
-		},
-		[version],
-	);
-
 	return (
 		<>
 			{access === "reader" && <TakeOverButton project={project} name={name} />}

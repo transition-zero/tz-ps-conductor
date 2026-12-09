@@ -20,6 +20,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { beforeEach, expect, test } from "vitest";
 import { overviewReads } from "@/test/overview-reads";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -247,4 +248,23 @@ test("a reader is offered no Restore", async () => {
 	expect(
 		within(list).queryByRole("button", { name: "Restore v4, Edit 4" }),
 	).toBeNull();
+});
+
+test("a Restore opened on History closes when Back leaves the page, and restores nothing", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await act(async () => router.navigate({ href: HISTORY }));
+	await userEvent.click(await restoreButton(4));
+	await screen.findByRole("dialog", { name: "Restore v4?" });
+
+	// Act
+	await act(async () => router.history.back());
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Restore v/ })).toBeNull(),
+	);
+	expect(sent).toEqual([]);
 });

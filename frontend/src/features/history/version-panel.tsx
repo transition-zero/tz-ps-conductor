@@ -13,12 +13,10 @@ import {
 	railToDraft,
 } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { useRestoreVersion } from "@/features/networks/use-restore-version";
+import { RestoreRowButton } from "@/features/networks/restore-row-button";
 import { VersionHistoryRow } from "@/features/networks/version-history";
 import { shortId } from "@/features/runs/utils";
-import { Button } from "@/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/ui/card";
-import { RotateCcwIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -232,32 +230,5 @@ export function VersionPanel({
 				</ScrollArea>
 			)}
 		</Card>
-	);
-}
-
-function RestoreRowButton({
-	project,
-	name,
-	version,
-}: {
-	project: string;
-	name: string;
-	version: NetworkVersion;
-}) {
-	const { t, i18n } = useLingui();
-	return (
-		<Button
-			variant="outline"
-			size="xs"
-			aria-label={t`Restore v${i18n.number(version.version_number)}, ${version.title}`}
-			onClick={() =>
-				useRestoreVersion
-					.getState()
-					.open({ project, name, version: version.version_id })
-			}
-		>
-			<RotateCcwIcon />
-			{t`Restore`}
-		</Button>
 	);
 }
