@@ -1379,19 +1379,21 @@ function BoolCell({
 }) {
 	const clicks = useRef(1);
 	return (
-		<Checkbox
-			aria-label={label}
-			tabIndex={-1}
-			checked={checked}
-			readOnly={readOnly}
-			onClick={(event) => {
-				clicks.current = event.detail;
-			}}
-			onCheckedChange={() => {
-				if (clicks.current <= 1) onFlip();
-			}}
-			className={cn(fallback && "opacity-60", readOnly && "cursor-default")}
-		/>
+		<span className="flex h-full items-center">
+			<Checkbox
+				aria-label={label}
+				tabIndex={-1}
+				checked={checked}
+				readOnly={readOnly}
+				onClick={(event) => {
+					clicks.current = event.detail;
+				}}
+				onCheckedChange={() => {
+					if (clicks.current <= 1) onFlip();
+				}}
+				className={cn(fallback && "opacity-60", readOnly && "cursor-default")}
+			/>
+		</span>
 	);
 }
 
