@@ -9,9 +9,9 @@ import { ValueOption } from "@/components/value-checklist";
 import type { ColumnChecklistSource } from "@/features/components/column-checklist";
 import {
 	type ColumnFilter,
+	columnFilterOf,
 	type FilterColumn,
 	filterKeeps,
-	filterOf,
 	kindLabel,
 	NUMBER_KINDS,
 	ticksOf,
@@ -32,10 +32,19 @@ const same = (a: ColumnFilter | undefined, b: ColumnFilter | undefined) =>
 	a?.min === b?.min &&
 	a?.max === b?.max &&
 	a?.is === b?.is &&
-	(a?.notKind ?? []).join() === (b?.notKind ?? []).join();
+	(a?.notKind ?? []).join() === (b?.notKind ?? []).join() &&
+	a?.keep?.join() === b?.keep?.join() &&
+	a?.keepKind?.join() === b?.keepKind?.join();
 
-const kindsOf = (filter: ColumnFilter | undefined): ColumnFilter =>
-	filter?.notKind === undefined ? {} : { notKind: filter.notKind };
+const kindsOf = ({
+	notKind,
+	keep,
+	keepKind,
+}: ColumnFilter = {}): ColumnFilter => ({
+	...(notKind !== undefined && { notKind }),
+	...(keep !== undefined && { keep }),
+	...(keepKind !== undefined && { keepKind }),
+});
 
 /** A number column's filter: its kinds of cell, where it has several, over a range. */
 export function ColumnNumbers({
@@ -51,7 +60,7 @@ export function ColumnNumbers({
 }) {
 	const { t, i18n } = useLingui();
 	const { label, field } = column;
-	const held = filterOf(source.filters, colId);
+	const held = columnFilterOf(source.filters, colId);
 	// `held`, and ahead of it while a handle moves or a change is on its way to the URL.
 	const [filter, setFilter] = useState(held);
 	const [writes, setWrites] = useState(0);
@@ -73,7 +82,7 @@ export function ColumnNumbers({
 		[cells],
 	);
 	const numbers = useMemo(() => drawn.map(({ number }) => number), [drawn]);
-	const keeps = column.pending ? () => true : filterKeeps(filter ?? {});
+	const keeps = column.unread ? () => true : filterKeeps(filter ?? {});
 
 	const withNumbers = (next: NumberFilter): ColumnFilter | undefined => {
 		const all = {
@@ -165,9 +174,22 @@ export function ColumnNumbers({
 								option={option}
 								ticked={ticked(option.value)}
 								onTick={(on) => {
+									// Read from the boxes, so a kept list becomes the kinds it hides.
+									const hidden = listed.flatMap(({ value }) =>
+										ticked(value) ? [] : [value],
+									);
 									const { notKind } =
-										withTicks(kindsOf(filter), [option.value], on) ?? {};
-									const { notKind: _, ...rest } = filter ?? {};
+										withTicks(
+											withTicks(undefined, hidden, false),
+											[option.value],
+											on,
+										) ?? {};
+									const {
+										notKind: _,
+										keep: _keep,
+										keepKind: _keepKind,
+										...rest
+									} = filter ?? {};
 									const next = { ...rest, ...(notKind && { notKind }) };
 									set(Object.keys(next).length === 0 ? undefined : next);
 								}}

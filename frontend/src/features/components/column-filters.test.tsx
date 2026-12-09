@@ -5,6 +5,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { filterOf } from "@/features/components/column-filters";
 import { readOnlyNames } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -649,6 +650,40 @@ describe("the rows", () => {
 	});
 
 	test.each([
+		[{ keep: ["wind"] }, ["Z1 wind", "Z2 wind"]],
+		[{ keep: ["coal"], keepKind: ["empty"] }, ["Z1 coal", "Z3 none"]],
+		[{ keepKind: ["empty"] }, ["Z3 none"]],
+		[{ keep: [] }, []],
+	])(
+		"a filter that lists what it keeps hides the rest: %o",
+		async (filter, names) => {
+			// Act
+			await open(withFilter({ carrier: filter }));
+
+			// Assert
+			await shows(...names);
+			expect(
+				screen.getByRole("button", { name: "Remove the carrier filter" }),
+			).toBeVisible();
+		},
+	);
+
+	test("a value an edit adds later is hidden by a filter that lists what it keeps", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [...GENERATORS, generator("Z4 gas", { carrier: "gas" })],
+			},
+		});
+
+		// Act
+		await open(withFilter({ carrier: { keep: ["wind", "coal"] } }));
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind");
+	});
+
+	test.each([
 		[{ notKind: ["default"] }, ["Z1 coal", "Z1 wind"]],
 		[{ not: ["false"] }, ["Z1 coal", "Z2 wind", "Z2 solar", "Z3 none"]],
 	])(
@@ -877,6 +912,12 @@ describe("the URL", () => {
 		["an unknown kind", { carrier: { notKind: ["other"] } }],
 		["a list for a column", { carrier: ["wind"] }],
 		["nothing hidden", { carrier: { not: [] } }],
+		[
+			"both what it hides and what it keeps",
+			{ carrier: { not: ["coal"], keep: ["wind"] } },
+		],
+		["kept values that are not text", { carrier: { keep: [1] } }],
+		["an unknown kind kept", { carrier: { keepKind: ["other"] } }],
 	])("%s shows every row", async (_, filter) => {
 		// Act
 		await open(withFilter(filter));
@@ -971,6 +1012,20 @@ describe("the header icon and the chips", () => {
 	])("a chip names %s", async (_, not, text) => {
 		// Act
 		await open(withFilter({ carrier: { not } }));
+
+		// Assert
+		const remove = await screen.findByRole("button", {
+			name: "Remove the carrier filter",
+		});
+		expect(remove.parentElement).toHaveTextContent(`carrier${text}`);
+	});
+
+	test.each([
+		["the values kept", { keep: ["wind"], keepKind: ["empty"] }, "wind, Empty"],
+		["what it leaves out", { keep: ["coal", "wind", "solar"] }, "not Empty"],
+	])("a filter that lists what it keeps names %s", async (_, filter, text) => {
+		// Act
+		await open(withFilter({ carrier: filter }));
 
 		// Assert
 		const remove = await screen.findByRole("button", {
@@ -1236,4 +1291,101 @@ test("an edit under a column filter keeps the selected range", async () => {
 			"data-grid-range",
 		),
 	);
+});
+
+describe("filterOf", () => {
+	const value = (each: string) => ({ kind: "value" as const, value: each });
+	const CELLS = [
+		value("a"),
+		value("b"),
+		value("c"),
+		{ kind: "empty" as const },
+	];
+
+	test.each([
+		["what it hides, when fewer", [value("a")], { not: ["a"] }],
+		[
+			"what it keeps, when fewer",
+			[value("a"), value("b"), { kind: "empty" as const }],
+			{ keep: ["c"] },
+		],
+		[
+			"what it hides, on a tie",
+			[value("a"), { kind: "empty" as const }],
+			{ not: ["a"], notKind: ["empty"] },
+		],
+		[
+			"what it keeps, a kind among them",
+			[value("a"), value("b"), value("c")],
+			{ keepKind: ["empty"] },
+		],
+		["an empty list, when it hides every cell", CELLS, { keep: [] }],
+		["nothing, when it hides none", [], {}],
+	])("lists %s", (_, hidden, filter) => {
+		// Act
+		const built = filterOf(CELLS, hidden);
+
+		// Assert
+		expect(built).toEqual(filter);
+	});
+});
+
+describe("the title count", () => {
+	const titleCount = () =>
+		screen
+			.getByRole("heading", { level: 1, name: "Generators" })
+			.textContent?.replace("Generators", "");
+
+	test("is the type's total while nothing is hidden, a filter that hides no row included", async () => {
+		// Act
+		await open(withFilter({ carrier: { not: ["gone"] } }));
+
+		// Assert
+		await shows(...ALL);
+		expect(titleCount()).toBe("5");
+	});
+
+	test.each([
+		["a column filter", withFilter({ carrier: { not: ["wind"] } }), "3 of 5"],
+		[
+			"a column filter that lists what it keeps",
+			withFilter({ carrier: { keep: ["wind"] } }),
+			"2 of 5",
+		],
+		["Only", `${PAGE}?only=Z1%20coal`, "1 of 5"],
+		[
+			"a column filter and Only",
+			withFilter(
+				{ carrier: { not: ["wind"] } },
+				"&only=Z1%20coal&only=Z1%20wind",
+			),
+			"1 of 5",
+		],
+	])("counts the rows %s leaves of the total", async (_, path, count) => {
+		// Act
+		await open(path);
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe(count));
+	});
+
+	test("counts the rows the search leaves, and the total again once it is cleared", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["coal"] } }));
+		await waitFor(() => expect(titleCount()).toBe("4 of 5"));
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+
+		// Act
+		await userEvent.type(search, "Z2");
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe("2 of 5"));
+
+		// Act
+		await removeFilter("carrier");
+		await userEvent.clear(search);
+
+		// Assert
+		await waitFor(() => expect(titleCount()).toBe("5"));
+	});
 });

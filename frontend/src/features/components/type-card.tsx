@@ -42,6 +42,8 @@ export interface TypeCardHeaderProps {
 	type: string;
 	declared: readonly ComponentTypeSummary[];
 	counts: Readonly<Record<string, number>>;
+	// The rows a filter leaves, while it hides any.
+	shown?: number;
 	quickFilter: string;
 	onQuickFilterChange: (filter: string) => void;
 	// Full view covers the components list, so the type needs its own menu.
@@ -61,6 +63,7 @@ export function TypeCardHeader({
 	type,
 	declared,
 	counts,
+	shown,
 	quickFilter,
 	onQuickFilterChange,
 	listCovered = false,
@@ -164,6 +167,7 @@ export function TypeCardHeader({
 						type={type}
 						declared={declared}
 						counts={counts}
+						{...(shown !== undefined && { shown })}
 						listCovered={listCovered}
 					/>
 				</h1>

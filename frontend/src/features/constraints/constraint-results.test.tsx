@@ -1046,7 +1046,6 @@ test.each([
 );
 
 test.each([
-	["binding", { notKind: ["empty"] }],
 	["slack", { min: 0 }],
 	["value", { is: "not_zero" }],
 	["dual", { max: 0 }],
@@ -1079,6 +1078,26 @@ test.each([
 		expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 	},
 );
+
+test("with no solve the binding column is still drawn, and a filter on it keeps its chip but hides nothing", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
+	const path = `${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: path });
+
+	// Assert
+	await screen.findByRole("button", { name: /^Remove the binding/ });
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	// The grid filters its rows once it has them, and has done so once it sorts.
+	const header = screen.getByRole("columnheader", { name: /^name/i });
+	await userEvent.click(within(header).getByText("name"));
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+	expect(shownRows()).toEqual(["battery_ratio", "wind_share"]);
+	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
+	expect(router.history.location.href).toBe(path);
+});
 
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange
