@@ -82,7 +82,7 @@ export interface Run {
      * @nullable
      */
   finished_at?: string | null;
-  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
+  /** The whole cost the solve reached, so the capital cost of the capacity an extendable component already holds is inside it. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
   objective?: ExtendedFloat | null;
   /**
      * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; and when the solved version's record could not be read.

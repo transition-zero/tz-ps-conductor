@@ -124,7 +124,7 @@ def solve_handover(
     logger.info(
         "run %r solved: objective %s in %.3f seconds",
         request.solve_id,
-        outcome.objective,
+        outcome.total_objective,
         outcome.seconds,
     )
     solved = build_solved_network(read.model, read.network, outcome)

@@ -111,8 +111,7 @@ class RunMeasurements(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     objective: ExtendedFloat | None = None
-    """The whole cost the solve reached, so the stored objective and the fixed part it
-    leaves out, added."""
+    """The stored objective plus the stored objective constant, so the whole cost."""
 
     solve_seconds: float | None = None
 

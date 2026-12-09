@@ -128,6 +128,21 @@ def test_a_series_output_holding_one_non_finite_number_is_left_out(
     assert build_outputs(result) == {}
 
 
+@pytest.mark.parametrize("constant", [math.nan, math.inf, -math.inf])
+def test_an_objective_constant_no_number_can_hold_is_not_reported(constant: float) -> None:
+    result = RunResult(
+        framework_name=FRAMEWORK_NAME,
+        timesteps=("now",),
+        attributes=(
+            RunAttribute(name=OBJECTIVE, value=5000.0),
+            RunAttribute(name=OBJECTIVE_CONSTANT, value=constant),
+        ),
+    )
+
+    with pytest.raises(UnreportableObjectiveError, match="no number can hold"):
+        find_objective(result, "run r1")
+
+
 @pytest.mark.parametrize("objective", [math.nan, math.inf, -math.inf])
 def test_an_objective_no_number_can_hold_is_not_reported(objective: float) -> None:
     result = RunResult(
@@ -151,8 +166,6 @@ def test_a_finite_objective_is_reported_as_a_python_float() -> None:
 
 
 def test_the_fixed_cost_the_solve_held_apart_is_reported_inside_the_objective() -> None:
-    """The solve reports the capital cost of capacity that already exists apart, and the
-    response carries the whole cost."""
     result = RunResult(
         framework_name=FRAMEWORK_NAME,
         timesteps=("now",),

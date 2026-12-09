@@ -422,9 +422,6 @@ def test_a_constraint_read_of_a_version_with_no_results_is_refused(
 def test_the_summary_answers_the_whole_cost_and_the_fixed_part_inside_it(
     call_tool: CallTool, save_solved_network: Callable[..., str]
 ) -> None:
-    """PyPSA reports the capital cost of capacity that already exists apart from the
-    objective it reached, and the summary answers the two added, with that part beside
-    it."""
     # Arrange
     save_solved_network(objective=65_532.28, objective_constant=200.0)
 

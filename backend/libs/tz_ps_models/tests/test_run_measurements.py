@@ -45,7 +45,9 @@ def test_an_objective_is_kept_as_a_number_or_its_sentinel(
         (65_732.28, 0.0, 65_732.28),
         (1500.0, None, 1500.0),
         (1500.0, "200", 1500.0),
-        (1500.0, float("nan"), 1500.0),
+        (1500.0, float("nan"), "NaN"),
+        (1500.0, "Infinity", "Infinity"),
+        (1e308, 1e308, "Infinity"),
         ("Infinity", 200.0, "Infinity"),
         (None, 200.0, None),
     ],
@@ -53,8 +55,6 @@ def test_an_objective_is_kept_as_a_number_or_its_sentinel(
 def test_the_objective_is_the_stored_one_plus_the_fixed_part_held_apart(
     objective: MetadataValue, constant: MetadataValue | None, expected: float | str | None
 ) -> None:
-    """A solve reports the capital cost of capacity that already exists apart from the
-    objective, and a run answers the whole cost."""
     # Arrange
     metadata = {OBJECTIVE: objective} if objective is not None else {}
     if constant is not None:

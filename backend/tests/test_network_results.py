@@ -387,8 +387,6 @@ def test_the_objective_is_the_one_the_solve_recorded(
 def test_the_objective_holds_the_fixed_cost_the_solve_kept_apart(
     solved_generators: SolvedGenerators,
 ) -> None:
-    """A PyPSA solve reports the capital cost of the capacity an extendable component
-    already holds apart from the objective, and a reader answers the whole cost."""
     results = _read_results(
         solved_generators,
         metadata={"objective": 1500.0, "objective_constant": 200.0, "solve_time": 0.25},

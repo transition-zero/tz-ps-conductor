@@ -225,11 +225,12 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,
-            "Report the cost of existing capacity apart",
-            "Whether the capital cost of the capacity an extendable component already "
-            "holds is reported apart from the objective, as the objective constant, "
-            "rather than inside the objective. The whole cost is the same either way. "
-            "Off, the solve reports an objective constant of 0.",
+            "Store the cost of existing capacity apart",
+            "Whether the network's metadata keeps the capital cost of the capacity an "
+            "extendable component already holds apart from the objective, as the "
+            "objective constant. With the option off, the metadata holds that cost "
+            "inside the objective and an objective constant of 0. The objective a run "
+            "reports is the whole cost either way.",
             default=True,
         ),
         _build_flag(

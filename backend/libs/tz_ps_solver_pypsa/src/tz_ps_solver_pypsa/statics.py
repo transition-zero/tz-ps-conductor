@@ -34,6 +34,12 @@ class SolveMeasurements:
     ``tz_ps_models`` names."""
     objective_constant: float = 0.0
 
+    @property
+    def total_objective(self) -> float:
+        """What a reader of the stored metadata publishes, so the log names one number
+        with the API."""
+        return self.objective + self.objective_constant
+
 
 def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements

@@ -46,23 +46,25 @@ class OutputSeries:
 
 
 def find_objective(result: RunResult, subject: str) -> float | None:
-    """The whole cost the solve reached, so the objective and the fixed part it holds
-    apart, added. None for a method that reports no objective, such as a power flow."""
+    """The objective the run produced plus the objective constant beside it. None for a
+    method that reports no objective, such as a power flow."""
     try:
-        value = result.attribute(OBJECTIVE)
+        total = _calculate_objective_total(result)
     except UnknownAttributeError:
         return None
-    if not math.isfinite(value):
+    if not math.isfinite(total):
         raise UnreportableObjectiveError(subject, "no number can hold")
-    return value + _find_objective_constant(result)
+    return total
 
 
-def _find_objective_constant(result: RunResult) -> float:
+def _calculate_objective_total(result: RunResult) -> float:
+    """A run that produced no objective constant kept the fixed part inside its
+    objective."""
+    objective = result.attribute(OBJECTIVE)
     try:
-        constant = result.attribute(OBJECTIVE_CONSTANT)
+        return objective + result.attribute(OBJECTIVE_CONSTANT)
     except UnknownAttributeError:
-        return 0.0
-    return constant if math.isfinite(constant) else 0.0
+        return objective
 
 
 def build_constraint_results(result: RunResult) -> list[ConstraintResult]:

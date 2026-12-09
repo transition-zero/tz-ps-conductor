@@ -21,7 +21,7 @@ from tz_ps_models.framework import Framework, get_framework_or_fallback
 from tz_ps_models.measures import Measure
 from tz_ps_models.network import NetworkModel, parse_network_without_series
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
+from tz_ps_models.run_result import calculate_total_objective
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -183,10 +183,10 @@ class VersionValues:
 
     @property
     def objective(self) -> float | None:
-        objective = _as_number(self._metadata.get(OBJECTIVE))
-        if objective is None:
-            return None
-        return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
+        """None where the version stores no objective, and where the whole cost is no
+        number arithmetic can carry."""
+        total = calculate_total_objective(self._metadata)
+        return total if isinstance(total, float) else None
 
     def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         if name is None or name not in self._snapshot_weightings:

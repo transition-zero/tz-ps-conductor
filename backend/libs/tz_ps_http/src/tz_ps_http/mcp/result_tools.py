@@ -145,10 +145,10 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         to read with read_output_series.
 
         ``objective`` is the whole cost the solve reached. ``objective_constant`` is the
-        part of that cost which the capacity an extendable component already holds
-        carries, so ``objective`` includes it: do not add the two. PyPSA's own
-        ``n.objective`` leaves that part out, so it reads lower than this ``objective``
-        by ``objective_constant``.
+        capital cost of the capacity an extendable component already holds, and
+        ``objective`` holds it: do not add the two. PyPSA's own ``n.objective`` leaves
+        that cost out, so PyPSA's number plus ``objective_constant`` is this
+        ``objective``.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)

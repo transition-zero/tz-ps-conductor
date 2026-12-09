@@ -43,8 +43,8 @@ Feature: Driving a solve over the HTTP API
     And the objective is 1800.0
     And generator "gas" reports a p_nom_opt of 30.0
 
-  # PyPSA reports the capital cost of the 20 MW already built apart from the objective it
-  # reached, and the results carry the whole cost of 1800.
+  # 20 MW of the generator is already built at a capital cost of 10, so the fixed cost is
+  # 200, and 30 MW at 50 per MWh plus 30 MW built at 10 is a whole cost of 1800.
   Scenario: The objective holds the capital cost of the capacity already built
     Given a running API against an empty warehouse
     When project "acme" is created
