@@ -9079,10 +9079,6 @@ msgstr "Supply"
 msgid "Supply and demand"
 msgstr "Supply and demand"
 
-#: src/features/history/compare-versions.tsx
-msgid "Swap Base and Compare"
-msgstr "Swap Base and Compare"
-
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"

@@ -38,13 +38,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "@/ui/empty";
-import {
-	ArrowLeft,
-	ArrowLeftRight,
-	ChevronDown,
-	ChevronUp,
-	X,
-} from "@/ui/icons";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, X } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
@@ -218,7 +212,6 @@ export function CompareVersions({
 	onRetry,
 	onPickAgain,
 	listFailed,
-	onSwap,
 	newer,
 	older,
 	onClose,
@@ -234,7 +227,6 @@ export function CompareVersions({
 	onRetry: () => void;
 	onPickAgain: () => void;
 	listFailed: boolean;
-	onSwap: () => void;
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
@@ -390,14 +382,11 @@ export function CompareVersions({
 							);
 						})}
 					</dl>
-					<div className="absolute start-1/2 bottom-0 -ms-2 -translate-x-1/2 lg:start-3/5">
-						<HeaderButton
-							label={t`Swap Base and Compare`}
-							disabled={(pair.from === null && pair.to === null) || drafted}
-							onClick={onSwap}
-						>
-							<ArrowLeftRight />
-						</HeaderButton>
+					<div
+						aria-hidden
+						className="absolute start-1/2 bottom-0 -ms-2 flex size-7 -translate-x-1/2 items-center justify-center text-muted-foreground lg:start-3/5"
+					>
+						<ArrowRight className="size-4 rtl:rotate-180" />
 					</div>
 				</div>
 			</div>
