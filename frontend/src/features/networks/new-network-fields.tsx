@@ -21,12 +21,14 @@ export function NewNetworkFields({
 	suggestion,
 	autoFocus,
 	framework = true,
+	projectFirst = false,
 }: {
 	fields: NewNetworkFieldsState;
 	active: boolean;
 	suggestion?: string;
 	autoFocus?: boolean;
 	framework?: boolean;
+	projectFirst?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -58,8 +60,13 @@ export function NewNetworkFields({
 		nameInput.current?.select();
 	}, [autoFocus, nameIsSuggested, name]);
 
+	const where = (
+		<NetworkDestinationFields destination={destination} framework={framework} />
+	);
+
 	return (
 		<>
+			{projectFirst && where}
 			<form.Field name="name">
 				{(field) => (
 					<FloatingField
@@ -127,10 +134,7 @@ export function NewNetworkFields({
 					{t`Add description`}
 				</button>
 			)}
-			<NetworkDestinationFields
-				destination={destination}
-				framework={framework}
-			/>
+			{!projectFirst && where}
 		</>
 	);
 }

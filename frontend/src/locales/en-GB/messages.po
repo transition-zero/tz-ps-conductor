@@ -345,6 +345,7 @@ msgid "{0} · {1} kV"
 msgstr "{0} · {1} kV"
 
 #. placeholder {0}: source.name
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
@@ -2784,6 +2785,7 @@ msgstr "Avg load"
 
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Back"
@@ -3576,6 +3578,7 @@ msgstr "Copied, {0}"
 msgid "Copied."
 msgstr "Copied."
 
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
@@ -3613,15 +3616,6 @@ msgstr "Copy into the draft"
 #: src/features/series/copy-series-dialog.tsx
 msgid "Copy into the form"
 msgstr "Copy into the form"
-
-#: src/features/networks/copy-network-panel.tsx
-msgid "Copy network"
-msgstr "Copy network"
-
-#. placeholder {0}: source.name
-#: src/features/networks/copy-network-panel.tsx
-msgid "Copy of {0}"
-msgstr "Copy of {0}"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Copy prompt"
@@ -5237,6 +5231,7 @@ msgstr "From month"
 msgid "From time"
 msgstr "From time"
 
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
@@ -6122,6 +6117,7 @@ msgstr "Loads at their bus"
 msgid "Maintenance"
 msgstr "Maintenance"
 
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/quick-look.tsx
 msgid "Make a copy"
@@ -6553,6 +6549,7 @@ msgstr "Newer version"
 msgid "Newest versions"
 msgstr "Newest versions"
 
+#: src/features/networks/copy-network-panel.tsx
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
@@ -9228,10 +9225,6 @@ msgstr "The connection dropped while uploading."
 msgid "The copied series"
 msgstr "The copied series"
 
-#: src/features/networks/copy-network-panel.tsx
-msgid "The copy keeps the source’s framework and time axis."
-msgstr "The copy keeps the source’s framework and time axis."
-
 #: src/features/series/copy-series-dialog.tsx
 msgid "The copy was not saved to your draft. Try again once the draft is up to date."
 msgstr "The copy was not saved to your draft. Try again once the draft is up to date."
@@ -10531,10 +10524,6 @@ msgstr "Version history"
 #: src/features/networks/version-history.tsx
 msgid "version shown"
 msgstr "version shown"
-
-#: src/features/networks/copy-network-panel.tsx
-msgid "Version to copy"
-msgstr "Version to copy"
 
 #: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
