@@ -996,290 +996,283 @@ export function DataGrid<TRow>({
 			)}
 		>
 			{rules.length > 0 && <style>{rules.join("\n")}</style>}
-			<NoMatchContext value={noMatch}>
-				<AgGridReact<TRow>
-					ref={grid}
-					containerStyle={
-						!sizesToRows
+			<AgGridReact<TRow>
+				ref={grid}
+				containerStyle={
+					!sizesToRows
+						? undefined
+						: rowsHeight === undefined
+							? { flex: "1 1 0", minHeight: 0 }
+							: { flex: "0 1 auto", height: rowsHeight, minHeight: 0 }
+				}
+				theme={
+					look === "sheet"
+						? sheetGridTheme
+						: rows.length === 0 && noRows !== undefined
+							? noRowsGridTheme
+							: gridTheme
+				}
+				groupHeaderHeight={look === "sheet" ? 40 : undefined}
+				suppressMovableColumns={look === "sheet" && !onColumnOrderChange}
+				// A header dragged out of the grid would otherwise hide its column for good.
+				suppressDragLeaveHidesColumns
+				onColumnMoved={
+					onColumnOrderChange &&
+					(({ api, finished }) => {
+						if (finished)
+							onColumnOrderChange(
+								api.getAllGridColumns().map((column) => column.getColId()),
+							);
+					})
+				}
+				pinnedBottomRowData={pinnedBottomRows}
+				// Only a rendered header can be measured to fit its column.
+				suppressColumnVirtualisation={fitContent ? true : undefined}
+				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
+				// grid that renders no header in time is left hidden.
+				onFirstDataRendered={({ api }) => {
+					if (fitContent) fitColumns(api);
+					fitToRows(api);
+					if (selected !== undefined) selectOnly(api, selected);
+					rowsRead.current = true;
+					tryFocus(api);
+				}}
+				quickFilterText={filterText}
+				// The grid drops a row's text when its data or one of its cells changes, and
+				// every row's when the columns change, so a column that reads a value from
+				// outside both would match on its old text.
+				cacheQuickFilter
+				{...rowFilters}
+				onCellEditingStopped={({ api }) => dropEdited(api)}
+				onModelUpdated={({ api }) => {
+					fitToRows(api);
+					fitRoom();
+					range.shownChanged();
+					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
+					onQuickFiltered?.(quickFiltered(api));
+					reportShownTicks?.(api);
+					rowsRead.current = true;
+					tryFocus(api);
+				}}
+				onFilterChanged={(event) => {
+					range.clear();
+					if (event.source === "columnFilter")
+						onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+				}}
+				onCellFocused={range.focusMoved}
+				onDisplayedColumnsChanged={({ api }) => {
+					range.shownChanged();
+					if (fitContent) fitShown({ api });
+					tryFocus(api);
+					fitToRows(api);
+				}}
+				onColumnResized={({ api, finished }) => {
+					if (finished) fitToRows(api);
+				}}
+				onGridSizeChanged={({ api }) => fitToRows(api)}
+				columnDefs={columnDefs}
+				context={editorContext}
+				defaultColDef={defaultColumn}
+				stopEditingWhenCellsLoseFocus
+				rowData={rows}
+				rowHeight={compact ? COMPACT.row : undefined}
+				headerHeight={compact ? COMPACT.header : undefined}
+				getRowId={getRowId}
+				rowClassRules={rowClassRules}
+				domLayout={fitRows ? "autoHeight" : "normal"}
+				localeText={localeText}
+				noRowsOverlayComponent={noRows == null ? undefined : NoRows}
+				suppressOverlays={
+					noRows === null || (noRows === undefined && sizesToRows)
+						? NO_ROWS_OVERLAY
+						: NO_OVERLAYS
+				}
+				noRowsOverlayComponentParams={{ children: noRows }}
+				overlayComponentSelector={overlays}
+				popupParent={popupParent()}
+				onGridReady={({ api }) => {
+					api.setGridAriaProperty("label", label);
+					api.setGridOption("popupParent", popupParent());
+					applyFilters(api, filters);
+				}}
+				rowSelection={
+					onSelectionChange
+						? rowSelection
+						: selectOnArrival === undefined
 							? undefined
-							: rowsHeight === undefined
-								? { flex: "1 1 0", minHeight: 0 }
-								: { flex: "0 1 auto", height: rowsHeight, minHeight: 0 }
-					}
-					theme={
-						look === "sheet"
-							? sheetGridTheme
-							: rows.length === 0 && noRows !== undefined
-								? noRowsGridTheme
-								: gridTheme
-					}
-					groupHeaderHeight={look === "sheet" ? 40 : undefined}
-					suppressMovableColumns={look === "sheet" && !onColumnOrderChange}
-					// A header dragged out of the grid would otherwise hide its column for good.
-					suppressDragLeaveHidesColumns
-					onColumnMoved={
-						onColumnOrderChange &&
-						(({ api, finished }) => {
-							if (finished)
-								onColumnOrderChange(
-									api.getAllGridColumns().map((column) => column.getColId()),
-								);
-						})
-					}
-					pinnedBottomRowData={pinnedBottomRows}
-					// Only a rendered header can be measured to fit its column.
-					suppressColumnVirtualisation={fitContent ? true : undefined}
-					// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
-					// grid that renders no header in time is left hidden.
-					onFirstDataRendered={({ api }) => {
-						if (fitContent) fitColumns(api);
-						fitToRows(api);
-						if (selected !== undefined) selectOnly(api, selected);
-						rowsRead.current = true;
-						tryFocus(api);
-					}}
-					quickFilterText={filterText}
-					// The grid drops a row's text when its data or one of its cells changes, and
-					// every row's when the columns change, so a column that reads a value from
-					// outside both would match on its old text.
-					cacheQuickFilter
-					{...rowFilters}
-					onCellEditingStopped={({ api }) => dropEdited(api)}
-					onModelUpdated={({ api }) => {
-						fitToRows(api);
-						fitRoom();
-						range.shownChanged();
-						onShownChange?.(
-							shownCount(api, uncounted),
-							api.isAnyFilterPresent(),
-						);
-						onQuickFiltered?.(quickFiltered(api));
+							: ONE_ROW
+				}
+				selectionColumnDef={
+					onSelectionChange && look === "sheet"
+						? SHEET_SELECTION_COLUMN
+						: undefined
+				}
+				// A controlled selection is not reapplied here: it would overwrite a tick clicked
+				// since the props last rendered, and the grid keeps the selection of a row id that
+				// survives the update.
+				onRowDataUpdated={({ api }) => {
+					if (onSelectionChange && selected === undefined) api.deselectAll();
+					arrived(api);
+				}}
+				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
+				onSelectionChanged={
+					onSelectionChange &&
+					(({ api, source }: SelectionChangedEvent<TRow>) => {
+						// A controlled selection is kept by its owner across a row update, which
+						// follows a row that is renamed, so a row going is not reported as an untick.
+						if (source !== "rowDataChanged" || selected === undefined)
+							onSelectionChange(api.getSelectedRows());
 						reportShownTicks?.(api);
-						rowsRead.current = true;
-						tryFocus(api);
-					}}
-					onFilterChanged={(event) => {
-						range.clear();
-						if (event.source === "columnFilter")
-							onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
-					}}
-					onCellFocused={range.focusMoved}
-					onDisplayedColumnsChanged={({ api }) => {
-						range.shownChanged();
-						if (fitContent) fitShown({ api });
-						tryFocus(api);
-						fitToRows(api);
-					}}
-					onColumnResized={({ api, finished }) => {
-						if (finished) fitToRows(api);
-					}}
-					onGridSizeChanged={({ api }) => fitToRows(api)}
-					columnDefs={columnDefs}
-					context={editorContext}
-					defaultColDef={defaultColumn}
-					stopEditingWhenCellsLoseFocus
-					rowData={rows}
-					rowHeight={compact ? COMPACT.row : undefined}
-					headerHeight={compact ? COMPACT.header : undefined}
-					getRowId={getRowId}
-					rowClassRules={rowClassRules}
-					domLayout={fitRows ? "autoHeight" : "normal"}
-					localeText={localeText}
-					noRowsOverlayComponent={noRows == null ? undefined : NoRows}
-					suppressOverlays={
-						noRows === null || (noRows === undefined && sizesToRows)
-							? NO_ROWS_OVERLAY
-							: NO_OVERLAYS
-					}
-					noRowsOverlayComponentParams={{ children: noRows }}
-					overlayComponentSelector={overlays}
-					popupParent={popupParent()}
-					onGridReady={({ api }) => {
-						api.setGridAriaProperty("label", label);
-						api.setGridOption("popupParent", popupParent());
-						applyFilters(api, filters);
-					}}
-					rowSelection={
-						onSelectionChange
-							? rowSelection
-							: selectOnArrival === undefined
-								? undefined
-								: ONE_ROW
-					}
-					selectionColumnDef={
-						onSelectionChange && look === "sheet"
-							? SHEET_SELECTION_COLUMN
-							: undefined
-					}
-					// A controlled selection is not reapplied here: it would overwrite a tick clicked
-					// since the props last rendered, and the grid keeps the selection of a row id that
-					// survives the update.
-					onRowDataUpdated={({ api }) => {
-						if (onSelectionChange && selected === undefined) api.deselectAll();
-						arrived(api);
-					}}
-					onGridPreDestroyed={
-						onSelectionChange && (() => onSelectionChange([]))
-					}
-					onSelectionChanged={
-						onSelectionChange &&
-						(({ api, source }: SelectionChangedEvent<TRow>) => {
-							// A controlled selection is kept by its owner across a row update, which
-							// follows a row that is renamed, so a row going is not reported as an untick.
-							if (source !== "rowDataChanged" || selected === undefined)
-								onSelectionChange(api.getSelectedRows());
-							reportShownTicks?.(api);
-							api.refreshCells({
-								columns: [leadingColumn(api)].filter(
-									(column) => column !== undefined,
-								),
-								force: true,
-							});
-						})
-					}
-					onSortChanged={
-						controlled || onSelectionChange || cellRange
-							? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
-									range.clear();
-									if (onSelectionChange && selected === undefined)
-										api.deselectAll();
-									if (!controlled || source !== "uiColumnSorted") return;
-									const sorted = changed?.find((column) => column.getSort());
-									const direction = sorted?.getSort();
-									onSortChange?.(
-										sorted && (direction === "asc" || direction === "desc")
-											? { colId: sorted.getColId(), direction }
-											: null,
-									);
-									api.applyColumnState({
-										state: sortColId
-											? [{ colId: sortColId, sort: sortDirection }]
-											: [],
-										defaultState: { sort: null },
-									});
-								}
-							: undefined
-					}
-					rowClass={onRowOpen && "cursor-pointer"}
-					onRowClicked={
-						onRowOpen &&
-						(({ data, event }: RowClickedEvent<TRow>) => {
-							const target = event?.target;
-							const colId =
-								target instanceof Element
-									? colIdOf(target.closest("[col-id]"))
-									: undefined;
-							if (
-								data !== undefined &&
-								!isFromOwnControl(event) &&
-								!(target instanceof Element && target.closest(OWN_CLICK)) &&
-								(colId == null || openerOf(colId) === undefined)
-							) {
-								onRowOpen(data);
-							}
-						})
-					}
-					onCellClicked={({ column, data, event }) => {
-						const leaf = leafOf(column.getColId());
-						const click = event as MouseEvent | null | undefined;
-						if (
-							!leaf?.openOnClick ||
-							data == null ||
-							click == null ||
-							isFromOwnControl(click) ||
-							!isOpeningClick(click)
-						)
-							return;
-						leaf.onOpen?.(data);
-					}}
-					onCellDoubleClicked={({ column, data, event }) => {
-						const target = event?.target;
-						if (
-							leafOf(column.getColId())?.openOnClick ||
-							isFromOwnControl(event) ||
-							data === undefined ||
-							data === null ||
-							(target instanceof Element && target.closest(OWN_CLICK))
-						) {
-							return;
-						}
-						openerOf(column.getColId())?.(data);
-					}}
-					// The keyboard's row click: Enter on a cell follows its link or button,
-					// or moves focus into its other control, before it opens the row. A
-					// control taken out of the tab order is not the cell's to press. Shift+F10
-					// or the menu key opens the cell's own menu, though it is out of the tab
-					// order, in place of the range menu.
-					onCellKeyDown={({
-						api,
-						column,
-						data,
-						event,
-					}: CellKeyDownEvent<TRow>) => {
-						const target = event?.target;
-						if (
-							onSelectionChange &&
-							event instanceof KeyboardEvent &&
-							event.key === "Escape"
-						) {
-							// An Escape that clears the ticks is theirs, not a page's around them.
-							if (api.getSelectedRows().length > 0) event.preventDefault();
-							api.deselectAll();
-							return;
-						}
-						// The keyboard's right-click opens a menu a cell holds.
-						if (
-							event instanceof KeyboardEvent &&
-							target instanceof HTMLElement &&
-							(event.key === "ContextMenu" ||
-								(event.key === "F10" && event.shiftKey))
-						) {
-							const menu = target.querySelector("[aria-haspopup=menu]");
-							if (menu instanceof HTMLElement) {
-								event.preventDefault();
-								menu.click();
-							} else if (event.key === "F10") {
-								// Chrome on macOS raises no contextmenu for Shift+F10, and a Mac
-								// keyboard has no menu key, so the range menu is opened here.
-								event.preventDefault();
-								const { left, bottom } = target.getBoundingClientRect();
-								target.dispatchEvent(
-									new MouseEvent("contextmenu", {
-										bubbles: true,
-										cancelable: true,
-										clientX: left,
-										clientY: bottom,
-									}),
+						api.refreshCells({
+							columns: [leadingColumn(api)].filter(
+								(column) => column !== undefined,
+							),
+							force: true,
+						});
+					})
+				}
+				onSortChanged={
+					controlled || onSelectionChange || cellRange
+						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
+								range.clear();
+								if (onSelectionChange && selected === undefined)
+									api.deselectAll();
+								if (!controlled || source !== "uiColumnSorted") return;
+								const sorted = changed?.find((column) => column.getSort());
+								const direction = sorted?.getSort();
+								onSortChange?.(
+									sorted && (direction === "asc" || direction === "desc")
+										? { colId: sorted.getColId(), direction }
+										: null,
 								);
+								api.applyColumnState({
+									state: sortColId
+										? [{ colId: sortColId, sort: sortDirection }]
+										: [],
+									defaultState: { sort: null },
+								});
 							}
-							return;
-						}
+						: undefined
+				}
+				rowClass={onRowOpen && "cursor-pointer"}
+				onRowClicked={
+					onRowOpen &&
+					(({ data, event }: RowClickedEvent<TRow>) => {
+						const target = event?.target;
+						const colId =
+							target instanceof Element
+								? colIdOf(target.closest("[col-id]"))
+								: undefined;
 						if (
-							!(event instanceof KeyboardEvent) ||
-							event.key !== "Enter" ||
-							!(target instanceof Element) ||
-							target.closest(OWN_CLICK)
+							data !== undefined &&
+							!isFromOwnControl(event) &&
+							!(target instanceof Element && target.closest(OWN_CLICK)) &&
+							(colId == null || openerOf(colId) === undefined)
 						) {
-							return;
+							onRowOpen(data);
 						}
-						const control = cellControl(target);
-						if (control !== undefined) {
-							if (control.matches("a, button")) {
-								control.click();
-							} else {
-								control.focus();
-							}
-						} else if (data !== undefined) {
-							(openerOf(column.getColId()) ?? onRowOpen)?.(data);
+					})
+				}
+				onCellClicked={({ column, data, event }) => {
+					const leaf = leafOf(column.getColId());
+					const click = event as MouseEvent | null | undefined;
+					if (
+						!leaf?.openOnClick ||
+						data == null ||
+						click == null ||
+						isFromOwnControl(click) ||
+						!isOpeningClick(click)
+					)
+						return;
+					leaf.onOpen?.(data);
+				}}
+				onCellDoubleClicked={({ column, data, event }) => {
+					const target = event?.target;
+					if (
+						leafOf(column.getColId())?.openOnClick ||
+						isFromOwnControl(event) ||
+						data === undefined ||
+						data === null ||
+						(target instanceof Element && target.closest(OWN_CLICK))
+					) {
+						return;
+					}
+					openerOf(column.getColId())?.(data);
+				}}
+				// The keyboard's row click: Enter on a cell follows its link or button,
+				// or moves focus into its other control, before it opens the row. A
+				// control taken out of the tab order is not the cell's to press. Shift+F10
+				// or the menu key opens the cell's own menu, though it is out of the tab
+				// order, in place of the range menu.
+				onCellKeyDown={({
+					api,
+					column,
+					data,
+					event,
+				}: CellKeyDownEvent<TRow>) => {
+					const target = event?.target;
+					if (
+						onSelectionChange &&
+						event instanceof KeyboardEvent &&
+						event.key === "Escape"
+					) {
+						// An Escape that clears the ticks is theirs, not a page's around them.
+						if (api.getSelectedRows().length > 0) event.preventDefault();
+						api.deselectAll();
+						return;
+					}
+					// The keyboard's right-click opens a menu a cell holds.
+					if (
+						event instanceof KeyboardEvent &&
+						target instanceof HTMLElement &&
+						(event.key === "ContextMenu" ||
+							(event.key === "F10" && event.shiftKey))
+					) {
+						const menu = target.querySelector("[aria-haspopup=menu]");
+						if (menu instanceof HTMLElement) {
+							event.preventDefault();
+							menu.click();
+						} else if (event.key === "F10") {
+							// Chrome on macOS raises no contextmenu for Shift+F10, and a Mac
+							// keyboard has no menu key, so the range menu is opened here.
+							event.preventDefault();
+							const { left, bottom } = target.getBoundingClientRect();
+							target.dispatchEvent(
+								new MouseEvent("contextmenu", {
+									bubbles: true,
+									cancelable: true,
+									clientX: left,
+									clientY: bottom,
+								}),
+							);
 						}
-					}}
-				/>
-			</NoMatchContext>
+						return;
+					}
+					if (
+						!(event instanceof KeyboardEvent) ||
+						event.key !== "Enter" ||
+						!(target instanceof Element) ||
+						target.closest(OWN_CLICK)
+					) {
+						return;
+					}
+					const control = cellControl(target);
+					if (control !== undefined) {
+						if (control.matches("a, button")) {
+							control.click();
+						} else {
+							control.focus();
+						}
+					} else if (data !== undefined) {
+						(openerOf(column.getColId()) ?? onRowOpen)?.(data);
+					}
+				}}
+			/>
 			{foot}
 		</div>
 	);
 
-	return cellRange ? (
+	const drawn = cellRange ? (
 		<RangeMenu
 			area={area}
 			current={range.current}
@@ -1297,6 +1290,7 @@ export function DataGrid<TRow>({
 	) : (
 		area
 	);
+	return <NoMatchContext value={noMatch}>{drawn}</NoMatchContext>;
 }
 
 // The leftmost value column, whether or not it is pinned; the ticked row's tint.
