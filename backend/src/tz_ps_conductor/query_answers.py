@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 
 from tz_ps_datawarehouse import SeriesAggregatesWriter
 from tz_ps_models import GroupedValues, NetworkKey, NetworkRecord, Panel, ValueQuery, VersionId
@@ -69,6 +69,40 @@ class MissingAnswer:
     query: ValueQuery
 
 
+class _Firing[T]:
+    """The window and the walk of one job. Each job holds its own, because the two jobs
+    share one queue, so a part of one job runs between two parts of the other."""
+
+    def __init__(self, pace: TidyUpPace) -> None:
+        self._pace = pace
+        self._ends_at: float | None = None
+        self._walk: Iterator[T] | None = None
+
+    def set_the_window(self) -> None:
+        """The firing's first part opens the window and the part that answers False closes
+        it, so the next firing walks the networks again from the start."""
+        if self._ends_at is None:
+            self._ends_at = self._pace.read_seconds() + self._pace.working_seconds
+            self.clear_the_walk()
+
+    def is_spent(self) -> bool:
+        return self._ends_at is not None and self._pace.read_seconds() >= self._ends_at
+
+    def clear_the_window(self) -> None:
+        self._ends_at = None
+        self.clear_the_walk()
+
+    def clear_the_walk(self) -> None:
+        self._walk = None
+
+    def iterate_members(self, build_walk: Callable[[], Iterator[T]]) -> Iterator[T]:
+        """The one walk of this firing, so its parts cost one pass over the networks and
+        not one pass each."""
+        if self._walk is None:
+            self._walk = build_walk()
+        return self._walk
+
+
 class QueryAnswers:
     """``tz_ps_ports.ScheduledJobs`` over the panels of each network's first view."""
 
@@ -84,9 +118,12 @@ class QueryAnswers:
         self._read_budget = read_budget
         self._pace = TidyUpPace() if pace is None else pace
         self._aggregates_writer = aggregates_writer
-        self._missing: Iterator[MissingAnswer] | None = None
-        self._records: Iterator[NetworkRecord] | None = None
-        self._firing_ends_at: float | None = None
+        self._answers_firing: _Firing[MissingAnswer] = _Firing(self._pace)
+        self._aggregates_firing: _Firing[NetworkRecord] = _Firing(self._pace)
+        self._firing_by_job: dict[str, _Firing[Any]] = {
+            QUERY_ANSWERS_JOB: self._answers_firing,
+            SERIES_AGGREGATES_JOB: self._aggregates_firing,
+        }
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
         return [
@@ -100,7 +137,7 @@ class QueryAnswers:
             return _PartOnItsOwnThread(self._pace, name, part).run_part()
         except BaseException:
             # The firing's window would stay open, and the next firing would spend it at once.
-            self._clear_the_firing()
+            self._firing_by_job[name].clear_the_window()
             raise
 
     def _get_part_of_job(self, name: str) -> Callable[[], bool]:
@@ -110,22 +147,24 @@ class QueryAnswers:
             return self._write_next_aggregates
         raise UnknownScheduledJobError(name)
 
-    def _write_next_aggregates(self) -> bool:
-        self._set_the_firing_window()
-        if self._is_the_firing_spent():
-            self._clear_the_firing()
-            return False
-        if self._write_the_aggregates_of_the_next_version():
+    def _run_a_part_within[T](self, firing: _Firing[T], write_next: Callable[[], bool]) -> bool:
+        firing.set_the_window()
+        if not firing.is_spent() and write_next():
             return True
-        self._clear_the_firing()
+        firing.clear_the_window()
         return False
 
+    def _write_next_aggregates(self) -> bool:
+        return self._run_a_part_within(
+            self._aggregates_firing, self._write_the_aggregates_of_the_next_version
+        )
+
     def _write_the_aggregates_of_the_next_version(self) -> bool:
-        """The walk keeps its place between the parts of one firing, as the walk over the
-        panels does."""
-        if self._records is None:
-            self._records = iterate_current_network_records(self._warehouse.projects)
-        return any(self._write_the_aggregates_of(record) for record in self._records)
+        records = self._aggregates_firing.iterate_members(self._iterate_network_records)
+        return any(self._write_the_aggregates_of(record) for record in records)
+
+    def _iterate_network_records(self) -> Iterator[NetworkRecord]:
+        return iterate_current_network_records(self._warehouse.projects)
 
     def _write_the_aggregates_of(self, record: NetworkRecord) -> bool:
         try:
@@ -141,31 +180,11 @@ class QueryAnswers:
             return False
 
     def _write_next_answer(self) -> bool:
-        self._set_the_firing_window()
-        if self._is_the_firing_spent():
-            self._clear_the_firing()
-            return False
+        return self._run_a_part_within(self._answers_firing, self._write_the_next_answer)
+
+    def _write_the_next_answer(self) -> bool:
         found = self.find_next_missing_answer()
-        if found is not None and self._write_answer_of(found):
-            return True
-        self._clear_the_firing()
-        return False
-
-    def _set_the_firing_window(self) -> None:
-        """The firing's first part opens the window and the part that answers False closes
-        it, so the next firing walks the networks again from the start."""
-        if self._firing_ends_at is None:
-            self._firing_ends_at = self._pace.read_seconds() + self._pace.working_seconds
-            self.clear_the_walk()
-
-    def _is_the_firing_spent(self) -> bool:
-        return self._firing_ends_at is not None and (
-            self._pace.read_seconds() >= self._firing_ends_at
-        )
-
-    def _clear_the_firing(self) -> None:
-        self._firing_ends_at = None
-        self.clear_the_walk()
+        return found is not None and self._write_answer_of(found)
 
     def _write_answer_of(self, found: MissingAnswer) -> bool:
         """False once the read budget is full, which ends the firing: a job must never take
@@ -217,15 +236,12 @@ class QueryAnswers:
 
     def find_next_missing_answer(self) -> MissingAnswer | None:
         """The next saved panel whose answer the version does not hold. The walk keeps its
-        place between calls, so the parts of one firing cost one pass over the networks and
-        not one pass each; ``clear_the_walk`` starts it again."""
-        if self._missing is None:
-            self._missing = self._iterate_missing_answers()
-        return next(self._missing, None)
+        place between calls; ``clear_the_walk`` starts it again."""
+        missing = self._answers_firing.iterate_members(self._iterate_missing_answers)
+        return next(missing, None)
 
     def clear_the_walk(self) -> None:
-        self._missing = None
-        self._records = None
+        self._answers_firing.clear_the_walk()
 
     def _iterate_missing_answers(self) -> Iterator[MissingAnswer]:
         for record in iterate_current_network_records(self._warehouse.projects):

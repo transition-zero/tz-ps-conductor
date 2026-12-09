@@ -6,11 +6,20 @@ version."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 import pytest
 from tz_ps_datawarehouse import SeriesAggregatesWriter, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _series_aggregates
-from tz_ps_models import NetworkKey, SeriesAggregate, VersionId
+from tz_ps_models import (
+    TIME_KEY,
+    NetworkKey,
+    Panel,
+    PanelQuery,
+    SeriesAggregate,
+    VersionId,
+    ViewContent,
+)
 
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
@@ -24,8 +33,14 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
-from tz_ps_conductor.query_answers import SERIES_AGGREGATES_JOB, QueryAnswers, TidyUpPace
+from tz_ps_conductor.query_answers import (
+    QUERY_ANSWERS_JOB,
+    SERIES_AGGREGATES_JOB,
+    QueryAnswers,
+    TidyUpPace,
+)
 from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
+from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -178,3 +193,39 @@ def test_a_part_answers_false_on_a_warehouse_that_keeps_no_aggregates(
 
     # Act, Assert
     assert _build_job(unversioned_projects).run_scheduled_job(SERIES_AGGREGATES_JOB) is False
+
+
+def _build_clock(seconds: list[float]) -> Callable[[], float]:
+    """Answers each of ``seconds`` in turn, and the last one for ever after."""
+    return lambda: seconds.pop(0) if len(seconds) > 1 else seconds[0]
+
+
+def _save_a_view_over_the_series() -> None:
+    panel = Panel(
+        id="p1", query=PanelQuery(expression="Load.p_set", group_by=[TIME_KEY]), display={}
+    )
+    NetworkViews(get_warehouse().views, KEY).add(
+        ViewContent(name="Overview", display={}, panels=(panel,))
+    )
+
+
+def test_each_job_works_in_a_window_of_its_own(projects: ProjectFactory) -> None:
+    """The two jobs share one queue, so a part of one runs between two parts of the other.
+    A window of 10.0 seconds and a multiple of 4.0 leave each firing 2.0 seconds of work.
+    The query answers job opens its window at 0.0, so a part of the series aggregates job
+    at 100.0 must still get its own 2.0 seconds, and must leave the other job the window it
+    opened, which the part at 3.0 then finds spent."""
+    # Arrange
+    _create_a_network_saved_before_the_means_file(projects)
+    _save_a_view_over_the_series()
+    pace = TidyUpPace(
+        firing_seconds=10.0,
+        pause_multiple=4.0,
+        read_seconds=_build_clock([0.0, 1.0, 100.0, 101.0, 3.0]),
+    )
+    job = QueryAnswers(projects, _build_budget(), pace)
+
+    # Act, Assert
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+    assert job.run_scheduled_job(SERIES_AGGREGATES_JOB) is True
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is False
