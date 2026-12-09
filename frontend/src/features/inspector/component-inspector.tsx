@@ -516,6 +516,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					series={held}
 					colours={colours}
 					headingId={title}
+					typeName={typeName}
 					onClose={target.onClose}
 					closeContainer={target.container}
 					bodyKey={state}

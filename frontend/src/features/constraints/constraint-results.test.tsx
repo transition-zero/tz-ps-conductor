@@ -1820,7 +1820,7 @@ test("opening a constraint's cells while the form holds input asks to discard it
 		target: cell("wind_share", "name"),
 	});
 	await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
-	const form = await screen.findByRole("form", { name: "Edit wind_share" });
+	const form = await screen.findByRole("form", { name: "wind_share" });
 	await userEvent.type(within(form).getByLabelText("description"), "Wind");
 
 	// Act

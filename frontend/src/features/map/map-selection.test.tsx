@@ -205,17 +205,13 @@ async function settleAt(queryClient: QueryClient, version: string) {
 	await settle();
 }
 
-// The panel is named for its component in view mode, and "Edit <name>" in the form.
+// The panel is named for its component in both view mode and the form.
 const inspector = (name: string) =>
-	screen.findByRole("complementary", {
-		name: new RegExp(
-			`^(Edit )?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-		),
-	});
+	screen.findByRole("complementary", { name });
 
-// The read-only view shows first, while the rows and series load.
-const editor = (name: string) =>
-	screen.findByRole("complementary", { name: `Edit ${name}` });
+// The read-only view shows first, while the rows and series load, so wait for the form.
+const editor = async (name: string) =>
+	(await screen.findByRole("form", { name })).closest("aside") as HTMLElement;
 
 const openEarlier = () => {
 	serveMap({ ...SMALL, version_id: "v1" });
@@ -441,7 +437,7 @@ test("required fields come first in their own section, then the parameter groups
 	).toBeVisible();
 });
 
-test("the header shows the type's glyph, the name and Close, with no type badge", async () => {
+test("the header shows the type's glyph, the name, the type badge and Close", async () => {
 	// Arrange
 	await openMap();
 
@@ -451,10 +447,10 @@ test("the header shows the type's glyph, the name and Close, with no type badge"
 	// Assert
 	const panel = within(await editor("North"));
 	await panel.findByRole("textbox", { name: /^v_nom$/ });
-	const heading = panel.getByRole("heading", { name: "Edit North" });
+	const heading = panel.getByRole("heading", { name: "North" });
 	expect(heading).toBeVisible();
 	expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
-	expect(panel.queryByText("Bus")).toBeNull();
+	expect(panel.getByText("Bus")).toBeVisible();
 	expect(panel.getByRole("button", { name: "Close" })).toBeVisible();
 });
 
@@ -584,9 +580,7 @@ test("a closed inspector keeps showing its component until it has slid out", asy
 	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
-	expect(
-		screen.getByRole("heading", { name: "Edit North" }),
-	).toBeInTheDocument();
+	expect(screen.getByRole("form", { name: "North" })).toBeInTheDocument();
 
 	// Act
 	held.mockRestore();
@@ -594,7 +588,7 @@ test("a closed inspector keeps showing its component until it has slid out", asy
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("heading", { name: "Edit North" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "North" })).toBeNull(),
 	);
 });
 
@@ -1864,9 +1858,7 @@ test("Esc with the menu open closes only the menu, in Full view with an inspecto
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	expect(
-		screen.getByRole("complementary", { name: "Edit North" }),
-	).toBeVisible();
+	expect(screen.getByRole("form", { name: "North" })).toBeVisible();
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
@@ -1902,9 +1894,7 @@ test("Esc pressed before the menu takes focus closes only the menu", async () =>
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	expect(
-		screen.getByRole("complementary", { name: "Edit North" }),
-	).toBeVisible();
+	expect(screen.getByRole("form", { name: "North" })).toBeVisible();
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
@@ -3047,9 +3037,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(panel.queryAllByRole("combobox")).toEqual([]);
-		expect(
-			screen.queryByRole("complementary", { name: "Edit n-c" }),
-		).toBeNull();
+		expect(screen.queryByRole("form", { name: "n-c" })).toBeNull();
 
 		// Act
 		release();
@@ -3311,9 +3299,7 @@ describe("editing", () => {
 		// Assert
 		await stored();
 		const panel = within(aside);
-		expect(
-			await panel.findByRole("heading", { name: "Edit n-c" }),
-		).toBeVisible();
+		expect(await panel.findByRole("form", { name: "n-c" })).toBeVisible();
 		expect(panel.getByRole("textbox", { name: /^s_nom$/ })).toHaveValue("700");
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
@@ -3362,9 +3348,7 @@ describe("editing", () => {
 		// Assert
 		const panel = within(await inspector("n-c"));
 		expect(await panel.findByText("Deleted in the draft")).toBeVisible();
-		expect(
-			screen.queryByRole("complementary", { name: "Edit n-c" }),
-		).toBeNull();
+		expect(screen.queryByRole("form", { name: "n-c" })).toBeNull();
 	});
 
 	test("with nothing typed, the form gives way to the read-only view when the same component opens at an earlier version", async () => {
@@ -3385,9 +3369,7 @@ describe("editing", () => {
 		expect(
 			await panel.findByRole("textbox", { name: /^s_nom$/ }),
 		).toHaveAttribute("readonly");
-		expect(
-			screen.queryByRole("complementary", { name: "Edit n-c" }),
-		).toBeNull();
+		expect(screen.queryByRole("form", { name: "n-c" })).toBeNull();
 	});
 
 	test("Apply to draft keeps a group on All, and the panel where it was scrolled to", async () => {
@@ -3496,9 +3478,7 @@ describe("editing", () => {
 		const panel = within(await inspector("n-c"));
 		expect(await panel.findByText("s_nom")).toBeVisible();
 		await settle();
-		expect(
-			screen.queryByRole("complementary", { name: "Edit n-c" }),
-		).toBeNull();
+		expect(screen.queryByRole("form", { name: "n-c" })).toBeNull();
 		expect(panel.queryByRole("button", { name: "Apply to draft" })).toBeNull();
 	});
 
@@ -3530,9 +3510,7 @@ describe("editing", () => {
 		const panel = within(await inspector("n-c"));
 		await panel.findAllByRole("button", { name: "About Nominal power" });
 		await settle();
-		expect(
-			screen.queryByRole("complementary", { name: "Edit n-c" }),
-		).toBeNull();
+		expect(screen.queryByRole("form", { name: "n-c" })).toBeNull();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 
@@ -3556,7 +3534,7 @@ describe("editing", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(aside.queryByRole("heading", { name: "Edit n-c" })).toBeNull(),
+			expect(aside.queryByRole("form", { name: "n-c" })).toBeNull(),
 		);
 		expect(aside.queryByRole("button", { name: "Edit" })).toBeNull();
 		click("buses", named("buses", "North"));
@@ -3879,9 +3857,7 @@ describe("editing", () => {
 
 		// Assert
 		const panel = within(aside);
-		expect(
-			await panel.findByRole("heading", { name: "Edit n-c new" }),
-		).toBeVisible();
+		expect(await panel.findByRole("form", { name: "n-c new" })).toBeVisible();
 		expect(panel.getByText("Saved as n-c")).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 		await waitFor(() =>
@@ -3902,7 +3878,7 @@ describe("editing", () => {
 			within(aside).getByRole("button", { name: "Apply to draft" }),
 		);
 		const panel = within(aside);
-		await panel.findByRole("heading", { name: "Edit n-c new" });
+		await panel.findByRole("form", { name: "n-c new" });
 		await waitFor(() =>
 			expect(panel.getByRole("textbox", { name: /^s_nom$/ })).toHaveValue(
 				"700",
@@ -3918,9 +3894,7 @@ describe("editing", () => {
 		expect(
 			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
 		).toEqual([]);
-		expect(
-			await panel.findByRole("heading", { name: "Edit n-c" }),
-		).toBeVisible();
+		expect(await panel.findByRole("form", { name: "n-c" })).toBeVisible();
 		await waitFor(() =>
 			expect(
 				within(aside).getByRole("textbox", { name: /^s_nom$/ }),
@@ -3996,9 +3970,7 @@ describe("editing", () => {
 			).toBeNull(),
 		);
 		expect(power).toHaveValue("700");
-		expect(
-			within(aside).getByRole("heading", { name: "Edit n-c" }),
-		).toBeVisible();
+		expect(within(aside).getByRole("form", { name: "n-c" })).toBeVisible();
 
 		// Act
 		await userEvent.keyboard("{Escape}");
@@ -4123,7 +4095,7 @@ describe("editing", () => {
 			await earlier.findByText("An earlier version is read-only."),
 		).toBeVisible();
 		expect(earlier.queryByRole("button", { name: "Edit" })).toBeNull();
-		expect(earlier.queryByRole("heading", { name: "Edit n-c" })).toBeNull();
+		expect(earlier.queryByRole("form", { name: "n-c" })).toBeNull();
 	});
 
 	test("flying to a row from the Split table with input asks first, and Keep editing keeps it", async () => {
@@ -4684,9 +4656,7 @@ describe("editing", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(
-				screen.queryByRole("complementary", { name: "Edit n-c" }),
-			).toBeNull(),
+			expect(screen.queryByRole("form", { name: "n-c" })).toBeNull(),
 		);
 		expect(screen.queryByRole("button", { name: "Apply to draft" })).toBeNull();
 	});
