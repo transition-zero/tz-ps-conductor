@@ -144,12 +144,12 @@ This reverses "Each method is its own run" in
     differ by node (a Tech input may not name `nodes`), a tech bought in integer units,
     whose bounds Calliope scales by the units bought, under the milp maths a capacity
     whose own family holds a finite capacity per unit, beside which that maths refuses a
-    bound, a finite area bound on a Node or the Global over a tech with no area, which
-    the bound would give one, and a bound held on the Global or a Node under more than
-    one spelling;
-  - the two ends of a line's flow capacity, equal within rounding, settled at one value
-    even where each end's Node holds its own bound, as Calliope's symmetric transmission
-    needs;
+    bound, a finite area bound on a Node or the Global over a tech with no area, or on a
+    line's Tech over an end with no area, which the bound would give one, and a bound held
+    on the Global or a Node under more than one spelling;
+  - the two ends of a line's flow capacity, whose optima are equal within rounding, settled
+    at one value even where each end's Node holds its own bound, as Calliope's symmetric
+    transmission needs;
   - the new option kept out of `Model.solve` (`parameters.py:50-61`).
 - `tz_ps_http` and `contracts/`:
   - `writes_inputs` and `is_offered` in the schemas;

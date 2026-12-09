@@ -23,7 +23,7 @@ from tz_ps_calliope.capacities import (
     SharedInputs,
     list_capacity_holders,
 )
-from tz_ps_calliope.component_types import GLOBAL, NODE
+from tz_ps_calliope.component_types import GLOBAL, NODE, TECH
 from tz_ps_calliope.maths import build_math_export
 from tz_ps_calliope.rules import GLOBAL_NAME
 from tz_ps_models import FailureReason, NetworkModel, Parameter, ValueKind
@@ -76,6 +76,7 @@ class _Cell:
     labels: _Labels
     value: float
     """The optimum, or the bound the holder already holds within rounding of it."""
+    optimum: float
 
     @property
     def node(self) -> str:
@@ -240,7 +241,7 @@ def _list_cells(family: str, held: Sequence[tuple[CapacityHolder, _Optima]]) -> 
                 for bound in ("max", "min")
             ]
             near = [bound for bound in existing if bound is not None and _is_same(bound, value)]
-            cells.append(_Cell(holder, index, labels, max([value, *near])))
+            cells.append(_Cell(holder, index, labels, max([value, *near]), value))
     return cells
 
 
@@ -292,7 +293,15 @@ def _list_uncovered_techs(
 
 def _validate_area_beneath(name: str, spot: _Spot, uncovered: Mapping[str, list[str]]) -> None:
     """Calliope gives every tech beneath a finite area bound on a Node or the Global an area,
-    so one written over a tech with no area optimum leaves that area free."""
+    and both ends of a line one bound on its Tech, so one written over a tech or an end with
+    no area optimum leaves that area free."""
+    if spot.component_type == TECH:
+        if any(spot.component_name in techs for techs in uncovered.values()):
+            raise UnfixableCapacitiesError(
+                f"{name} would be written on tech {spot.component_name!r}, which gives both "
+                "its ends an area, and one end has none; hold it on each end's Node first"
+            )
+        return
     if spot.component_type == GLOBAL:
         where, techs = (
             "the Global",
@@ -352,7 +361,7 @@ def _list_line_ends(cells: Sequence[_Cell]) -> list[list[int]]:
         if cell.holder.node is None:
             labels = tuple(item for item in cell.labels if item[0] != _NODES)
             ends[(cell.holder_index, labels)].append(index)
-    values = {key: [cells[index].value for index in members] for key, members in ends.items()}
+    values = {key: [cells[index].optimum for index in members] for key, members in ends.items()}
     return [
         members for key, members in ends.items() if _is_same(min(values[key]), max(values[key]))
     ]

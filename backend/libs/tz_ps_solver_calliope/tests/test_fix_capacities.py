@@ -1201,3 +1201,86 @@ def test_a_fix_is_refused_where_a_bound_above_the_techs_is_held_under_two_spelli
     assert raised.value.reason is FailureReason.INVALID
     assert "flow_cap_max" in str(raised.value)
     assert "more than one spelling" in str(raised.value)
+
+
+def _build_line_between(
+    region1: dict[str, float], region2: dict[str, float], optima: list[dict[str, Any]]
+) -> NetworkModel:
+    return _build_solved_network(
+        [
+            {"component_type": "Global", "name": "global"},
+            {"component_type": "Node", "name": "region1", **region1},
+            {"component_type": "Node", "name": "region2", **region2},
+            {
+                "component_type": "Tech",
+                "name": "ac",
+                "base_tech": "transmission",
+                "carrier_in[carriers=power]": True,
+                "carrier_out[carriers=power]": True,
+                "link_from": "region1",
+                "link_to": "region2",
+            },
+        ],
+        optima,
+    )
+
+
+@pytest.mark.parametrize(
+    ("region2_area", "refused"), [(None, True), (5.0, False)], ids=["one-end", "both-ends"]
+)
+def test_a_fix_is_refused_when_an_area_bound_on_a_line_would_size_an_end_with_no_area(
+    build_solve_request: Any, region2_area: float | None, refused: bool
+) -> None:
+    # Arrange
+    optima = [_constant("Tech", "ac", "area_use[nodes=region1]", 5.0)]
+    if region2_area is not None:
+        optima.append(_constant("Tech", "ac", "area_use[nodes=region2]", region2_area))
+    request = build_solve_request(_build_line_between({}, {}, optima), method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    try:
+        written: Any = solver.solve(request)
+    except SolveError as error:
+        written = error
+
+    # Assert
+    if refused:
+        assert isinstance(written, SolveError)
+        assert "area_use_min" in str(written)
+        assert "'ac'" in str(written)
+    else:
+        assert _list_bounds(_read_topology(written)) == {
+            ("Tech", "ac", "area_use_min"): 5.0,
+            ("Tech", "ac", "area_use_max"): 5.0,
+        }
+
+
+def test_a_line_whose_ends_are_equal_within_rounding_is_never_fixed_at_two_values(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_line_between(
+        {"flow_cap_min": 0.0, "flow_cap_max": 100.00009},
+        {"flow_cap_min": 0.0, "flow_cap_max": 500.0},
+        [
+            _constant("Tech", "ac", "flow_cap[carriers=power,nodes=region1]", 100.0),
+            _constant("Tech", "ac", "flow_cap[carriers=power,nodes=region2]", 99.99995),
+        ],
+    )
+    request = build_solve_request(model, method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    try:
+        bounds = _list_bounds(_read_topology(solver.solve(request)))
+    except SolveError as refused:
+        bounds = {}
+        assert "differ by more than rounding" in str(refused)
+
+    # Assert
+    if bounds:
+        held = {"region1": 100.00009, "region2": 500.0}
+        written = {key[1]: value for key, value in bounds.items() if key[2] == "flow_cap_max"}
+        effective = {**held, **written}
+        assert effective["region1"] == effective["region2"], effective
