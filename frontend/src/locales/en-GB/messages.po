@@ -7275,7 +7275,11 @@ msgstr "one time"
 msgid "Only"
 msgstr "Only"
 
+#. placeholder {0}: name ?? label
 #: src/components/value-checklist.tsx
+msgid "Only {0}"
+msgstr "Only {0}"
+
 #: src/features/map/show-on-map.tsx
 msgid "Only {label}"
 msgstr "Only {label}"

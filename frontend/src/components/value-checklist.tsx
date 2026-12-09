@@ -42,6 +42,7 @@ const COUNT = "ms-auto text-muted-foreground tabular-nums";
 // Rows with an Only button end in a fixed-width slot, so every count shares one right edge.
 const WITH_ONLY = "flex items-center pe-2 hover:bg-accent";
 const ONLY_WIDTH = "w-10 shrink-0";
+const WITH_ONLY_LABEL = cn(ROW, "min-w-0 flex-1 hover:bg-transparent");
 
 export function ValueOption({
 	option: { label, name, count, swatch, special },
@@ -87,14 +88,12 @@ export function ValueOption({
 	if (onOnly === undefined) return <Label className={ROW}>{row}</Label>;
 	return (
 		<div className={cn(WITH_ONLY, "group/option")}>
-			<Label className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>
-				{row}
-			</Label>
+			<Label className={WITH_ONLY_LABEL}>{row}</Label>
 			<Button
 				type="button"
 				variant="ghost"
 				size="xs"
-				aria-label={t`Only ${label}`}
+				aria-label={t`Only ${name ?? label}`}
 				className={cn(
 					ONLY_WIDTH,
 					"font-normal opacity-0 group-focus-within/option:opacity-100 group-hover/option:opacity-100 pointer-coarse:opacity-100",
@@ -158,7 +157,7 @@ export function ValueChecklist({
 				</InputGroup>
 			</div>
 			{tickAll && matches.length > 0 && (
-				<TickAllRow onOnly={onOnly !== undefined}>
+				<TickAllRow withOnly={onOnly !== undefined}>
 					<Checkbox
 						checked={every}
 						indeterminate={on > 0 && !every}
@@ -217,18 +216,16 @@ export function ValueChecklist({
 }
 
 function TickAllRow({
-	onOnly,
+	withOnly,
 	children,
 }: {
-	onOnly: boolean;
+	withOnly: boolean;
 	children: ReactNode;
 }) {
-	if (!onOnly) return <Label className={ROW}>{children}</Label>;
+	if (!withOnly) return <Label className={ROW}>{children}</Label>;
 	return (
 		<div className={WITH_ONLY}>
-			<Label className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>
-				{children}
-			</Label>
+			<Label className={WITH_ONLY_LABEL}>{children}</Label>
 			<span aria-hidden className={ONLY_WIDTH} />
 		</div>
 	);

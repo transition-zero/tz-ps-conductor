@@ -367,6 +367,30 @@ describe("the checklist", () => {
 		expect(filterIn(router)).toEqual({ carrier: { not: ["solar"] } });
 	});
 
+	test("Only on a kind keeps the kind's rows, not those of a value that reads the same", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [
+					generator("Z1 coal", { note: "Series" }),
+					generator("Z2 coal", { note: { 0: 1, 1: 2 } }),
+					generator("Z3 coal"),
+				],
+			},
+			series: { generators: { note: { "Z3 coal": 24 } } },
+		});
+		await open();
+		const popover = await openFilter("note");
+
+		// Act
+		await userEvent.click(
+			popover.getByRole("button", { name: "Only Series: 1 cell" }),
+		);
+
+		// Assert
+		await shows("Z3 coal");
+	});
+
 	test("a search puts what its box does in place of Only selected and Clear filter", async () => {
 		// Arrange
 		await open();
