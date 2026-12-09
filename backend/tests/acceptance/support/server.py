@@ -81,12 +81,13 @@ def start_server(
     storage: Mapping[str, object],
     config: Mapping[str, object] | None = None,
     *,
-    is_ended_by_a_signal: bool = False,
+    ending_signal: int | None = None,
 ) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it.
-    `config` adds sections to the server's config file. `is_ended_by_a_signal` is for a
-    server the test ends itself with a signal, whose exit code is then not 0."""
+    `config` adds sections to the server's config file. `ending_signal` is the signal the
+    test ends the server with itself: the server may then end by that signal, but never
+    with an error code, such as the code of a stop that overran its deadline."""
     process = subprocess.Popen(
         [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
         cwd=BACKEND,
@@ -117,10 +118,17 @@ def start_server(
         _stop(process, output)
     # After the finally, so it never hides an error the scenario raised. A stop that
     # overran its deadline exits non-zero and would otherwise pass as a clean stop.
-    if process.returncode != 0 and not is_ended_by_a_signal:
+    if process.returncode not in _build_clean_exit_codes(ending_signal):
         raise AssertionError(
             f"tz-ps-conductor serve exited with {process.returncode} when stopped:\n{output.text}"
         )
+
+
+def _build_clean_exit_codes(ending_signal: int | None) -> set[int]:
+    if ending_signal is None:
+        return {0}
+    # Windows has no signals: os.kill ends the process with the number as its exit code.
+    return {0, ending_signal if os.name == "nt" else -ending_signal}
 
 
 def build_server_client(base_url: str) -> httpx2.Client:

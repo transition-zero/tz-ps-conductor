@@ -17,9 +17,10 @@ from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_comp
 
 from tests.steps.api_client import get, network_url, poll_until_terminal, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.support.solve_process_stand_in import build_stand_in_settings_builder
 from tests.support.waits import wait_until
-from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import discover_frameworks
+from tz_ps_conductor import Network, Project, dependencies
+from tz_ps_conductor.dependencies import clear_dependencies, discover_frameworks
 
 _NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
 _ENDED_IMPORTS = ("succeeded", "failed", "cancelled")
@@ -292,6 +293,15 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
         return mcp_context.run["status"] in _ENDED_RUNS
 
     wait_until(has_ended, "the run to end")
+
+
+@given("each solve of the MCP server runs until its process ends")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The stop of the runner after the scenario ends the solve process.
+    monkeypatch.setattr(
+        dependencies, "build_solve_process_settings", build_stand_in_settings_builder("endless")
+    )
+    clear_dependencies()
 
 
 @when(
