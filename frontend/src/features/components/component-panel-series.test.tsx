@@ -133,7 +133,7 @@ async function openEdit(user: Awaited<ReturnType<typeof open>>, row: string) {
 		target: cellOf(row, "p_nom"),
 	});
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
-	return within(await screen.findByRole("form", { name: `Edit ${row}` }));
+	return within(await screen.findByRole("form", { name: row }));
 }
 
 async function openAdd(user: Awaited<ReturnType<typeof open>>) {
@@ -220,11 +220,9 @@ test("Edit shows a field holding a series with its steps and Open, which shows t
 	// Assert
 	const series = await screen.findByRole("region", { name: "Z2 wind" });
 	expect(await within(series).findByRole("grid")).toBeVisible();
-	expect(screen.queryByRole("form", { name: "Edit Z2 wind" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "Z2 wind" })).toBeNull();
 	await user.click(within(series).getByRole("button", { name: "Back" }));
-	expect(
-		await screen.findByRole("form", { name: "Edit Z2 wind" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "Z2 wind" })).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
 });
 
@@ -269,11 +267,9 @@ test("Edit offers Add series on a field with only a static value, which opens th
 
 	// Assert
 	const series = await screen.findByRole("region", { name: "Z1 gas" });
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull();
 	await user.click(within(series).getByRole("button", { name: "Back" }));
-	expect(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "Z1 gas" })).toBeVisible();
 });
 
 test("Edit offers no Add series on a field that takes no series, one with no value, or one that already holds a series", async () => {
@@ -343,7 +339,7 @@ test("Add series on a form whose value the draft has since undone leaves the for
 	);
 
 	// Assert
-	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z1 gas" })).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	expect(
@@ -383,7 +379,7 @@ test("Add series on a form whose row the draft has since deleted keeps the form 
 	expect(
 		screen.getByText("The component is no longer available."),
 	).toBeVisible();
-	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z1 gas" })).toBeVisible();
 	expect((await stored())?.values).toBeUndefined();
 });
 
@@ -408,7 +404,7 @@ test("an Add series the draft refuses leaves the form open with what was typed",
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	expect(
 		(
-			within(screen.getByRole("form", { name: "Edit Z1 gas" })).getByRole(
+			within(screen.getByRole("form", { name: "Z1 gas" })).getByRole(
 				"textbox",
 				{ name: /p_nom/ },
 			) as HTMLInputElement
@@ -482,7 +478,7 @@ test("an Add series the draft refuses leaves the form open when the draft delete
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	await act(async () => draftsSettled());
-	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z1 gas" })).toBeVisible();
 	recover();
 });
 
@@ -517,7 +513,7 @@ test("an Add series the draft refuses leaves the form open when a newer version 
 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
-	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z1 gas" })).toBeVisible();
 	recover();
 });
 
@@ -1294,7 +1290,7 @@ test("a value typed over a removed series is not applied once an Undo brings the
 			"These now hold a series, which the panel does not edit: P max pu. Put back their values to apply the rest.",
 		),
 	).toBeVisible();
-	expect(screen.getByRole("form", { name: "Edit Z2 wind" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z2 wind" })).toBeVisible();
 });
 
 test("a series another tab removes while Edit is open leaves its untouched field out of the apply", async () => {

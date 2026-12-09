@@ -1310,6 +1310,7 @@ export function ComponentGrid({
 												look="sheet"
 												headerEndOnHover
 												fitContent
+												fillWidth
 												framed={false}
 												columns={columns}
 												rows={shownRows}

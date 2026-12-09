@@ -225,9 +225,7 @@ test("Edit… then Apply on the row writes the create, and adds no update", asyn
 
 	// Act
 	await userEvent.click(menu.getByRole("menuitem", { name: "Edit…" }));
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	const input = panel.getByLabelText("p_nom", {
 		exact: false,
 		selector: "input",

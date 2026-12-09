@@ -10,16 +10,24 @@ export const BASEMAP_INK = {
 	light: {
 		land: "#fafaf8",
 		water: "#d4dadc",
+		border: "#ebd6d8",
 		country: "#8a99a4",
 		city: "#697b89",
+		cityDot: "#444444",
 		halo: "#fafaf8",
+		cityHalo: "#fafaf8",
+		dot: "rgb(0 0 0 / 0.07)",
 	},
 	dark: {
 		land: "#0e0e0e",
 		water: "#2c353c",
+		border: "#606060",
 		country: "#8a8a8a",
-		city: "#b4bcc2",
+		city: "#afc2d9",
+		cityDot: "#444444",
 		halo: "#0e0e0e",
+		cityHalo: "#222222",
+		dot: "rgb(255 255 255 / 0.055)",
 	},
 };
 
@@ -37,6 +45,13 @@ export const BASEMAP_LABELS: Record<string, "country" | "capital" | "city"> = {
 };
 
 export const BASEMAP_DETAIL_MIN_ZOOM = 7;
+export const BASEMAP_CAPITALS = { majorRank: 2, allFromZoom: 6 };
+export const BASEMAP_DOT_PX = 5;
+export const BASEMAP_COUNTRY_TEXT_PX: [number, number][] = [
+	[3, 11],
+	[6, 14],
+];
+export const BASEMAP_FONT = "Noto Sans Bold";
 
 const LATIN = [
 	"U+0000-00FF",
@@ -84,10 +99,36 @@ export const MAP_FONT_BOLD_FACES = [
 	{ url: figtreeLatinExtBold, "unicode-range": LATIN_EXT },
 ];
 
+export const DOT_GRID = { id: "dot-grid", cellPx: 16, dotPx: 1 };
+
+// A fill, not a background: MapLibre asks the missing-image resolver only for a fill's pattern.
 export const BASEMAP_FALLBACK = {
 	version: 8 as const,
-	sources: {},
-	layers: [],
+	sources: {
+		[DOT_GRID.id]: {
+			type: "geojson" as const,
+			data: {
+				type: "Polygon" as const,
+				coordinates: [
+					[
+						[-180, -85],
+						[180, -85],
+						[180, 85],
+						[-180, 85],
+						[-180, -85],
+					],
+				],
+			},
+		},
+	},
+	layers: [
+		{
+			id: DOT_GRID.id,
+			type: "fill" as const,
+			source: DOT_GRID.id,
+			paint: { "fill-pattern": DOT_GRID.id },
+		},
+	],
 };
 
 export const FIT_MAX_ZOOM = 8;
@@ -106,7 +147,7 @@ export const GLYPH_HALO = {
 
 export const HOVER_OPACITY = 0.5;
 
-export const BUS_PX = 20;
+export const BUS_PX = 29;
 export const GROW_BY_ZOOM = [
 	{ zoom: 7, size: 1, spread: 1 },
 	{ zoom: 12, size: 1.6, spread: 2.2 },
@@ -179,5 +220,5 @@ export const TABLE_PX = { default: 260, min: 56, close: 180 };
 export const TABLE_MAX = "75vh";
 export const MAP_MIN_PX = 160;
 export const PILL =
-	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
+	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-raised text-sm shadow-float";
 export const DIM = { tab: 0.35, filter: 0.15 };

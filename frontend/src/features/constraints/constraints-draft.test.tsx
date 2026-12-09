@@ -155,7 +155,7 @@ function typeListCount() {
 }
 
 function panel() {
-	return screen.getByRole("form", { name: /^(Add|Edit|Duplicate) / });
+	return screen.getByRole("form");
 }
 
 async function addInPanel() {
@@ -620,7 +620,7 @@ test("an edit panel open when another tab takes the network over stays a view on
 	);
 
 	// Assert
-	expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "gas_cap" })).toBeNull();
 	expect(screen.getByRole("region", { name: /^gas_cap/ })).toBeVisible();
 });
 
@@ -687,7 +687,7 @@ function storeDraft(
 async function openPanelOn(row: string, key = row) {
 	await userEvent.pointer({ keys: "[MouseRight]", target: cell(key, "name") });
 	await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
-	return screen.findByRole("form", { name: `Edit ${row}` });
+	return screen.findByRole("form", { name: row });
 }
 
 test("an earlier version has no Add a row", async () => {
@@ -945,7 +945,7 @@ test("a draft-only constraint deleted while its form is open keeps the form and 
 
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
-	expect(screen.getByRole("form", { name: "Edit coal_out" })).toBe(form);
+	expect(screen.getByRole("form", { name: "coal_out" })).toBe(form);
 	expect(within(form).getByLabelText("description")).toHaveValue("No coal");
 	const apply = within(form).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
@@ -1167,7 +1167,7 @@ test("Enter on an expression over several lines opens the editable form with the
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	const opened = await screen.findByRole("form", { name: "Edit gas_cap" });
+	const opened = await screen.findByRole("form", { name: "gas_cap" });
 	await waitFor(() =>
 		expect(
 			within(opened).getByRole("textbox", { name: "expression" }),
@@ -1176,7 +1176,7 @@ test("Enter on an expression over several lines opens the editable form with the
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("form", { name: "Edit gas_cap" }),
+			screen.queryByRole("form", { name: "gas_cap" }),
 		).not.toBeInTheDocument(),
 	);
 	await waitFor(() =>
@@ -1324,7 +1324,7 @@ test("an Apply this browser would not store is refused with a later write over a
 	onTestFinished(allow);
 	await user.click(apply);
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "gas_cap" })).toBeNull(),
 	);
 	await act(async () => draftsSettled().catch(() => {}));
 	allow();
@@ -1844,7 +1844,7 @@ test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses 
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	const opened = await screen.findByRole("form", { name: "Edit gas_cap" });
+	const opened = await screen.findByRole("form", { name: "gas_cap" });
 	await waitFor(() =>
 		expect(
 			within(opened).getByRole("textbox", { name: "expression" }),
@@ -2041,9 +2041,7 @@ test("Edit and Duplicate in the selection bar open the constraint panel on the o
 	await userEvent.click(bar().getByRole("button", { name: "Edit" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("form", { name: "Edit gas_cap" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "gas_cap" })).toBeVisible();
 	await userEvent.click(bar().getByRole("button", { name: "Duplicate" }));
 	expect(within(panel()).getByLabelText("Name")).toHaveValue("gas_cap 2");
 });

@@ -649,9 +649,7 @@ describe("selection", () => {
 
 		// Assert
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
-		expect(
-			await screen.findByRole("complementary", { name: "Edit N2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "N2" })).toBeVisible();
 		expect(named("buses", "N2")?.properties.selected).toBe(true);
 	});
 
