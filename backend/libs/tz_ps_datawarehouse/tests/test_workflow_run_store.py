@@ -1011,6 +1011,38 @@ def test_a_retry_that_lists_its_keys_in_another_order_answers_the_first_run(
     assert retried.run_id == first.run_id
 
 
+def test_a_key_used_for_a_run_that_stops_after_another_step_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"up_to_step_key": "load"}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
+def test_a_key_used_for_a_run_that_starts_from_an_earlier_run_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create(
+            "another",
+            _REQUEST.model_copy(update={"from_run_id": "earlier", "from_step_key": "save"}),
+            executor_id="executor-1",
+            idempotency_key=_KEY,
+        )
+
+
 def test_an_idempotency_key_the_index_cannot_hold_is_refused_and_writes_nothing(
     store: WorkflowRunStore,
 ) -> None:

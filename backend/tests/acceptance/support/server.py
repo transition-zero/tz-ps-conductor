@@ -79,14 +79,14 @@ def _parse_listening_url(line: str) -> str | None:
 @contextmanager
 def start_server(
     storage: Mapping[str, object],
-    config: Mapping[str, Any] | None = None,
+    config: Mapping[str, object] | None = None,
     *,
     is_ended_by_a_signal: bool = False,
 ) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it.
-    `config` adds top-level keys to the server's config document. `is_ended_by_a_signal`
-    is for a server the test ends itself with a signal, whose exit code is then not 0."""
+    `config` adds sections to the server's config file. `is_ended_by_a_signal` is for a
+    server the test ends itself with a signal, whose exit code is then not 0."""
     process = subprocess.Popen(
         [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
         cwd=BACKEND,
@@ -165,7 +165,9 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, object], config: Mapping[str, Any]) -> dict[str, str]:
+def _build_environment(
+    storage: Mapping[str, object], config: Mapping[str, object]
+) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()

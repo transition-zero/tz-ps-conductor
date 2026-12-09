@@ -65,7 +65,7 @@ export function AddMenu({
 							variant="outline"
 							size="icon"
 							aria-label={t`More ways to add ${other}`}
-							className={cn(ADD_OUTLINE, "-ms-px rounded-s-none")}
+							className={cn(ADD_OUTLINE, "-ms-px w-7 rounded-s-none")}
 						/>
 					}
 				>

@@ -159,7 +159,7 @@ function CommandGroup({
 		<CommandPrimitive.Group
 			data-slot="command-group"
 			className={cn(
-				"mb-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:pt-3.5 **:[[cmdk-group-heading]]:pb-1.5 **:[[cmdk-group-heading]]:text-[13px] **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:text-foreground",
+				"mb-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:pt-3.5 **:[[cmdk-group-heading]]:pb-1.5 **:[[cmdk-group-heading]]:text-sm **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:text-foreground",
 				className,
 			)}
 			{...props}
@@ -208,7 +208,7 @@ function CommandShortcut({
 		<span
 			data-slot="command-shortcut"
 			className={cn(
-				"ms-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
+				"ms-auto text-2xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
 				className,
 			)}
 			{...props}

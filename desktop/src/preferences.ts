@@ -12,7 +12,6 @@ const REFUSED_KEPT = 10;
 interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
-	productTipsNoticeShown?: boolean;
 	welcomeShown?: boolean;
 	refusedUpdates?: string[];
 	mainWindow?: Rectangle;
@@ -56,14 +55,6 @@ export class Preferences {
 
 	set productTips(productTips: boolean) {
 		this.#write({ productTips });
-	}
-
-	get productTipsNoticeShown(): boolean {
-		return this.#stored.productTipsNoticeShown ?? false;
-	}
-
-	set productTipsNoticeShown(productTipsNoticeShown: boolean) {
-		this.#write({ productTipsNoticeShown });
 	}
 
 	get welcomeShown(): boolean {
@@ -114,9 +105,6 @@ function read(file: string): Stored {
 	}
 	if (typeof value.productTips === "boolean") {
 		stored.productTips = value.productTips;
-	}
-	if (typeof value.productTipsNoticeShown === "boolean") {
-		stored.productTipsNoticeShown = value.productTipsNoticeShown;
 	}
 	if (typeof value.welcomeShown === "boolean") {
 		stored.welcomeShown = value.welcomeShown;
