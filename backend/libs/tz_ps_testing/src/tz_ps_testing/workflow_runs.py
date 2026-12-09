@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Final
 
 from pydantic import JsonValue
-from tz_ps_models import ObjectKey, StepStatus, VersionId
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus, VersionId
 from tz_ps_ports import ObjectStore
 from tz_ps_workflow import (
     All,
@@ -48,6 +50,10 @@ from tz_ps_conductor import Network, Project
 RUN_SECONDS: Final = 30.0
 
 RUN_PROJECT: Final = "Demo"
+
+TEN_YEARS_NAME: Final = "ten-years"
+
+TEN_YEARS_TITLE: Final = "Solve the data centre one year at a time"
 
 WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
 GAS_SHARE: Final = 'sum(Generator[carrier="gas"].p) / sum(Load.p_set)'
@@ -113,7 +119,7 @@ RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
 # docs/specs/2026-11-11-workflow-loop-over-a-list-design.md also gives each input that a step
 # reads by default, and leaves out an empty "attributes" and the framework of "base".
 TEN_YEARS_FORM: Final[dict[str, JsonValue]] = {
-    "name": "ten-years",
+    "name": TEN_YEARS_NAME,
     "variables": [
         {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
         {"name": "load_growth", "type": "float", "default": 1.05},
@@ -175,6 +181,134 @@ PROVING_BASE_MW: Final = 60.0
 PROVING_GAS_PRICE: Final = 50.0
 
 PROVING_FIRST_GAS_MW: Final = 30.0
+
+TEN_YEAR_YEARS: Final = range(2025, 2035)
+
+# One hour of sun between two dark hours, so the sun hour must charge the battery that the
+# dark hours need. Three hours of a year keep each solve of a year short.
+TEN_YEAR_HOURS: Final = (0, 12, 23)
+
+TEN_YEAR_SUN_HOUR: Final = 12
+
+TEN_YEAR_LOAD_MW: Final = 100.0
+
+# Under the load, so each dark hour of every year needs the battery.
+TEN_YEAR_GRID_MW: Final = 90.0
+
+TEN_YEAR_GRID_PRICE: Final = 120.0
+
+TEN_YEAR_BATTERY_HOURS: Final = 4.0
+
+TEN_YEAR_BATTERY_LIFETIME: Final = 5.0
+
+TEN_YEAR_SOLAR: Final = "solar"
+
+TEN_YEAR_BATTERY: Final = "battery"
+
+_BUS: Final = "bus"
+
+_DEMAND: Final = "demand"
+
+_GRID: Final = "grid"
+
+_DISCOUNT_RATE: Final = 0.05
+
+_COST_YEARS: Final = 25
+
+_SOLAR_COST_OF_A_MW: Final = 400_000.0
+
+_BATTERY_COST_OF_A_MW: Final = 170_000.0
+
+_BATTERY_COST_OF_A_MWH: Final = 150_000.0
+
+
+def _calculate_annuity(rate: float, years: int) -> float:
+    return rate / (1.0 - 1.0 / (1.0 + rate) ** years)
+
+
+_SOLAR_COST: Final = _calculate_annuity(_DISCOUNT_RATE, _COST_YEARS) * _SOLAR_COST_OF_A_MW
+
+_BATTERY_COST: Final = _calculate_annuity(_DISCOUNT_RATE, _COST_YEARS) * (
+    _BATTERY_COST_OF_A_MW + TEN_YEAR_BATTERY_HOURS * _BATTERY_COST_OF_A_MWH
+)
+
+
+@dataclass(frozen=True)
+class TenYearComponent:
+    """One component of the ten-year network, for a caller that adds it in Python and for a
+    caller that posts it to the route of its type. A value of ``series`` holds one number for
+    each timestep of the whole axis, and travels in the network's series PATCH."""
+
+    component_type: str
+    url_token: str
+    name: str
+    fields: Mapping[str, JsonValue] = field(default_factory=dict)
+    series: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+
+
+def build_ten_year_timesteps() -> tuple[str, ...]:
+    return tuple(
+        timestep for year in TEN_YEAR_YEARS for timestep in build_ten_year_timesteps_of(year)
+    )
+
+
+def build_ten_year_timesteps_of(year: int) -> tuple[str, ...]:
+    return tuple(f"{year}-01-01T{hour:02d}:00" for hour in TEN_YEAR_HOURS)
+
+
+def build_ten_year_sun_profile() -> tuple[float, ...]:
+    return tuple(
+        float(hour == TEN_YEAR_SUN_HOUR) for _ in TEN_YEAR_YEARS for hour in TEN_YEAR_HOURS
+    )
+
+
+def list_ten_year_components() -> tuple[TenYearComponent, ...]:
+    """The network of docs/examples/workflow/solve_the_data_centre_one_year_at_a_time.ipynb,
+    with the costs of docs/examples/pypsa/example-3. Each year builds solar for its sun hour
+    and a battery for its dark hours, and the battery of 2025 retires in 2030, so a run of
+    the ten-years workflow over this network builds, carries and retires an asset."""
+    return (
+        TenYearComponent("Bus", "buses", _BUS),
+        TenYearComponent("Load", "loads", _DEMAND, {"bus": _BUS, "p_set": TEN_YEAR_LOAD_MW}),
+        TenYearComponent(
+            "Generator",
+            "generators",
+            _GRID,
+            {"bus": _BUS, "p_nom": TEN_YEAR_GRID_MW, "marginal_cost": TEN_YEAR_GRID_PRICE},
+        ),
+        TenYearComponent(
+            "Generator",
+            "generators",
+            TEN_YEAR_SOLAR,
+            {"bus": _BUS, "p_nom_extendable": True, "capital_cost": _SOLAR_COST},
+            {"p_max_pu": build_ten_year_sun_profile()},
+        ),
+        TenYearComponent(
+            "StorageUnit",
+            "storage_units",
+            TEN_YEAR_BATTERY,
+            {
+                "bus": _BUS,
+                "p_nom_extendable": True,
+                "capital_cost": _BATTERY_COST,
+                "max_hours": TEN_YEAR_BATTERY_HOURS,
+                "lifetime": TEN_YEAR_BATTERY_LIFETIME,
+                "cyclic_state_of_charge": True,
+            },
+        ),
+    )
+
+
+def save_ten_year_network(*, project: str = RUN_PROJECT, name: str = "ten-years") -> NetworkRef:
+    """The caller creates the project, because a scenario may already hold it."""
+    network = Network(name=name, framework="pypsa")
+    network.project_name = project
+    network.timesteps = build_ten_year_timesteps()
+    for part in list_ten_year_components():
+        curves = {attribute: list(values) for attribute, values in part.series.items()}
+        network.add_component(part.component_type, part.name, **part.fields, **curves)
+    network.save(title="v1")
+    return NetworkRef(project=project, name=name)
 
 
 def save_proving_network(
@@ -338,7 +472,7 @@ def build_raised_2032_workflow() -> Workflow:
 
 def _build_ten_years(body: LoopBody) -> Workflow:
     return (
-        Workflow("ten-years")
+        Workflow(TEN_YEARS_NAME)
         .add_network_variable("base", framework="pypsa")
         .add_variable("load_growth", float, default=1.05)
         .add_step("load", load, Var("base"))

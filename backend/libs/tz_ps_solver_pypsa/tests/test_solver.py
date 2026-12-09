@@ -941,6 +941,17 @@ def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
 
 
 @requires_pypsa
+def test_a_fix_tick_never_reaches_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({"fix_optimal_capacities": True, "fix_optimal_dispatch": True}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
+
+
+@requires_pypsa
 def test_chosen_params_are_mapped_onto_the_optimize_call(
     tmp_path: Path, optimize_calls: list[dict[str, object]]
 ) -> None:

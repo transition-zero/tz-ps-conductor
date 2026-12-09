@@ -19,9 +19,16 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ComponentProps, type ReactNode, useId } from "react";
-import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
+import {
+	CHANGES_REVEAL,
+	CHANGES_SLOT,
+	RESTORE_SLOT,
+	ROW_ACTIONS_SLOT,
+} from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { RestoreRowButton } from "@/features/networks/restore-row-button";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -280,12 +287,15 @@ export function VersionHistoryRow({
 	ring,
 	lanes,
 	note,
+	actionSlot = CHANGES_SLOT,
 	...mode
 }: {
 	version: NetworkVersion;
 	ring?: VersionHistoryRing;
 	lanes: RailLanes;
 	note?: string;
+	/** The width `action` is given, as one of the slot classes. */
+	actionSlot?: string;
 } & (
 	| { link: LinkOptions; action?: ReactNode }
 	| {
@@ -293,6 +303,7 @@ export function VersionHistoryRow({
 			accentTop: boolean;
 			accentBottom: boolean;
 			onPick: () => void;
+			action?: ReactNode;
 	  }
 )) {
 	const { t, i18n } = useLingui();
@@ -352,9 +363,7 @@ export function VersionHistoryRow({
 					<span className="truncate text-xs text-muted-foreground">{note}</span>
 				)}
 			</span>{" "}
-			{"link" in mode && mode.action !== undefined && (
-				<span aria-hidden className={CHANGES_SLOT} />
-			)}
+			{mode.action !== undefined && <span aria-hidden className={actionSlot} />}
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
 				{date}
 			</span>
@@ -363,21 +372,9 @@ export function VersionHistoryRow({
 	return (
 		<li className="group/row relative">
 			{"link" in mode ? (
-				<>
-					<Link {...mode.link} className={cn(ROW, rowHeight)}>
-						{content}
-					</Link>
-					{mode.action !== undefined && (
-						<div
-							className={cn(
-								"absolute end-18 top-1/2 -translate-y-1/2",
-								CHANGES_REVEAL,
-							)}
-						>
-							{mode.action}
-						</div>
-					)}
-				</>
+				<Link {...mode.link} className={cn(ROW, rowHeight)}>
+					{content}
+				</Link>
 			) : (
 				<>
 					<button
@@ -397,6 +394,16 @@ export function VersionHistoryRow({
 						{noted}
 					</span>
 				</>
+			)}
+			{mode.action !== undefined && (
+				<div
+					className={cn(
+						"absolute end-18 top-1/2 flex -translate-y-1/2 items-center gap-1.5",
+						CHANGES_REVEAL,
+					)}
+				>
+					{mode.action}
+				</div>
 			)}
 		</li>
 	);
@@ -450,6 +457,7 @@ export function VersionHistory({
 }) {
 	const { t, i18n } = useLingui();
 	const { project, name } = network;
+	const canWrite = useDraftAccess() === "writer";
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const versions = useNetworkVersions(project, name);
 	const latest = useQuery(getGetNetworkQueryOptions(project, name));
@@ -512,6 +520,10 @@ export function VersionHistory({
 							const changes = current
 								? null
 								: changesPair(items, row.version_id);
+							// Only once the network read answers; before that no row is the
+							// current one, and a restore of the current version writes a copy.
+							const canRestore =
+								canWrite && latest.data !== undefined && !current;
 							const number = i18n.number(row.version_number);
 							const title = row.title;
 							return (
@@ -531,18 +543,41 @@ export function VersionHistory({
 										index > 0 || newerHidden,
 										index < rows.length - 1 || olderHidden,
 									)}
+									actionSlot={
+										!canRestore
+											? CHANGES_SLOT
+											: changes === null
+												? RESTORE_SLOT
+												: ROW_ACTIONS_SLOT
+									}
 									action={
-										changes === null ? undefined : (
-											<Link
-												{...changesLink(project, name, changes)}
-												aria-label={t`Changes in v${number}, ${title}`}
-												className={buttonVariants({
-													variant: "outline",
-													size: "xs",
-												})}
-											>
-												{t`Changes`}
-											</Link>
+										changes === null && !canRestore ? undefined : (
+											<>
+												{canRestore && (
+													<RestoreRowButton
+														project={project}
+														name={name}
+														version={row}
+														origin="overview-row"
+													/>
+												)}
+												{changes !== null && (
+													<Link
+														{...changesLink(project, name, changes)}
+														aria-label={t`Changes in v${number}, ${title}`}
+														// cn, because buttonVariants alone leaves the base's
+														// border-transparent beside the variant's border colour.
+														className={cn(
+															buttonVariants({
+																variant: "outline",
+																size: "xs",
+															}),
+														)}
+													>
+														{t`Changes`}
+													</Link>
+												)}
+											</>
 										)
 									}
 									link={
