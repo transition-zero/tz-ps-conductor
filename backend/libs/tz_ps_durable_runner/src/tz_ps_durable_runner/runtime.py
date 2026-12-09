@@ -103,14 +103,16 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
 # 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
-# 28: write_missing_measures_durably walks networks rather than runs, so its steps take and
+# 28: run_workflow_durably records the output of each pass and each loop, as a step
+#     of its own.
+# 29: write_missing_measures_durably walks networks rather than runs, so its steps take and
 #     answer other types.
-# 29: write_missing_measures_durably and write_missing_figures_durably go, so a process on
-#     29 is never offered one of them that a process on 28 left behind.
-# 30: run_next_part_of_scheduled_job joins, which a process on 29 has not registered.
-# 31: run_scheduled_job records a step before its first part, which a process on 30 matches to
+# 30: write_missing_measures_durably and write_missing_figures_durably go, so a process on
+#     30 is never offered one of them that a process on 29 left behind.
+# 31: run_next_part_of_scheduled_job joins, which a process on 30 has not registered.
+# 32: run_scheduled_job records a step before its first part, which a process on 31 matches to
 #     another step. The job re-finds its own work, so a stranded firing costs nothing.
-APPLICATION_VERSION = "31"
+APPLICATION_VERSION = "32"
 
 _SUFFIX_LENGTH = 8
 

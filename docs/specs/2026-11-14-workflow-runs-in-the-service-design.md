@@ -768,7 +768,8 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 - `backend/CLAUDE.md`: the sentence under **Workflow runs** that says a solve in progress runs
   to its end is rewritten for decision 6; the guard, the version id and the clean stop are
   added.
-- `deploy/`: a note on an image with a step package (decision 7).
+- `backend/README.md`: a note on an image with a step package (decision 7), beside the image's
+  other build notes.
 - `docs/examples/workflow`: the notebook that runs the workflow of milestone 1 in the service.
 - `backend/tests/features`: the workflow run start and cancel scenarios over HTTP.
 - `docs/specs/2026-11-14-workflow-runs-in-the-service-design.md`: this design, committed by
@@ -780,7 +781,7 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 | --- | --- |
 | Each run gives the same results as the run from the notebook (the workflow of milestone 1) | BDD HTTP scenario: the run through HTTP and the run through `Workflow.run` on one storage give an equal saved version and an equal objective |
 | The service stops during the solve of pass 3; after the restart, the run continues at pass 3, and does not solve passes 1 and 2 again | child-process test: `serve` is stopped while `raise-loop/3/solve` runs, and started again; passes 1 and 2 keep their first `started_at`, and each of their network runs holds one job |
-| A restart does not repeat a save; the run of milestone 1 makes exactly one new version | child-process test: `serve` is stopped after the save step ends and before the run ends; after the restart, the network's version list holds one new version |
+| A restart does not repeat a save; the run of milestone 1 makes exactly one new version | network warehouse contract test `test_a_replayed_save_answers_the_version_the_first_call_wrote`: a replayed step save answers the version the first call wrote and adds no version. No child-process test: the save is the last step, so the window between its end and the run's end is a few milliseconds wide, and the HTTP API offers no hold on it |
 | An edit during a run makes a new version, and the run finishes on the old version | BDD HTTP scenario: a save of the workflow during the run makes a new current version; the run's `workflow_version_id` is the first one, and its steps are those of the old code |
 | A second start of a live workflow answers 409 `workflow-run-in-progress` with the live run's id | BDD HTTP scenario |
 | Two starts at the same time make one run | workflow run store contract test, on SQLite and PostgreSQL, with two threads |

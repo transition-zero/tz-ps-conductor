@@ -48,6 +48,7 @@ const CHART_TYPES = oneOf<ChartCard["type"]>([
 	"stacked-area",
 	"stacked-line",
 	"pie",
+	"treemap",
 ]);
 const RESOLUTIONS = oneOf<ChartCard["resolution"]>([
 	"as-modelled",

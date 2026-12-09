@@ -5,11 +5,14 @@ from typing import Any
 
 from tz_ps_models import (
     BuiltIn,
+    CarriedAsset,
+    ComponentKey,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
     Figure,
     FrameworkGuide,
+    GroupLook,
     Measure,
     NetworkModel,
     RunMethod,
@@ -28,6 +31,7 @@ from tz_ps_pypsa._constants import (
     MONEY_WEIGHTING_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
+from tz_ps_pypsa.build_years import build_carried_assets, list_retired_assets
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.figures import FIGURES
 from tz_ps_pypsa.guide import build_pypsa_guide
@@ -68,6 +72,10 @@ class PyPSAFramework(Framework):
     @property
     def view_presets(self) -> tuple[ViewPreset, ...]:
         return VIEW_PRESETS
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        return {"carrier": GroupLook("Carrier", "color", "nice_name")}
 
     @property
     def guide(self) -> FrameworkGuide:
@@ -135,6 +143,16 @@ class PyPSAFramework(Framework):
 
     def find_constraint_lookup(self, network: NetworkModel | None) -> NetworkLookup:
         return NetworkLookup(network)
+
+    @property
+    def supports_build_years(self) -> bool:
+        return True
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        return list_retired_assets(network, year)
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        return build_carried_assets(solved, year)
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)

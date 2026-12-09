@@ -84,6 +84,7 @@ import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredResolution,
 	authored,
+	byCarrier,
 	type ChartSettings,
 	type ChartView,
 	captionOf,
@@ -479,11 +480,15 @@ export function ChartCard({
 	}, []);
 
 	const view = useMemo(
-		() => query.data && chartView(i18n, query.data, settings, period, carriers),
+		() =>
+			query.data &&
+			chartView(i18n, query.data, settings, period, byCarrier(carriers)),
 		[i18n, query.data, settings, period, carriers],
 	);
 	const wholeView = useMemo(
-		() => whole.data && chartView(i18n, whole.data, settings, period, carriers),
+		() =>
+			whole.data &&
+			chartView(i18n, whole.data, settings, period, byCarrier(carriers)),
 		[i18n, whole.data, settings, period, carriers],
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
