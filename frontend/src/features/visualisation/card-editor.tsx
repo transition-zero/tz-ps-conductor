@@ -19,7 +19,7 @@ export interface CardEditorProps {
 	heading: string;
 	saveState: ReactNode;
 	panelHidden: boolean;
-	/** Left out for a card that has no settings. */
+	/** Left out for a card that has no settings, or whose header shows and hides them. */
 	onShowPanel?: () => void;
 	onClose: () => void;
 	card: ReactNode;

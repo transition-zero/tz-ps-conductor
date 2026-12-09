@@ -259,6 +259,7 @@ export function CustomiseButton({
 	catalogue,
 	network,
 	folded = false,
+	open,
 	className,
 	triggerRef,
 	onClick,
@@ -268,6 +269,8 @@ export function CustomiseButton({
 	network: Network;
 	// The card is too narrow for the label, so its tooltip names it.
 	folded?: boolean;
+	/** In the editor, whether its panel shows; left out on the dashboard. */
+	open?: boolean;
 	className?: string;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
 	onClick: () => void;
@@ -287,6 +290,7 @@ export function CustomiseButton({
 						type="button"
 						ref={triggerRef}
 						onClick={onClick}
+						aria-expanded={open}
 						aria-label={
 							customised && on
 								? t`Customise, changed from its preset, ${on}`

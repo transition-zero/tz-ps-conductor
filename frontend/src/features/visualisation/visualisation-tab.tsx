@@ -957,10 +957,12 @@ function VisualisationTabCharts({
 				}
 				editor={{
 					panel: settingsPanel,
+					hidden: editing.panel === "hidden",
 					tab: editing.tab ?? "chart",
 					onTab: onEditorTab,
 					onType: setEditedType,
 					onHide: () => edit(editing.card, { ...search(), panel: "hidden" }),
+					onShow: () => edit(editing.card, { ...search(), panel: undefined }),
 				}}
 			/>
 		);
@@ -1093,7 +1095,7 @@ function VisualisationTabCharts({
 					saveState={saveState}
 					panelHidden={target.kind === "markdown" || editing.panel === "hidden"}
 					onShowPanel={
-						target.kind === "markdown"
+						target.kind === "markdown" || target.kind === "chart"
 							? undefined
 							: () => edit(editing.card, { ...search(), panel: undefined })
 					}

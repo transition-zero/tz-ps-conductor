@@ -178,12 +178,14 @@ export interface ChartCardProps {
 	menu?: (onReset: (() => void) | undefined) => ChartCardMenuProps;
 	/** Opens the card's editor; left out in the editor itself. */
 	onEdit?: (search?: CardSearch) => void;
-	/** In the editor: where its settings go, on which tab, and how to hide them. */
+	/** In the editor: where its settings go, on which tab, and how to hide and show them. */
 	editor?: {
 		panel: HTMLElement | null;
+		hidden: boolean;
 		tab: CustomiseTab;
 		onTab: (tab: CustomiseTab) => void;
 		onHide: () => void;
+		onShow: () => void;
 		/** The type the card reads, as its answer names it, for the editor's heading. */
 		onType: (type: string | undefined) => void;
 	};
@@ -607,7 +609,7 @@ export function ChartCard({
 								startOver();
 								onChange({ filter: { ...settings.filter, conditions: [] } });
 								// The button goes with its state, so the focus goes to Customise, or
-								// in the editor to the header's first button.
+								// to the header's first button where there is none.
 								(
 									customiseRef.current ??
 									header.current?.querySelector<HTMLElement>("button")
@@ -941,6 +943,17 @@ export function ChartCard({
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
 				<div className="ms-auto flex shrink-0 items-center gap-3 @max-2xl:gap-1">
+					{editor && (
+						<CustomiseButton
+							settings={settings}
+							catalogue={catalogue}
+							network={network}
+							folded={folded}
+							open={!editor.hidden}
+							triggerRef={customiseRef}
+							onClick={editor.hidden ? editor.onShow : editor.onHide}
+						/>
+					)}
 					{editor
 						? editor.panel &&
 							createPortal(
