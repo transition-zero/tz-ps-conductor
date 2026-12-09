@@ -1833,24 +1833,45 @@ export function ComponentsPageCard({
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
 	);
-	const countsRow = (row: DraftRow) =>
-		keeps(row) &&
-		(quickFiltered === undefined || quickFiltered.has(tickId(row)));
-	const checklists: ColumnChecklistSource = {
-		project,
-		name,
-		version: current?.version,
-		earlier: version !== undefined,
-		columns: columnFilters.columns,
-		filters: columnFilters.filters,
-		entriesOf: (colId) => columnFilters.entriesOf(colId, countsRow),
-		cellsOf: (colId) => columnFilters.cellsOf(colId, countsRow),
-		shown: shownRows,
-		total: liveRows,
-		onTick: columnFilters.tick,
-		onClear: columnFilters.remove,
-		onSet: columnFilters.set,
-	};
+	const countsRow = useCallback(
+		(row: DraftRow) =>
+			keeps(row) &&
+			(quickFiltered === undefined || quickFiltered.has(tickId(row))),
+		[keeps, quickFiltered],
+	);
+	const checklists = useMemo<ColumnChecklistSource>(
+		() => ({
+			project,
+			name,
+			version: current?.version,
+			earlier: version !== undefined,
+			columns: columnFilters.columns,
+			filters: columnFilters.filters,
+			entriesOf: (colId) => columnFilters.entriesOf(colId, countsRow),
+			cellsOf: (colId) => columnFilters.cellsOf(colId, countsRow),
+			shown: shownRows,
+			total: liveRows,
+			onTick: columnFilters.tick,
+			onClear: columnFilters.remove,
+			onSet: columnFilters.set,
+		}),
+		[
+			project,
+			name,
+			current?.version,
+			version,
+			columnFilters.columns,
+			columnFilters.filters,
+			columnFilters.entriesOf,
+			columnFilters.cellsOf,
+			columnFilters.tick,
+			columnFilters.remove,
+			columnFilters.set,
+			countsRow,
+			shownRows,
+			liveRows,
+		],
+	);
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {

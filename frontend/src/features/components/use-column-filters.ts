@@ -133,45 +133,46 @@ export function useColumnFilters({
 		[filters, columns, rows],
 	);
 
-	const change = (
-		next: (filters: ColumnFilters) => ColumnFilters,
-		replace = false,
-	) => {
-		// Written back as text: the router would turn a typed `1e3` into `1000`.
-		const only = readOnlyNames(router.history.location.search);
-		return navigate({
-			to: ".",
-			search: ({ filter, ...rest }: Record<string, unknown>) => {
-				const kept = readColumnFilters(next(readColumnFilters(filter) ?? {}));
-				return {
-					...rest,
-					...(only.length > 0 && { only: only.length === 1 ? only[0] : only }),
-					...(kept !== undefined && { filter: kept }),
-				};
-			},
-			replace,
-			resetScroll: false,
-			ignoreBlocker: true,
-		});
-	};
-	const without = (colId: string) => change(({ [colId]: _, ...rest }) => rest);
+	const change = useCallback(
+		(next: (filters: ColumnFilters) => ColumnFilters, replace = false) => {
+			// Written back as text: the router would turn a typed `1e3` into `1000`.
+			const only = readOnlyNames(router.history.location.search);
+			return navigate({
+				to: ".",
+				search: ({ filter, ...rest }: Record<string, unknown>) => {
+					const kept = readColumnFilters(next(readColumnFilters(filter) ?? {}));
+					return {
+						...rest,
+						...(only.length > 0 && {
+							only: only.length === 1 ? only[0] : only,
+						}),
+						...(kept !== undefined && { filter: kept }),
+					};
+				},
+				replace,
+				resetScroll: false,
+				ignoreBlocker: true,
+			});
+		},
+		[navigate, router],
+	);
+	const without = useCallback(
+		(colId: string) => change(({ [colId]: _, ...rest }) => rest),
+		[change],
+	);
 	// The rows `counts` takes that no other column's filter hides and the draft keeps.
-	const countedBeside = (colId: string, counts: (row: DraftRow) => boolean) => {
-		const others = [...hiddenBy].filter(([each]) => each !== colId);
-		return (row: DraftRow) =>
-			row.status !== "deleted" &&
-			counts(row) &&
-			others.every(([, keys]) => !keys.has(tickId(row)));
-	};
-
-	return {
-		columns,
-		filters,
-		hidden,
-		chips,
-		unknown: Object.keys(held).length - Object.keys(filters).length,
-		/** How many of the rows `counts` takes, and no other column's filter hides, hold each entry. */
-		entriesOf: (colId: string, counts: (row: DraftRow) => boolean) => {
+	const countedBeside = useCallback(
+		(colId: string, counts: (row: DraftRow) => boolean) => {
+			const others = [...hiddenBy].filter(([each]) => each !== colId);
+			return (row: DraftRow) =>
+				row.status !== "deleted" &&
+				counts(row) &&
+				others.every(([, keys]) => !keys.has(tickId(row)));
+		},
+		[hiddenBy],
+	);
+	const entriesOf = useCallback(
+		(colId: string, counts: (row: DraftRow) => boolean) => {
 			const column = columns.get(colId);
 			if (column === undefined) return [];
 			return filterEntries(
@@ -181,20 +182,27 @@ export function useColumnFilters({
 				countedBeside(colId, counts),
 			);
 		},
-		/** The cells of the rows `counts` takes and no other column's filter hides. */
-		cellsOf: (colId: string, counts: (row: DraftRow) => boolean) => {
+		[columns, filters, rows, countedBeside],
+	);
+	const cellsOf = useCallback(
+		(colId: string, counts: (row: DraftRow) => boolean) => {
 			const column = columns.get(colId);
 			return column === undefined
 				? []
 				: rows.filter(countedBeside(colId, counts)).map(column.cell);
 		},
-		set: (colId: string, filter: ColumnFilter | undefined, replace: boolean) =>
+		[columns, rows, countedBeside],
+	);
+	const set = useCallback(
+		(colId: string, filter: ColumnFilter | undefined, replace: boolean) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}, replace),
-		/** `listed` holds the ids the open checklist lists, every row's among them. */
-		tick: (
+		[change],
+	);
+	const tick = useCallback(
+		(
 			colId: string,
 			ids: readonly string[],
 			on: boolean,
@@ -210,6 +218,22 @@ export function useColumnFilters({
 				);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
+		[change, columns],
+	);
+
+	return {
+		columns,
+		filters,
+		hidden,
+		chips,
+		unknown: Object.keys(held).length - Object.keys(filters).length,
+		/** How many of the rows `counts` takes, and no other column's filter hides, hold each entry. */
+		entriesOf,
+		/** The cells of the rows `counts` takes and no other column's filter hides. */
+		cellsOf,
+		set,
+		/** `listed` holds the ids the open checklist lists, every row's among them. */
+		tick,
 		remove: without,
 		clear: () => change(() => NO_FILTERS),
 		dropUnknown: () => change(known, true),
