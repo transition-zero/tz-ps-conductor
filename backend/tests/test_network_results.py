@@ -384,6 +384,19 @@ def test_the_objective_is_the_one_the_solve_recorded(
     assert project.get_network("baseline").objective == 1500.0
 
 
+def test_the_objective_holds_the_fixed_cost_the_solve_kept_apart(
+    solved_generators: SolvedGenerators,
+) -> None:
+    """A PyPSA solve reports the capital cost of the capacity an extendable component
+    already holds apart from the objective, and a reader answers the whole cost."""
+    results = _read_results(
+        solved_generators,
+        metadata={"objective": 1500.0, "objective_constant": 200.0, "solve_time": 0.25},
+    )
+
+    assert results.objective == 1700.0
+
+
 def test_an_objective_of_zero_is_answered(solved_generators: SolvedGenerators) -> None:
     results = _read_results(solved_generators, metadata={"objective": 0.0, "solve_time": 0.25})
 

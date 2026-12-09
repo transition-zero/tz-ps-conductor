@@ -35,6 +35,6 @@ Feature: Conditions and run-level functions in derived values
     When the derived values of the network are replaced with [{"name": "total", "expression": "objective()"}, {"name": "per_hour", "expression": "objective() / total_timestep_weight()"}]
     And the derived values of the run are calculated
     Then the API answers 200
-    And the run reports an objective of 6943.51
+    And the run reports an objective of 6993.51
     And derived value "total" is the number 6993.51
     And derived value "per_hour" is the number 2331.17

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     ComponentKey,
     NetworkStatus,
     Parameter,
@@ -45,14 +46,23 @@ class OutputSeries:
 
 
 def find_objective(result: RunResult, subject: str) -> float | None:
-    """None for a method that reports no objective, such as a power flow."""
+    """The whole cost the solve reached, so the objective and the fixed part it holds
+    apart, added. None for a method that reports no objective, such as a power flow."""
     try:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
         return None
     if not math.isfinite(value):
         raise UnreportableObjectiveError(subject, "no number can hold")
-    return value
+    return value + _find_objective_constant(result)
+
+
+def _find_objective_constant(result: RunResult) -> float:
+    try:
+        constant = result.attribute(OBJECTIVE_CONSTANT)
+    except UnknownAttributeError:
+        return 0.0
+    return constant if math.isfinite(constant) else 0.0
 
 
 def build_constraint_results(result: RunResult) -> list[ConstraintResult]:

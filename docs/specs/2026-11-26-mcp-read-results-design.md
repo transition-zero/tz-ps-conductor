@@ -127,7 +127,8 @@ A backfill of measures can add run values to a version later, so a version id do
 Each number keeps `ExtendedFloat`: a finite number, or `"Infinity"`, `"-Infinity"` or `"NaN"`.
 The tools call Python, so the HTTP serializer that refuses a non-finite objective does not apply.
 A value that is absent is `null` with a reason. It is never zero.
-A stored `objective_constant` stays apart from the objective.
+A stored `objective_constant` stays apart from the stored objective.
+The summary's `objective` is the whole cost, so it holds the constant, which #3255 settled.
 
 ### The summary
 

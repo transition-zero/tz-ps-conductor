@@ -6,18 +6,17 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Annotated, Literal, NamedTuple, cast
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from tz_ps_models.errors import UnpinnedNetworkError
-from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
 from tz_ps_models.object_key import ObjectKey
-from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
+from tz_ps_models.run_result import SOLVE_TIME, calculate_total_objective
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.types import ExtendedFloat, StorableText
-from tz_ps_models.values import MetadataValue, normalise_extended_float
+from tz_ps_models.values import MetadataValue
 from tz_ps_models.version import VersionId
 
 
@@ -112,23 +111,17 @@ class RunMeasurements(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     objective: ExtendedFloat | None = None
+    """The whole cost the solve reached, so the stored objective and the fixed part it
+    leaves out, added."""
+
     solve_seconds: float | None = None
 
     @classmethod
     def build_from_metadata(cls, metadata: Mapping[str, MetadataValue]) -> RunMeasurements:
         return cls(
-            objective=_as_objective(metadata.get(OBJECTIVE)),
+            objective=calculate_total_objective(metadata),
             solve_seconds=_as_seconds(metadata.get(SOLVE_TIME)),
         )
-
-
-def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
-    if value is None or isinstance(value, bool):
-        return None
-    normalised = normalise_extended_float(value)
-    if isinstance(normalised, str):
-        return cast(ExtendedFloat, normalised) if normalised in NON_FINITE_BY_SPELLING else None
-    return float(normalised)
 
 
 def _as_seconds(value: MetadataValue | None) -> float | None:

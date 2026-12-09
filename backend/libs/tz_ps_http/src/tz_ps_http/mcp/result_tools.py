@@ -143,6 +143,12 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         read_constraint_cells. A constraint that binds can hold a dual of 0. A value
         that is null is absent, not zero. ``series_lengths`` names each output series,
         to read with read_output_series.
+
+        ``objective`` is the whole cost the solve reached. ``objective_constant`` is the
+        part of that cost which the capacity an extendable component already holds
+        carries, so ``objective`` includes it: do not add the two. PyPSA's own
+        ``n.objective`` leaves that part out, so it reads lower than this ``objective``
+        by ``objective_constant``.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)

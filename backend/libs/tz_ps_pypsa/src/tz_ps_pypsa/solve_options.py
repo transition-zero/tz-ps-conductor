@@ -225,8 +225,12 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,
-            "Include objective constant",
-            "Whether the objective includes the constant term from existing capacity.",
+            "Report the cost of existing capacity apart",
+            "Whether the capital cost of the capacity an extendable component already "
+            "holds is reported apart from the objective, as the objective constant, "
+            "rather than inside the objective. The whole cost is the same either way. "
+            "Off, the solve reports an objective constant of 0.",
+            default=True,
         ),
         _build_flag(
             "linearized_unit_commitment",

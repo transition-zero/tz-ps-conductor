@@ -1285,7 +1285,10 @@ components:
           description: The run that wrote them, or null where a person saved the version.
         objective:
           type: [number, 'null']
-          description: Null for a method that reports no objective, such as a power flow.
+          description: >-
+            The whole cost the solve reached, so the capital cost of the capacity an
+            extendable component already holds is inside it. Null for a method that
+            reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -4110,10 +4113,11 @@ components:
             - $ref: '#/components/schemas/ExtendedFloat'
             - type: 'null'
           description: >-
-            The objective the solve reached. Null until the run succeeds; for a run
-            that succeeded before runs kept it; for a solver that reported none; and
-            when the solved version's record could not be read. A null objective
-            therefore does not mean an old run.
+            The whole cost the solve reached, so the capital cost of the capacity an
+            extendable component already holds is inside it. Null until the run
+            succeeds; for a run that succeeded before runs kept it; for a solver that
+            reported none; and when the solved version's record could not be read. A
+            null objective therefore does not mean an old run.
         solve_seconds:
           type: [number, 'null']
           description: >-
@@ -5544,8 +5548,10 @@ components:
         run_id: {type: string}
         objective:
           type: [number, 'null']
-          description: Objective value of the optimisation; null for a method that
-            reports no objective, such as a power flow.
+          description: >-
+            The whole cost the optimisation reached, so the capital cost of the
+            capacity an extendable component already holds is inside it. Null for a
+            method that reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}

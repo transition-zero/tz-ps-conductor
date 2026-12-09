@@ -10,6 +10,7 @@ from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.results import build_outputs, find_objective
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -147,3 +148,18 @@ def test_a_finite_objective_is_reported_as_a_python_float() -> None:
     )
 
     assert find_objective(result, "run r1") == 5000.0
+
+
+def test_the_fixed_cost_the_solve_held_apart_is_reported_inside_the_objective() -> None:
+    """The solve reports the capital cost of capacity that already exists apart, and the
+    response carries the whole cost."""
+    result = RunResult(
+        framework_name=FRAMEWORK_NAME,
+        timesteps=("now",),
+        attributes=(
+            RunAttribute(name=OBJECTIVE, value=5000.0),
+            RunAttribute(name=OBJECTIVE_CONSTANT, value=200.0),
+        ),
+    )
+
+    assert find_objective(result, "run r1") == 5200.0

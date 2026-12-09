@@ -419,6 +419,23 @@ def test_a_constraint_read_of_a_version_with_no_results_is_refused(
     assert "no results" in _text(result)
 
 
+def test_the_summary_answers_the_whole_cost_and_the_fixed_part_inside_it(
+    call_tool: CallTool, save_solved_network: Callable[..., str]
+) -> None:
+    """PyPSA reports the capital cost of capacity that already exists apart from the
+    objective it reached, and the summary answers the two added, with that part beside
+    it."""
+    # Arrange
+    save_solved_network(objective=65_532.28, objective_constant=200.0)
+
+    # Act
+    summary = _content(call_tool("get_results_summary", _NETWORK))
+
+    # Assert
+    assert summary["objective"] == pytest.approx(65_732.28)
+    assert summary["objective_constant"] == pytest.approx(200.0)
+
+
 def test_a_number_that_is_not_finite_comes_back_as_it_is_stored(
     call_tool: CallTool, save_solved_network: Callable[..., str]
 ) -> None:

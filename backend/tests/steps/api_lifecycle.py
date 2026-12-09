@@ -22,6 +22,7 @@ from tz_ps_expressions import (
 )
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
+from tz_ps_models import OBJECTIVE_CONSTANT as RUN_OBJECTIVE_CONSTANT
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
 from tz_ps_ports import (
     NetworkHandover,
@@ -34,7 +35,11 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_COUPLED, SINGLE_SNAPSHOT_EXPANSION
+from tests.acceptance.dsl.templates import (
+    SINGLE_SNAPSHOT_COUPLED,
+    SINGLE_SNAPSHOT_EXPANSION,
+    SINGLE_SNAPSHOT_EXPANSION_FROM_EXISTING,
+)
 from tests.steps.api_client import (
     DISPATCH_PER_SNAPSHOT,
     FRAMEWORK,
@@ -632,6 +637,20 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     )
 
 
+@when(
+    parsers.parse(
+        'the expansion components with capacity already built are added to "{project}"/"{network}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    lifecycle_context.component_responses = add_components(
+        _client(lifecycle_context),
+        build_component_bodies(SINGLE_SNAPSHOT_EXPANSION_FROM_EXISTING),
+        project,
+        network,
+    )
+
+
 @when(parsers.parse('the sector-coupling components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.component_responses = add_components(
@@ -810,6 +829,12 @@ def _(lifecycle_context: LifecycleContext, network: str, objective: float) -> No
 def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     body = _body(lifecycle_context)
     assert body["metadata"].get(RUN_OBJECTIVE) == objective, body
+
+
+@then(parsers.parse("the network reports an objective constant of {constant:f} in its metadata"))
+def _(lifecycle_context: LifecycleContext, constant: float) -> None:
+    body = _body(lifecycle_context)
+    assert body["metadata"].get(RUN_OBJECTIVE_CONSTANT) == constant, body
 
 
 @then("the listing order is remembered")

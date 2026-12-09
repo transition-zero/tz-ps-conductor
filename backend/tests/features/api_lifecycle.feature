@@ -43,6 +43,25 @@ Feature: Driving a solve over the HTTP API
     And the objective is 1800.0
     And generator "gas" reports a p_nom_opt of 30.0
 
+  # PyPSA reports the capital cost of the 20 MW already built apart from the objective it
+  # reached, and the results carry the whole cost of 1800.
+  Scenario: The objective holds the capital cost of the capacity already built
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components with capacity already built are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1800.0
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports an objective of 1600.0 in its metadata
+    And the network reports an objective constant of 200.0 in its metadata
+
   Scenario: A capacity solved over two snapshots is one number beside the series
     Given a running API against an empty warehouse
     When project "acme" is created

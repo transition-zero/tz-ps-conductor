@@ -4,8 +4,10 @@ input and an output stay distinguishable once written.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from enum import StrEnum
+from typing import cast
 
 from pydantic import (
     BaseModel,
@@ -17,11 +19,15 @@ from pydantic import (
 
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import UnknownAttributeError
-from tz_ps_models.float_array import serialize_json_number
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.series_table import SolvedSeriesFile
+from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 
 OBJECTIVE = "objective"
+"""A reader that publishes one objective number publishes ``calculate_total_objective``, not
+this key: a solver can hold the fixed part of the cost apart, under ``OBJECTIVE_CONSTANT``."""
 OBJECTIVE_CONSTANT = "objective_constant"
 """What to add to ``OBJECTIVE`` for the total, where the solver holds part of it apart. Zero
 or no key means ``OBJECTIVE`` is the total."""
@@ -29,6 +35,32 @@ SOLVE_TIME = "solve_time"
 RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;
 every path that clears results clears the metadata, and this with it."""
+
+
+def calculate_total_objective(metadata: Mapping[str, MetadataValue]) -> ExtendedFloat | None:
+    """The whole cost the solve reached: what ``OBJECTIVE`` holds plus the fixed part
+    ``OBJECTIVE_CONSTANT`` holds apart from it. None where no objective is stored, and the
+    objective alone where either number is not one a sum can carry."""
+    objective = _as_objective(metadata.get(OBJECTIVE))
+    constant = _as_finite_objective(metadata.get(OBJECTIVE_CONSTANT))
+    if constant is None or not isinstance(objective, float) or not math.isfinite(objective):
+        return objective
+    return objective + constant
+
+
+def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
+    if value is None or isinstance(value, bool):
+        return None
+    normalised = normalise_extended_float(value)
+    if isinstance(normalised, str):
+        return cast(ExtendedFloat, normalised) if normalised in NON_FINITE_BY_SPELLING else None
+    return float(normalised)
+
+
+def _as_finite_objective(value: MetadataValue | None) -> float | None:
+    number = _as_objective(value)
+    return number if isinstance(number, float) and math.isfinite(number) else None
+
 
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
 _CONSTRAINT_BINDING_PREFIX = "constraint_binding:"

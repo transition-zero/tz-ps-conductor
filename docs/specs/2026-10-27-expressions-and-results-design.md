@@ -136,12 +136,12 @@ Line references are on `main` (d9766c992).
   read back after the solve (`statics.py:124-138`). Custom-constraint duals go into network
   metadata (`run_result.py:26-39`; `_custom_constraints.py:187-198`) and are folded into
   results (`tz_ps_runner/fold.py:36-52`).
-- **The stored objective is the total by default.** Composer calls
-  `optimize(include_objective_constant=False)` unless the run says otherwise
-  (`_optimize_call.py:3-4, 35`), which keeps the fixed costs inside `n.objective` and leaves
-  `n.objective_constant` at 0. A run that sets it to true moves the fixed part into the
-  constant. `objective()` is their sum, so it is the total either way, and the solve stores
-  both (`solve.py:77-84`).
+- **The stored objective and the stored constant add up to the total.** Composer called
+  `optimize(include_objective_constant=False)` when this design was written, which kept the
+  fixed costs inside `n.objective` and left `n.objective_constant` at 0. Issue #3255 turned
+  that default around on 2026-12-09: the solve now asks PyPSA for the fixed part, so the
+  stored objective leaves it out and the stored constant carries it. `objective()` is their
+  sum, so it is the total either way, and the solve stores both.
 - **Timesteps are weighted 1 today.** The network sets snapshots and no weightings
   (`statics.py:36-39`). Sums use the `generators` weighting (`_custom_constraints.py:33`) and
   Calliope `timestep_weights` (`tz_ps_solver_calliope/_custom_constraints.py:31`). Until
@@ -659,7 +659,8 @@ durability"). Where it computes is under Claude's calls.
 
 Minor choices, recorded for the owner to review:
 
-- **The run page's "Objective" stays as today;** `objective()` adds PyPSA's constant.
+- **The run page's "Objective" stays as today;** `objective()` adds PyPSA's constant, and
+  so does every reader that publishes one objective number (#3255).
 - **Until PostgreSQL gains `run_values`, it reports measures as unavailable rather than
   failing** (decision 29). The server says so through a capability named for what the user can
   do, such as `run_measures`, with its own reason slug (root `CLAUDE.md`, "Capabilities").
