@@ -76,6 +76,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [],
 	},
 	{
@@ -84,6 +85,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: false,
+		is_offered: true,
 		options: [],
 	},
 ] as RunMethod[];
@@ -133,6 +135,7 @@ beforeEach(() => {
 				name,
 				is_available: true,
 				reason: null,
+				warnings: [],
 				detail: "",
 			})),
 		}),

@@ -29,6 +29,7 @@ import {
 } from "@/features/history/utils";
 import { VersionPanel } from "@/features/history/version-panel";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
+import { useRestoreVersion } from "@/features/networks/use-restore-version";
 import { isApiNotFound } from "@/lib/errors";
 
 declare module "@tanstack/react-router" {
@@ -130,6 +131,25 @@ export function HistoryPage({
 				...moved.filter((id) => !kept(id)),
 			]);
 	};
+
+	// The page is unmounted when a restore settles after the user leaves it, so the
+	// pair moves only while this page is open.
+	const restored = useRestoreVersion((state) => state.wrote);
+	const seenRestore = useRef(restored);
+	useEffect(() => {
+		const settled = restored !== seenRestore.current;
+		seenRestore.current = restored;
+		if (
+			settled &&
+			restored?.origin === "history-row" &&
+			restored.project === project &&
+			restored.name === name
+		)
+			void show({ from: restored.restored, to: restored.written }, [
+				restored.restored,
+				restored.written,
+			]);
+	});
 
 	// A Save that wrote a version moves Compare from the draft onto it. One that wrote
 	// nothing clears it, whatever it left in the draft, as does anything that leaves no

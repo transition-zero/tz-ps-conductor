@@ -103,8 +103,34 @@ explain_missing_sign_off() {
   # The address is matched as a fixed string, since an address may hold a regex
   # metacharacter (`jane+conductor@example.com`), and case-insensitively, since
   # git preserves whatever case the author configured.
-  if ! printf '%s\n' "$sign_offs" | grep -iFq "<${author_email}>"; then
-    echo "is not signed off by its author <${author_email}>"
+  if printf '%s\n' "$sign_offs" | grep -iFq "<${author_email}>"; then
+    return
+  fi
+
+  # GitHub gives each account two noreply addresses, `<login>@` and `<id>+<login>@`,
+  # and authors a squash merge from whichever the account's settings name, which need
+  # not be the one its author signs off with.
+  local login
+  login="$(github_noreply_login "$author_email")"
+  if [ -n "$login" ]; then
+    local sign_off
+    while IFS= read -r sign_off; do
+      sign_off="${sign_off##*<}"
+      if [ "$(github_noreply_login "${sign_off%%>*}")" = "$login" ]; then
+        return
+      fi
+    done <<< "$sign_offs"
+  fi
+
+  echo "is not signed off by its author <${author_email}>"
+}
+
+# The login a GitHub noreply address names, lowercased, or nothing for any other address.
+github_noreply_login() {
+  local address
+  address="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$address" =~ ^([0-9]+\+)?([^@+]+)@users\.noreply\.github\.com$ ]]; then
+    printf '%s' "${BASH_REMATCH[2]}"
   fi
 }
 

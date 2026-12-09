@@ -32,6 +32,8 @@ Feature: Choosing how a run is solved
     And option "sparse_kirchhoff" is a boolean defaulting to true
     And option "include_objective_constant" is a boolean defaulting to false
     And option "assign_all_duals" is a boolean defaulting to true
+    And option "fix_optimal_capacities" is a boolean defaulting to false
+    And option "fix_optimal_dispatch" is a boolean defaulting to false
     And the options are listed in this order
       | name                       |
       | solver                     |
@@ -49,6 +51,8 @@ Feature: Choosing how a run is solved
       | transmission_losses        |
       | assign_all_duals           |
       | compute_infeasibilities    |
+      | fix_optimal_capacities     |
+      | fix_optimal_dispatch       |
 
   Scenario: Gurobi is offered only while its licence file exists, with no restart
     Given the config names a Gurobi package folder and a licence file that exists
@@ -75,6 +79,8 @@ Feature: Choosing how a run is solved
       | algorithm                  | Algorithm                  |
       | mip_gap                    | MIP gap                    |
       | linearized_unit_commitment | Linearised unit commitment |
+      | fix_optimal_capacities     | Fix optimal capacities     |
+      | fix_optimal_dispatch       | Fix optimal dispatch       |
 
   Scenario: Each value a choice offers carries the name a client shows
     Given a running API against an empty warehouse
@@ -99,29 +105,38 @@ Feature: Choosing how a run is solved
     When the solve options of framework "pypsa" are read
     Then the API answers 200
     And the options are grouped as follows
-      | name                       | slug  | label                       |
-      | solver                     | pypsa | PyPSA                       |
-      | algorithm                  | highs | <the installed HiGHS build> |
-      | threads                    | highs | <the installed HiGHS build> |
-      | crossover                  | highs | <the installed HiGHS build> |
-      | time_limit                 | highs | <the installed HiGHS build> |
-      | mip_gap                    | highs | <the installed HiGHS build> |
-      | solver_options             | highs | <the installed HiGHS build> |
-      | pass_names_to_solver       | highs | <the installed HiGHS build> |
-      | limits_as_bounds           | highs | <the installed HiGHS build> |
-      | sparse_kirchhoff           | highs | <the installed HiGHS build> |
-      | include_objective_constant | pypsa | PyPSA                       |
-      | linearized_unit_commitment | pypsa | PyPSA                       |
-      | transmission_losses        | pypsa | PyPSA                       |
-      | assign_all_duals           | pypsa | PyPSA                       |
-      | compute_infeasibilities    | pypsa | PyPSA                       |
+      | name                       | slug        | label                       |
+      | solver                     | pypsa       | PyPSA                       |
+      | algorithm                  | highs       | <the installed HiGHS build> |
+      | threads                    | highs       | <the installed HiGHS build> |
+      | crossover                  | highs       | <the installed HiGHS build> |
+      | time_limit                 | highs       | <the installed HiGHS build> |
+      | mip_gap                    | highs       | <the installed HiGHS build> |
+      | solver_options             | highs       | <the installed HiGHS build> |
+      | pass_names_to_solver       | highs       | <the installed HiGHS build> |
+      | limits_as_bounds           | highs       | <the installed HiGHS build> |
+      | sparse_kirchhoff           | highs       | <the installed HiGHS build> |
+      | include_objective_constant | pypsa       | PyPSA                       |
+      | linearized_unit_commitment | pypsa       | PyPSA                       |
+      | transmission_losses        | pypsa       | PyPSA                       |
+      | assign_all_duals           | pypsa       | PyPSA                       |
+      | compute_infeasibilities    | pypsa       | PyPSA                       |
+      | fix_optimal_capacities     | after-solve | After the solve             |
+      | fix_optimal_dispatch       | after-solve | After the solve             |
 
   @calliope
-  Scenario: Each Calliope option is listed under the one Calliope group
+  Scenario: Each Calliope option is listed under the Calliope group, and the capacities fix after the solve
     Given a running API against an empty warehouse
     When the solve options of framework "calliope" are read
     Then the API answers 200
-    And every option is grouped under "calliope" labelled "Calliope"
+    And option "fix_optimal_capacities" is a boolean defaulting to false
+    And the options are grouped as follows
+      | name                   | slug        | label           |
+      | backend                | calliope    | Calliope        |
+      | solver_options         | calliope    | Calliope        |
+      | zero_threshold         | calliope    | Calliope        |
+      | postprocessing_active  | calliope    | Calliope        |
+      | fix_optimal_capacities | after-solve | After the solve |
 
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse
