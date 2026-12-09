@@ -87,7 +87,9 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 from tz_ps_models.snapshot_weightings import (
+    TimestepGaps,
     build_kept_snapshot_weightings,
 )
 from tz_ps_models.values import find_unmatched_timestep
@@ -149,7 +151,6 @@ from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     SeriesPatch,
     SeriesStagingSpace,
     SeriesWriteSummary,
@@ -157,12 +158,10 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import (
     NetworkSeriesRead,
-    SeriesValueDifference,
     build_selection,
     read_series_value_differences,
 )
 from tz_ps_conductor.timestep_slices import (
-    TimestepGaps,
     TimestepGapsWarning,
     build_kept_indices,
     find_gaps,

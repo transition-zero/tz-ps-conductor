@@ -2,6 +2,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import chain
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -735,7 +736,7 @@ def _log_non_finite_values(model: NetworkModel) -> None:
     """One line for each type and attribute, however many components hold such a value."""
     counts: Counter[tuple[str, str]] = Counter()
     for component in model.components:
-        for attribute, value in component.metadata.items():
+        for attribute, value in chain(component.metadata.items(), component.unmapped.items()):
             if isinstance(value, float) and not math.isfinite(value):
                 counts[component.component_type, attribute] += 1
         for parameter in component.parameters:

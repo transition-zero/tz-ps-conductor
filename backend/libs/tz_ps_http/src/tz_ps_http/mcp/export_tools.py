@@ -4,6 +4,7 @@ import re
 import shutil
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -113,13 +114,6 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             if not names:
                 raise NoSeriesToExportError(network, declared.name, attribute)
-            written = owner.read_series_csv(
-                network,
-                url_token=declared.url_token,
-                attribute=attribute,
-                component_names=names,
-                version_id=record.version.version_id,
-            )
             name = (
                 f"{_build_safe_name(network)}-v{record.version.version_number}-"
                 f"{declared.url_token}-{_build_safe_name(attribute)}.csv"
@@ -130,8 +124,16 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             part = file.with_name(f"{file.name}.{uuid.uuid4().hex}{_PART_SUFFIX}")
             try:
                 with part.open("xb") as target:
-                    for chunk in written.iterate_csv():
-                        target.write(chunk)
+                    written = owner.read_series_csv(
+                        network,
+                        url_token=declared.url_token,
+                        attribute=attribute,
+                        component_names=names,
+                        version_id=record.version.version_id,
+                    )
+                    with closing(written.iterate_csv()) as chunks:
+                        for chunk in chunks:
+                            target.write(chunk)
                 part.replace(file)
             except BaseException:
                 part.unlink(missing_ok=True)

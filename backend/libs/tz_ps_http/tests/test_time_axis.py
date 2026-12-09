@@ -177,6 +177,24 @@ def test_a_csv_column_of_decimal_numbers_is_refused_as_values(
     assert "values, not timestep labels" in str(refused.value)
 
 
+@pytest.mark.parametrize("column", ["solar", 2])
+def test_decimal_commas_are_values_in_a_semicolon_file(tmp_path: Path, column: str | int) -> None:
+    file = tmp_path / "series.csv"
+    file.write_text("timestep;solar\nt1;0,5\nt2;0,75\n")
+    assert read_csv_labels(file, "timestep") == ["t1", "t2"]
+    with pytest.raises(TimeAxisError, match="Row 2 holds 0,5"):
+        read_csv_labels(file, column)
+
+
+def test_extreme_exponents_keep_their_exact_integrality(tmp_path: Path) -> None:
+    file = tmp_path / "axis.csv"
+    file.write_text("hour\n1e9999\n")
+    assert read_csv_labels(file, 1) == ["1e9999"]
+    file.write_text("hour\n1e-324\n")
+    with pytest.raises(TimeAxisError, match="Row 2 holds 1e-324"):
+        read_csv_labels(file, 1)
+
+
 def test_a_text_cell_above_a_csv_column_of_whole_numbers_is_a_header(tmp_path: Path) -> None:
     # Arrange
     file = tmp_path / "axis.csv"

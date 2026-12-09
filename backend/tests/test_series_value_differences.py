@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -7,6 +8,7 @@ import tz_ps_pypsa
 from tz_ps_models import VersionId
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import ENV_VAR, get_warehouse
 from tz_ps_conductor.series_patch import SeriesItem
 
 _TIMESTEP_COUNTS = (4, 600)
@@ -21,7 +23,12 @@ def count(request: pytest.FixtureRequest) -> int:
 
 
 @pytest.fixture
-def project(count: int) -> Project:
+def project(
+    count: int, default_storage: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> Project:
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps({"storage": {**default_storage, "max_inline_series_length": 512}})
+    )
     built = Network(name="baseline", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     built.timesteps = [f"t{index}" for index in range(count)]
     built.add_component("Bus", "zone_1")
@@ -30,6 +37,11 @@ def project(count: int) -> Project:
     built.add_component("Load", "demand", bus="zone_1", p_set=[10.0] * count)
     owner = Project.create("acme")
     owner.save_network(built, title="create network")
+    if not default_storage:  # The Git warehouse stores inline and parquet series.
+        key = owner.get_network_record("baseline").key
+        document = get_warehouse().networks.get_document(key).document
+        forms = [row["form"] for row in document["parameters"] if row["attribute"] == "p_max_pu"]
+        assert forms == ["inline" if count == 4 else "parquet"] * 2
     return owner
 
 

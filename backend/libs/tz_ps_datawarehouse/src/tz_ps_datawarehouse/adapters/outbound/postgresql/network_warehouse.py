@@ -175,6 +175,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
     build_network_summary,
     build_summary_page_query,
     build_summary_total_query,
+    read_casefolded_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -1134,6 +1135,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             # The page and the total are two statements, so they agree only in one snapshot.
             await connection.execution_options(isolation_level="REPEATABLE READ")
+            if search and (connection.dialect.server_version_info or ()) < (18,):
+                return await read_casefolded_summary_page(connection, order, search, limit, offset)
             rows = (await connection.execute(page_query)).all()
             total = (await connection.execute(build_summary_total_query(search))).scalar_one()
         return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)

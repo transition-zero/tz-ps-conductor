@@ -202,3 +202,21 @@ class UnscaledInvestment(NamedTuple):
             f"investment costs are charged in full, and the timesteps now stand for "
             f"{self.hours:g} hours, down from {self.hours_before:g}"
         )
+
+
+class TimestepGaps(NamedTuple):
+    gap_count: int
+    """The places where two kept timesteps that are now next to each other were not."""
+
+    @property
+    def location(self) -> str:
+        return "timesteps"
+
+    @property
+    def message(self) -> str:
+        places = "1 place" if self.gap_count == 1 else f"{self.gap_count} places"
+        return (
+            f"the kept timesteps leave a gap at {places}, so a limit that links one "
+            "timestep to the next, such as a storage level or a ramp limit, links "
+            "timesteps that were not next to each other"
+        )
