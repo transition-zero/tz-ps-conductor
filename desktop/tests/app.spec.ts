@@ -3246,9 +3246,6 @@ test("Share usage data is on until turned off, which saves at once and restarts 
 
 test("a build told to carry no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
 	// Arrange
-	const userData = path.join(scratch, "user-data");
-	mkdirSync(userData, { recursive: true });
-	writeFileSync(path.join(userData, "preferences.json"), JSON.stringify({}));
 	const { app, page } = await launchOnFakeBackend(
 		{},
 		{ [NO_USERPILOT_VARIABLE]: "1" },

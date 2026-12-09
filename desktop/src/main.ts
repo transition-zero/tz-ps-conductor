@@ -154,7 +154,14 @@ function run(): void {
 		(token) => {
 			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
 			if (token === undefined) {
-				window?.webContents.reload();
+				// A status page or a backend still loading reads the token when the backend loads.
+				if (
+					window &&
+					!loadingBackend.has(window) &&
+					isBackend(window.webContents.getURL())
+				) {
+					window.webContents.reload();
+				}
 			} else {
 				window?.webContents.send("product-tips:token", token);
 			}
