@@ -8,12 +8,12 @@ export const X_LIMIT = 100;
 export const ZOOM_PAUSE = 350;
 /**
  * A card header's text toggle, such as Customise or Export: the link button in the
- * design's dark text and 14px, underlined while open, and an icon alone in a card under
- * `@2xl` (42rem) wide. Its label takes HEADER_LABEL.
+ * header's own colour, underlined while open, and an icon alone in a card under `@2xl`
+ * (42rem) wide. Its label takes HEADER_LABEL.
  */
 export const HEADER_TOGGLE = cn(
 	buttonVariants({ variant: "link", size: "sm" }),
-	"relative gap-1.5 rounded-sm px-1 @max-2xl:w-7 text-foreground text-sm aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5",
+	"relative gap-1.5 rounded-sm px-1 @max-2xl:w-7 text-inherit text-sm aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5",
 );
 export const HEADER_LABEL = "@max-2xl:sr-only";
 // The container queries' widths in rem, `@md` and `@2xl`, for what CSS cannot reach:
