@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, Parameter, ValueKind
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 
 _TIMESTEPS = ("2030-01-01T00:00:00", "2030-01-01T01:00:00")
@@ -112,3 +112,26 @@ def test_power_flow_does_not_warn_for_a_held_set_point() -> None:
 
     # Assert
     assert types == []
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(25.0, ["dispatch_fixed"]), (float("nan"), [])],
+    ids=["numeric", "nan"],
+)
+def test_optimise_reads_a_constant_set_point_held_as_a_parameter(
+    value: float, expected: list[str]
+) -> None:
+    # Arrange
+    model = _build_network(
+        {"component_type": "Generator", "name": "gas", "bus": "zone"},
+    )
+    model.list_components("Generator")[-1].set_parameter(
+        Parameter(attribute="p_set", value_kind=ValueKind.CONSTANT, values=[value])
+    )
+
+    # Act
+    types = _list_warning_types(model)
+
+    # Assert
+    assert types == expected

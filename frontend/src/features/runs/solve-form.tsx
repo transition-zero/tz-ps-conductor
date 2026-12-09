@@ -375,6 +375,27 @@ function OptionsForm({
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
 
+	const announceWarnings = (run: Run) => {
+		const { judged } = post;
+		if (judged !== undefined && judged.version === run.network?.version_id) {
+			post.judged = undefined;
+			const waited = new Promise((resolve) =>
+				setTimeout(resolve, ANNOUNCED_WAIT_MS),
+			);
+			void Promise.all([
+				judged.methods,
+				Promise.race([judged.announced, waited]),
+			]).then(([methods]) => {
+				if (methods?.version_id !== judged.version) return;
+				const warnings =
+					methods.items.find((each) => each.name === run.method)?.warnings ??
+					[];
+				for (const warning of warnings)
+					toast.add({ title: warning.detail, type: "warning" });
+			});
+		}
+	};
+
 	const started = async (run: Run) => {
 		const latestKey = latestRunQueryOptions(project, name).queryKey;
 		await queryClient.cancelQueries({ queryKey: latestKey });
@@ -413,24 +434,7 @@ function OptionsForm({
 			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
 				track("run_ended", runEndProperties(run));
 		}
-		const { judged } = post;
-		if (judged !== undefined && judged.version === run.network?.version_id) {
-			post.judged = undefined;
-			const waited = new Promise((resolve) =>
-				setTimeout(resolve, ANNOUNCED_WAIT_MS),
-			);
-			void Promise.all([
-				judged.methods,
-				Promise.race([judged.announced, waited]),
-			]).then(([methods]) => {
-				if (methods?.version_id !== judged.version) return;
-				const warnings =
-					methods.items.find((each) => each.name === run.method)?.warnings ??
-					[];
-				for (const warning of warnings)
-					toast.add({ title: warning.detail, type: "warning" });
-			});
-		}
+		announceWarnings(run);
 		chosen?.onStarted?.();
 		clearFixes(run.method);
 		(saveFirst?.onSolved ?? onStarted)();
@@ -504,6 +508,7 @@ function OptionsForm({
 		if (!isInFlight(lost)) {
 			if (fixesCleared.current !== lost.id) {
 				fixesCleared.current = lost.id;
+				announceWarnings(lost);
 				chosen?.onStarted?.();
 				clearFixes(lost.method);
 			}

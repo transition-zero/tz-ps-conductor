@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Final
 
-from tz_ps_models import MethodWarning, NetworkModel, RunMethod
+from tz_ps_models import ComponentModel, MethodWarning, NetworkModel, RunMethod, ValueKind
 
 from tz_ps_pypsa.methods import OPTIMIZE
 
@@ -25,10 +25,18 @@ def list_method_warnings(method: RunMethod, model: NetworkModel) -> list[MethodW
 
 def _holds_a_set_point(model: NetworkModel) -> bool:
     return any(
-        _is_held(getattr(component, "p_set", None))
+        _is_held(_find_set_point(component))
         for component_type in _SET_POINT_HOLDERS
         for component in model.list_components(component_type)
     )
+
+
+# A constant set point is held as a parameter, with the field empty.
+def _find_set_point(component: ComponentModel) -> object:
+    parameter = component.find_parameter("p_set")
+    if parameter is not None and parameter.value_kind is ValueKind.CONSTANT:
+        return float(parameter.values[0])
+    return getattr(component, "p_set", None)
 
 
 # A series counts by its presence alone, because a network read without its series' values

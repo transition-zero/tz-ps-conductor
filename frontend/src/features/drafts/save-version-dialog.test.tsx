@@ -1344,6 +1344,32 @@ test("a Save and solve whose answer was lost says the saved version holds set po
 	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
 });
 
+test("a Save and solve whose answer was lost says the saved version holds set points when the run that started has already finished", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	let started: Run | undefined;
+	server.use(
+		getCreateRunMockHandler(() => {
+			started = { ...optimiseOn("v8"), status: "succeeded" };
+			throw HttpResponse.error();
+		}),
+		getListRunsMockHandler(() => {
+			const items = started === undefined ? [] : [started];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
+});
+
 test("a Save and solve says the saved version holds set points although a read of the version it was on is still answering", async () => {
 	// Arrange
 	saves();
