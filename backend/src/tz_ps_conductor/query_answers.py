@@ -38,6 +38,11 @@ _TRIED_AND_UNANSWERED: Final = ""
 ``parse_stored_grouped_values`` answers None for it, so a reader needs no second marker and
 the job does not read that panel again."""
 
+_AGGREGATES_HELD_NUMBERS: Final = 0
+"""What the series aggregates job holds in this process for each number it groups. The
+statement groups the version's values inside DuckDB and writes the answer to a file, so
+only DuckDB's own cap is reserved."""
+
 _PERMANENT_FAILURES: Final = (InvalidFormulaError, QueryTooLargeError)
 """The failures of a panel that a later firing cannot do better on, so the panel is filed
 as tried. Every other failure leaves the panel for a later firing."""
@@ -161,12 +166,22 @@ class QueryAnswers:
 
     def _write_the_aggregates_of_the_next_version(self) -> bool:
         records = self._aggregates_firing.iterate_members(self._iterate_network_records)
-        return any(self._write_the_aggregates_of(record) for record in records)
+        try:
+            return any(self._write_the_aggregates_of(record) for record in records)
+        except ReadBudgetFullError:
+            logger.info("the read budget is full, so the firing stops")
+            return False
 
     def _iterate_network_records(self) -> Iterator[NetworkRecord]:
         return iterate_current_network_records(self._warehouse.projects)
 
     def _write_the_aggregates_of(self, record: NetworkRecord) -> bool:
+        return self._read_budget.run_read_in_this_thread(
+            self._projects.read_limits.calculate_reservation_bytes(_AGGREGATES_HELD_NUMBERS),
+            lambda: self._write_the_aggregates_unless_they_fail(record),
+        )
+
+    def _write_the_aggregates_unless_they_fail(self, record: NetworkRecord) -> bool:
         try:
             return self._warehouse.write_missing_version_aggregates(
                 record.key, record.version.version_id, self._aggregates_writer

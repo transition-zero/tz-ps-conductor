@@ -31,6 +31,7 @@ from tz_ps_conductor.dependencies import (
     get_series_staging_space,
     get_warehouse,
 )
+from tz_ps_conductor.errors import ReadBudgetFullError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
 from tz_ps_conductor.query_answers import (
@@ -78,6 +79,26 @@ def _build_job(
     projects: ProjectFactory, aggregates_writer: SeriesAggregatesWriter | None = None
 ) -> QueryAnswers:
     return QueryAnswers(projects, _build_budget(), TidyUpPace(), aggregates_writer)
+
+
+class _RecordingBudget(ReadBudget):
+    """Records what each read reserved, so a test can compare it with DuckDB's own cap."""
+
+    def __init__(self) -> None:
+        super().__init__(ReadLimits().budget_bytes)
+        self.reserved: list[int] = []
+
+    def run_read_in_this_thread[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        self.reserved.append(size_bytes)
+        return super().run_read_in_this_thread(size_bytes, read)
+
+
+class _FullBudget(ReadBudget):
+    def __init__(self) -> None:
+        super().__init__(ReadLimits().budget_bytes)
+
+    def run_read_in_this_thread[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        raise ReadBudgetFullError("the budget holds no free bytes")
 
 
 def _a_writer_that_fails(*given: object) -> bool:
@@ -193,6 +214,39 @@ def test_a_part_answers_false_on_a_warehouse_that_keeps_no_aggregates(
 
     # Act, Assert
     assert _build_job(unversioned_projects).run_scheduled_job(SERIES_AGGREGATES_JOB) is False
+
+
+def test_a_part_reserves_duckdbs_cap_while_it_groups_a_version(projects: ProjectFactory) -> None:
+    """The statement groups the values inside DuckDB and writes a file, so the part holds
+    DuckDB's cap and no array of its own. Without the reservation the process can hold the
+    whole budget and that cap at once."""
+    # Arrange
+    _create_a_network_saved_before_the_means_file(projects)
+    budget = _RecordingBudget()
+
+    # Act
+    QueryAnswers(projects, budget, TidyUpPace()).run_scheduled_job(SERIES_AGGREGATES_JOB)
+
+    # Assert
+    assert budget.reserved == [ReadLimits().duckdb_memory_limit_bytes]
+
+
+def test_a_firing_stops_and_writes_nothing_while_the_read_budget_is_full(
+    projects: ProjectFactory,
+) -> None:
+    """A request waits for its bytes; the job must not, because it holds the scheduled
+    jobs' one queue slot while it waits."""
+    # Arrange
+    _create_a_network_saved_before_the_means_file(projects)
+
+    # Act
+    answered = QueryAnswers(projects, _FullBudget(), TidyUpPace()).run_scheduled_job(
+        SERIES_AGGREGATES_JOB
+    )
+
+    # Assert
+    assert answered is False
+    assert _build_job(projects).run_scheduled_job(SERIES_AGGREGATES_JOB) is True
 
 
 def _build_clock(seconds: list[float]) -> Callable[[], float]:
