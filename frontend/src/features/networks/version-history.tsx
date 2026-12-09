@@ -561,10 +561,14 @@ export function VersionHistory({
 													<Link
 														{...changesLink(project, name, changes)}
 														aria-label={t`Changes in v${number}, ${title}`}
-														className={buttonVariants({
-															variant: "outline",
-															size: "xs",
-														})}
+														// cn, because buttonVariants alone leaves the base's
+														// border-transparent beside the variant's border colour.
+														className={cn(
+															buttonVariants({
+																variant: "outline",
+																size: "xs",
+															}),
+														)}
 													>
 														{t`Changes`}
 													</Link>
