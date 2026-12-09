@@ -1,0 +1,184 @@
+{
+	"items": [
+		{
+			"component_type": "Bus",
+			"url_token": "buses",
+			"field_count": 18,
+			"display": {
+				"glyph": "node",
+				"rank": 10,
+				"visibility": "always",
+				"section": { "slug": "nodes", "rank": 10 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Carrier",
+			"url_token": "carriers",
+			"field_count": 5,
+			"display": {
+				"glyph": "carrier",
+				"rank": 90,
+				"visibility": "always",
+				"section": { "slug": "network", "rank": 50 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Generator",
+			"url_token": "generators",
+			"field_count": 60,
+			"display": {
+				"glyph": "generator",
+				"rank": 50,
+				"visibility": "always",
+				"section": { "slug": "supply_and_demand", "rank": 30 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "GlobalConstraint",
+			"url_token": "global_constraints",
+			"field_count": 7,
+			"display": {
+				"glyph": "constraint",
+				"rank": 100,
+				"visibility": "always",
+				"section": { "slug": "network", "rank": 50 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "LineType",
+			"url_token": "line_types",
+			"field_count": 8,
+			"display": {
+				"glyph": "standard_type",
+				"rank": 140,
+				"visibility": "on_expand",
+				"section": { "slug": "branches", "rank": 20 },
+				"parent": "lines"
+			}
+		},
+		{
+			"component_type": "Line",
+			"url_token": "lines",
+			"field_count": 42,
+			"display": {
+				"glyph": "line",
+				"rank": 20,
+				"visibility": "always",
+				"section": { "slug": "branches", "rank": 20 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Link",
+			"url_token": "links",
+			"field_count": 60,
+			"display": {
+				"glyph": "link",
+				"rank": 30,
+				"visibility": "when_present",
+				"section": { "slug": "branches", "rank": 20 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Load",
+			"url_token": "loads",
+			"field_count": 9,
+			"display": {
+				"glyph": "load",
+				"rank": 60,
+				"visibility": "always",
+				"section": { "slug": "supply_and_demand", "rank": 30 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Process",
+			"url_token": "processes",
+			"field_count": 63,
+			"display": {
+				"glyph": "process",
+				"rank": 35,
+				"visibility": "on_expand",
+				"section": { "slug": "branches", "rank": 20 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Shape",
+			"url_token": "shapes",
+			"field_count": 4,
+			"display": {
+				"glyph": "shape",
+				"rank": 130,
+				"visibility": "on_expand",
+				"section": { "slug": "network", "rank": 50 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "ShuntImpedance",
+			"url_token": "shunt_impedances",
+			"field_count": 9,
+			"display": {
+				"glyph": "shunt",
+				"rank": 110,
+				"visibility": "on_expand",
+				"section": { "slug": "nodes", "rank": 10 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "StorageUnit",
+			"url_token": "storage_units",
+			"field_count": 51,
+			"display": {
+				"glyph": "storage_unit",
+				"rank": 70,
+				"visibility": "always",
+				"section": { "slug": "storage", "rank": 40 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "Store",
+			"url_token": "stores",
+			"field_count": 39,
+			"display": {
+				"glyph": "store",
+				"rank": 80,
+				"visibility": "when_present",
+				"section": { "slug": "storage", "rank": 40 },
+				"parent": null
+			}
+		},
+		{
+			"component_type": "TransformerType",
+			"url_token": "transformer_types",
+			"field_count": 15,
+			"display": {
+				"glyph": "standard_type",
+				"rank": 150,
+				"visibility": "on_expand",
+				"section": { "slug": "branches", "rank": 20 },
+				"parent": "transformers"
+			}
+		},
+		{
+			"component_type": "Transformer",
+			"url_token": "transformers",
+			"field_count": 46,
+			"display": {
+				"glyph": "transformer",
+				"rank": 40,
+				"visibility": "when_present",
+				"section": { "slug": "branches", "rank": 20 },
+				"parent": null
+			}
+		}
+	]
+}

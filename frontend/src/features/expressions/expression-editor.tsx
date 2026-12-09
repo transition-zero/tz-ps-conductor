@@ -104,7 +104,6 @@ const EXAMPLES: Record<string, Record<ExpressionMode, string>> = {
  * as it is typed and on Ctrl+Space or Alt+Space.
  */
 export type ExpressionEditorProps = {
-	network: ExpressionNetwork;
 	mode: ExpressionMode;
 	label: string;
 	required?: boolean;
@@ -114,24 +113,52 @@ export type ExpressionEditorProps = {
 	check?: ExpressionCheck;
 	/** What "Matches" previews a reference with; none hides it. */
 	preview?: ExpressionPreviewSource;
+	/** Marks beside the ones `check` gives, for a refusal the form around the box holds. */
+	underlines?: readonly Underline[];
 	/** Set where the form around the box refuses its text, beside what the check finds. */
 	invalid?: boolean;
 	/** The id of the form's own reason for refusing it, read with the box. */
 	describedBy?: string;
+	/** Called on Alt+Enter, for a one-line box that opens larger somewhere else. */
+	onExpand?: () => void;
+	/**
+	 * "field" draws the label, the help and the problems around the box. "inline" and
+	 * "block" draw the box alone, for a place that labels it itself; "inline" is one line
+	 * that grows with its text.
+	 */
+	variant?: "field" | "inline" | "block";
 	ref?: Ref<HTMLTextAreaElement>;
 } & (
-	| { readOnly?: false; onChange: (value: string) => void }
 	| {
-			/** Read, with "At the cursor", but neither typed into nor completed. */
-			readOnly: true;
-			onChange?: (value: string) => void;
+			network: ExpressionNetwork;
+			framework?: never;
 	  }
-);
+	| {
+			/**
+			 * The framework alone, where there is no network yet: the box then offers the
+			 * framework's names but no component's rows.
+			 */
+			framework: string | undefined;
+			network?: never;
+	  }
+) &
+	(
+		| { readOnly?: false; onChange: (value: string) => void }
+		| {
+				/** Read, with "At the cursor", but neither typed into nor completed. */
+				readOnly: true;
+				onChange?: (value: string) => void;
+		  }
+	);
 
 export function ExpressionEditor({
 	network,
+	framework: givenFramework,
 	mode,
 	label,
+	underlines: marks = [],
+	onExpand,
+	variant = "field",
 	required = false,
 	value: given,
 	onChange,
@@ -156,14 +183,14 @@ export function ExpressionEditor({
 	const [focused, setFocused] = useState(false);
 	// The offer chosen by its text, so it stays chosen as offers arrive around it.
 	const [chosen, setChosen] = useState<string | undefined>(undefined);
-	const { framework } = network;
+	const framework = network?.framework ?? givenFramework ?? "";
 	const example = EXAMPLES[framework.toLowerCase()]?.[mode];
 
 	const completion = useMemo(
 		() => (open ? completionAt(value, cursor) : undefined),
 		[open, value, cursor],
 	);
-	const sources = useOfferSources(network, mode, completion);
+	const sources = useOfferSources(network, framework, mode, completion);
 	const words = useMemo(
 		() => ({
 			function: t({ message: "function", context: "a completion's kind" }),
@@ -185,8 +212,8 @@ export function ExpressionEditor({
 	);
 	const problems = check?.problems;
 	const underlines = useMemo(
-		() => underlinesOf(value, problems ?? []),
-		[value, problems],
+		() => [...underlinesOf(value, problems ?? []), ...marks],
+		[value, problems, marks],
 	);
 	const invalid =
 		refused ||
@@ -327,6 +354,11 @@ export function ExpressionEditor({
 			setOpen(true);
 			return;
 		}
+		if (event.key === "Enter" && event.altKey && onExpand !== undefined) {
+			event.preventDefault();
+			onExpand();
+			return;
+		}
 		if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
 			return;
 		}
@@ -361,6 +393,113 @@ export function ExpressionEditor({
 	const keys = ON_MAC
 		? t`⌃Space or ⌥Space lists the names you can use.`
 		: t`Ctrl+Space or Alt+Space lists the names you can use.`;
+	const expressionBox = (
+		<div className="relative grid">
+			<textarea
+				ref={box}
+				id={id}
+				rows={1}
+				spellCheck={false}
+				autoComplete="off"
+				aria-required={required}
+				// Only the field variant draws a label element beside the box.
+				aria-label={variant === "field" ? undefined : label}
+				aria-describedby={[
+					describedBy,
+					`${id}-check ${id}-cursor ${id}-matches`,
+				]
+					.filter(Boolean)
+					.join(" ")}
+				{...(!readOnly && {
+					"aria-autocomplete": "list",
+					"aria-controls": showing ? listId : undefined,
+					"aria-activedescendant": showing ? `${listId}-${active}` : undefined,
+				})}
+				aria-invalid={invalid || undefined}
+				readOnly={readOnly}
+				wrap={variant === "inline" ? "off" : "soft"}
+				className={cn(
+					BOX,
+					"field-sizing-content resize-none aria-invalid:border-destructive text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+					variant === "inline"
+						? "min-h-0 w-auto border-transparent bg-transparent px-1 py-0"
+						: "border-input bg-card",
+				)}
+				placeholder={example === undefined ? undefined : t`e.g. ${example}`}
+				value={value}
+				onChange={(event) => {
+					setCursor(event.target.selectionStart);
+					setChosen(undefined);
+					setOpen(true);
+					onChange?.(event.target.value);
+				}}
+				onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
+				onKeyDown={onKeyDown}
+				onFocus={() => setFocused(true)}
+				onBlur={() => {
+					setOpen(false);
+					setFocused(false);
+					onBlur?.();
+				}}
+			/>
+			<div
+				aria-hidden
+				className={cn(
+					BOX,
+					"pointer-events-none border-transparent text-foreground",
+					variant === "inline" && "min-h-0 w-auto px-1 py-0",
+				)}
+			>
+				<ExpressionText text={value} marked={paired} underlines={underlines} />
+				{value.endsWith("\n") && " "}
+			</div>
+			{showing && (
+				<div
+					id={listId}
+					role="listbox"
+					aria-label={t`Completions`}
+					className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu"
+					// The list never takes the focus: a press on it would blur the box and close it.
+					onMouseDown={(event) => event.preventDefault()}
+				>
+					<ScrollArea viewportClassName="max-h-60">
+						<div className="p-1">
+							{offers.map((offer, index) => (
+								<button
+									type="button"
+									key={offer.text}
+									id={`${listId}-${index}`}
+									role="option"
+									tabIndex={-1}
+									aria-selected={index === active}
+									className={cn(
+										"flex w-full cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-start text-sm",
+										index === active && "bg-brand-soft",
+									)}
+									onClick={() => pick(offer)}
+								>
+									<span className="shrink-0 font-mono">{offer.text}</span>
+									{offer.label !== undefined && (
+										<span className="min-w-0 truncate" title={offer.label}>
+											{offer.label}
+										</span>
+									)}
+									{offer.hint !== undefined && offer.hint !== "" && (
+										<span className="ms-auto shrink-0 whitespace-nowrap text-foreground-faint text-xs">
+											{offer.hint}
+										</span>
+									)}
+								</button>
+							))}
+						</div>
+					</ScrollArea>
+				</div>
+			)}
+		</div>
+	);
+	if (variant !== "field") {
+		return expressionBox;
+	}
 	return (
 		<FloatingField
 			label={label}
@@ -387,119 +526,21 @@ export function ExpressionEditor({
 						problems={listed.problems}
 						failure={listed.failure}
 					/>
-					<ExpressionReference
-						id={id}
-						network={network}
-						mode={mode}
-						text={value}
-						cursor={cursor}
-						preview={preview}
-						listed={listed.text === value ? listed.problems : undefined}
-					/>
+					{network !== undefined && (
+						<ExpressionReference
+							id={id}
+							network={network}
+							mode={mode}
+							text={value}
+							cursor={cursor}
+							preview={preview}
+							listed={listed.text === value ? listed.problems : undefined}
+						/>
+					)}
 				</>
 			}
 		>
-			<div className="relative grid">
-				<textarea
-					ref={box}
-					id={id}
-					rows={1}
-					spellCheck={false}
-					autoComplete="off"
-					aria-required={required}
-					aria-describedby={[
-						describedBy,
-						`${id}-check ${id}-cursor ${id}-matches`,
-					]
-						.filter(Boolean)
-						.join(" ")}
-					{...(!readOnly && {
-						"aria-autocomplete": "list",
-						"aria-controls": showing ? listId : undefined,
-						"aria-activedescendant": showing
-							? `${listId}-${active}`
-							: undefined,
-					})}
-					aria-invalid={invalid || undefined}
-					readOnly={readOnly}
-					className={cn(
-						BOX,
-						"field-sizing-content resize-none border-input aria-invalid:border-destructive bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
-					)}
-					placeholder={example === undefined ? undefined : t`e.g. ${example}`}
-					value={value}
-					onChange={(event) => {
-						setCursor(event.target.selectionStart);
-						setChosen(undefined);
-						setOpen(true);
-						onChange?.(event.target.value);
-					}}
-					onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
-					onKeyDown={onKeyDown}
-					onFocus={() => setFocused(true)}
-					onBlur={() => {
-						setOpen(false);
-						setFocused(false);
-						onBlur?.();
-					}}
-				/>
-				<div
-					aria-hidden
-					className={cn(
-						BOX,
-						"pointer-events-none border-transparent text-foreground",
-					)}
-				>
-					<ExpressionText
-						text={value}
-						marked={paired}
-						underlines={underlines}
-					/>
-					{value.endsWith("\n") && " "}
-				</div>
-				{showing && (
-					<div
-						id={listId}
-						role="listbox"
-						aria-label={t`Completions`}
-						className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu"
-						// The list never takes the focus: a press on it would blur the box and close it.
-						onMouseDown={(event) => event.preventDefault()}
-					>
-						<ScrollArea viewportClassName="max-h-60">
-							<div className="p-1">
-								{offers.map((offer, index) => (
-									<button
-										type="button"
-										key={offer.text}
-										id={`${listId}-${index}`}
-										role="option"
-										tabIndex={-1}
-										aria-selected={index === active}
-										className={cn(
-											"flex w-full cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-start text-sm",
-											index === active && "bg-brand-soft",
-										)}
-										onClick={() => pick(offer)}
-									>
-										<span className="shrink-0 font-mono">{offer.text}</span>
-										{offer.label !== undefined && (
-											<span className="min-w-0 truncate" title={offer.label}>
-												{offer.label}
-											</span>
-										)}
-										{offer.hint !== undefined && offer.hint !== "" && (
-											<span className="ms-auto shrink-0 whitespace-nowrap text-foreground-faint text-xs">
-												{offer.hint}
-											</span>
-										)}
-									</button>
-								))}
-							</div>
-						</ScrollArea>
-					</div>
-				)}
-			</div>
+			{expressionBox}
 		</FloatingField>
 	);
 }
@@ -517,11 +558,11 @@ function underlinesOf(
 
 // What the completion at the cursor draws on, read only while it needs it.
 function useOfferSources(
-	network: ExpressionNetwork,
+	network: ExpressionNetwork | undefined,
+	framework: string,
 	mode: ExpressionMode,
 	completion: Completion | undefined,
 ) {
-	const { framework } = network;
 	const open = completion !== undefined;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -560,13 +601,15 @@ function useOfferSources(
 		...componentTypeQueryOptions(framework, targetToken ?? ""),
 		enabled: targetToken !== undefined,
 	}).data?.fields;
-	const valueToken = completion?.kind === "value" ? token : undefined;
+	// Only a network holds rows, so a box given a framework alone offers no value.
+	const valueToken =
+		completion?.kind === "value" && network !== undefined ? token : undefined;
 	const rows = useQuery({
 		...referenceRowsQueryOptions(
-			network.project,
-			network.name,
+			network?.project ?? "",
+			network?.name ?? "",
 			valueToken ?? "",
-			network.version_id ?? undefined,
+			network?.version_id ?? undefined,
 		),
 		enabled: valueToken !== undefined,
 	}).data?.items;

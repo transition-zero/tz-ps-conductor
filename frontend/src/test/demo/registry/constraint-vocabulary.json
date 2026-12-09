@@ -1,0 +1,426 @@
+{
+	"quantities": [
+		{
+			"name": "Bus.v_mag_pu_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier"]
+		},
+		{
+			"name": "Generator.p_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.p",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.q_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.marginal_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.marginal_cost_quadratic",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.p_min_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.p_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.p_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.efficiency",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.ramp_limit_up",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.ramp_limit_down",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.start_up_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.shut_down_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Generator.stand_by_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Line.s_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Line.p0",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Line.p1",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Line.s_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.p_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.p0",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.p1",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.marginal_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.marginal_cost_quadratic",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.efficiency",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.p_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.p_min_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.p_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.ramp_limit_up",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.ramp_limit_down",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.stand_by_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.start_up_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Link.shut_down_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Load.q_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Load.p_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Process.p_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.marginal_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.marginal_cost_quadratic",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.rate0",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.rate1",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.p_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.p_min_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.p_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.ramp_limit_up",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.ramp_limit_down",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.stand_by_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.start_up_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Process.shut_down_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "StorageUnit.p_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_dispatch",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_store",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.state_of_charge",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.q_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.spill_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.marginal_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.marginal_cost_quadratic",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.marginal_cost_storage",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_min_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_dispatch_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.p_store_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.state_of_charge_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.efficiency_store",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.efficiency_dispatch",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.standing_loss",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "StorageUnit.inflow",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.e_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.p",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.e",
+			"kind": "variable",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.q_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.marginal_cost",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.marginal_cost_quadratic",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.marginal_cost_storage",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.p_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.e_min_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.e_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.e_set",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Store.standing_loss",
+			"kind": "input",
+			"filter_keys": ["name", "carrier", "bus"]
+		},
+		{
+			"name": "Transformer.s_nom",
+			"kind": "variable",
+			"filter_keys": ["name", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Transformer.p0",
+			"kind": "variable",
+			"filter_keys": ["name", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Transformer.p1",
+			"kind": "variable",
+			"filter_keys": ["name", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Transformer.phase_shift",
+			"kind": "input",
+			"filter_keys": ["name", "bus", "bus0", "bus1"]
+		},
+		{
+			"name": "Transformer.s_max_pu",
+			"kind": "input",
+			"filter_keys": ["name", "bus", "bus0", "bus1"]
+		}
+	],
+	"filter_keys": ["name", "carrier", "bus", "bus0", "bus1"],
+	"measure_keys": ["carrier", "bus", "bus0", "bus1"]
+}
