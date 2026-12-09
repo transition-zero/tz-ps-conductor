@@ -348,6 +348,24 @@ test("offers usage data on with a token, and turns it off without a restart only
 	]);
 });
 
+test("keeps the welcome open with its usage data choice when preferences cannot be written", async () => {
+	// Arrange
+	const { call, preferences } = setUp({ token: "NX-test" });
+	preferences.productTips = true;
+	chmodSync(path.join(scratch, "preferences.json"), 0o444);
+	await call("set", { usageData: false });
+
+	// Act
+	const failed = await call("apply").then(
+		() => false,
+		() => true,
+	);
+
+	// Assert
+	expect(failed).toBe(true);
+	expect(await call("view")).toMatchObject({ usageData: false });
+});
+
 test("asks again while solves run, and with Apply when they finish writes the file without restarting", async () => {
 	// Arrange
 	const { call, asked, restarts } = setUp({ runs: 2, answers: [RESTART, 1] });

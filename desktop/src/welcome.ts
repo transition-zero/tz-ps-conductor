@@ -243,8 +243,15 @@ export class Welcome {
 		const { controller, ask, preferences } = this.#options;
 		const { settings, labels } = this.#changes(await controller.view());
 		if (labels.length === 0) {
-			preferences.welcomeShown = true;
-			this.#chooseUsageData();
+			try {
+				this.#chooseUsageData();
+				preferences.welcomeShown = true;
+			} catch (error) {
+				try {
+					preferences.welcomeShown = false;
+				} catch {}
+				throw error;
+			}
 			return { outcome: "applied" };
 		}
 		const restart = await ask({
@@ -294,10 +301,10 @@ export class Welcome {
 
 	#chooseUsageData(): void {
 		const { usageData } = this.#staged;
-		this.#staged = {};
 		if (usageData !== undefined) {
 			this.#options.productTips.choose(usageData);
 		}
+		this.#staged = {};
 	}
 
 	/** `replaced` is whether "Applying settings…" has replaced the page. Only Apply when
