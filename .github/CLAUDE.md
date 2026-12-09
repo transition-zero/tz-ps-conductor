@@ -76,6 +76,3 @@ what it does.
   a newer push cancels them, and on `main` Windows, macOS and the newer Pythons run only
   in the nightly. `backend/tests/test_release_workflow.py` fails when the release's
   `build` needs less than the nightly's, or calls `backend-tests.yml` with other inputs.
-  When the last release's own code can no longer fill a root, delete that release's
-  `.whl` asset: `scripts/seed-with-the-last-release.sh` then picks the release before it,
-  as CONTRIBUTING.md's Releases section says.

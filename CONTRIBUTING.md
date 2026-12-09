@@ -554,22 +554,6 @@ gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
 gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 ```
 
-**A release blocked by the last release's data.** The leg that reads a storage root the
-last published release filled installs that release's wheel and runs its own code. When
-that code can no longer fill a root, for example because a dependency it pins was yanked,
-every release fails at that leg, and no new release can replace the broken one. Delete the
-broken release's wheel:
-
-```bash
-gh release delete-asset vX.Y.Z tz_ps_conductor-X.Y.Z-py3-none-any.whl
-```
-
-`scripts/seed-with-the-last-release.sh` reads the newest release or pre-release that is not
-a draft, is not a nightly and carries a `.whl` asset, so the next run reads the one before
-it. Do not
-mark the broken release a draft instead: that also takes its installers out of the
-update feed. No input skips the leg.
-
 **After a release,** check that:
 
 - the release page lists the wheel, the sdist, and the three installers, the Mac's zip,
