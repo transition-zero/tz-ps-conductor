@@ -1173,11 +1173,18 @@ const blank = (value: unknown) =>
 	value === undefined ||
 	(typeof value === "string" && value.trim() === "");
 
-// A blank is a reset, which the required check decides.
+// Null is a reset, which the required check decides. A copied value is checked as
+// stored, whitespace and all, so fill down cannot spread one.
 const isOutsideAllowed = (field: FieldDescription, value: unknown) =>
 	field.allowed_values != null &&
-	!blank(value) &&
+	value !== null &&
+	value !== undefined &&
 	!field.allowed_values.some((choice) => choice.value === value);
+
+const typedChoice = (text: string) => {
+	const trimmed = text.trim();
+	return trimmed === "" ? null : trimmed;
+};
 
 export interface CellWrite {
 	row: DraftRow;
@@ -1307,7 +1314,10 @@ export function planCells(
 		} else if (problem !== undefined) {
 			rule(problem);
 		} else if (
-			isOutsideAllowed(field, "text" in cell ? cell.text.trim() : cell.value)
+			isOutsideAllowed(
+				field,
+				"text" in cell ? typedChoice(cell.text) : cell.value,
+			)
 		) {
 			rule(t`${name} takes only its listed values`);
 		} else if (
