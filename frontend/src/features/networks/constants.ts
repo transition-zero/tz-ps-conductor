@@ -8,7 +8,7 @@ export const SEEDED_AT = 0;
 // only as they arrive, so an over-size file would otherwise be sent in full first.
 export const MAX_IMPORT_BYTES = 2 ** 30;
 
-type GlyphPath = { d: string; paint: string; stroke?: number };
+type GlyphPath = { d: string; paint: string };
 
 export const GENERIC_GLYPH: GlyphPath[] = [
 	{
@@ -75,9 +75,8 @@ export const GLYPHS = new Map<string, GlyphPath[]>(
 		],
 		shape: [
 			{
-				d: "M2.2 3.4 6.2 1.6l3.6 1.6-.4 3.4 1 2.6-4.2 1.6-3.6-1.4.4-3z",
-				paint: "fill-none stroke-type-shape",
-				stroke: 1.3,
+				d: "M2.2 2.4 7.8 1l3.2 4.2-2 5.8H2.6L1 6.2z",
+				paint: "fill-type-shape",
 			},
 		],
 		standard_type: [
@@ -85,18 +84,11 @@ export const GLYPHS = new Map<string, GlyphPath[]>(
 		],
 		shunt: [
 			{
-				d: "M6 1.5v4M3 5.5h6M4 7.8h4M5 10h2",
-				paint: "fill-none stroke-type-shunt",
-				stroke: 1.3,
+				d: "M5 1h2v4.2h3.8v1.6H1.2V5.2H5zM2.6 8h6.8v1.4H2.6zm1.6 2.2h3.6V11H4.2z",
+				paint: "fill-type-shunt",
 			},
 		],
-		process: [
-			{
-				d: "M1.2 6h4.2M5.4 6 10.6 2.4M5.4 6l5.2 3.6M8.6 1.6l2 .8-.6 2M8.6 10.4l2-.8-.6-2",
-				paint: "fill-none stroke-type-process",
-				stroke: 1.7,
-			},
-		],
+		process: [{ d: "M2 1.4 10.8 6 2 10.6z", paint: "fill-type-process" }],
 		technology: [
 			{
 				d: "M4.4 1h3.2v3.4H11v3.2H7.6V11H4.4V7.6H1V4.4h3.4z",
