@@ -21,7 +21,6 @@ export function OptionControl({
 	id: string;
 	disabled: boolean;
 	onBlur: () => void;
-	"aria-label"?: string;
 	"aria-invalid": boolean;
 	"aria-describedby": string | undefined;
 }) {

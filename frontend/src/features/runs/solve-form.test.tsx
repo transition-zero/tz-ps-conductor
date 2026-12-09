@@ -953,14 +953,31 @@ test("why an option is disabled shows under it", async () => {
 test("Enter on an option's ⓘ opens its help card", async () => {
 	// Arrange
 	const dialog = await openSolve();
-	dialog.getByRole("button", { name: "About Method" }).focus();
+	dialog.getByRole("button", { name: "About Optimize" }).focus();
 
 	// Act
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	const help = within(await screen.findByRole("dialog", { name: "Optimize" }));
 	expect(help.getByText("Optimize the network.")).toBeVisible();
+});
+
+test("the ⓘ in the Method box describes the method chosen", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await pick(dialog, "Method", "Power flow");
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "About Power flow" }),
+	);
+
+	// Assert
+	const help = within(
+		await screen.findByRole("dialog", { name: "Power flow" }),
+	);
+	expect(help.getByText("Power flow the network.")).toBeVisible();
 });
 
 test.each([
@@ -1832,7 +1849,7 @@ test("the form opens on the first offered method when the last run's method is n
 	);
 });
 
-test("the options After the solve are tick boxes above Advanced, each with its key, and a tick is sent", async () => {
+test("the options After the solve are tick boxes above Advanced, and a tick is sent", async () => {
 	// Arrange
 	runsAnswer(queued);
 	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
@@ -1851,7 +1868,6 @@ test("the options After the solve are tick boxes above Advanced, each with its k
 	expect(
 		within(after).getByRole("checkbox", { name: "Fix optimal dispatch" }),
 	).not.toBeChecked();
-	expect(within(after).getByText("fix_optimal_capacities")).toBeVisible();
 	expect(
 		after.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();

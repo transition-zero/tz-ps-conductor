@@ -36,6 +36,7 @@ import {
 	writesNetwork,
 } from "@/features/drafts/draft-lock";
 import { useWritesNetwork } from "@/features/drafts/use-writes-network";
+import { FieldHelp } from "@/features/forms/field-help";
 import {
 	claimRunEnd,
 	runEndProperties,
@@ -85,8 +86,6 @@ import {
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-
-const METHOD_KEY = "method";
 
 // How long a set point notice waits for the save's own notice to land above it, whose read
 // may never settle.
@@ -1141,47 +1140,56 @@ function OptionsForm({
 							<PanelRow
 								id={`${uid}-method`}
 								label={t`Method`}
-								attribute={METHOD_KEY}
-								description={method?.description}
 								error={unavailable}
 							>
-								<ItemsSelect
-									id={`${uid}-method`}
-									className={cn(
-										BOXED,
-										"w-full px-3 data-[size=default]:h-11.5",
+								<div className="relative">
+									<ItemsSelect
+										id={`${uid}-method`}
+										className={cn(
+											BOXED,
+											"w-full px-3 data-[size=default]:h-11.5",
+										)}
+										value={values.method}
+										disabled={locked}
+										items={offered.map((each) => ({
+											value: each.name,
+											label: each.label,
+										}))}
+										aria-invalid={unavailable !== undefined}
+										aria-describedby={
+											[
+												unavailable === undefined
+													? undefined
+													: `${uid}-method-error`,
+												warnings.length > 0
+													? `${uid}-method-warnings`
+													: undefined,
+											]
+												.filter((id) => id !== undefined)
+												.join(" ") || undefined
+										}
+										onChange={(next) => {
+											post.key = crypto.randomUUID();
+											post.unconfirmed = false;
+											setRefused(undefined);
+											setRefusals({});
+											form.reset(
+												{ method: next, params: choiceOf(next) },
+												{ keepDefaultValues: true },
+											);
+										}}
+									/>
+									{method !== undefined && (
+										// Beside the trigger, not in it: a button cannot hold another.
+										<span className="absolute inset-y-0 end-8 flex items-center">
+											<FieldHelp
+												label={method.label}
+												attribute={method.name}
+												description={method.description}
+											/>
+										</span>
 									)}
-									aria-label={t`Method`}
-									value={values.method}
-									disabled={locked}
-									items={offered.map((each) => ({
-										value: each.name,
-										label: each.label,
-									}))}
-									aria-invalid={unavailable !== undefined}
-									aria-describedby={
-										[
-											unavailable === undefined
-												? undefined
-												: `${uid}-method-error`,
-											warnings.length > 0
-												? `${uid}-method-warnings`
-												: undefined,
-										]
-											.filter((id) => id !== undefined)
-											.join(" ") || undefined
-									}
-									onChange={(next) => {
-										post.key = crypto.randomUUID();
-										post.unconfirmed = false;
-										setRefused(undefined);
-										setRefusals({});
-										form.reset(
-											{ method: next, params: choiceOf(next) },
-											{ keepDefaultValues: true },
-										);
-									}}
-								/>
+								</div>
 							</PanelRow>
 							{warningLines}
 						</div>

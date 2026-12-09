@@ -88,12 +88,7 @@ export function SolveOptionField({
 					<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
 						{label}
 					</FieldLabel>
-					<span className="ms-auto flex min-w-0 items-center gap-1">
-						<span className="break-all font-mono text-foreground-faint text-xs">
-							{option.name}
-						</span>
-						{help}
-					</span>
+					{help}
 				</Field>
 				{error}
 				{note}
@@ -119,6 +114,7 @@ export function SolveOptionField({
 				id={id}
 				label={label}
 				attribute={option.name}
+				labelled
 				description={option.description}
 				disabled={disabled}
 				error={
@@ -135,7 +131,6 @@ export function SolveOptionField({
 					onValueChange={onValueChange}
 					onBlur={onBlur}
 					disabled={disabled}
-					aria-label={label}
 					aria-invalid={isInvalid}
 					aria-describedby={
 						isInvalid
