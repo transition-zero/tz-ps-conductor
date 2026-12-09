@@ -496,7 +496,7 @@ function CustomiseOptions({
 	if (draft.writing !== undefined && tab === "chart") return <>{formula}</>;
 	const chartForm = (
 		<ScrollArea className="h-full">
-			<div className="flex flex-col gap-3 p-4">
+			<div className="flex flex-col gap-3.5 p-4">
 				<CustomiseSelect
 					id={`${id}-component`}
 					icon={<Blocks />}
@@ -1117,7 +1117,7 @@ export function CustomiseOption({
 	children: ReactNode;
 }) {
 	return (
-		<div className={cn("flex flex-col gap-1", className)}>
+		<div className={cn("flex flex-col gap-1.5", className)}>
 			<Label
 				htmlFor={id}
 				className="flex items-center gap-1.75 leading-5 [&_svg]:size-3.75 [&_svg]:text-muted-foreground"
@@ -1172,7 +1172,7 @@ export function CustomiseSelect({
 					if (next !== null && next !== value) onChange(next);
 				}}
 			>
-				<SelectTrigger id={id} className="w-full text-sm">
+				<SelectTrigger id={id} className="w-full data-[size=default]:h-8">
 					<SelectValue>
 						{(current: string) => {
 							const item = items.find((each) => each.value === current);
@@ -1231,7 +1231,7 @@ export function CustomiseValue({
 			<ComboboxTrigger
 				id={id}
 				disabled={disabled}
-				className="flex h-7.5 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
+				className="flex h-8 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
 			>
 				{children}
 			</ComboboxTrigger>
