@@ -38,7 +38,10 @@ export function NewProjectDialog() {
 				if (next || !submitting) onOpenChange(next);
 			}}
 		>
-			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
+			<DialogContent
+				className="sm:max-w-130 [&_[data-slot=dialog-close]_svg:not([class*='size-'])]:size-3.5"
+				showCloseButton={!submitting}
+			>
 				<NewProjectForm
 					onSubmittingChange={setSubmitting}
 					onDone={() => onOpenChange(false)}

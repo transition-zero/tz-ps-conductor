@@ -5,31 +5,14 @@ import { cn } from "@/lib/utils";
 import { Toggle } from "@/ui/toggle";
 
 // The design draws a page's switch at `default`, and one in a dialog at `sm`, or `xs` for a compact one.
-const toggleGroupVariants = cva(
-	"inline-flex w-fit items-center gap-0.5 rounded-lg p-0.75",
-	{
-		variants: {
-			size: {
-				xs: "bg-accent",
-				sm: "bg-accent",
-				default: "bg-foreground/5",
-			},
-		},
-		defaultVariants: {
-			size: "default",
-		},
-	},
-);
-
 const toggleGroupItemVariants = cva(
-	"shrink-0 rounded-[calc(var(--radius)-3px)] text-[color:color-mix(in_srgb,var(--foreground-secondary)_65%,var(--muted-foreground))] focus-visible:z-10 [&_svg:not([class*='size-'])]:size-3.5",
+	"shrink-0 focus-visible:z-10 [&_svg:not([class*='size-'])]:size-3.5",
 	{
 		variants: {
 			size: {
-				xs: "h-5.5 px-2.5 text-xs data-pressed:bg-popover data-pressed:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)]",
-				sm: "h-6.5 px-2.5 text-sm data-pressed:bg-popover data-pressed:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)]",
-				default:
-					"h-7.5 px-3.5 text-[13.5px] data-pressed:bg-card data-pressed:shadow-[0_1px_2px_rgb(0_0_0/0.06),0_2px_8px_rgb(0_0_0/0.07)]",
+				xs: "h-5.5 px-2.5 text-xs",
+				sm: "h-6.5 px-2.5 text-sm",
+				default: "h-7.5 px-3.5 text-[13.5px]",
 			},
 		},
 		defaultVariants: {
@@ -38,7 +21,7 @@ const toggleGroupItemVariants = cva(
 	},
 );
 
-type ToggleGroupSize = VariantProps<typeof toggleGroupVariants>["size"];
+type ToggleGroupSize = VariantProps<typeof toggleGroupItemVariants>["size"];
 
 const ToggleGroupContext = createContext<ToggleGroupSize>("default");
 
@@ -47,11 +30,14 @@ function ToggleGroup({
 	size = "default",
 	children,
 	...props
-}: ToggleGroupPrimitive.Props & VariantProps<typeof toggleGroupVariants>) {
+}: ToggleGroupPrimitive.Props & { size?: ToggleGroupSize }) {
 	return (
 		<ToggleGroupPrimitive
 			data-slot="toggle-group"
-			className={cn(toggleGroupVariants({ size }), className)}
+			className={cn(
+				"inline-flex w-fit items-center gap-0.5 rounded-md bg-foreground/5 p-0.75",
+				className,
+			)}
 			{...props}
 		>
 			<ToggleGroupContext.Provider value={size}>
