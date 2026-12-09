@@ -529,6 +529,7 @@ describe("the handles", () => {
 
 	test.each([
 		[1_000_000_000_000, 1_000_000_000_001],
+		[1_000_000_000_000_000, 1_000_000_000_000_001],
 		[2_000_000_000_000_000, 2_000_000_000_000_001],
 	])(
 		"a step along a scale of whole numbers from %d keeps every digit",
