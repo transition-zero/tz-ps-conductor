@@ -77,6 +77,16 @@ def test_a_solve_is_followed_to_its_end_and_names_the_version_it_wrote(
     assert isinstance(ended["objective"], float)
     written = Project.get("aus").get_network_record("grid", version_id=ended["output_version_id"])
     assert written.version.status is NetworkStatus.SUCCEEDED
+    assert (
+        ended["input_version_number"],
+        ended["input_version_title"],
+        ended["input_version_number_is_shared"],
+    ) == (1, "create network", False)
+    assert (
+        ended["output_version_number"],
+        ended["output_version_title"],
+        ended["output_version_number_is_shared"],
+    ) == (2, written.version.title, False)
 
 
 def test_get_run_answers_at_once_when_asked_to_wait_0_seconds(

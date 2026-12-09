@@ -21,8 +21,10 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.mcp.result_tools import MAX_NAMED_ROWS, MAX_TIMESTEP_PAGE
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
+    NamedSource,
     ResponseCap,
     as_version_id,
+    build_named_source,
     calculate_next_offset,
     get_declared_type,
     raise_refusals_as_tool_errors,
@@ -38,20 +40,14 @@ class HeldConstraint(TypedDict):
     description: str
 
 
-class ConstraintPage(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class ConstraintPage(NamedSource):
     total: int
     offset: int
     next_offset: int | None
     constraints: list[HeldConstraint]
 
 
-class InputSeriesPage(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class InputSeriesPage(NamedSource):
     type: str
     attribute: str
     total: int
@@ -73,10 +69,7 @@ class Weighting(TypedDict):
     values: list[float] | None
 
 
-class TimestepsPage(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class TimestepsPage(NamedSource):
     total: int
     first: str | None
     last: str | None
@@ -115,7 +108,11 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
                 for constraint in record.constraints
             ]
             return cap.build_page_within_cap(
-                _build_source(owner, network, record), "constraints", held, offset, limit
+                build_named_source(owner, network, record.version),
+                "constraints",
+                held,
+                offset,
+                limit,
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -161,11 +158,12 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
             body = json.loads(b"".join(read.iterate_json()))
             values = body["series"].get(declared.url_token, {}).get(attribute, {})
             total = len(record.timesteps)
+            source = build_named_source(owner, network, record.version)
 
             def build_page(count: int) -> InputSeriesPage:
                 labels = body["timesteps"][:count]
                 return {
-                    **_build_source(owner, network, record),
+                    **source,
                     "type": declared.url_token,
                     "attribute": attribute,
                     "total": total,
@@ -208,11 +206,12 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
             weightings = model.build_snapshot_weightings()
             labels = record.timesteps
             total = len(labels)
+            source = build_named_source(owner, network, record.version)
 
             def build_page(count: int) -> TimestepsPage:
                 window = list(labels[offset : offset + count])
                 return {
-                    **_build_source(owner, network, record),
+                    **source,
                     "total": total,
                     "first": labels[0] if labels else None,
                     "last": labels[-1] if labels else None,
@@ -231,16 +230,6 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
                 }
 
             return cap.build_result_within_cap(build_page, limit)
-
-
-class _Source(TypedDict):
-    project: str
-    name: str
-    version_id: str
-
-
-def _build_source(owner: Project, network: str, record: NetworkRecord) -> _Source:
-    return {"project": owner.name, "name": network, "version_id": str(record.version.version_id)}
 
 
 def _read_model_without_components(

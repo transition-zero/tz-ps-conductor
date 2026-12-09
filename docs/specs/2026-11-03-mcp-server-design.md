@@ -216,10 +216,23 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   current version.
 
 A tool that answers a network's version names it as the History tab does (#3164):
-`version_number` and `version_title` stand beside `version_id` in the answers of
-`list_networks`, `get_network`, `list_components` and each tool that saves a version.
-The instructions tell the agent to name a version by its number and title, and not by
-its id.
+`version_number` and `version_title` stand beside each `version_id` an answer holds.
+An id with a prefix takes the prefix on its names: a run answers `input_version_number`
+and `output_version_title`, a results read `current_version_number`, and `copy_network`
+`source_version_title`. `test_version_names.py` fails a new answer that holds an id
+alone. Two ids keep no name: `parent_version_id` in `list_versions`, whose parent is
+another entry of the list, and the `version_id` of `copied_from`, a version of another
+network.
+
+The instructions tell the agent to name a version by its number and title, and never to
+write a `version_id` in a reply to the user (owner, 2026-12-09): Conductor's UI shows no
+id. The answers keep each id, because a tool takes one as `version_id` or
+`expected_version_id`, and a number is not unique.
+
+A run, an import and an export keep the project and network names they started under.
+After a rename or a delete those names reach no network, and the answer then holds null
+for the number, the title and `version_number_is_shared`. A page of `list_runs` lists
+the versions of each network one time.
 
 A version number is not unique in a network (owner, 2026-12-08). A version takes its
 parent's number plus 1, so two versions saved on one parent hold the same number, as a
@@ -495,8 +508,8 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 106,292 bytes: the
-output shapes are 42% of it, the input shapes 29% and the descriptions 23%. The limit is
+context of every session. With every tool registered the list holds 116,337 bytes: the
+output shapes are 47% of it, the input shapes 26% and the descriptions 21%. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 

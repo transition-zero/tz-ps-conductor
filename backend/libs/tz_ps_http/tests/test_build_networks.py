@@ -227,6 +227,12 @@ def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(
     record = Project.get("iberia").get_network_record("baseline")
     assert ended["version_id"] == str(record.version.version_id)
     assert record.version.version_number == 1
+    assert (
+        ended["version_number"],
+        ended["version_title"],
+        ended["version_number_is_shared"],
+    ) == (1, record.version.title, False)
+    assert started["version_number"] is None
 
 
 @pytest.mark.parametrize("relative", ["../baseline.nc", "linked.nc"])

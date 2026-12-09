@@ -40,8 +40,11 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
+    NamedSource,
     ResponseCap,
+    build_named_version,
     build_result,
+    build_version_name,
     calculate_next_offset,
     calculate_response_bytes,
     get_declared_type,
@@ -59,12 +62,15 @@ _NO_OBJECTIVE = "the method that wrote this version reports no objective"
 CellField = Literal["value", "slack", "dual", "binding"]
 
 
-class ResultSource(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class ResultSource(NamedSource):
     current_version_id: str
+    current_version_number: int | None
+    current_version_title: str | None
+    current_version_number_is_shared: bool | None
     input_version_id: str | None
+    input_version_number: int | None
+    input_version_title: str | None
+    input_version_number_is_shared: bool | None
     run_id: str | None
     selection_reason: str
 
@@ -337,14 +343,25 @@ def _read_result_source(
             raise NetworkNotSolvedError(owner.name, network, record.version.status.value)
         reason = "explicit_version"
     version = record.version
+    history = owner.list_versions(network)
+    held, parent = (
+        build_version_name(history, version_id)
+        for version_id in (current, version.parent_version_id)
+    )
     return record, {
         "project": owner.name,
         "name": network,
-        "version_id": str(version.version_id),
+        **build_named_version(version, history),
         "current_version_id": str(current),
+        "current_version_number": held.number,
+        "current_version_title": held.title,
+        "current_version_number_is_shared": held.number_is_shared,
         "input_version_id": None
         if version.parent_version_id is None
         else str(version.parent_version_id),
+        "input_version_number": parent.number,
+        "input_version_title": parent.title,
+        "input_version_number_is_shared": parent.number_is_shared,
         "run_id": version.authoring_run_id,
         "selection_reason": reason,
     }

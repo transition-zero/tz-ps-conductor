@@ -20,6 +20,7 @@ from tz_ps_models import (
     RunView,
     StoredVersionInput,
     VersionId,
+    VersionInfo,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_runner import Runner
@@ -39,12 +40,16 @@ from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
     ResponseCap,
     build_result,
+    build_version_name,
     calculate_next_offset,
     calculate_response_bytes,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     read_until_ended,
     read_within,
 )
+
+_Histories = dict[tuple[str, str], list[VersionInfo]]
 
 MAX_LOG_LINES = 200
 MAX_LOG_BYTES = 32 * 1024
@@ -66,7 +71,13 @@ class RunState(TypedDict):
     project: str | None
     network: str | None
     input_version_id: str | None
+    input_version_number: int | None
+    input_version_title: str | None
+    input_version_number_is_shared: bool | None
     output_version_id: str | None
+    output_version_number: int | None
+    output_version_title: str | None
+    output_version_number_is_shared: bool | None
     failure_reason: str | None
     error: str | None
     warnings: list[RunWarningEntry]
@@ -237,8 +248,10 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
             # ``next_offset`` on from what the page holds.
             total = runner.read_run_count(kept)
 
+        histories: _Histories = {}
+
         def build_page(count: int) -> RunPage:
-            runs = [_build_run_state(view) for view in views[:count]]
+            runs = [_build_run_state(view, histories) for view in views[:count]]
             return {
                 "total": total,
                 "offset": offset,
@@ -263,15 +276,22 @@ def _build_followed_run(
     runner: Runner, run_id: str, log: RunLogPage | None, view: RunView | None = None
 ) -> FollowedRun:
     held = view or runner.get_run_view(run_id)
-    return {**_build_run_state(held), "writes": _find_writes(held), "log": log}
+    return {**_build_run_state(held, {}), "writes": _find_writes(held), "log": log}
 
 
-def _build_run_state(view: RunView) -> RunState:
+def _build_run_state(view: RunView, histories: _Histories) -> RunState:
+    """``histories`` holds the versions of each network read so far, so a page of runs
+    lists a network's versions one time."""
     run, attempt = view.run, view.latest_attempt
     outcome = attempt.outcome
     failure = outcome if outcome is not None and outcome.is_failure else None
     reason = None if failure is None or failure.failure_reason is None else failure.failure_reason
     network = _find_network(view)
+    history = _list_history(network, histories)
+    read, written = (
+        build_version_name(history, version_id)
+        for version_id in (None if network is None else network.version_id, run.output_version_id)
+    )
     now = attempt.finished_at or datetime.now(run.created_at.tzinfo)
     return {
         "run_id": run.run_id,
@@ -280,7 +300,13 @@ def _build_run_state(view: RunView) -> RunState:
         "project": None if network is None else network.project,
         "network": None if network is None else network.name,
         "input_version_id": None if network is None else _as_text(network.version_id),
+        "input_version_number": read.number,
+        "input_version_title": read.title,
+        "input_version_number_is_shared": read.number_is_shared,
         "output_version_id": _as_text(run.output_version_id),
+        "output_version_number": written.number,
+        "output_version_title": written.title,
+        "output_version_number_is_shared": written.number_is_shared,
         "failure_reason": None if reason is None else reason.value,
         "error": None
         if failure is None
@@ -299,6 +325,15 @@ def _build_run_state(view: RunView) -> RunState:
         else (now - attempt.started_at).total_seconds(),
         "solve_params": dict(run.solve_params),
     }
+
+
+def _list_history(network: NetworkRef | None, histories: _Histories) -> list[VersionInfo]:
+    if network is None:
+        return []
+    key = (network.project, network.name)
+    if key not in histories:
+        histories[key] = list_versions_if_held(*key)
+    return histories[key]
 
 
 def _find_network(view: RunView) -> NetworkRef | None:

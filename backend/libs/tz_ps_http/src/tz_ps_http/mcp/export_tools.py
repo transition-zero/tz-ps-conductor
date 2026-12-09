@@ -38,8 +38,12 @@ from tz_ps_http.mcp.tool_support import (
     MAX_FOLLOW_UP_SECONDS,
     MAX_WAIT_SECONDS,
     POLL_SECONDS,
+    NamedSource,
     as_version_id,
+    build_named_source,
+    build_version_name,
     get_declared_type,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     read_until_ended,
 )
@@ -62,16 +66,16 @@ class ExportState(TypedDict):
     project: str
     name: str
     version_id: str
+    version_number: int | None
+    version_title: str | None
+    version_number_is_shared: bool | None
     failure_reason: str | None
     detail: str | None
     path: str | None
     size_bytes: int | None
 
 
-class ComponentsFile(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class ComponentsFile(NamedSource):
     type: str
     path: str
     size_bytes: int
@@ -79,10 +83,7 @@ class ComponentsFile(TypedDict):
     columns: list[str]
 
 
-class SeriesFile(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class SeriesFile(NamedSource):
     type: str
     attribute: str
     path: str
@@ -146,10 +147,9 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             file = export_folder / _build_safe_name(owner.name) / name
             _write_file(file, written.iterate_csv())
+            source = build_named_source(owner, network, record.version)
         return {
-            "project": owner.name,
-            "name": network,
-            "version_id": str(record.version.version_id),
+            **source,
             "type": declared.url_token,
             "attribute": attribute,
             "path": str(file),
@@ -208,10 +208,9 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             file = export_folder / _build_safe_name(owner.name) / name
             _write_file(file, _iterate_csv_lines([header, *rows]))
+            source = build_named_source(owner, network, record.version)
         return {
-            "project": owner.name,
-            "name": network,
-            "version_id": str(version),
+            **source,
             "type": declared.url_token,
             "path": str(file),
             "size_bytes": file.stat().st_size,
@@ -395,12 +394,19 @@ def _build_safe_name(text: str) -> str:
 def _build_export_state(exported: NetworkExport, file: Path | None) -> ExportState:
     outcome = exported.outcome
     is_unwritten = exported.status is ExportStatus.SUCCEEDED and file is None
+    request = exported.request
+    version = build_version_name(
+        list_versions_if_held(request.project, request.name), request.version_id
+    )
     return {
         "export_id": exported.export_id,
         "status": _WRITING if is_unwritten else exported.status.value,
-        "project": exported.request.project,
-        "name": exported.request.name,
-        "version_id": str(exported.request.version_id),
+        "project": request.project,
+        "name": request.name,
+        "version_id": str(request.version_id),
+        "version_number": version.number,
+        "version_title": version.title,
+        "version_number_is_shared": version.number_is_shared,
         "failure_reason": None
         if outcome is None or outcome.failure_reason is None
         else outcome.failure_reason.value,

@@ -78,17 +78,21 @@ from tz_ps_http.mcp.tool_support import (
     REMOVES,
     RENAMES,
     REPLACES,
+    NamedSource,
     NamedVersion,
     RefusalServer,
     ResponseCap,
     SavedVersion,
     as_version_id,
+    build_named_source,
     build_named_version,
     build_saved_version,
     build_version_description,
+    build_version_name,
     build_version_note,
     calculate_next_offset,
     get_declared_type,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     read_until_ended,
     validate_current_version,
@@ -186,10 +190,7 @@ class SummarisedSeries(TypedDict):
     total: float | None
 
 
-class SeriesSummaryPage(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class SeriesSummaryPage(NamedSource):
     total: int
     offset: int
     next_offset: int | None
@@ -210,6 +211,9 @@ class CopiedNetwork(NetworkFacts):
     source_project: str
     source_name: str
     source_version_id: str
+    source_version_number: int
+    source_version_title: str
+    source_version_number_is_shared: bool
 
 
 class DeletedNetwork(TypedDict):
@@ -231,6 +235,9 @@ class ImportState(TypedDict):
     project: str
     name: str
     version_id: str | None
+    version_number: int | None
+    version_title: str | None
+    version_number_is_shared: bool | None
     failure_reason: str | None
     detail: str | None
     problems: list[dict[str, object]]
@@ -400,6 +407,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 component_names=components or (),
             )
             page = read.read_summary_page(limit, offset)
+            source = build_named_source(owner, network, record.version)
         listed: list[SummarisedSeries] = [
             {
                 "type": summarised.url_token,
@@ -417,9 +425,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
         def build_page(count: int) -> SeriesSummaryPage:
             return {
-                "project": owner.name,
-                "name": network,
-                "version_id": str(record.version.version_id),
+                **source,
                 "total": page.total,
                 "offset": offset,
                 "next_offset": calculate_next_offset(offset, min(count, len(listed)), page.total),
@@ -519,11 +525,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             record = Project.get(destination).get_network_record(
                 to_name, version_id=saved.version_id
             )
+            copied = build_named_version(source.version, owner.list_versions(name))
         return {
             **_build_network_facts(record, [record.version]),
             "source_project": project,
             "source_name": name,
-            "source_version_id": str(source.version.version_id),
+            "source_version_id": copied["version_id"],
+            "source_version_number": copied["version_number"],
+            "source_version_title": copied["version_title"],
+            "source_version_number_is_shared": copied["version_number_is_shared"],
         }
 
     @server.tool(annotations=RENAMES)
@@ -737,7 +747,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "changes, as the user reads it in the History tab of Conductor's UI; a change with "
         "no title takes a general one, such as update 3 component(s). "
         "Name a version to the user by its version_number and title, as that tab does "
-        "(v3 - Raise the gas price), and not by its version_id. Where "
+        "(v3 - Raise the gas price), and not by its version_id. Never write a version_id "
+        "in a reply to the user: Conductor's UI shows none, and an id is only what a tool "
+        "takes as an argument. Where "
         "version_number_is_shared is true, another version holds the same number: name the "
         "time the version was made as well. "
         "remove_components, set_timesteps and slice_timesteps discard data the next version "
@@ -1003,14 +1015,20 @@ def _read_file_chunks(file: Path) -> Iterator[bytes]:
 
 def _build_import_state(current: NetworkImport) -> ImportState:
     outcome = current.outcome
+    request = current.request
+    written = None if outcome is None else outcome.version_id
+    version = build_version_name(
+        [] if written is None else list_versions_if_held(request.project, request.name), written
+    )
     return {
         "import_id": current.import_id,
         "status": current.status.value,
-        "project": current.request.project,
-        "name": current.request.name,
-        "version_id": None
-        if outcome is None or outcome.version_id is None
-        else str(outcome.version_id),
+        "project": request.project,
+        "name": request.name,
+        "version_id": None if written is None else str(written),
+        "version_number": version.number,
+        "version_title": version.title,
+        "version_number_is_shared": version.number_is_shared,
         "failure_reason": None
         if outcome is None or outcome.failure_reason is None
         else str(outcome.failure_reason),

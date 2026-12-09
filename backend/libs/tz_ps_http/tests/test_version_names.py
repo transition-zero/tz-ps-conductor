@@ -10,7 +10,7 @@ import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server
-from tz_ps_models import NetworkKey
+from tz_ps_models import NetworkKey, VersionId
 
 from tz_ps_conductor import Network, NetworkNotFoundError, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -429,4 +429,186 @@ def test_the_instructions_say_that_a_failed_solve_becomes_the_current_version(
     assert (
         "A solve that fails or finds no solution also saves a version, which becomes the "
         "current version and holds no results."
+    ) in instructions
+
+
+_READS: dict[str, dict[str, Any]] = {
+    "summarise_series": {"type": "Generator"},
+    "list_constraints": {},
+    "read_input_series": {
+        "component_type": "Generator",
+        "attribute": "p_max_pu",
+        "component_names": ["hydro"],
+    },
+    "read_timesteps": {},
+    "export_series": {"component_type": "Generator", "attribute": "p_max_pu"},
+    "export_components": {"component_type": "Generator"},
+}
+
+
+@pytest.fixture
+def held_series(held_network: Project) -> Project:
+    built = held_network.get_network("zonal")
+    built.add_component("Generator", "hydro", bus="madrid", p_max_pu=[0.1, 0.5, 0.2])
+    held_network.save_network(built, title="Add hydro with a profile")
+    return held_network
+
+
+@pytest.mark.parametrize("tool", sorted(_READS))
+def test_a_read_of_the_inputs_names_its_version_by_number_and_title(
+    call_tool: CallTool, held_series: Project, tool: str
+) -> None:
+    # Arrange
+    first = str(held_series.list_versions("zonal")[0].version_id)
+
+    # Act
+    current = _content(call_tool(tool, {**_NETWORK, **_READS[tool]}))
+    older = _content(call_tool("read_timesteps", {**_NETWORK, "version_id": first}))
+
+    # Assert
+    assert _name(current) == (2, "Add hydro with a profile", False)
+    assert _name(older) == (1, "Build the zones", False)
+
+
+def test_a_read_of_the_inputs_marks_a_version_number_that_two_versions_hold(
+    call_tool: CallTool, two_versions_of_one_number: tuple[str, str]
+) -> None:
+    # Arrange
+    earlier, _ = two_versions_of_one_number
+
+    # Act
+    read = _content(call_tool("read_timesteps", {**_NETWORK, "version_id": earlier}))
+
+    # Assert
+    assert _name(read) == (2, "Earlier branch", True)
+
+
+def _names(answer: dict[str, Any], prefix: str) -> tuple[int | None, str | None, bool | None]:
+    return (
+        answer[f"{prefix}version_number"],
+        answer[f"{prefix}version_title"],
+        answer[f"{prefix}version_number_is_shared"],
+    )
+
+
+def test_a_read_of_results_names_its_version_its_input_version_and_the_current_version(
+    call_tool: CallTool, save_solved_network: Callable[..., str]
+) -> None:
+    # Arrange
+    solved = save_solved_network(p={"gas": [1.0]})
+    owner = Project.get("aus")
+    edited = owner.get_network("grid", version_id=VersionId(solved))
+    edited.add_component("Bus", "south")
+    owner.save_network(edited, title="Add the south bus")
+    source = {"project": "aus", "network": "grid"}
+
+    # Act
+    summary = _content(call_tool("get_results_summary", source))
+    series = _content(
+        call_tool(
+            "read_output_series",
+            {
+                **source,
+                "version_id": solved,
+                "component_type": "Generator",
+                "attribute": "p",
+                "component_names": ["gas"],
+            },
+        )
+    )
+
+    # Assert
+    for answer in (summary, series):
+        assert _name(answer) == (2, "results", False)
+        assert _names(answer, "input_") == (1, "create network", False)
+        assert _names(answer, "current_") == (3, "Add the south bus", False)
+
+
+def test_copy_network_names_the_version_it_copied(
+    call_tool: CallTool, held_series: Project
+) -> None:
+    # Arrange
+    first = str(held_series.list_versions("zonal")[0].version_id)
+
+    # Act
+    copied = _content(
+        call_tool(
+            "copy_network",
+            {"project": "iberia", "name": "zonal", "to_name": "nodal", "version_id": first},
+        )
+    )
+
+    # Assert
+    assert _names(copied, "source_") == (1, "Build the zones", False)
+
+
+def test_an_export_names_its_version_until_its_names_reach_no_network(
+    call_tool: CallTool, call_until_ended: CallTool, save_solved_network: Callable[..., str]
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+
+    # Act
+    started = _content(
+        call_tool("export_network", {"project": "aus", "network": "grid", "version_id": solved})
+    )
+    ended = _content(call_until_ended("get_export", {"export_id": started["export_id"]}))
+    Project.get("aus").rename("oceania")
+    renamed = _content(call_tool("get_export", {"export_id": started["export_id"]}))
+
+    # Assert
+    assert _name(started) == (2, "results", False)
+    assert _name(ended) == (2, "results", False)
+    assert _names(renamed, "") == (None, None, None)
+    assert renamed["path"] == ended["path"]
+
+
+_UNNAMED_IDS = {
+    # The version itself, whose title is ``title``.
+    ("ListedVersion", "version_id"),
+    # Another entry of the same list.
+    ("ListedVersion", "parent_version_id"),
+    # A version of another network, which a rename or a delete can leave naming nothing.
+    ("CopiedVersion", "version_id"),
+}
+
+
+def _list_shapes(schema: Any) -> list[dict[str, Any]]:
+    if isinstance(schema, list):
+        return [shape for part in schema for shape in _list_shapes(part)]
+    if not isinstance(schema, dict):
+        return []
+    shapes = [shape for part in schema.values() for shape in _list_shapes(part)]
+    return [schema, *shapes] if isinstance(schema.get("properties"), dict) else shapes
+
+
+def test_each_answer_that_holds_a_version_id_holds_its_number_and_title(
+    mcp_settings: McpSettings,
+) -> None:
+    # Act
+    tools = _read_tools(replace(mcp_settings, chart_view="<!doctype html>", allows_deletes=True))
+
+    # Assert
+    unnamed = [
+        f"{name}: {shape.get('title')}.{key}"
+        for name, tool in tools.items()
+        for shape in _list_shapes(tool.output_schema)
+        for key in shape["properties"]
+        if key.endswith("version_id") and (shape.get("title"), key) not in _UNNAMED_IDS
+        for suffix in ("version_number", "version_title", "version_number_is_shared")
+        if f"{key.removesuffix('version_id')}{suffix}" not in shape["properties"]
+    ]
+    assert unnamed == []
+
+
+def test_the_instructions_say_never_to_show_a_version_id_to_the_user(
+    mcp_settings: McpSettings,
+) -> None:
+    # Act
+    instructions = _read_instructions(mcp_settings)
+
+    # Assert
+    assert (
+        "Never write a version_id in a reply to the user: Conductor's UI shows none, and "
+        "an id is only what a tool takes as an argument."
     ) in instructions
