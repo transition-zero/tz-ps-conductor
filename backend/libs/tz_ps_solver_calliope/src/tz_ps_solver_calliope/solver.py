@@ -5,10 +5,10 @@ from __future__ import annotations
 import importlib.util
 
 from tz_ps_calliope import FRAMEWORK_NAME
-from tz_ps_calliope.methods import FIX_OPTIMAL_CAPACITIES
 from tz_ps_calliope.solve_options import (
     BACKEND,
     DEFAULT_BACKEND,
+    FIX_OPTIMAL_CAPACITIES,
     build_backend_description,
 )
 from tz_ps_models import SolveOptionChoice, SolveOptions

@@ -581,7 +581,11 @@ test("when the framework fails to load and there are no custom constraints, the 
 	await userEvent.click(body.getByRole("button", { name: "Try again" }));
 
 	// Assert
-	expect(await body.findByText("No custom constraints.")).toBeVisible();
+	await waitFor(() =>
+		expect(body.queryByRole("heading", { name: "Custom" })).toBeNull(),
+	);
+	expect(body.getByRole("list", { name: "Global" })).toBeVisible();
+	expect(body.queryByText("No custom constraints.")).toBeNull();
 });
 
 test("7 global constraints read 5, show them, then All 7 to the table", async () => {
@@ -660,7 +664,7 @@ test("with neither kind the card reads No constraints.", async () => {
 	expect(body.queryByRole("list")).not.toBeInTheDocument();
 });
 
-test("with only global constraints the custom section reads No custom constraints.", async () => {
+test("with only global constraints the card shows no Custom section", async () => {
 	// Arrange
 	globals = [global("CO2 cap")];
 
@@ -670,11 +674,12 @@ test("with only global constraints the custom section reads No custom constraint
 	// Assert
 	await section("Global");
 	const body = await card();
-	expect(body.getByText("No custom constraints.")).toBeVisible();
+	expect(body.queryByRole("heading", { name: "Custom" })).toBeNull();
+	expect(body.queryByText("No custom constraints.")).toBeNull();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
 });
 
-test("with only custom constraints the global section reads No global constraints.", async () => {
+test("with only custom constraints the card shows no Global section", async () => {
 	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 
@@ -683,8 +688,12 @@ test("with only custom constraints the global section reads No global constraint
 
 	// Assert
 	const body = await card();
-	expect(await body.findByText("No global constraints.")).toBeVisible();
-	expect(body.getByText("Limit")).toBeVisible();
+	expect(await body.findByText("Limit")).toBeVisible();
+	await waitFor(() =>
+		expect(body.queryByRole("status", { name: /Loading/ })).toBeNull(),
+	);
+	expect(body.queryByRole("heading", { name: "Global" })).toBeNull();
+	expect(body.queryByText("No global constraints.")).toBeNull();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
 });
 

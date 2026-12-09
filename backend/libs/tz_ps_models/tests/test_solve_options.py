@@ -240,3 +240,18 @@ def test_a_group_refuses_a_slug_that_is_not_slug_shaped(slug: str) -> None:
     # Act / Assert
     with pytest.raises(ValidationError):
         SolveOptionGroup(slug=slug, label="Label")
+
+
+@pytest.mark.parametrize(
+    "value_type",
+    [
+        SolveOptionType.INTEGER,
+        SolveOptionType.NUMBER,
+        SolveOptionType.STRING,
+        SolveOptionType.MAPPING,
+    ],
+)
+def test_only_a_boolean_option_may_write_inputs(value_type: SolveOptionType) -> None:
+    # Act
+    with pytest.raises(ValidationError, match="only a boolean option writes inputs"):
+        SolveOption(name="fix", value_type=value_type, description="Fixes it.", writes_inputs=True)

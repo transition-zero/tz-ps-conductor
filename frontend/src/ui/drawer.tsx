@@ -173,7 +173,7 @@ function DrawerContent({
 					data-swipe-axis={swipeAxis}
 					data-snap-points={hasSnapPoints ? "" : undefined}
 					className={cn(
-						"group/drawer-popup pointer-events-auto fixed z-50 [--drawer-inset:0.5rem] m-(--drawer-inset) rounded-2xl shadow-menu flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col bg-card text-sm text-card-foreground transition-[transform,height,opacity,filter] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform outline-none select-none [interpolate-size:allow-keywords]",
+						"group/drawer-popup pointer-events-auto fixed z-50 [--drawer-inset:0.5rem] m-(--drawer-inset) rounded-[calc(var(--radius)*2)] border border-border-strong shadow-float flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col bg-card text-sm text-card-foreground transition-[transform,height,opacity,filter] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform outline-none select-none [interpolate-size:allow-keywords]",
 						"data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
 						"[--drawer-content-height:var(--drawer-height,auto)] data-[swipe-axis=x]:[--drawer-content-width:min(426px,calc(100vw-2*var(--drawer-inset)))] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh]",
 						"[--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
@@ -184,7 +184,7 @@ function DrawerContent({
 						"data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:origin-top data-[swipe-direction=up]:[--closed-transform:translate3d(0,calc(-100%-var(--drawer-inset,0px)-2px),0)] data-[swipe-direction=up]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)+var(--stack-peek-offset)+(var(--stack-shrink)*var(--stack-height)))]",
 						"data-[swipe-direction=left]:start-0 data-[swipe-direction=left]:origin-start data-[swipe-direction=left]:[--closed-transform:translate3d(calc(-100%-var(--drawer-inset,0px)-2px),0,0)] data-[swipe-direction=left]:[--translate-x:calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)+(var(--stack-shrink)*100%))]",
 						"data-[swipe-direction=right]:end-0 data-[swipe-direction=right]:origin-end data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)] data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
-						container && "absolute [--drawer-inset:0.75rem]",
+						container && "absolute border-border [--drawer-inset:0.75rem]",
 						className,
 					)}
 					{...props}
@@ -209,7 +209,7 @@ function DrawerHeader({ className, ...props }: React.ComponentProps<"div">) {
 		<div
 			data-slot="drawer-header"
 			className={cn(
-				"flex shrink-0 items-center gap-0.5 border-b py-2.5 ps-4 pe-2.5",
+				"flex h-12 shrink-0 items-center gap-0.5 border-b px-4",
 				className,
 			)}
 			{...props}
@@ -232,7 +232,7 @@ function DrawerTitle({ className, ...props }: DrawerPrimitive.Title.Props) {
 		<DrawerPrimitive.Title
 			data-slot="drawer-title"
 			className={cn(
-				"me-auto font-heading text-[15px] font-semibold text-foreground",
+				"me-auto min-w-0 truncate font-heading text-base font-medium text-foreground",
 				className,
 			)}
 			{...props}

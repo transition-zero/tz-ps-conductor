@@ -43,7 +43,7 @@ export function SearchBox({
 			variant="filled"
 			className="h-10 min-w-0 flex-1 rounded-md sm:w-65 sm:flex-none"
 		>
-			<InputGroupAddon className="ps-3 text-foreground-secondary">
+			<InputGroupAddon className="ps-3 pe-1 text-foreground-secondary">
 				<SearchIcon />
 			</InputGroupAddon>
 			<InputGroupInput

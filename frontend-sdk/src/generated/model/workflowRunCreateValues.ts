@@ -54,6 +54,6 @@
  */
 
 /**
- * The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`, which must be the network's current version.
+ * The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`. A start takes the network's current version, and a `version_id` that names another version is refused. A run from a step may name any version the network still holds, because the run reuses outputs that were worked out from the version the earlier run pinned.
  */
 export type WorkflowRunCreateValues = { [key: string]: unknown };
