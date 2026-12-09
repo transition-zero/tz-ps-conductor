@@ -217,7 +217,7 @@ export function findSolverOption(
 const AFTER_SOLVE_GROUP = "after-solve";
 
 const isAfter = (option: SolveOption) =>
-	option.group.slug === AFTER_SOLVE_GROUP && option.value_type === "boolean";
+	option.group.slug === AFTER_SOLVE_GROUP && controlOf(option) === "switch";
 
 export function layOutOptions(options: readonly SolveOption[]) {
 	const after = options.filter(isAfter);

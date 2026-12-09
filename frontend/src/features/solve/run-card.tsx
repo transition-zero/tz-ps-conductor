@@ -97,12 +97,16 @@ function RunCardOptions({
 		solver && (run.solve_params[solver.name] ?? solver.default);
 	const namesSolver = solver !== undefined && solverValue != null;
 	const named = fixed.map(({ option }) => option);
+	const isUnapplied = (key: string) =>
+		unapplied.some((option) => option.name === key);
 	const chosen = [
-		...Object.entries(run.solve_params).filter(
-			([key]) =>
-				(!namesSolver || key !== solver?.name) &&
-				!named.some((option) => option.name === key),
-		),
+		...Object.entries(run.solve_params)
+			.filter(
+				([key]) =>
+					(!namesSolver || key !== solver?.name) &&
+					!named.some((option) => option.name === key),
+			)
+			.map(([key, value]) => [key, isUnapplied(key) ? true : value] as const),
 		...unapplied
 			.filter((option) => !(option.name in run.solve_params))
 			.map((option) => [option.name, true] as const),

@@ -1820,6 +1820,65 @@ test("the page's fix ticks stay set when Save and solve is closed without solvin
 	).toBeChecked();
 });
 
+test("the page's fix ticks clear once Save and solve's answer was lost, though its run is never seen", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(() => HttpResponse.error());
+	const { panel } = await openPage();
+	const capacities = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" });
+	await userEvent.click(capacities());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(capacities()).not.toBeChecked();
+});
+
+test("the page's fix ticks stay set when Save and solve's POST was refused", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(() =>
+		HttpResponse.json(
+			{ type: "/problems/unprocessable", title: "Refused", status: 422 },
+			{ status: 422 },
+		),
+	);
+	const { panel } = await openPage();
+	const capacities = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" });
+	await userEvent.click(capacities());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(capacities()).toBeChecked();
+});
+
 test("a ticked solve whose answer was lost clears its tick once its run is seen already succeeded, and the next Solve claims that run", async () => {
 	// Arrange
 	withFixTicks();
