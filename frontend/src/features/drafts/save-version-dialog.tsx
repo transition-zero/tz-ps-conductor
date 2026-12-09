@@ -185,7 +185,12 @@ const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
 const refusalKey = (refusal: BatchRefusal) =>
 	`${refusal.entry.type}/${refusal.entry.name}/${refusal.field}/${refusal.message}`;
 
-type SavedVersion = { version: string; saved: boolean };
+type SavedVersion = {
+	version: string;
+	saved: boolean;
+	// Settles once the saved version's notice is shown.
+	announced?: Promise<void>;
+};
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
@@ -1074,7 +1079,7 @@ function SaveVersionDialogBody({
 			const more = all.length - warned.length;
 			// Not awaited: a solve after the save must not wait on a read made only for the
 			// toast's number.
-			void queryClient
+			const announced = queryClient
 				.fetchQuery(
 					getGetNetworkVersionQueryOptions(project, name, written.version_id),
 				)
@@ -1113,6 +1118,7 @@ function SaveVersionDialogBody({
 						type: warned.length === 0 ? "success" : "warning",
 					});
 				});
+			saved.current = { version: written.version_id, saved: true, announced };
 			// After the number's read has begun, which a read of the network's current
 			// version would otherwise cancel. Components stays read-only until its rows are
 			// read at this version.
