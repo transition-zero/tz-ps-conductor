@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Final, Protocol
+
+MAX_PARTS_PER_FIRING: Final = 100
+"""How many parts a runner runs for one firing of a schedule; the schedule's next firing
+takes what is left. A job that paces itself over a firing closes its own window at this
+count, because no part of that firing answers False."""
 
 
 @dataclass(frozen=True)

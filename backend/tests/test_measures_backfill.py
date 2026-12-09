@@ -309,6 +309,27 @@ def test_the_firing_after_a_spent_one_fills_what_is_left(
     assert len(_list_filled(runner, imported_version)) == 2
 
 
+def test_a_firing_that_runs_every_part_it_may_leaves_the_next_firing_a_window(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    imported_version: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No part of a firing that reaches the runner's part limit answers False, so the window
+    would stay open and the next firing would spend its first part closing it."""
+    # Arrange
+    monkeypatch.setattr(measures_backfill, "MAX_PARTS_PER_FIRING", 1)
+    monkeypatch.setattr(measures_backfill, "FIRING_SECONDS", 0.0)
+    assert backfill.run_scheduled_job(MEASURES_JOB.name) is True
+
+    # Act
+    second = backfill.run_scheduled_job(MEASURES_JOB.name)
+
+    # Assert
+    assert second is True
+    assert len(_list_filled(runner, imported_version)) == 2
+
+
 def test_a_part_of_an_unknown_name_is_refused(backfill: MeasuresBackfill) -> None:
     with pytest.raises(UnknownScheduledJobError):
         backfill.run_scheduled_job("no-such-job")

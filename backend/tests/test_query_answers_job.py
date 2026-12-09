@@ -19,6 +19,7 @@ from tz_ps_ports import UnknownScheduledJobError, build_log_context
 # only if another test imported it first.
 from tz_ps_pypsa import PyPSAFramework  # noqa: F401
 
+import tz_ps_conductor.query_answers as job_parts
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_conductor.errors import ReadBudgetFullError
 from tz_ps_conductor.network import Network
@@ -332,6 +333,27 @@ def test_a_firing_stops_taking_parts_once_it_has_worked_its_share_of_the_window(
     # Assert
     assert first is True
     assert second is False
+
+
+def test_a_firing_that_runs_every_part_it_may_leaves_the_next_firing_a_window(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No part of a firing that reaches the runner's part limit answers False, so the window
+    would stay open and the next firing would spend its first part closing it."""
+    # Arrange
+    monkeypatch.setattr(job_parts, "MAX_PARTS_PER_FIRING", 1)
+    _save_a_view("Overview", [_panel("p1", DEMAND), _panel("p2", CAPACITY)])
+    clock = _Clock([0.0, 1.0, 300.0, 301.0])
+    job = _build_job(
+        projects, TidyUpPace(firing_seconds=10.0, pause_multiple=4.0, read_seconds=clock)
+    )
+
+    # Act
+    first = job.run_scheduled_job(QUERY_ANSWERS_JOB)
+    second = job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert (first, second) == (True, True)
 
 
 def test_a_part_of_an_unknown_name_is_refused(projects: ProjectFactory) -> None:

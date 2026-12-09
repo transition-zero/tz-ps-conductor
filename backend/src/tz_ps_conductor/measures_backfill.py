@@ -22,6 +22,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_ports import (
+    MAX_PARTS_PER_FIRING,
     MeasuresRequest,
     MeasuresWriter,
     ScheduledJob,
@@ -196,6 +197,7 @@ class MeasuresBackfill:
         self._solvers = solvers
         self._handovers = handovers
         self._firing_ends_at: float | None = None
+        self._firing_parts = 0
         self._attempted: set[MissingMeasures] = set()
         """Every version a part already tried in this process, which the walk leaves out,
         so one version no write can fill does not hold up every other version. A walk that
@@ -232,13 +234,23 @@ class MeasuresBackfill:
             return False
         self._attempted.add(found)
         self._write_measures_of(found)
+        self._record_the_part()
         return True
+
+    def _record_the_part(self) -> None:
+        """A firing that runs MAX_PARTS_PER_FIRING parts ends with no part answering False,
+        so the window is closed here; the next firing opens one of its own instead of
+        finding this one spent and ending at once."""
+        self._firing_parts += 1
+        if self._firing_parts >= MAX_PARTS_PER_FIRING:
+            self._firing_ends_at = None
 
     def _is_the_firing_spent(self) -> bool:
         """The firing's first part opens the window and the part that answers False closes it,
         so the next firing gets a window of its own."""
         if self._firing_ends_at is None:
             self._firing_ends_at = time.monotonic() + FIRING_SECONDS
+            self._firing_parts = 0
             return False
         if time.monotonic() < self._firing_ends_at:
             return False

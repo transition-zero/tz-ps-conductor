@@ -30,7 +30,7 @@ from tz_ps_ports.network_file_format import (
 )
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
-from tz_ps_ports.scheduled_jobs import ScheduledJob, ScheduledJobs
+from tz_ps_ports.scheduled_jobs import MAX_PARTS_PER_FIRING, ScheduledJob, ScheduledJobs
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
@@ -81,6 +81,7 @@ __all__ = [
     "ObjectNotFoundError",
     "ObjectStore",
     "Published",
+    "MAX_PARTS_PER_FIRING",
     "ScheduledJob",
     "ScheduledJobs",
     "SeekableBinaryStream",

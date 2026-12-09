@@ -30,6 +30,7 @@ from tz_ps_models import (
     RunTarget,
 )
 from tz_ps_ports import (
+    MAX_PARTS_PER_FIRING,
     ExportSteps,
     ImportSteps,
     Published,
@@ -70,9 +71,9 @@ SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
 # On the scheduled jobs' queue, which runs one part at a time across every process, so the
 # one solve-sized process the memory limits leave beside the solves is never two.
 EXPORT_QUEUE_NAME = SCHEDULED_JOB_QUEUE_NAME
-# How many parts one firing of a schedule runs; the schedule's next firing takes what is
-# left. Each part is a workflow of its own, so the queue frees between parts.
-MAX_PARTS_PER_SCHEDULED_RUN = 100
+# Each part is a workflow of its own, so the queue frees between parts. A job that paces
+# itself reads the same count from tz_ps_ports.
+MAX_PARTS_PER_SCHEDULED_RUN = MAX_PARTS_PER_FIRING
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded

@@ -17,7 +17,12 @@ from tz_ps_datawarehouse import SeriesAggregatesWriter
 from tz_ps_models import GroupedValues, NetworkKey, NetworkRecord, Panel, ValueQuery, VersionId
 from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import build_answer_key, is_storable_answer
-from tz_ps_ports import ScheduledJob, UnknownScheduledJobError, set_log_context
+from tz_ps_ports import (
+    MAX_PARTS_PER_FIRING,
+    ScheduledJob,
+    UnknownScheduledJobError,
+    set_log_context,
+)
 
 from tz_ps_conductor.errors import InvalidFormulaError, QueryTooLargeError, ReadBudgetFullError
 from tz_ps_conductor.network_walk import iterate_current_network_records
@@ -81,6 +86,7 @@ class _Firing[T]:
     def __init__(self, pace: TidyUpPace) -> None:
         self._pace = pace
         self._ends_at: float | None = None
+        self._parts = 0
         self._walk: Iterator[T] | None = None
 
     def set_the_window(self) -> None:
@@ -88,7 +94,16 @@ class _Firing[T]:
         it, so the next firing walks the networks again from the start."""
         if self._ends_at is None:
             self._ends_at = self._pace.read_seconds() + self._pace.working_seconds
+            self._parts = 0
             self.clear_the_walk()
+
+    def record_the_part(self) -> None:
+        """A firing that runs MAX_PARTS_PER_FIRING parts ends with no part answering False,
+        so the window is closed here; the next firing opens one of its own instead of
+        finding this one spent and ending at once."""
+        self._parts += 1
+        if self._parts >= MAX_PARTS_PER_FIRING:
+            self.clear_the_window()
 
     def is_spent(self) -> bool:
         return self._ends_at is not None and self._pace.read_seconds() >= self._ends_at
@@ -155,6 +170,7 @@ class QueryAnswers:
     def _run_a_part_within[T](self, firing: _Firing[T], write_next: Callable[[], bool]) -> bool:
         firing.set_the_window()
         if not firing.is_spent() and write_next():
+            firing.record_the_part()
             return True
         firing.clear_the_window()
         return False
