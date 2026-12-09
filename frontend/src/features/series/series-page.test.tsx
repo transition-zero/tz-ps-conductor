@@ -1065,6 +1065,39 @@ test("the readout scrolls the grid to the hovered bucket, highlights its hours, 
 	);
 });
 
+test("the grid's selected timesteps shade the chart until Escape, and a selection of every row shades nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeTwoDays();
+	stubPlotRect(600, 280);
+	await open(`${PAGE}?attribute=p_max_pu&name=G02`);
+	await waitFor(() => expect(cell("0", "G02")).toHaveTextContent("0.2"));
+	const shade = () => document.querySelector("[data-slot=chart-shade]");
+
+	// Act
+	await user.click(cell("2", "G02"));
+	await user.keyboard("{Shift>}");
+	await user.click(cell("12", "G02"));
+	await user.keyboard("{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(shade()).not.toBeNull());
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
+
+	// Act
+	await user.click(cell("2", "G02"));
+	await waitFor(() => expect(shade()).not.toBeNull());
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
+});
+
 test("a timestep's cell stops being the current time when the readout moves off it", async () => {
 	// Arrange
 	const user = userEvent.setup();

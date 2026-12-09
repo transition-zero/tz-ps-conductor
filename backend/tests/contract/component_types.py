@@ -23,6 +23,23 @@ def test_a_pypsa_field_answers_its_curated_name_or_its_key_title_cased(
     assert line["x_pu"] == "X Pu"
 
 
+def test_a_global_constraint_sense_answers_its_three_comparators_and_a_free_field_none(
+    client: httpx2.Client,
+) -> None:
+    # Act
+    response = client.get("/frameworks/pypsa/component-types/global_constraints")
+
+    # Assert
+    assert response.status_code == httpx2.codes.OK, response.text
+    fields = {field["name"]: field for field in response.json()["fields"]}
+    assert fields["sense"]["allowed_values"] == [
+        {"value": "<=", "label": None},
+        {"value": ">=", "label": None},
+        {"value": "==", "label": None},
+    ]
+    assert fields["constant"]["allowed_values"] is None
+
+
 @pytest.mark.calliope
 def test_a_calliope_field_answers_its_curated_name_its_schema_title_or_its_key(
     client: httpx2.Client,

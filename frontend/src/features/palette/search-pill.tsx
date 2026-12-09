@@ -59,7 +59,7 @@ export function SearchPill() {
 						returnFocus.current = pill.current;
 						setOpen(true);
 					}}
-					className="w-50 justify-start gap-2.5 rounded-md bg-foreground/7 ps-3 pe-3.5 font-normal text-muted-foreground hover:bg-foreground/10 hover:text-muted-foreground aria-expanded:bg-foreground/10 @max-3xl/bar:w-35 @max-lg/bar:w-8 @max-lg/bar:justify-center @max-lg/bar:px-0"
+					className="h-9 w-50 justify-start gap-2.5 rounded-lg bg-foreground/7 ps-3 pe-3.5 font-normal text-muted-foreground hover:bg-foreground/10 hover:text-muted-foreground aria-expanded:bg-foreground/10 @max-3xl/bar:w-35 @max-lg/bar:w-9 @max-lg/bar:justify-center @max-lg/bar:px-0"
 				>
 					<SearchIcon className="text-foreground-secondary" />
 					<span className="flex-1 truncate text-start @max-lg/bar:hidden">

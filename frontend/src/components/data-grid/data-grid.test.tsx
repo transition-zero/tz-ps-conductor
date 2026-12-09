@@ -2728,6 +2728,95 @@ test("Shift+click selects down a column whose id holds an apostrophe", async () 
 	expect(tinted("Tarifa")).toBe(true);
 });
 
+test("the range, or else the focused cell, is reported as it changes, and nothing after Escape until the focus moves", async () => {
+	// Arrange
+	const onCellRangeChange = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeChange={onCellRangeChange}
+		/>,
+	);
+	await user.click(await screen.findByText("Alqueva"));
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p1"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p1", "p2"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith(undefined),
+	);
+
+	// Act
+	await user.keyboard("{ArrowDown}");
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p3"],
+			colIds: ["name"],
+		}),
+	);
+});
+
+test("a focused cell whose row the new rows replace is reported as the row now there", async () => {
+	// Arrange
+	const onCellRangeChange = vi.fn();
+	const user = userEvent.setup();
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			cellRange
+			onCellRangeChange={onCellRangeChange}
+		/>
+	);
+	const { rerender } = render(grid(PLANTS));
+	await user.click(await screen.findByText("Alqueva"));
+	await user.keyboard("{ArrowDown}");
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p2"],
+			colIds: ["name"],
+		}),
+	);
+
+	// Act
+	rerender(grid(PLANTS.map((plant) => ({ ...plant, id: `${plant.id}-next` }))));
+
+	// Assert
+	await waitFor(() =>
+		expect(onCellRangeChange).toHaveBeenLastCalledWith({
+			rowIds: ["p2-next"],
+			colIds: ["name"],
+		}),
+	);
+});
+
 test("Delete straight after a Tab clears the cell moved to, not the one left", async () => {
 	// Arrange
 	const onCellRangeClear = vi.fn();
@@ -3091,6 +3180,146 @@ describe("a sheet", () => {
 		await waitFor(() => expect(header.style.width).not.toBe("150px"));
 	});
 
+	test.each([
+		[true, "300px"],
+		[false, "100px"],
+	])(
+		"with fillWidth %s, a column narrower than the grid opens at %s",
+		async (fillWidth, width) => {
+			// Arrange
+			// AG Grid reads the body's computed width, which jsdom takes only from a stylesheet.
+			const style = document.createElement("style");
+			style.textContent = ".ag-root { width: 600px !important; }";
+			document.head.append(style);
+			onTestFinished(() => style.remove());
+
+			// Act
+			render(
+				<DataGrid
+					aria-label="Plants"
+					look="sheet"
+					fillWidth={fillWidth}
+					rowId={plantId}
+					columns={[
+						{ colId: "name", field: "name", headerName: "name", width: 100 },
+						{
+							colId: "technology",
+							field: "technology",
+							headerName: "technology",
+							width: 100,
+						},
+					]}
+					rows={PLANTS}
+				/>,
+			);
+
+			// Assert
+			const header = await screen.findByRole("columnheader", { name: "name" });
+			await waitFor(() => expect(header.style.width).toBe(width));
+		},
+	);
+
+	test("with fillWidth, a selectable sheet keeps its checkbox column at 44px", async () => {
+		// Arrange
+		const style = document.createElement("style");
+		style.textContent = ".ag-root { width: 600px !important; }";
+		document.head.append(style);
+		onTestFinished(() => style.remove());
+
+		// Act
+		const { container } = render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fillWidth
+				rowId={plantId}
+				columns={[
+					{ colId: "name", field: "name", headerName: "name", width: 100 },
+					{
+						colId: "technology",
+						field: "technology",
+						headerName: "technology",
+						width: 100,
+					},
+				]}
+				rows={PLANTS}
+				onSelectionChange={vi.fn()}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).toBe("278px"));
+		const checkbox = container.querySelector<HTMLElement>(
+			'.ag-header-cell[col-id="ag-Grid-SelectionColumn"]',
+		);
+		expect(checkbox?.style.width).toBe("44px");
+	});
+
+	test("a column's default width is at most 85% of the window", async () => {
+		// Arrange
+		const cap = Math.floor(window.innerWidth * 0.85);
+
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: window.innerWidth * 3,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).toBe(`${cap}px`));
+	});
+
+	test("a column whose minimum width is above the cap does not stop the others being capped", async () => {
+		// Arrange
+		const cap = Math.floor(window.innerWidth * 0.85);
+
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: window.innerWidth * 3,
+					},
+					{
+						colId: "technology",
+						field: "technology",
+						headerName: "technology",
+						initialWidth: window.innerWidth * 3,
+						minWidth: cap + 50,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).toBe(`${cap}px`));
+		expect(
+			screen.getByRole("columnheader", { name: "technology" }).style.width,
+		).toBe(`${cap + 50}px`);
+	});
+
 	test("a muted group's header is marked muted", async () => {
 		// Act
 		render(
@@ -3280,6 +3509,43 @@ describe("a sheet", () => {
 			name: "technology",
 		});
 		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test("a column a person drags past the cap stays where it was dragged", async () => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[{ colId: "name", field: "name", headerName: "name" }]}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await screen.findByText("Alqueva");
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+		const handle = header.querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		const far = 100 + window.innerWidth * 2;
+
+		// Act
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 200, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: far, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: far, clientY: 10 });
+
+		// Assert
+		await waitFor(() =>
+			expect(Number.parseInt(header.style.width, 10)).toBeGreaterThan(
+				window.innerWidth * 0.85,
+			),
+		);
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+		expect(Number.parseInt(header.style.width, 10)).toBeGreaterThan(
+			window.innerWidth * 0.85,
+		);
 	});
 
 	test("Reset column widths puts a column with no width of its own back to the grid's default", async () => {

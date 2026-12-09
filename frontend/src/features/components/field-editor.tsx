@@ -14,6 +14,7 @@ export function FieldEditor(props: DataGridEditorProps<DraftRow>) {
 	const field = fields.find((each) => each.name === props.colId);
 	const picks =
 		field !== undefined &&
-		referenceTargets(field.references, tokens).length > 0;
+		(field.allowed_values != null ||
+			referenceTargets(field.references, tokens).length > 0);
 	return picks ? <ReferenceEditor {...live} /> : <ValueEditor {...live} />;
 }

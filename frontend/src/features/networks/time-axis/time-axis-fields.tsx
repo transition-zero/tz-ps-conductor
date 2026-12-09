@@ -193,7 +193,7 @@ export function TimeAxisFields({
 					{t`Time axis`}
 				</span>
 				<ToggleGroup
-					size="xs"
+					size="sm"
 					value={[value.mode]}
 					onValueChange={(next) => {
 						const mode = next[0];

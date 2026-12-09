@@ -727,9 +727,10 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	});
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	fireEvent.change(
-		within(
-			await screen.findByRole("form", { name: "Edit coal_out" }),
-		).getByRole("textbox", { name: "expression" }),
+		within(await screen.findByRole("form", { name: "coal_out" })).getByRole(
+			"textbox",
+			{ name: "expression" },
+		),
 		{ target: { value: "sum(Generator.p) <= 0" } },
 	);
 	const apply = screen.getByRole("button", { name: "Apply to draft" });

@@ -4,6 +4,7 @@ import type {
 	CellClassParams,
 	CellKeyDownEvent,
 	ColDef,
+	Column,
 	GetRowIdParams,
 	GridApi,
 	IOverlayParams,
@@ -116,6 +117,7 @@ export const SHEET_SELECTION_COLUMN = {
 	width: 44,
 	minWidth: 44,
 	resizable: false,
+	suppressSizeToFit: true,
 	lockPinned: true,
 	suppressSpanHeaderHeight: true,
 } as const;
@@ -173,6 +175,8 @@ export interface DataGridProps<TRow> {
 	onShownChange?: (count: number, filtered: boolean) => void;
 	// Opens each column at its content's width, and Reset column widths fits them again.
 	fitContent?: boolean;
+	// Stretches the columns to fill the grid's width, never narrower than their own width.
+	fillWidth?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match. A
 	// row whose cell is being edited stays, whatever filter leaves it out, until its
 	// editor closes. `null` keeps every row, for a grid that filters only some of the
@@ -239,6 +243,9 @@ export interface DataGridProps<TRow> {
 	// Space on a range of two or more cells. Answers whether it took the key; if not,
 	// Space goes on to the focused cell as usual.
 	onCellRangeSpace?: (range: CellRange) => boolean;
+	// The range, or else the focused cell, each time that changes; undefined once
+	// neither is held, or after Escape until the focus or the range moves.
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
@@ -324,6 +331,8 @@ function focusOn<TRow>(
 	return "focused";
 }
 
+const MAX_DEFAULT_WIDTH_SHARE = 0.85;
+
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 /**
@@ -378,6 +387,7 @@ export function DataGrid<TRow>({
 	quickFilter,
 	onShownChange,
 	fitContent = false,
+	fillWidth = false,
 	rowFilter,
 	onQuickFiltered,
 	filters,
@@ -403,6 +413,7 @@ export function DataGrid<TRow>({
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onCellRangeSpace,
+	onCellRangeChange,
 	onPaste,
 	takePaste,
 	menuItems,
@@ -442,6 +453,7 @@ export function DataGrid<TRow>({
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
+		onChange: onCellRangeChange,
 	});
 	// Read when the clipboard answers, so a menu Paste offers the page as it then stands.
 	const latestTakePaste = useRef(takePaste);
@@ -533,13 +545,60 @@ export function DataGrid<TRow>({
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
+	// Applies to the grid's default widths only, never to a width a person dragged to.
+	const capWidths = (api: GridApi<TRow>, columns = api.getColumns() ?? []) => {
+		const cap = Math.floor(window.innerWidth * MAX_DEFAULT_WIDTH_SHARE);
+		const wide = columns.filter((column) => column.getActualWidth() > cap);
+		if (wide.length > 0)
+			api.setColumnWidths(
+				// One width outside its column's bounds makes AG Grid apply none of them.
+				wide.map((column) => ({
+					key: column.getColId(),
+					newWidth: Math.max(cap, column.getMinWidth()),
+				})),
+			);
+	};
+	// Each column's width before filling: as fitted, or as a person last dragged it.
+	const ownWidths = useRef(new Map<string, number>());
+	const keepWidths = (columns: Column[]) => {
+		for (const column of columns)
+			ownWidths.current.set(column.getColId(), column.getActualWidth());
+	};
+	const fillColumns = (api: GridApi<TRow>) => {
+		if (!fillWidth) return;
+		const shown = api.getAllDisplayedColumns();
+		keepWidths(
+			shown.filter((column) => !ownWidths.current.has(column.getColId())),
+		);
+		api.sizeColumnsToFit({
+			columnLimits: shown.map((column) => ({
+				key: column,
+				minWidth: ownWidths.current.get(column.getColId()),
+			})),
+		});
+	};
 	const fitColumns = (api: GridApi<TRow>) => {
+		revealed.current = undefined;
 		api.autoSizeAllColumns();
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
 				.filter((column) => !column.isVisible())
 				.map((column) => column.getColId()),
 		);
+		keepWidths(api.getAllDisplayedColumns());
+		fillColumns(api);
+	};
+	const revealed = useRef<
+		{ ids: Set<string>; widths: Map<string, number> } | undefined
+	>(undefined);
+	const restoreSiblings = (api: GridApi<TRow>) => {
+		const moved = [...(revealed.current?.widths ?? [])].flatMap(
+			([key, newWidth]) =>
+				api.getColumn(key)?.getActualWidth() === newWidth
+					? []
+					: [{ key, newWidth }],
+		);
+		if (moved.length > 0) api.setColumnWidths(moved);
 	};
 	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
 		const shown = [...unfitted.current].filter((id) =>
@@ -547,7 +606,24 @@ export function DataGrid<TRow>({
 		);
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
+		// Fitting a revealed column can widen a sibling to fit a group header, as the
+		// grid may measure after this returns, so the widths wait for its resize event.
+		const before = (api.getColumns() ?? []).filter(
+			(column) => column.isVisible() && !shown.includes(column.getColId()),
+		);
+		revealed.current = {
+			ids: new Set(shown),
+			widths: new Map(
+				before.map((column) => [column.getColId(), column.getActualWidth()]),
+			),
+		};
 		api.autoSizeColumns(shown);
+		restoreSiblings(api);
+		keepWidths(
+			api
+				.getAllDisplayedColumns()
+				.filter((column) => shown.includes(column.getColId())),
+		);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -593,12 +669,14 @@ export function DataGrid<TRow>({
 				if (api) fitColumns(api);
 				return;
 			}
-			grid.current?.api?.applyColumnState({
+			const api = grid.current?.api;
+			api?.applyColumnState({
 				state: leafColumns(identified).map((column) => ({
 					colId: columnId(column),
 					width: column.initialWidth ?? column.width ?? DEFAULT_WIDTH,
 				})),
 			});
+			if (api) capWidths(api);
 		},
 	}));
 
@@ -1055,6 +1133,7 @@ export function DataGrid<TRow>({
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) fitColumns(api);
+					else capWidths(api);
 					fitToRows(api);
 					if (selected !== undefined) selectOnly(api, selected);
 					rowsRead.current = true;
@@ -1095,13 +1174,28 @@ export function DataGrid<TRow>({
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
 					if (fitContent) fitShown({ api });
+					fillColumns(api);
 					tryFocus(api);
 					fitToRows(api);
 				}}
-				onColumnResized={({ api, finished }) => {
+				onColumnResized={({ api, finished, source, columns }) => {
+					if (source === "autosizeColumns" && columns) {
+						capWidths(api, columns);
+						restoreSiblings(api);
+						revealed.current = undefined;
+					}
+					if (finished && source === "uiColumnResized")
+						keepWidths(columns ?? []);
+					if (finished && source === "autosizeColumns") {
+						keepWidths(columns ?? []);
+						fillColumns(api);
+					}
 					if (finished) fitToRows(api);
 				}}
-				onGridSizeChanged={({ api }) => fitToRows(api)}
+				onGridSizeChanged={({ api }) => {
+					fillColumns(api);
+					fitToRows(api);
+				}}
 				onBodyScroll={({ left }) => {
 					root.current?.toggleAttribute("data-scrolled-x", left > 0);
 				}}

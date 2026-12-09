@@ -81,6 +81,7 @@ import {
 	CARD_GAP,
 	CARD_ROW,
 	GRID_HALVES,
+	NO_PERIOD,
 	SMALLEST_CHART,
 } from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
@@ -231,7 +232,12 @@ function VisualisationTabDashboards({
 		conflicts,
 		saving,
 		unsaved,
-	} = useDashboards(project, name, network.framework);
+	} = useDashboards(
+		project,
+		name,
+		network.framework,
+		network.timesteps ?? NO_PERIOD,
+	);
 	// A version with no solve hides the dashboards that show results.
 	const solved = network.results_run_id != null;
 	const dashboards = all?.filter(

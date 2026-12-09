@@ -5,7 +5,7 @@ import {
 	getGetNetworkResponseMock,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getListFrameworkViewPresetsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkStartingViewsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
@@ -409,14 +409,14 @@ describe("writes to one dashboard", () => {
 		});
 		await queryClient.fetchQuery(dashboardsQueryOptions("gb", "zonal"));
 		await queryClient.fetchQuery(
-			getListFrameworkViewPresetsQueryOptions("pypsa"),
+			getListFrameworkStartingViewsQueryOptions("pypsa"),
 		);
 		const listed = () =>
 			queryClient.getQueryData<DashboardList>(
 				getListNetworkViewsQueryKey("gb", "zonal"),
 			)?.items ?? [];
 		return {
-			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa"),
+			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa", []),
 			queryClient,
 			listed,
 		};

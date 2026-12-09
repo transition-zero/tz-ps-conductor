@@ -6,10 +6,10 @@ import { useCurrentRow } from "@/features/components/use-live-row";
 import { resetLabel } from "@/features/components/utils";
 import { type DraftRow, findEntry } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
+import { Checkbox } from "@/ui/checkbox";
 import { EraserIcon } from "@/ui/icons";
-import { Switch } from "@/ui/switch";
 
-// Each flip is an edit of its own; Enter on the switch closes the editor and moves as
+// Each flip is an edit of its own; Enter on the box closes the editor and moves as
 // `enterMove` says rather than flipping. The value is the draft's, not the row's, which
 // the grid hands over once.
 export function BoolEditor({
@@ -70,7 +70,7 @@ export function BoolEditor({
 				else close(enterMove(event));
 			}}
 		>
-			<Switch
+			<Checkbox
 				ref={control}
 				aria-label={t`${label} of ${component}`}
 				checked={value ?? field.default === true}
