@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, use, useRef } from "react";
 import {
@@ -88,7 +87,6 @@ function Checklist({
 	colId: string;
 	column: FilterColumn;
 }) {
-	const { i18n } = useLingui();
 	const { label, field } = column;
 	const { project, name, version, filters } = source;
 	const ofCarriers = field !== undefined && namesCarrier(field);
@@ -128,7 +126,7 @@ function Checklist({
 					count,
 					...(cell.kind === "value"
 						? { swatch: swatchOf(cell.value) }
-						: { name: kindName(cell.kind, i18n.number(count)), special: true }),
+						: { name: kindName(cell.kind, count), special: true }),
 				};
 			})}
 			shown={source.shown}
