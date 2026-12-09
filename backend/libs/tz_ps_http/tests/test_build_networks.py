@@ -195,6 +195,9 @@ def test_copy_network_saves_the_source_as_version_1_of_a_new_network(call_tool: 
         "project": "iberia",
         "network": "zonal",
         "version_id": copied["source_version_id"],
+        "version_number": copied["source_version_number"],
+        "version_title": copied["source_version_title"],
+        "version_number_is_shared": False,
     }
 
 
