@@ -838,6 +838,45 @@ def test_pypsa_answers_its_thirty_eight_view_presets_with_no_drawing(client: Tes
     assert unchanged.status_code == 304
 
 
+def test_pypsa_answers_its_starting_views_with_the_drawing_the_server_never_reads(
+    client: TestClient,
+) -> None:
+    # Act
+    response = get(client, "/api/frameworks/pypsa/starting-views")
+
+    # Assert
+    assert response.status_code == 200, response.text
+    _validate(response.json(), "StartingViewPage")
+    items = response.json()["items"]
+    assert [(item["name"], len(item["panels"])) for item in items] == [
+        ("Overview", 12),
+        ("Results", 17),
+    ]
+    assert {key for item in items for key in item} == {"name", "display", "panels"}
+    assert items == [view.model_dump(mode="json") for view in PyPSAFramework().starting_views]
+    unchanged = client.get(
+        "/api/frameworks/pypsa/starting-views", headers={"If-None-Match": response.headers["ETag"]}
+    )
+    assert unchanged.status_code == 304
+
+
+def test_the_first_starting_view_is_the_one_a_page_opens_on(client: TestClient) -> None:
+    # Act
+    items = get(client, "/api/frameworks/pypsa/starting-views").json()["items"]
+
+    # Assert
+    assert items[0]["display"]["needs_results"] is False
+    assert items[1]["display"]["needs_results"] is True
+
+
+def test_the_starting_views_of_a_framework_that_is_not_installed_are_not_found(
+    client: TestClient,
+) -> None:
+    _assert_problem(
+        get(client, "/api/frameworks/absent/starting-views"), 404, "framework-not-found"
+    )
+
+
 @pytest.mark.calliope
 def test_calliope_answers_no_panel_preset(client: TestClient) -> None:
     # Act

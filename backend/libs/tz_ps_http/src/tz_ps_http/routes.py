@@ -4108,6 +4108,27 @@ def list_framework_view_presets(
 
 
 @router.get(
+    "/frameworks/{framework}/starting-views",
+    operation_id="list_framework_starting_views",
+    response_model=schemas.StartingViewPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The views a network of the framework shows before anybody saves one, in the "
+        "order the tabs open, so the first is the view a page opens on. A starting view "
+        "carries no id and no revision, because the server stores none of it until a "
+        "client saves one."
+    ),
+)
+def list_framework_starting_views(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.StartingViewPage | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.StartingViewPage(items=[*found.starting_views])
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
     "/frameworks/{framework}/solve-options",
     operation_id="list_framework_solve_options",
     response_model=schemas.SolveOptionPage,

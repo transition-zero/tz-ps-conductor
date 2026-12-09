@@ -55,6 +55,7 @@ from tz_ps_models import (
     TypeVisibility,
     ValueType,
     View,
+    ViewContent,
     ViewPreset,
     WorkflowRunStatus,
     WorkflowVersionInfo,
@@ -901,6 +902,10 @@ class FrameworkPage(BaseModel):
 
 class ViewPresetPage(BaseModel):
     items: list[ViewPreset]
+
+
+class StartingViewPage(BaseModel):
+    items: list[ViewContent]
 
 
 class ViewPage(BaseModel):
