@@ -23,7 +23,7 @@ import {
 	type ChartWindow,
 	createChartStore,
 } from "@/components/chart";
-import type { CellRange, DataGridHandle } from "@/components/data-grid";
+import type { DataGridHandle } from "@/components/data-grid";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
@@ -101,6 +101,7 @@ import {
 	takesSeries,
 } from "@/features/series/series-set";
 import { usePastedText } from "@/features/series/use-pasted-text";
+import { useSelectionShade } from "@/features/series/use-selection-shade";
 import { useShownSeriesPage } from "@/features/series/use-shown-series-page";
 import { seriesColours } from "@/features/series/utils";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
@@ -1167,22 +1168,6 @@ function SeriesPageBoard({
 			setHovered(from === null ? null : { from, to: to ?? from + 1 }),
 		[],
 	);
-	const [selected, setSelected] = useState<{ from: number; to: number }>();
-	// A range's rows are contiguous timesteps, so its ends bound it.
-	const select = useCallback((range: CellRange | undefined) => {
-		const first = range?.rowIds[0];
-		const last = range?.rowIds.at(-1);
-		const next =
-			first === undefined || last === undefined
-				? undefined
-				: {
-						from: Math.min(Number(first), Number(last)),
-						to: Math.max(Number(first), Number(last)) + 1,
-					};
-		setSelected((prev) =>
-			prev?.from === next?.from && prev?.to === next?.to ? prev : next,
-		);
-	}, []);
 	const grid = useRef<DataGridHandle>(null);
 	// Before the grid takes columns without editors, which an open editor would outlive.
 	useLayoutEffect(() => {
@@ -1199,11 +1184,7 @@ function SeriesPageBoard({
 		grid.current?.scrollToRow(String(hovered.from));
 	}, [hovered, start, end]);
 
-	// As the design does, a selection of the whole window shades nothing.
-	const shade =
-		selected && (selected.from > start || selected.to < end)
-			? selected
-			: undefined;
+	const { shade, onCellRangeChange } = useSelectionShade(start, end);
 
 	const one = rows.length === 1 ? rows[0] : undefined;
 	const beside = rows.length <= BESIDE;
@@ -1329,7 +1310,7 @@ function SeriesPageBoard({
 						names={names}
 						pastes={pastes}
 						{...(onTimedPaste && { onTimedPaste })}
-						onCellRangeChange={select}
+						onCellRangeChange={onCellRangeChange}
 					/>
 				</Card>
 			</div>
