@@ -190,7 +190,10 @@ export function rangeColumn(
 		(field): field is FieldDescription => field !== undefined,
 	);
 	if (described.length !== selected.length) return { kind: "text" };
-	if (kind === "choices" && described.some((field) => field.allowed_values)) {
+	if (
+		kind === "choices" &&
+		described.some((field) => field.allowed_values != null)
+	) {
 		const keys = new Set(described.map(allowedKey));
 		return keys.size === 1 && !keys.has(undefined)
 			? allowedColumn(described, i18n)

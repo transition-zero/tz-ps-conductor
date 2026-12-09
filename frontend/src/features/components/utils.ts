@@ -1173,14 +1173,11 @@ const blank = (value: unknown) =>
 	value === undefined ||
 	(typeof value === "string" && value.trim() === "");
 
-// A blank value resets the field, which any field takes.
+// A blank is a reset, which the required check decides.
 const isOutsideAllowed = (field: FieldDescription, value: unknown) =>
 	field.allowed_values != null &&
 	!blank(value) &&
-	!field.allowed_values.some(
-		(choice) =>
-			choice.value === (typeof value === "string" ? value.trim() : value),
-	);
+	!field.allowed_values.some((choice) => choice.value === value);
 
 export interface CellWrite {
 	row: DraftRow;
@@ -1218,8 +1215,8 @@ const readOnly = (name: string) => t`${name} is read-only`;
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
  * deleted row is listed once. An expression over several lines, held or written, is
  * listed. A cell the text leaves as it is is neither written nor listed, but is
- * accepted, as every cell written is. `ruled` holds the skipped cells the type's own
- * `rules` refused.
+ * accepted, as every cell written is. `ruled` holds the skipped cells a rule refused:
+ * the type's own `rules` or a field's allowed values.
  */
 export function planCells(
 	cells: readonly GridCell[],
@@ -1310,7 +1307,7 @@ export function planCells(
 		} else if (problem !== undefined) {
 			rule(problem);
 		} else if (
-			isOutsideAllowed(field, "text" in cell ? cell.text : cell.value)
+			isOutsideAllowed(field, "text" in cell ? cell.text.trim() : cell.value)
 		) {
 			rule(t`${name} takes only its listed values`);
 		} else if (

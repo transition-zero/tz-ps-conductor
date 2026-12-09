@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -947,8 +948,13 @@ def _init_module(
     return "\n".join(lines)
 
 
-def build(registry: dict[str, Any]) -> dict[str, str]:
-    """Return {relative filename: content} for every generated module."""
+def build(
+    registry: dict[str, Any], *, allowed: Mapping[tuple[str, str], tuple[str, ...]]
+) -> dict[str, str]:
+    """Return {relative filename: content} for every generated module.
+
+    ``allowed`` holds each input's allowed values, keyed by component type and attribute.
+    """
     header = _header(registry["source"], registry["content_hash"])
     files: dict[str, str] = {}
     stems: dict[str, str] = {}
@@ -1014,15 +1020,15 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                 find_default_rank(stem, a),
                 group,
                 paired_input,
-                allowed_values.ALLOWED_VALUES.get((stem, a.name)),
+                allowed.get((stem, a.name)),
             )
             for a, group, paired_input in _group_attributes(stem, parameter_attributes)
         ]
         inputs |= {(stem, a.name) for a in parameter_attributes if a.is_input}
-    unused = sorted(set(allowed_values.ALLOWED_VALUES) - inputs)
+    unused = sorted(set(allowed) - inputs)
     if unused:
         raise ValueError(
-            f"ALLOWED_VALUES names inputs the registry does not declare: {unused}; "
+            f"allowed values name inputs the registry does not declare: {unused}; "
             "PyPSA may have renamed them."
         )
     files["__init__.py"] = _init_module(
@@ -1082,7 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     registry = json.loads(args.registry.read_text(encoding="utf-8"))
-    files = build(registry)
+    files = build(registry, allowed=allowed_values.ALLOWED_VALUES)
 
     if args.check:
         drift = _drift(files, args.out)

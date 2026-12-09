@@ -81,7 +81,6 @@ function field(name: string, value: string | number | null) {
 	const [template] = getGetFrameworkComponentTypeResponseMock().fields;
 	return {
 		...(template as NonNullable<typeof template>),
-		allowed_values: null,
 		name,
 		default: value,
 	};

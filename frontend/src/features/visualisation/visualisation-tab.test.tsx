@@ -221,7 +221,6 @@ function field(name: string) {
 	const [template] = getGetFrameworkComponentTypeResponseMock().fields;
 	return {
 		...(template as NonNullable<typeof template>),
-		allowed_values: null,
 		name,
 		display_name: name,
 		series_support: ["carrier", "bus", "co2_emissions", "p_nom"].includes(name)

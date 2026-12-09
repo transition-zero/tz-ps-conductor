@@ -51,6 +51,8 @@ const CONSTRAINTS = [
 	{ component_type: "GlobalConstraint", name: "Gas limit", sense: "<=" },
 	{ component_type: "GlobalConstraint", name: "Odd limit", sense: "=<" },
 	{ component_type: "GlobalConstraint", name: "Odd limit 2", sense: "=<" },
+	{ component_type: "GlobalConstraint", name: "Padded limit", sense: " <= " },
+	{ component_type: "GlobalConstraint", name: "Zinc limit", sense: "==" },
 ] as ComponentBody[];
 
 const PATH = `${NETWORK}/components/global_constraints`;
@@ -207,6 +209,23 @@ test("Ctrl+Enter over a range that spans a field with allowed values writes only
 		await screen.findByText(/sense takes only its listed values/),
 	).toBeVisible();
 	expect(cellOf("CO2 limit", "sense")).toHaveTextContent("<=");
+});
+
+test("Fill down from a value its field does not allow writes nothing, and says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openGrid();
+	await user.click(cellOf("Padded limit", "sense"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.getByText(/sense takes only its listed values/)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cellOf("Zinc limit", "sense")).toHaveTextContent("==");
 });
 
 test("the Edit panel shows a value its field does not allow", async () => {
