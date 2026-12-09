@@ -4,11 +4,11 @@ import { useMemo, useRef } from "react";
 import {
 	type BesideFilterColumns,
 	type ColumnFilters,
+	columnFilterOf,
 	type FilterColumn,
 	fieldFilterColumn,
 	filterEntries,
 	filterKeeps,
-	filterOf,
 	filterSummary,
 	readColumnFilters,
 	withTicks,
@@ -88,7 +88,7 @@ export function useColumnFilters({
 				Object.entries(filters).map(([colId, filter]) => {
 					const keeps = filterKeeps(filter);
 					const column = columns.get(colId);
-					const cell = column?.pending ? undefined : column?.cell;
+					const cell = column?.unread ? undefined : column?.cell;
 					return [
 						colId,
 						new Set(
@@ -167,7 +167,7 @@ export function useColumnFilters({
 			const others = [...hiddenBy].filter(([each]) => each !== colId);
 			return filterEntries(
 				column,
-				filterOf(filters, colId),
+				columnFilterOf(filters, colId),
 				rows,
 				(row) =>
 					row.status !== "deleted" &&
@@ -178,7 +178,7 @@ export function useColumnFilters({
 		tick: (colId: string, ids: readonly string[], on: boolean) =>
 			change((all) => {
 				const { [colId]: _, ...rest } = all;
-				const filter = withTicks(filterOf(all, colId), ids, on);
+				const filter = withTicks(columnFilterOf(all, colId), ids, on);
 				return filter === undefined ? rest : { ...all, [colId]: filter };
 			}),
 		remove: without,

@@ -26,10 +26,10 @@ export const bindingFilter = (
 	bindingOf: (
 		row: DraftRow,
 	) => boolean | readonly [binds: number, of: number] | null,
-	pending: boolean,
+	unread: boolean,
 ): FilterColumn => ({
 	label: "binding",
-	pending,
+	unread,
 	cell: (row) => {
 		const binding = bindingOf(row);
 		return binding === null

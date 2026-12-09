@@ -7,9 +7,9 @@ import {
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import {
 	type ColumnFilters,
+	columnFilterOf,
 	type FilterColumn,
 	type FilterEntry,
-	filterOf,
 	inReadingOrder,
 	kindName,
 	ticksOf,
@@ -49,7 +49,7 @@ export function ColumnChecklist({ colId }: { colId: string }) {
 	return (
 		<ColumnFilterButton
 			label={column.label}
-			filtered={filterOf(source.filters, colId) !== undefined}
+			filtered={columnFilterOf(source.filters, colId) !== undefined}
 		>
 			<Checklist source={source} colId={colId} column={column} />
 		</ColumnFilterButton>
@@ -82,7 +82,7 @@ function Checklist({
 			field?.name === "color" ? value : (colours?.get(value) ?? undefined);
 		return colour === undefined ? undefined : cssColour(colour);
 	};
-	const filter = filterOf(filters, colId);
+	const filter = columnFilterOf(filters, colId);
 	const held = new Map(source.entriesOf(colId).map((each) => [each.id, each]));
 	// Every entry since the checklist opened, as ticking a value no row holds would otherwise
 	// remove its own box. Sorted again only for a new entry: a column of 20,000 values takes
