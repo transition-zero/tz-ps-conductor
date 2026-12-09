@@ -50,7 +50,7 @@ export class Preferences {
 	}
 
 	get productTips(): boolean {
-		return this.#stored.productTips ?? false;
+		return this.#stored.productTips ?? true;
 	}
 
 	set productTips(productTips: boolean) {

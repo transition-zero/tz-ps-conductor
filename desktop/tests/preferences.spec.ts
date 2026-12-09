@@ -120,7 +120,7 @@ test("falls back to the version's channel when the file cannot be read", () => {
 	expect(reopened.updateChannel).toBe("stable");
 });
 
-test("keeps product tips off until chosen, even once the old notice was dismissed", () => {
+test("keeps product tips on until turned off, whatever the old notice stored", () => {
 	// Arrange
 	mkdirSync(path.dirname(file), { recursive: true });
 	writeFileSync(file, JSON.stringify({ productTipsNoticeShown: true }));
@@ -129,7 +129,7 @@ test("keeps product tips off until chosen, even once the old notice was dismisse
 	const preferences = new Preferences(file, "1.2.0");
 
 	// Assert
-	expect(preferences.productTips).toBe(false);
+	expect(preferences.productTips).toBe(true);
 });
 
 test("keeps every choice when one changes", () => {
@@ -139,12 +139,12 @@ test("keeps every choice when one changes", () => {
 	first.welcomeShown = true;
 
 	// Act
-	new Preferences(file, "1.2.0").productTips = true;
+	new Preferences(file, "1.2.0").productTips = false;
 
 	// Assert
 	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
 		updateChannel: "nightly",
-		productTips: true,
+		productTips: false,
 		welcomeShown: true,
 	});
 });

@@ -327,23 +327,23 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 	expect(await call("view")).toEqual({ shown: true });
 });
 
-test("offers usage data off with a token, and turns it on without a restart only when setup finishes", async () => {
+test("offers usage data on with a token, and turns it off without a restart only when setup finishes", async () => {
 	// Arrange
 	const { call, asked, restarts, preferences } = setUp({ token: "NX-test" });
 	const before = await call("view");
-	await call("set", { usageData: true });
+	await call("set", { usageData: false });
 
 	// Act
 	const staged = await call("view");
 	const result = await call("apply");
 
 	// Assert
-	expect(before).toMatchObject({ usageData: false });
-	expect(staged).toMatchObject({ usageData: true, changes: [] });
+	expect(before).toMatchObject({ usageData: true });
+	expect(staged).toMatchObject({ usageData: false, changes: [] });
 	expect(result).toEqual({ outcome: "applied" });
 	expect([asked, restarts]).toEqual([[], []]);
 	expect([preferences.productTips, preferences.welcomeShown]).toEqual([
-		true,
+		false,
 		true,
 	]);
 });
@@ -778,17 +778,17 @@ test("keeps the welcome usable when its preference cannot be written at apply", 
 test("dismissing marks the welcome shown and drops what was staged", async () => {
 	// Arrange
 	const { call, preferences } = setUp({ token: "NX-test" });
-	await call("set", { aiClients: true, usageData: true });
+	await call("set", { aiClients: true, usageData: false });
 
 	// Act
 	await call("dismiss");
 
 	// Assert
 	expect(preferences.welcomeShown).toBe(true);
-	expect(preferences.productTips).toBe(false);
+	expect(preferences.productTips).toBe(true);
 	expect(await call("view")).toEqual({ shown: true });
 	preferences.welcomeShown = false;
-	expect(await call("view")).toMatchObject({ usageData: false, changes: [] });
+	expect(await call("view")).toMatchObject({ usageData: true, changes: [] });
 	expect(existsSync(configFile())).toBe(true);
 	expect(readConfig()).toEqual({});
 });

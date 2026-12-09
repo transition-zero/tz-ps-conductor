@@ -3221,7 +3221,7 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	await app.close();
 });
 
-test("Share usage data is off until turned on, which saves at once and restarts nothing", async () => {
+test("Share usage data is on until turned off, which saves at once and restarts nothing", async () => {
 	// Arrange
 	const { app, userData, backendPids } = await launchOnFakeBackend({});
 	const pids = backendPids();
@@ -3229,16 +3229,16 @@ test("Share usage data is off until turned on, which saves at once and restarts 
 	const tips = settings.getByRole("checkbox", {
 		name: "Share usage data with TransitionZero",
 	});
-	await expect(tips).not.toBeChecked();
+	await expect(tips).toBeChecked();
 
 	// Act
-	await tips.check();
+	await tips.uncheck();
 	await saveSettings(app, settings);
 
 	// Assert
 	expect(
 		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
-	).toMatchObject({ productTips: true });
+	).toMatchObject({ productTips: false });
 	expect(readSettingsFile()).toEqual({});
 	expect(backendPids()).toEqual(pids);
 	await app.close();
@@ -3248,10 +3248,7 @@ test("a build told to carry no Userpilot token gives the page none, and no reque
 	// Arrange
 	const userData = path.join(scratch, "user-data");
 	mkdirSync(userData, { recursive: true });
-	writeFileSync(
-		path.join(userData, "preferences.json"),
-		JSON.stringify({ productTips: true }),
-	);
+	writeFileSync(path.join(userData, "preferences.json"), JSON.stringify({}));
 	const { app, page } = await launchOnFakeBackend(
 		{},
 		{ [NO_USERPILOT_VARIABLE]: "1" },

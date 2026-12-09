@@ -72,8 +72,8 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
 ### Product tips and surveys
 
 A release build can load [Userpilot](https://userpilot.com) to show tips, checklists and
-short surveys. It is off until you turn on **Share usage data with TransitionZero**, on
-the welcome dialog's Data step or in **Settings → Diagnostics**. Userpilot then receives
+short surveys. It is on unless you turn off **Share usage data with TransitionZero**, on
+the welcome dialog's Data step or in **Settings → Diagnostics**. Userpilot receives
 an id for the install, which kind of page you are on, which actions you take, such as saving a version
 or starting a run, with counts, the framework and the kind of component, and what you do
 in its tips and surveys; never a project, network or file name, nor any model data. While

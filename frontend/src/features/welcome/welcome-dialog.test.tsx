@@ -225,15 +225,15 @@ test("Skip setup closes the desktop dialog and marks it seen in the app", async 
 	expect(welcome.apply).not.toHaveBeenCalled();
 });
 
-test("stages usage data, off until turned on, and its summary row goes back to the Data step", async () => {
+test("stages usage data, on until turned off, and its summary row goes back to the Data step", async () => {
 	// Arrange
-	const { welcome } = inDesktopApp({ usageData: false });
+	const { welcome } = inDesktopApp({ usageData: true });
 	await openWelcome();
 	const user = await goToStep("Where Conductor keeps your work");
 	const usage = screen.getByRole("switch", {
 		name: "Share usage data with TransitionZero",
 	});
-	expect(usage).not.toBeChecked();
+	expect(usage).toBeChecked();
 
 	// Act
 	await user.click(usage);
@@ -243,8 +243,8 @@ test("stages usage data, off until turned on, and its summary row goes back to t
 	await user.click(within(row).getByRole("button", { name: "Change" }));
 
 	// Assert
-	expect(welcome.set).toHaveBeenCalledWith({ usageData: true });
-	expect(value).toBe("Usage dataOnChange");
+	expect(welcome.set).toHaveBeenCalledWith({ usageData: false });
+	expect(value).toBe("Usage dataOffChange");
 	await screen.findByRole("heading", {
 		name: "Where Conductor keeps your work",
 	});
