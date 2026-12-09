@@ -42,6 +42,7 @@ import {
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
+import { cellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -115,6 +116,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			{
 				name: "solver",
@@ -126,6 +128,7 @@ const METHODS = [
 					{ value: "gurobi", label: "Gurobi" },
 				],
 				group: { slug: "pypsa", label: "PyPSA" },
+				writes_inputs: false,
 			},
 		],
 	},
@@ -203,6 +206,7 @@ beforeEach(() => {
 					is_available: true,
 					reason: null,
 					detail: "This method can run on this version.",
+					warnings: [],
 				},
 			],
 		})),
@@ -1043,6 +1047,7 @@ test("a method the saved version cannot run is not solved", async () => {
 					name: "optimize",
 					is_available: current !== "v8",
 					reason: null,
+					warnings: [],
 					detail:
 						current === "v8"
 							? "This version has no buses."
@@ -1081,6 +1086,7 @@ test("a method the base version cannot run is saved and solved when the saved ve
 						name: "optimize",
 						is_available: current === "v8",
 						reason: null,
+						warnings: [],
 						detail:
 							current === "v8"
 								? "This method can run on this version."
@@ -1108,6 +1114,314 @@ test("a method the base version cannot run is saved and solved when the saved ve
 	expect(solves[0]?.ifMatch).toBe('"v8"');
 });
 
+const SET_POINTS =
+	"This version holds dispatch set points (p_set), and an optimise keeps them.";
+
+// The methods read of each version, which warns of set points on v8 alone; `available`
+// says whether v8 can run Optimise.
+function judgesSetPointsOnV8(available = true, held?: Promise<void>) {
+	server.use(
+		getListNetworkMethodsMockHandler(async () => {
+			const at = current;
+			if (at === "v7" && held !== undefined) await held;
+			return {
+				version_id: at,
+				items: [
+					{
+						name: "optimize",
+						is_available: at !== "v8" || available,
+						reason: null,
+						detail: "This method can run on this version.",
+						warnings:
+							at === "v8"
+								? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+								: [],
+					},
+				],
+			};
+		}),
+	);
+}
+
+function optimiseOn(version: string) {
+	return getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: version },
+	}) as Run;
+}
+
+function runStarts() {
+	server.use(
+		getCreateRunMockHandler(async ({ request }) => {
+			solves.push({
+				body: null,
+				ifMatch: request.headers.get("If-Match"),
+			});
+			return optimiseOn(current);
+		}),
+	);
+}
+
+const setPointNotice = () => screen.queryByRole("dialog", { name: SET_POINTS });
+
+test("a Save and solve whose saved version holds set points says so once the run is submitted", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve's set point notice stays in front of the saved version's notice that lands after it", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await held;
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await waitFor(() => expect(solves).toHaveLength(1));
+
+	// Act
+	release();
+
+	// Assert
+	await screen.findByRole("dialog", { name: /^Saved v/ });
+	const notice = (
+		await screen.findByText(SET_POINTS, { selector: "[data-slot=toast-title]" })
+	).closest("[data-slot=toast-content]") as HTMLElement;
+	expect(notice).not.toHaveAttribute("data-behind");
+});
+
+test("a Save and solve says the saved version holds set points although the saved version's number is never read", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await delay("infinite");
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Saved/ })).toBeNull();
+});
+
+test("a Save and solve whose read of the saved version's methods failed once reads it again and says it holds set points", async () => {
+	// Arrange
+	saves();
+	runStarts();
+	let failed = false;
+	server.use(
+		getListNetworkMethodsMockHandler(() => {
+			const at = current;
+			if (at === "v8" && !failed) {
+				failed = true;
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: at,
+				items: [
+					{
+						name: "optimize",
+						is_available: true,
+						reason: null,
+						detail: "This method can run on this version.",
+						warnings:
+							at === "v8"
+								? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+								: [],
+					},
+				],
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(failed).toBe(true);
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve the saved version cannot run shows no set point notice", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8(false);
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("This method can run on this version."),
+	).toBeVisible();
+	expect(solves).toEqual([]);
+	expect(setPointNotice()).toBeNull();
+});
+
+test("a Save and solve whose answer was lost says the saved version holds set points once it claims the run that started", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	let started: Run | undefined;
+	server.use(
+		getCreateRunMockHandler(() => {
+			started = optimiseOn("v8");
+			throw HttpResponse.error();
+		}),
+		getListRunsMockHandler(() => {
+			const items = started === undefined ? [] : [started];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
+	);
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
+});
+
+test("a Save and solve whose answer was lost says the saved version holds set points when the run that started has already finished", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	let started: Run | undefined;
+	server.use(
+		getCreateRunMockHandler(() => {
+			started = { ...optimiseOn("v8"), status: "succeeded" };
+			throw HttpResponse.error();
+		}),
+		getListRunsMockHandler(() => {
+			const items = started === undefined ? [] : [started];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
+});
+
+test("a Save and solve says the saved version holds set points although a read of the version it was on is still answering", async () => {
+	// Arrange
+	saves();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	judgesSetPointsOnV8(true, held);
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve sent with the server's default method, as the solve options could not be read, says the saved version holds set points", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
+});
+
 test("Go to cell clears the filter that hides its row", async () => {
 	// Arrange
 	refuses();
@@ -1130,6 +1444,42 @@ test("Go to cell clears the filter that hides its row", async () => {
 		"",
 	);
 });
+
+test.each([
+	["keeps a column filter that shows its row", "wind", "wind"],
+	["clears a column filter that hides its row", "gas", undefined],
+])(
+	"Go to cell on the type already open %s, and drops Only",
+	async (_, hidden, left) => {
+		// Arrange
+		refuses();
+		const filter = (value: string) => ({ carrier: { not: [value] } });
+		const { router } = await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators?only=Z1%20gas&only=Z2%20wind&filter=${encodeURIComponent(JSON.stringify(filter(hidden)))}`,
+		});
+		await screen.findByRole("button", { name: "Remove the carrier filter" });
+
+		// Act
+		await refuseAndGoTo();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+			).toHaveFocus(),
+		);
+		await waitFor(() => expect(router.state.status).toBe("idle"));
+		expect(router.state.location.search).toEqual(
+			left === undefined ? {} : { filter: filter(left) },
+		);
+		expect(router.history.location.search).toBe(
+			router.state.location.searchStr,
+		);
+		expect(
+			await screen.findAllByText("Filters cleared to show Z1 gas"),
+		).toHaveLength(1);
+	},
+);
 
 test("Go to cell shows the hidden column it names", async () => {
 	// Arrange
@@ -3937,8 +4287,7 @@ test("a refused series of a component the draft creates is unmarked once its ser
 	expect(sent[0]?.series).toEqual({
 		generators: { p_max_pu: { "New wind": [0.5, 1, 1] } },
 	});
-	const cell = () =>
-		screen.getByTestId(gridTestId.cell("New wind", "p_max_pu"));
+	const cell = () => cellOf("New wind", "p_max_pu");
 	expect(
 		await within(cell()).findByTitle("p_max_pu must be at most 1."),
 	).toBeInTheDocument();

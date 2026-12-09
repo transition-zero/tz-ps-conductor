@@ -6,6 +6,7 @@ import { onCellItself } from "@/components/data-grid/cell-range";
 import type { GridEditionName } from "@/components/data-grid/edition";
 import {
 	type DataGridEditorProps,
+	focusEditedCell,
 	PopupEditor,
 } from "@/components/data-grid/editor";
 import { ColumnHeader } from "@/components/data-grid/header";
@@ -66,7 +67,10 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerStart?: ReactNode;
 	// Shown after the name, before the column's filter.
 	headerBadge?: ReactNode;
-	// Shown beside the name, after any badge.
+	// The page's own filter control, after any badge, for a column whose `filter` is off.
+	// The sheet look hides it at rest unless it holds `data-filtered` or is open.
+	headerFilter?: ReactNode;
+	// Shown beside the name, after any badge and filter.
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
@@ -188,6 +192,7 @@ export function toColDef<TRow>(
 		headerHint,
 		headerStart,
 		headerBadge,
+		headerFilter,
 		headerEnd,
 		exportValue: _exportValue,
 		exportHeader: _exportHeader,
@@ -225,7 +230,9 @@ export function toColDef<TRow>(
 		...(editor === undefined && onSpace === undefined && onClear === undefined
 			? {}
 			: {
-					suppressKeyboardEvent: ({ editing, event, data }) => {
+					suppressKeyboardEvent: ({ api, editing, event, data }) => {
+						// `onModelUpdated` comes a task after the rows change, and Tab can come first.
+						if (editing && event.key === "Tab") focusEditedCell(api);
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
 						// Enter on a cell that holds a control reaches the control (`DataGrid`'s
@@ -271,6 +278,7 @@ export function toColDef<TRow>(
 		...(headerHint === undefined &&
 		headerStart === undefined &&
 		headerBadge === undefined &&
+		headerFilter === undefined &&
 		headerEnd === undefined
 			? {}
 			: {
@@ -280,11 +288,14 @@ export function toColDef<TRow>(
 							hint: headerHint,
 							start: headerStart,
 							badge: headerBadge,
+							filter: headerFilter,
 							end: headerEnd,
 						},
 					},
 				}),
-		...(headerBadge === undefined && headerEnd === undefined
+		...(headerBadge === undefined &&
+		headerFilter === undefined &&
+		headerEnd === undefined
 			? {}
 			: {
 					// The grid's own Tab and Enter would skip the control and sort the column.

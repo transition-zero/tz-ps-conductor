@@ -12,7 +12,7 @@ export function OverviewList({
 	return (
 		<ul
 			aria-label={label}
-			className="flex flex-col divide-y overflow-hidden rounded-lg bg-background text-sm"
+			className="flex flex-col divide-y overflow-hidden rounded-inset bg-background text-sm"
 		>
 			{children}
 		</ul>

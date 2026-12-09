@@ -28,7 +28,8 @@ from tz_ps_solver_pypsa._custom_constraints import (
     build_global_constraint_metadata,
     compile_constraints,
 )
-from tz_ps_solver_pypsa._input_handover import read_input_handover
+from tz_ps_solver_pypsa._fix_methods import list_ticked_fixes, update_with_fixes, write_fix_log
+from tz_ps_solver_pypsa._input_handover import InputNetwork, read_input_handover
 from tz_ps_solver_pypsa._limits_as_bounds import update_limits_as_bounds
 from tz_ps_solver_pypsa._measures import build_measure_values, list_measure_names
 from tz_ps_solver_pypsa._optimize_call import (
@@ -40,7 +41,7 @@ from tz_ps_solver_pypsa._optimize_call import (
 from tz_ps_solver_pypsa._size_estimate import build_memory_warning
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa._sparse_kirchhoff import SPARSE_KIRCHHOFF as SPARSE_KIRCHHOFF_CHOSEN
-from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
+from tz_ps_solver_pypsa.statics import FixedInputs, SolveMeasurements, build_solved_network
 
 if TYPE_CHECKING:
     import linopy
@@ -127,13 +128,25 @@ def solve_handover(
         outcome.objective,
         outcome.seconds,
     )
-    solved = build_solved_network(read.model, read.network, outcome)
+    solved = build_solved_network(
+        read.model, read.network, outcome, _update_with_ticked_fixes(request, read)
+    )
     if constraint_values is not None:
         run_values = build_measure_values(read.network)
         if not constraint_values.empty:
             run_values = pd.concat([run_values, constraint_values], ignore_index=True)
         solved = replace(solved, run_values=run_values, measures=list_measure_names())
     write_output_handover(request.output_handover, solved, limits)
+
+
+def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> FixedInputs | None:
+    """Before the measures, so they read the capacities the version holds, as a backfill
+    does."""
+    ticked = list_ticked_fixes(request.params)
+    if not ticked:
+        return None
+    write_fix_log(request, ticked)
+    return update_with_fixes(read.model, read.network, ticked, is_solved_here=True)
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:

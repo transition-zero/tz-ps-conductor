@@ -232,7 +232,7 @@ export function NetworkMenu() {
 				>
 					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-84">
+				<DropdownMenuContent align="end" className="w-55">
 					{writes && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />

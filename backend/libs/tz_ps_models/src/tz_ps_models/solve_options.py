@@ -9,7 +9,7 @@ import math
 from collections.abc import Iterable, Iterator, Mapping
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from tz_ps_models.errors import InvalidSolveParamsError, SolveParamFailure
 
@@ -81,6 +81,15 @@ class SolveOption(BaseModel):
         default=_OTHER_GROUP,
         description="A framework plug-in that names no group lists the option under other",
     )
+    writes_inputs: bool = False
+    """Chosen, the solve changes inputs once it succeeds, and its version holds them beside
+    its results. The solver records each such change under ``build_fix_applied_key``."""
+
+    @model_validator(mode="after")
+    def _validate_a_ticked_fix(self) -> SolveOption:
+        if self.writes_inputs and self.value_type is not SolveOptionType.BOOLEAN:
+            raise ValueError(f"{self.name!r}: only a boolean option writes inputs")
+        return self
 
     def list_allowed_values(self) -> tuple[str, ...]:
         """Empty for an option that admits any value of its type, and for one narrowed to

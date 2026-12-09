@@ -89,7 +89,7 @@ function rowsToDelete(
 	const covered = new Set(range.rowIds);
 	return rows.filter(
 		(row) =>
-			(ticks === undefined ? covered.has(row.key) : ticks.has(tickId(row))) &&
+			(ticks === undefined ? covered : ticks).has(tickId(row)) &&
 			row.status !== "deleted",
 	);
 }
@@ -389,10 +389,10 @@ export function useRangeWrites({
 
 	const seriesCells = ({ rowIds, colIds }: CellRange) => {
 		const now = shown.current;
-		const byKey = new Map(now.rows.map((row) => [row.key, row]));
+		const byId = new Map(now.rows.map((row) => [tickId(row), row]));
 		const editable = now.fields.filter((field) => !field.is_output);
 		return rowIds.flatMap((rowId) => {
-			const row = byKey.get(rowId);
+			const row = byId.get(rowId);
 			if (row === undefined || row.status === "deleted") return [];
 			return editable
 				.filter(
@@ -495,7 +495,7 @@ export function useRangeWrites({
 			);
 			if (marks) removeSeriesCells(removed);
 			const held = new Set(
-				removed.map(({ row, field }) => `${row.key}\n${field}`),
+				removed.map(({ row, field }) => `${tickId(row)}\n${field}`),
 			);
 			const written = write(
 				allCells(range, "").filter(
@@ -550,6 +550,9 @@ export function useRangeWrites({
 						: undefined,
 				);
 			});
+			const keys = new Map(
+				shown.current.rows.map((row) => [tickId(row), row.key]),
+			);
 			return {
 				cells: written.written,
 				wrote:
@@ -557,7 +560,8 @@ export function useRangeWrites({
 						count === 0
 							? []
 							: written.written.filter(
-									({ rowId }) => !refused.some(({ key }) => key === rowId),
+									({ rowId }) =>
+										!refused.some(({ key }) => key === keys.get(rowId)),
 								),
 					) ?? written.count > 0,
 			};
@@ -581,7 +585,7 @@ export function useRangeWrites({
 			const { one: item, other: items } = noun;
 			const only =
 				range.rowIds.length === 1
-					? rows.find((row) => row.key === range.rowIds[0])
+					? rows.find((row) => tickId(row) === range.rowIds[0])
 					: undefined;
 			const rowItems =
 				only === undefined

@@ -133,6 +133,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
     build_solved_document,
+    build_solved_document_with_changed_inputs,
 )
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -1567,6 +1568,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return written.serialize_with_series_lengths()
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
+            if content.takes_changed_inputs:
+                return build_solved_document_with_changed_inputs(
+                    parent, read_topology(content.handover)
+                )
             return build_solved_document(parent, read_topology(content.handover))
         if isinstance(content, InputsChange):
             return build_document_with_changed_inputs(parent, read_topology(content.handover))

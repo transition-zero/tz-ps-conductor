@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any
 
 import pypsa
@@ -35,14 +36,29 @@ class SolveMeasurements:
     objective_constant: float = 0.0
 
 
+@dataclass(frozen=True)
+class FixedInputs:
+    """The inputs the fixes after a solve changed, and the record of each fix that changed
+    one, under ``build_fix_applied_key``."""
+
+    parameters: tuple[SolvedParameter, ...] = ()
+    frames: tuple[SolvedFrame, ...] = ()
+    records: Mapping[str, str] = field(default_factory=dict)
+
+
 def build_solved_network(
-    model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
+    model: NetworkModel,
+    solved: pypsa.Network,
+    outcome: SolveMeasurements,
+    fixed: FixedInputs | None = None,
 ) -> SolvedNetwork:
-    """Read back only what the solve produced, driven by the framework's output fields."""
+    """Read back only what the solve produced, driven by the framework's output fields, and
+    the inputs ``fixed`` changed."""
     declared_types = build_component_types_by_name(model)
+    fixed = fixed or FixedInputs()
     return SolvedNetwork(
-        document=_build_output_document(model, solved, declared_types, outcome),
-        frames=tuple(_build_solved_frames(declared_types, solved)),
+        document=_build_output_document(model, solved, declared_types, outcome, fixed),
+        frames=(*_build_solved_frames(declared_types, solved), *fixed.frames),
     )
 
 
@@ -51,20 +67,25 @@ def _build_output_document(
     solved: pypsa.Network,
     declared_types: Mapping[str, ComponentType],
     outcome: SolveMeasurements,
+    fixed: FixedInputs,
 ) -> dict[str, Any]:
     return build_output_document(
         framework_name=model.framework_name,
         metadata={
             **outcome.constraints,
+            **fixed.records,
             OBJECTIVE: outcome.objective,
             OBJECTIVE_CONSTANT: outcome.objective_constant,
             SOLVE_TIME: outcome.seconds,
         },
         timesteps=[str(snapshot) for snapshot in solved.snapshots],
-        parameters=(
-            SolvedParameter(component.component_type, component.name, parameter)
-            for component in model.components
-            for parameter in _build_whole_horizon_outputs(declared_types, solved, component)
+        parameters=chain(
+            (
+                SolvedParameter(component.component_type, component.name, parameter)
+                for component in model.components
+                for parameter in _build_whole_horizon_outputs(declared_types, solved, component)
+            ),
+            fixed.parameters,
         ),
     )
 
