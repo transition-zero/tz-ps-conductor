@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { SEEDED_AT } from "@/features/networks/constants";
 import { NetworkFacts } from "@/features/networks/network-facts";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -59,7 +60,8 @@ export function NetworkDetails({
 					</PopoverDescription>
 				</div>
 				<ScrollArea className="flex min-h-0 flex-col">
-					{network.data ? (
+					{network.data &&
+					!(network.isError && network.dataUpdatedAt === SEEDED_AT) ? (
 						<NetworkFacts
 							key={`${project}/${name}/${version ?? ""}`}
 							network={network.data}

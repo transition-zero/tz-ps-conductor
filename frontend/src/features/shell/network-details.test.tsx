@@ -6,7 +6,9 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { seedCachedNetwork } from "@/features/networks/utils";
 import { overviewReads } from "@/test/overview-reads";
 import {
 	renderWithRouter,
@@ -149,6 +151,28 @@ test("nothing in Network details is a link or opens an editor", async () => {
 	await details.findByText("All components");
 	expect(details.queryAllByRole("link")).toEqual([]);
 	expect(facts.queryAllByRole("button")).toEqual([]);
+});
+
+test("Network details shows Try again when it cannot read a network seeded by its create", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	server.use(
+		http.get("*/api/projects/gb/networks/zonal", () =>
+			HttpResponse.json({ title: "Boom" }, { status: 500 }),
+		),
+	);
+	seedCachedNetwork(queryClient, current);
+
+	// Act
+	const details = await openDetails();
+
+	// Assert
+	expect(
+		await details.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+	expect(details.queryByRole("list", { name: "Facts" })).toBeNull();
 });
 
 test("the tab row puts the network menu after Solve", async () => {
