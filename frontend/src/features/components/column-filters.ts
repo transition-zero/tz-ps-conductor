@@ -45,7 +45,6 @@ export type FilterCell =
 	| { kind: CellKind; number?: number };
 
 /**
-/**
  * What a column's filter hides (`not`, `notKind`), so a value a later edit adds shows, or
  * else what it keeps (`keep`, `keepKind`), so a value a later edit adds is hidden. The URL
  * holds whichever lists fewer, as `filterOf` picks; never both. A number column's filter
@@ -140,7 +139,7 @@ export const fitsColumn = (
 			filter.notKind?.includes("set") !== true &&
 			filter.keepKind?.includes("set") !== true
 		: !filter.not?.length &&
-			!filter.keep?.length &&
+			(numbers.kinds ? !filter.keep?.length : filter.keep === undefined) &&
 			(numbers.kinds ||
 				(!filter.notKind?.length && filter.keepKind === undefined));
 

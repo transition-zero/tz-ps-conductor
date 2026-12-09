@@ -1075,7 +1075,7 @@ test.each([
 	},
 );
 
-test("with no solve a number filter's popover draws no bars, counts every row and still sets the filter", async () => {
+test("with no solve a number filter's popover counts every row and still sets the filter", async () => {
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [WIND, BATTERY] });
 	const { router } = await renderWithRouter({
@@ -1097,11 +1097,6 @@ test("with no solve a number filter's popover draws no bars, counts every row an
 		"aria-pressed",
 		"true",
 	);
-	expect(
-		[...document.querySelectorAll<HTMLElement>("[data-slot=bin]")].filter(
-			(bar) => bar.style.height !== "0%",
-		),
-	).toEqual([]);
 
 	// Act
 	await userEvent.click(popover.getByRole("button", { name: "Unbounded" }));

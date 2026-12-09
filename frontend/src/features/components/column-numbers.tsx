@@ -12,10 +12,10 @@ import {
 	columnFilterOf,
 	type FilterColumn,
 	filterKeeps,
+	filterOf,
 	kindLabel,
 	NUMBER_KINDS,
 	ticksOf,
-	withTicks,
 } from "@/features/components/column-filters";
 import {
 	filtersNumbers,
@@ -145,6 +145,7 @@ export function ColumnNumbers({
 		if (!seen.current.has(id) && !always) return [];
 		return [
 			{
+				kind,
 				value: id,
 				label:
 					kind === "set"
@@ -174,23 +175,25 @@ export function ColumnNumbers({
 								option={option}
 								ticked={ticked(option.value)}
 								onTick={(on) => {
-									// Read from the boxes, so a kept list becomes the kinds it hides.
-									const hidden = listed.flatMap(({ value }) =>
-										ticked(value) ? [] : [value],
+									const hidden = listed.flatMap(({ kind, value }) =>
+										(value === option.value ? on : ticked(value))
+											? []
+											: [{ kind }],
 									);
-									const { notKind } =
-										withTicks(
-											withTicks(undefined, hidden, false),
-											[option.value],
-											on,
-										) ?? {};
 									const {
-										notKind: _,
+										not: _not,
+										notKind: _notKind,
 										keep: _keep,
 										keepKind: _keepKind,
 										...rest
 									} = filter ?? {};
-									const next = { ...rest, ...(notKind && { notKind }) };
+									const next = {
+										...rest,
+										...filterOf(
+											listed.map(({ kind }) => ({ kind })),
+											hidden,
+										),
+									};
 									set(Object.keys(next).length === 0 ? undefined : next);
 								}}
 							/>

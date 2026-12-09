@@ -933,6 +933,9 @@ describe("a column that can hold a series", () => {
 
 		// Assert
 		await shows("zero");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ p_max_pu: { keepKind: ["series"] } }),
+		);
 	});
 
 	test("keeps a kind no row holds listed once ticked", async () => {
@@ -1118,6 +1121,7 @@ describe("the address", () => {
 		["a range for a text column", { bus: { min: 5 } }],
 		["a kind for a column of one kind", { limit: { notKind: ["default"] } }],
 		["kept values for a number column", { limit: { keep: ["50"] } }],
+		["an empty kept list for a column of one kind", { limit: { keep: [] } }],
 		["kept kinds for a column of one kind", { limit: { keepKind: ["set"] } }],
 		[
 			"a range beside both what it hides and what it keeps",
