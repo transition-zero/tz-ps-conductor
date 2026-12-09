@@ -9934,10 +9934,6 @@ msgstr "The source network's first time, {start}, is matched to the network's fi
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
 
-#: src/features/inspector/component-inspector.tsx
-msgid "The table behind it still works."
-msgstr "The table behind it still works."
-
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "The tool answered no chart data."
 msgstr "The tool answered no chart data."
@@ -10454,6 +10450,10 @@ msgstr "Try again to read the objective"
 #: src/features/map/map-status.tsx
 msgid "Try again to refresh the map"
 msgstr "Try again to refresh the map"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Try again, or close it."
+msgstr "Try again, or close it."
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Try again, or close the editor."

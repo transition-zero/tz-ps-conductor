@@ -115,7 +115,7 @@ export function ComponentInspector() {
 					fallback={(error, reset) => (
 						<ErrorBoundaryFallback
 							title={t`This component could not be shown`}
-							hint={t`The table behind it still works.`}
+							hint={t`Try again, or close it.`}
 							error={error}
 							onRetry={reset}
 						>
