@@ -200,7 +200,7 @@ export function meanPerStep(answers: readonly Answered[]): number[] {
 	for (const { values } of answers)
 		for (const series of values.values())
 			series.forEach((value, step) => {
-				if (value === null) return;
+				if (value === null || !Number.isFinite(value)) return;
 				sums[step] = (sums[step] ?? 0) + value;
 				counts[step] = (counts[step] ?? 0) + 1;
 			});

@@ -236,15 +236,13 @@ const isFormula = (value: unknown): value is Formula =>
 function readMapValue<V extends string>(
 	fields: Fields,
 	isView: (value: unknown) => value is V,
-): MapValue<V> | null | undefined {
+): MapValue<V> | undefined {
 	if (isView(fields.view)) return { view: fields.view };
 	if (isFormula(fields.formula)) {
 		const { id, name, expression, unit } = fields.formula;
 		return { formula: { id, name, expression, unit } };
 	}
-	return fields.view === null && fields.formula === undefined
-		? null
-		: undefined;
+	return undefined;
 }
 
 function readMap(display: Fields, query: PanelQuery | null) {
@@ -265,9 +263,7 @@ function readMap(display: Fields, query: PanelQuery | null) {
 			value === undefined ||
 			!(aggregate === null || CHART_AGGREGATES(aggregate))
 				? undefined
-				: value === null
-					? null
-					: { component_type: buses.component_type, value, aggregate };
+				: { component_type: buses.component_type, value, aggregate };
 	}
 	if (lines === undefined || bus === undefined) return undefined;
 	return {

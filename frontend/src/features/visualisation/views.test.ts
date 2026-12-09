@@ -176,23 +176,6 @@ test("a map card naming a view this build does not know reads as one that cannot
 	expect(read.kind).toBe("unreadable");
 });
 
-test("a stored map card with a bus component but no value reads with no bus layer", () => {
-	// Arrange
-	const panel = writePanel(CARDS.at(-2) as Card);
-
-	// Act
-	const read = readPanel({
-		...panel,
-		display: {
-			...(panel.display as object),
-			buses: { component_type: "Generator", view: null, aggregate: "sum" },
-		},
-	});
-
-	// Assert
-	expect(read).toMatchObject({ kind: "map", buses: null });
-});
-
 test("a treemap card reads back as a treemap", () => {
 	// Arrange
 	const card = presetCard("generation-share", { type: "treemap" });

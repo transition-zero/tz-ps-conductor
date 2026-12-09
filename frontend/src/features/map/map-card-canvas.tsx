@@ -176,7 +176,6 @@ export function MapCardCanvas({
 				fitOptions={fit}
 				drawn={drawn}
 				live={null}
-				cursor={shown ? "pointer" : undefined}
 				mapEvents={events}
 				onZoom={setZoom}
 				onIdle={() => {
