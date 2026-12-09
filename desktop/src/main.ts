@@ -154,13 +154,15 @@ function run(): void {
 		(token) => {
 			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
 			if (token === undefined) {
-				window?.webContents.reload();
+				// Not loadingBackend: a committed page reads the token before its load finishes.
+				if (window && isBackend(window.webContents.getURL())) {
+					window.webContents.reload();
+				}
 			} else {
 				window?.webContents.send("product-tips:token", token);
 			}
 		},
 	);
-	let showingNotice = false;
 	const updater = createUpdater(desktopLog);
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;
@@ -291,6 +293,7 @@ function run(): void {
 			isBackend(event.senderFrame?.url ?? ""),
 		controller: settingsController,
 		preferences,
+		productTips,
 		home: homedir(),
 		ask: showMessage,
 		chooseFolder: (current) =>
@@ -323,25 +326,6 @@ function run(): void {
 			loadBackend(window, url);
 		}
 		loadPendingPages(backendOrigin);
-		void showProductTipsNotice();
-	}
-
-	async function showProductTipsNotice(): Promise<void> {
-		if (showingNotice || !productTips.needsNotice) {
-			return;
-		}
-		showingNotice = true;
-		const response = await showMessage({
-			type: "info",
-			message: "Conductor shows product tips and surveys",
-			detail:
-				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, which actions you take, such as saving a version or starting a run, with counts, the framework and the kind of component, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
-			buttons: ["OK", "Turn Off"],
-			defaultId: 0,
-			cancelId: 0,
-		});
-		showingNotice = false;
-		productTips.dismissNotice(response === 1);
 	}
 
 	async function offerLog(): Promise<void> {
