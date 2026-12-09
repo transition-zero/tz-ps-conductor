@@ -86,7 +86,14 @@ export function FloatingField({
 						</Tooltip>
 					)}
 					{end !== undefined && (
-						<span className={cn(NOTCH, "min-w-0 shrink-100 gap-1")}>{end}</span>
+						<span
+							className={cn(
+								NOTCH,
+								"min-w-0 shrink-100 gap-1 *:data-[slot=popover-trigger]:last:-me-1.25",
+							)}
+						>
+							{end}
+						</span>
 					)}
 				</div>
 			</div>
