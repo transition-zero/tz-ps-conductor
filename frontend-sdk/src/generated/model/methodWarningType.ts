@@ -54,6 +54,6 @@
  */
 
 /**
- * What a warning is about, a fixed slug to match on, which the network's framework declares. PyPSA's `dispatch_fixed`, on Optimise: a Generator, StorageUnit, Store, Link or Process holds a set point (`p_set`), a number or a series, which an optimise keeps, so the dispatch it finds is pinned there.
+ * What a warning is about, a fixed slug to match on, which the network's framework declares. `dispatch_fixed`, where declared: a component holds a set point, a number or a series, which the method keeps, so the dispatch it finds is pinned there.
  */
 export type MethodWarningType = string;
