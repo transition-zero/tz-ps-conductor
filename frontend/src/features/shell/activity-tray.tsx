@@ -23,6 +23,7 @@ import { Button } from "@/ui/button";
 import { InfoIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const RANK = { running: 0, queued: 1, failed: 2, succeeded: 3, cancelled: 3 };
 
@@ -137,6 +138,9 @@ export function ActivityTray() {
 		failed > 0 ? t`${failedCount} failed` : undefined,
 	].filter((part) => part !== undefined);
 
+	const finished = rows.some((row) => row.finished_at !== undefined);
+	const footnote = t`Imports and solves carry on if you close this window. Finished ones clear after 24 hours.`;
+
 	const clearFinished = () => {
 		clearImports();
 		clearExports();
@@ -190,11 +194,6 @@ export function ActivityTray() {
 							</span>
 						)}
 					</div>
-					{(rows.length > 0 || sending) && (
-						<TrayRowAction className="ms-auto" onClick={clearFinished}>
-							{t`Clear finished`}
-						</TrayRowAction>
-					)}
 				</div>
 				{cantCheck && (
 					<p className="mx-1.5 flex items-center gap-3 px-3 py-2 text-xs text-foreground-secondary">
@@ -224,10 +223,30 @@ export function ActivityTray() {
 								))}
 							</ul>
 						</ScrollArea>
-						<p className="flex shrink-0 items-start gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
-							<InfoIcon className="mt-0.5 size-3.5 shrink-0" />
-							{t`Imports and solves carry on if you close this window. Finished ones clear after 24 hours.`}
-						</p>
+						<div className="flex h-11 shrink-0 items-center border-t px-2">
+							{finished && (
+								<TrayRowAction className="px-2.5" onClick={clearFinished}>
+									{t`Clear finished`}
+								</TrayRowAction>
+							)}
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											className="ms-auto text-muted-foreground hover:text-foreground"
+										/>
+									}
+									aria-label={footnote}
+								>
+									<InfoIcon className="size-3.75" />
+								</TooltipTrigger>
+								<TooltipContent side="top" align="end" className="max-w-65">
+									{footnote}
+								</TooltipContent>
+							</Tooltip>
+						</div>
 					</>
 				)}
 			</PopoverContent>

@@ -347,7 +347,7 @@ test("an import that fails is counted as failed, and toasts", async () => {
 	);
 });
 
-test("a success stays in the tray until opened", async () => {
+test("a success stays in the tray until dismissed", async () => {
 	// Arrange
 	vi.useFakeTimers({
 		shouldAdvanceTime: true,

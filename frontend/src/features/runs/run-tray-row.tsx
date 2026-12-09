@@ -48,7 +48,6 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 					event.button !== 0
 				)
 					return;
-				if (!isInFlight(run)) dismissRuns([run.id]);
 				onView();
 			}}
 		>

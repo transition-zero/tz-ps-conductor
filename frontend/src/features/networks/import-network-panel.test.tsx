@@ -1531,7 +1531,7 @@ test("a failed import's toast closes on its own, since the tray keeps its reason
 	);
 });
 
-test("Show in the Importing toast opens the tray, and Open there goes to the network and drops the entry", async () => {
+test("Show in the Importing toast opens the tray, and Open there goes to the network and keeps the entry", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { router } = await startImport();
@@ -1551,7 +1551,9 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
-	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
+	expect(useImportTray.getState().entries.map((entry) => entry.name)).toContain(
+		"scigrid-de 2",
+	);
 });
 
 test("Open in the tray forgets what this tab cached under the name, as another tab may have landed the import", async () => {
