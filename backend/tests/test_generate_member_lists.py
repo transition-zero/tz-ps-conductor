@@ -191,6 +191,23 @@ def test_two_frameworks_that_need_one_extra_are_refused(workspace: Path) -> None
         gen.main([])
 
 
+@pytest.mark.parametrize("name", [_SHARED, _APP, _DURABLE])
+def test_a_ban_added_by_hand_is_kept(workspace: Path, name: str) -> None:
+    # Arrange
+    path = workspace / "pyproject.toml"
+    text = path.read_text("utf-8")
+    start = text.index(f'name = "{name}"')
+    at = text.index("forbidden_modules = [", start) + len("forbidden_modules = [")
+    path.write_text(f'{text[:at]}\n    "sqlalchemy",{text[at:]}', encoding="utf-8")
+
+    # Act
+    gen.main([])
+
+    # Assert
+    _, contracts = _read(workspace)
+    assert "sqlalchemy" in contracts[name]["forbidden_modules"]
+
+
 def test_a_logging_library_that_shared_code_depends_on_is_not_banned(workspace: Path) -> None:
     _add_framework(workspace)
     path = workspace / "libs" / "tz_ps_solver_third" / "pyproject.toml"

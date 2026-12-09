@@ -62,9 +62,11 @@ class Workspace:
         return set().union(*self.plugins.values())
 
     def replace_plugins(self, listed: Iterable[str], plugins: set[str]) -> set[str]:
-        """Keeps what is listed by hand, without a member that is gone."""
-        known = self.members | {_ROOT}
-        return {name for name in listed if name in known - self.plugin_packages} | plugins
+        """Keeps what is listed by hand, but for a ``tz_ps_`` package that is no longer a member."""
+        kept = (self.members | {_ROOT}) - self.plugin_packages
+        return {
+            name for name in listed if name.split(".")[0] in kept or not name.startswith("tz_ps_")
+        } | plugins
 
 
 def read_workspace(backend: Path) -> Workspace:
@@ -208,6 +210,7 @@ def build_pyproject(workspace: Workspace, text: str) -> str:
     )
     solver = "a solver must not import the warehouse"
     shared = "a shared package does not know about frameworks"
+    app = "the app imports no framework itself"
     in_contracts: list[tuple[str, str, set[str]]] = [
         (
             "only the warehouse library names a storage adapter",
@@ -232,8 +235,20 @@ def build_pyproject(workspace: Workspace, text: str) -> str:
             ),
         ),
         (shared, "source_modules", packages - plugins - _NOT_SHARED),
-        (shared, "forbidden_modules", plugins | workspace.runtimes),
-        ("the app imports no framework itself", "forbidden_modules", plugins | workspace.runtimes),
+        (
+            shared,
+            "forbidden_modules",
+            workspace.replace_plugins(
+                contracts[shared]["forbidden_modules"], plugins | workspace.runtimes
+            ),
+        ),
+        (
+            app,
+            "forbidden_modules",
+            workspace.replace_plugins(
+                contracts[app]["forbidden_modules"], plugins | workspace.runtimes
+            ),
+        ),
         (
             durable,
             "forbidden_modules",
