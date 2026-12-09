@@ -14,8 +14,8 @@ import {
 	defaultCards,
 	presetContent,
 	readPanel,
+	readStartingViews,
 	readView,
-	startingViews,
 } from "@/features/visualisation/views";
 import {
 	CHART_PRESETS,
@@ -25,6 +25,7 @@ import {
 	PRESETS,
 	presetCard,
 	RESULTS_CARDS,
+	STARTING_VIEWS,
 	TABLE_PRESETS,
 } from "@/test/dashboards";
 
@@ -674,9 +675,9 @@ test("a preset whose aggregate a chart cannot draw is not offered", () => {
 	expect(content).toBeUndefined();
 });
 
-test("a PyPSA network starts with Overview and Results as they were drawn before", () => {
+test("a network shows the starting views the server answers, unsaved", () => {
 	// Act
-	const views = startingViews("pypsa", PRESETS);
+	const views = readStartingViews(STARTING_VIEWS);
 
 	// Assert
 	expect(
@@ -705,99 +706,41 @@ test("a PyPSA network starts with Overview and Results as they were drawn before
 	]);
 	expect(views[0]?.cards).toEqual(OVERVIEW_CARDS);
 	expect(views[1]?.cards).toEqual(RESULTS_CARDS);
-	expect(startingViews("PyPSA", PRESETS)).toBe(views);
 });
 
-test("a starting layout draws a card at its size, type, trend, sort and total", () => {
-	// Act
-	const [overview, results] = startingViews("pypsa", PRESETS);
-	const card = (cards: Card[] | undefined, id: string) =>
-		cards?.find((each) => each.id === id);
+test("the same answer reads back as the same objects", () => {
+	// Arrange
+	const views = readStartingViews(STARTING_VIEWS);
 
-	// Assert
-	expect(card(overview?.cards, "total-capacity")).toEqual(
-		expect.objectContaining({ kind: "metric", cols: 3, rows: 2 }),
-	);
-	expect(card(overview?.cards, "storage-by-carrier")).toEqual(
-		expect.objectContaining({
-			kind: "table",
-			cols: 6,
-			rows: 6,
-			sort: { column: 1, descending: true },
-			total: true,
-		}),
-	);
-	expect(card(results?.cards, "objective")).toEqual(
-		expect.objectContaining({ cols: 3, rows: 3 }),
-	);
-	expect(card(results?.cards, "co2")).toEqual(
-		expect.objectContaining({ cols: 3, rows: 3, trend: true }),
-	);
-	expect(card(results?.cards, "generation-by-bus")).toEqual(
-		expect.objectContaining({
-			cols: 12,
-			rows: 14,
-			x: "time",
-			colour: "carrier",
-			facet: "bus",
-		}),
-	);
-	expect(card(results?.cards, "generation-by-carrier")).toEqual(
-		expect.objectContaining({
-			cols: 12,
-			sort: { column: 2, descending: true },
-			total: true,
-		}),
-	);
-	expect(
-		defaultCards("pypsa", PRESETS, true).map(({ id, cols, rows }) => [
-			id,
-			cols,
-			rows,
-		]),
-	).toEqual(results?.cards.map(({ id, cols, rows }) => [id, cols, rows]));
+	// Act, Assert
+	expect(readStartingViews(STARTING_VIEWS)).toBe(views);
 });
 
-test("a preset the server does not offer is left out of a starting view", () => {
+test("a starting view this build does not know keeps the name the server gave it", () => {
+	// Arrange
+	const served = [
+		{
+			name: "Costs",
+			display: { v: 1, needs_results: true, layout: "costs" },
+			panels: [],
+		},
+	];
+
 	// Act
-	const [overview] = startingViews(
-		"pypsa",
-		PRESETS.filter(({ id }) => id !== "demand-by-bus"),
-	);
+	const [view] = readStartingViews(served);
 
 	// Assert
-	expect(overview?.cards.map(({ id }) => id)).toEqual(
-		OVERVIEW_CARDS.map(({ id }) => id).filter((id) => id !== "demand-by-bus"),
-	);
-	expect(
-		startingViews(
-			"pypsa",
-			PRESETS.filter(({ id }) => id !== "co2"),
-		)[1]?.cards.map(({ id }) => id),
-	).toEqual(RESULTS_CARDS.map(({ id }) => id).filter((id) => id !== "co2"));
+	expect([view?.id, view?.name]).toEqual(["costs", "Costs"]);
 });
 
-test("a Calliope network starts with an empty Overview and its run's objective and solve time", () => {
-	// Act
-	const views = startingViews("calliope", []);
+test("Restore default puts back the cards of the starting view that reads the same data", () => {
+	// Arrange
+	const views = readStartingViews(STARTING_VIEWS);
 
-	// Assert
-	expect(views.map(({ name, cards }) => [name, cards])).toEqual([
-		["Overview", []],
-		[
-			"Results",
-			[
-				OBJECTIVE_CARD,
-				{
-					...OBJECTIVE_CARD,
-					id: "solve-time",
-					label: "Solve time",
-					source: { kind: "run_fact", name: "solve_seconds" },
-				},
-			],
-		],
-	]);
-	expect(defaultCards("calliope", [], false)).toEqual([]);
+	// Act, Assert
+	expect(defaultCards(views, true)).toEqual(RESULTS_CARDS);
+	expect(defaultCards(views, false)).toEqual(OVERVIEW_CARDS);
+	expect(defaultCards([], false)).toEqual([]);
 });
 
 const HOUR = 3_600_000;

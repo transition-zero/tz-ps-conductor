@@ -673,16 +673,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> bool:
         """Each aggregate of the version's series, worked out where its commit holds none
         and pointed at by its ref, as a version saved before #2820 needs. True where the
-        version held none and this answered it: a statement that could not group the
-        values writes an empty blob, so no later call works that version out again."""
+        version held none and this answered it: a version with nothing to group writes an
+        empty blob, so no later call works that version out again."""
         commit_sha = self._get_commit_sha(key, version_id)
         if not self._holds_no_aggregates_file(commit_sha):
             return False
         blob_sha = self._build_the_aggregates_blob(
             key, commit_sha, writer or write_stored_aggregates
         )
-        if blob_sha is None:
-            return False
         self._write_after_any_pending_rename(
             lambda: self._write_aggregates_ref(key, commit_sha, blob_sha)
         )
@@ -699,13 +697,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _build_the_aggregates_blob(
         self, key: NetworkKey, commit_sha: str, writer: SeriesAggregatesWriter
-    ) -> str | None:
-        """None where the version keeps every series in its document, which the read
-        aggregates from the numbers already there."""
+    ) -> str:
         _, name = _build_segments(key)
         lengths = read_parquet_series_lengths(self._read_document_at_commit(name, commit_sha))
-        if not lengths:
-            return None
         with TemporaryDirectory() as scratch:
             written = self._write_the_aggregates_file(commit_sha, Path(scratch), lengths, writer)
             return _git.write_objects_from_files(self._root, [written])[0]
@@ -717,11 +711,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         lengths: Mapping[SeriesIdentity, int],
         writer: SeriesAggregatesWriter,
     ) -> Path:
-        """An empty file where the statement could not group the values."""
-        stored = _git.extract_series_holding(self._root, commit_sha, scratch, self._limits, lengths)
+        """An empty file where the version keeps every series in its document, which the
+        read aggregates from the numbers already there, and where the statement could not
+        group the values."""
         written = scratch / _git.AGGREGATES_FILE
-        if not writer(stored, written, self._limits):
-            written.write_bytes(b"")
+        if lengths and writer(
+            _git.extract_series_holding(self._root, commit_sha, scratch, self._limits, lengths),
+            written,
+            self._limits,
+        ):
+            return written
+        written.write_bytes(b"")
         return written
 
     def _write_aggregates_ref(self, key: NetworkKey, commit_sha: str, blob_sha: str) -> None:
@@ -2336,12 +2336,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
-        self._discard_the_query_answers_of(key, version_id)
+        # The values first, then the answers: between the two the values already read as
+        # moved, so a write that comes in there is refused rather than stored stale.
         self._write_run_values_successor(
             key,
             version_id,
             lambda held, fresh: write_merged_run_values(held, run_values, fresh, self._limits),
         )
+        self._discard_the_query_answers_of(key, version_id)
         logger.info(
             "added run values to version %s of network %r (project %r)",
             version_id,
@@ -2396,7 +2398,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
 
-    def read_run_values_revision(self, key: NetworkKey, *, version_id: VersionId) -> str:
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
         commit_sha = self._get_commit_sha(key, version_id)
         return _git.find_run_values_sha(self._root, commit_sha, reader=self._reader) or ""
 

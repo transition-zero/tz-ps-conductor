@@ -11,32 +11,46 @@ from collections.abc import Callable, Sequence
 
 import pytest
 import tz_ps_models.query_answers as query_answers
-from tz_ps_models import TIME_KEY, NetworkKey, Panel, PanelQuery, TimeWindow, ViewContent
+from tz_ps_datawarehouse import MAX_STORED_ANSWERS_FOR_A_VERSION
+from tz_ps_models import (
+    MAXIMUM_PANELS,
+    TIME_KEY,
+    NetworkKey,
+    Panel,
+    PanelQuery,
+    TimeWindow,
+    ViewContent,
+)
 from tz_ps_models.grouped_values import build_value_query
+from tz_ps_models.query_answers import MAX_STORED_ANSWER_NUMBERS
 from tz_ps_ports import UnknownScheduledJobError, build_log_context
 
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
 from tz_ps_pypsa import PyPSAFramework  # noqa: F401
 
-import tz_ps_conductor.query_answers as job_parts
+import tz_ps_conductor.tidy_up_jobs as job_parts
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_conductor.errors import ReadBudgetFullError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
-from tz_ps_conductor.query_answers import (
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
+from tz_ps_conductor.tidy_up_jobs import (
     _LOWEST_PRIORITY,
     QUERY_ANSWERS_JOB,
     SERIES_AGGREGATES_JOB,
     MissingAnswer,
-    QueryAnswers,
+    TidyUpJobs,
     TidyUpPace,
 )
-from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
 KEY = NetworkKey(project="acme", name="baseline")
+
+HOURLY_SNAPSHOTS = [
+    f"2019-01-{day:02d}T{hour:02d}:00" for day in range(1, 11) for hour in range(24)
+]
 
 DEMAND = "Load.p_set"
 CAPACITY = "Generator.p_nom"
@@ -65,6 +79,12 @@ def _save_the_network_again(project: Project) -> None:
 
 
 _NO_TIME = 0.0
+
+_LOOKUP_BYTES = ReadLimits().calculate_held_bytes(
+    MAX_STORED_ANSWERS_FOR_A_VERSION * MAX_STORED_ANSWER_NUMBERS
+)
+"""What the walk reserves while it reads one version's answers: the caps on how many
+answers a version keeps and how many numbers one answer holds."""
 
 
 class _ReadingBudget(ReadBudget):
@@ -102,8 +122,8 @@ def _build_job(
     projects: ProjectFactory,
     pace: TidyUpPace | None = None,
     budget: ReadBudget | None = None,
-) -> QueryAnswers:
-    return QueryAnswers(
+) -> TidyUpJobs:
+    return TidyUpJobs(
         projects,
         ReadBudget(ReadLimits().budget_bytes) if budget is None else budget,
         TidyUpPace() if pace is None else pace,
@@ -293,6 +313,25 @@ def test_a_request_for_that_panel_reads_the_answer_the_part_stored(
     assert project.find_stored_values(planned) is not None
 
 
+def test_a_view_of_every_panel_it_may_hold_settles(projects: ProjectFactory) -> None:
+    """A version keeps one answer for each panel a view may hold, so the last panel answered
+    drops none of the earlier ones. Under a lower cap the firings answer the same view for
+    ever, and four such networks leave a fifth no part."""
+    # Arrange
+    panels = [_panel(f"p{index}", f"{DEMAND} + {index}") for index in range(MAXIMUM_PANELS)]
+    _save_a_view("Overview", panels)
+    job = _build_job(projects)
+
+    # Act
+    for _ in range(MAXIMUM_PANELS + 1):
+        if job.run_scheduled_job(QUERY_ANSWERS_JOB) is False:
+            break
+
+    # Assert
+    job.clear_the_walk()
+    assert job.find_next_missing_answer() is None
+
+
 def test_a_part_answers_false_once_nothing_is_left(projects: ProjectFactory) -> None:
     # Arrange
     _save_a_view("Overview", [_panel("p1", DEMAND)])
@@ -470,7 +509,23 @@ def test_a_part_reserves_the_bytes_a_request_for_the_same_panel_reserves(
 
     # Assert
     planned = projects.get(KEY.project).read_value_plan(KEY.name, build_value_query(panel.query))
-    assert budget.reserved == [planned.reservation_bytes]
+    assert budget.reserved == [_LOOKUP_BYTES, planned.reservation_bytes]
+
+
+def test_the_walk_for_the_next_panel_reserves_the_answers_it_may_parse(
+    projects: ProjectFactory,
+) -> None:
+    """A read of one stored answer parses every answer its version holds, so the walk takes
+    those bytes from the budget as well."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    budget = _ReadingBudget()
+
+    # Act
+    _build_job(projects, budget=budget).find_next_missing_answer()
+
+    # Assert
+    assert budget.reserved == [_LOOKUP_BYTES]
 
 
 def test_a_firing_stops_and_reads_nothing_while_the_read_budget_is_full(
@@ -487,8 +542,7 @@ def test_a_firing_stops_and_reads_nothing_while_the_read_budget_is_full(
 
     # Assert
     assert answered is False
-    job.clear_the_walk()
-    assert job.find_next_missing_answer() is not None
+    assert _build_job(projects).find_next_missing_answer() is not None
 
 
 def test_a_panel_a_storage_failure_touched_is_tried_by_a_later_firing(
@@ -567,13 +621,67 @@ def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
         projects, TidyUpPace(firing_seconds=10.0, pause_multiple=4.0, read_seconds=clock)
     )
 
-    def fail(self: QueryAnswers) -> object:
+    def fail(self: TidyUpJobs) -> object:
         raise RuntimeError("the walk failed")
 
-    monkeypatch.setattr(QueryAnswers, "find_next_missing_answer", fail)
+    monkeypatch.setattr(TidyUpJobs, "find_next_missing_answer", fail)
     with pytest.raises(RuntimeError):
         job.run_scheduled_job(QUERY_ANSWERS_JOB)
     monkeypatch.undo()
 
     # Act, Assert
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+
+@pytest.fixture
+def one_network_of_hourly_snapshots(isolated_home: object) -> ProjectFactory:
+    """One network, of ten days of hourly snapshots, that has saved no view."""
+    project = Project.create("acme")
+    network = Network(name=KEY.name, framework=FRAMEWORK)
+    network.timesteps = HOURLY_SNAPSHOTS
+    network.add_component("Bus", "b0")
+    network.add_component("Load", "load_1", bus="b0", p_set=500.0)
+    project.save_network(network, title="a version")
+    return Project.build_factory(get_warehouse(), get_series_staging_space())
+
+
+def _list_every_missing_answer(job: TidyUpJobs) -> list[MissingAnswer]:
+    found: list[MissingAnswer] = []
+    while (answer := job.find_next_missing_answer()) is not None:
+        found.append(answer)
+    return found
+
+
+def test_the_job_asks_the_starting_views_of_a_network_that_has_saved_none(
+    projects: ProjectFactory,
+) -> None:
+    """A client draws the framework's starting views for such a network, so a page load
+    asks their queries and the job must answer them."""
+    # Act
+    found = _build_job(projects).find_next_missing_answer()
+
+    # Assert
+    expected = PyPSAFramework().starting_views.build_for_timesteps(["t0", "t1"])
+    first = expected[0].panels[0].query
+    assert first is not None
+    assert found is not None
+    assert found.query == build_value_query(first)
+
+
+def test_a_starting_panel_over_time_asks_the_window_the_network_opens_on(
+    one_network_of_hourly_snapshots: ProjectFactory,
+) -> None:
+    """The window is the network's, not the document's: ten days of hourly snapshots open
+    on the first week, and a chart of daily points opens on every day."""
+    # Arrange
+    job = _build_job(one_network_of_hourly_snapshots)
+
+    # Act
+    found = _list_every_missing_answer(job)
+
+    # Assert
+    windows = [answer.query.time for answer in found if answer.query.group_by[:1] == (TIME_KEY,)]
+    assert windows == [
+        TimeWindow(offset=0, limit=168),
+        TimeWindow(offset=0, limit=240, bucket_starts=tuple(day * 24 for day in range(10))),
+    ]

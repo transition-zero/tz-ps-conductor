@@ -1,9 +1,13 @@
 import type {
+	StartingView,
 	View,
 	ViewPreset,
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkViewPresetsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getListFrameworkStartingViewsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCreateNetworkViewMockHandler,
 	getDeleteNetworkViewMockHandler,
@@ -685,6 +689,28 @@ export const RESULTS_CARDS: Card[] = [
 	}),
 ];
 
+/** The starting views the API answers for a PyPSA network. */
+export const STARTING_VIEWS: StartingView[] = [
+	writeView(
+		{
+			name: "Overview",
+			needs_results: false,
+			layout: "default",
+			cards: OVERVIEW_CARDS,
+		},
+		[],
+	),
+	writeView(
+		{
+			name: "Results",
+			needs_results: true,
+			layout: "results",
+			cards: RESULTS_CARDS,
+		},
+		[],
+	),
+];
+
 /** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
 export const ALL_ON_ONE = [
 	{ id: "default", name: "Overview", cards: [...DEFAULT_CARDS] },
@@ -840,6 +866,12 @@ export function dashboardsServer(
 		getListFrameworkViewPresetsMockHandler(({ params }) => ({
 			items:
 				String(params.framework).toLowerCase() === "pypsa" ? [...PRESETS] : [],
+		})),
+		getListFrameworkStartingViewsMockHandler(({ params }) => ({
+			items:
+				String(params.framework).toLowerCase() === "pypsa"
+					? [...STARTING_VIEWS]
+					: [],
 		})),
 		getListNetworkViewsMockHandler(() => ({
 			items: state.dashboards.map(viewOf),

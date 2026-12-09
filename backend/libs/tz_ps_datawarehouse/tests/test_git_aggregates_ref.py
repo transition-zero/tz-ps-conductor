@@ -208,11 +208,11 @@ def _build_network_holding_a_series() -> NetworkModel:
 
 
 def _build_warehouse_of_a_save_that_stored_no_aggregates(
-    root: Path, patch: pytest.MonkeyPatch
+    root: Path, patch: pytest.MonkeyPatch, inline_limit: int = _HELD_APART
 ) -> GitJsonNetworkWarehouse:
     """A version as a release before the aggregates file left it: neither the mirror nor
     the commit holds the file, which is the version the job answers."""
-    warehouse = GitJsonNetworkWarehouse(root, _HELD_APART)
+    warehouse = GitJsonNetworkWarehouse(root, inline_limit)
     GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=KEY.project))
     patch.setattr(_git, "write_stored_aggregates", _refuse_the_write)
     patch.setattr(json_network_warehouse, "write_stored_aggregates", _refuse_the_write)
@@ -265,4 +265,26 @@ def test_the_stored_aggregates_answer_a_read_of_the_current_version(
     found = warehouse.read_series_aggregates(KEY, [SeriesAggregate.MEAN])
 
     # Assert
+    assert found.aggregates == {_GAS_P_MAX: {SeriesAggregate.MEAN: pytest.approx(0.2833333)}}
+
+
+def test_a_version_that_keeps_every_series_in_its_document_is_recorded_as_tried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such a version has nothing to group, and the read works its aggregates out of the
+    numbers the document already holds. Without the marker the job offers that version to
+    every later firing, which never settles."""
+    # Arrange
+    warehouse = _build_warehouse_of_a_save_that_stored_no_aggregates(
+        tmp_path, monkeypatch, inline_limit=len(_VALUES)
+    )
+    version = _current(warehouse)
+
+    # Act
+    first = warehouse.write_missing_commit_aggregates(KEY, version)
+
+    # Assert
+    assert first, "the version was offered no marker"
+    assert not warehouse.write_missing_commit_aggregates(KEY, version)
+    found = warehouse.read_series_aggregates(KEY, [SeriesAggregate.MEAN])
     assert found.aggregates == {_GAS_P_MAX: {SeriesAggregate.MEAN: pytest.approx(0.2833333)}}

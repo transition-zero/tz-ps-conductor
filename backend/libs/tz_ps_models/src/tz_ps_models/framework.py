@@ -33,6 +33,7 @@ from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, Valu
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
+from tz_ps_models.starting_views import NO_STARTING_VIEWS, StartingViews
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import MetadataValue, is_series_value
 from tz_ps_models.view import ViewPreset
@@ -241,6 +242,7 @@ class Framework(Protocol):
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
             "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
+            "starting_views": [view.model_dump(mode="json") for view in self.starting_views.views],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -375,6 +377,13 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def starting_views(self) -> StartingViews:
+        """The views a network of this framework shows before anybody saves one, in the
+        order the tabs open, so the first is the view a page opens on. Empty for a
+        framework that offers none."""
+        return NO_STARTING_VIEWS
 
     @property
     def group_looks(self) -> Mapping[str, GroupLook]:

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import contextlib
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
@@ -14,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
     GitJsonProjectWarehouse,
 )
 from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
+from tz_ps_ports import StoredObject
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -31,6 +34,15 @@ def warehouse(tmp_path: Path) -> GitJsonNetworkWarehouse:
 
 def _current(warehouse: GitJsonNetworkWarehouse) -> VersionId:
     return warehouse.get_record(KEY).version.version_id
+
+
+def _build_run_values(build_solved_handover: Callable[..., Any]) -> StoredObject:
+    rows = [("measure", "supply", "Generator", "gas", None, None, 900.0)]
+    held: StoredObject | None = build_solved_handover(
+        run_values=rows, computed_measures=("supply",), prefix="measures/run-1"
+    ).handover.run_values
+    assert held is not None
+    return held
 
 
 def _list_answer_refs(root: Path) -> list[str]:
@@ -129,3 +141,31 @@ def test_two_writers_to_one_version_keep_both_answers(
         warehouse.find_query_answer(KEY, digest, version_id=version) for digest in ("one", "two")
     ]
     assert held == ["one", "two"]
+
+
+def test_the_run_values_move_before_the_answers_of_the_version_are_dropped(
+    warehouse: GitJsonNetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An answer write is guarded on the revision the read's values had, so the revision
+    must move no later than the drop. In the gap between the two the lock is free, so an
+    answer stored there would read as current and no drop would follow it."""
+    # Arrange
+    version = _current(warehouse)
+    before = warehouse.read_run_values_revision(KEY, version_id=version)
+    seen: list[str] = []
+    drop = warehouse._discard_the_query_answers_of
+
+    def _read_the_revision_then_drop(key: NetworkKey, version_id: VersionId) -> None:
+        seen.append(warehouse.read_run_values_revision(key, version_id=version_id))
+        drop(key, version_id)
+
+    monkeypatch.setattr(warehouse, "_discard_the_query_answers_of", _read_the_revision_then_drop)
+
+    # Act
+    warehouse.update_run_values(KEY, _build_run_values(build_solved_handover), version_id=version)
+
+    # Assert
+    assert seen == [warehouse.read_run_values_revision(KEY, version_id=version)]
+    assert before not in seen

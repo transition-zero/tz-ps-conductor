@@ -93,7 +93,7 @@ from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
     from tz_ps_conductor.project import ProjectFactory
-    from tz_ps_conductor.query_answers import TidyUpPace
+    from tz_ps_conductor.tidy_up_jobs import TidyUpPace
     from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
@@ -566,18 +566,18 @@ def _build_durable_runner_dependencies(
 def _build_tidy_up_jobs(
     solvers: SolverRegistry, handover: HandoverSpace
 ) -> tuple[ScheduledJobs, ...]:
-    # Imported here because query_answers reaches project.py, which imports this module.
-    from tz_ps_conductor.query_answers import QueryAnswers
+    # Imported here because tidy_up_jobs reaches project.py, which imports this module.
+    from tz_ps_conductor.tidy_up_jobs import TidyUpJobs
 
     return (
         MeasuresBackfill(get_warehouse(), solvers, handover),
         FiguresBackfill(get_warehouse(), get_series_staging_space()),
-        QueryAnswers(_build_project_factory(), get_read_budget(), _build_tidy_up_pace()),
+        TidyUpJobs(_build_project_factory(), get_read_budget(), _build_tidy_up_pace()),
     )
 
 
 def _build_tidy_up_pace() -> TidyUpPace:
-    from tz_ps_conductor.query_answers import TidyUpPace
+    from tz_ps_conductor.tidy_up_jobs import TidyUpPace
 
     held = get_config(ComputeConfig)
     return TidyUpPace(held.tidy_up_seconds, held.tidy_up_pause_multiple)
