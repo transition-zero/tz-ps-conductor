@@ -169,7 +169,7 @@ channel the app offers that channel's newest build, even when it is older than t
 run. A pre-release build starts on its own channel. The choice is kept by the app, not in
 the Conductor config.
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and every
-test leg passes. [Releases](../CONTRIBUTING.md#releases) in `CONTRIBUTING.md` lists the legs.
+test leg it waits on passes. [Releases](../CONTRIBUTING.md#releases) in `CONTRIBUTING.md` lists the legs.
 
 ## Building the app
 

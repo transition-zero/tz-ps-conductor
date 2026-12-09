@@ -2,8 +2,8 @@
 
 Python backend for Conductor. Managed with **uv** and built
 with **hatchling**. Requires Python >=3.13,<3.15. `.python-version` keeps a local
-environment on 3.13, the floor the shipped builds and pull requests use; the nightly also
-tests 3.14.
+environment on 3.13, the floor the shipped builds and pull requests use; the nightly and a
+release also test 3.14.
 
 ## Layout (src layout)
 
