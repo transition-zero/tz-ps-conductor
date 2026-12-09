@@ -622,3 +622,30 @@ test("withCreateIds keeps a record whose creates all have ids", () => {
 	// Assert
 	expect(read).toBe(record);
 });
+
+test("withCreateIds gives no create an id another create already holds", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "Z4", body: {} },
+			{
+				op: "create",
+				type: "buses",
+				name: "Z5",
+				id: "component-create-0",
+				body: {},
+			},
+		],
+		series: {},
+	};
+
+	// Act
+	const ids = withCreateIds(record).entries.map(
+		(each) => each.op === "create" && each.id,
+	);
+
+	// Assert
+	expect(new Set(ids).size).toBe(2);
+	expect(ids[1]).toBe("component-create-0");
+});

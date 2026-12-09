@@ -958,7 +958,7 @@ export function ComponentsPageCard({
 		clearedFilters.current = cleared;
 		const row = draftRowsNow().find((each) => each.key === added);
 		setAddedFocus({
-			rowId: row === undefined ? added : tickId(row),
+			rowId: row === undefined ? savedRowId(added) : tickId(row),
 			colId: "name",
 		});
 	};
@@ -2325,7 +2325,12 @@ export function ComponentsPageCard({
 																	(!constraints || each.status === "created") &&
 																	each.body.name === first,
 															);
-												const added = row === undefined ? first : tickId(row);
+												const added =
+													row !== undefined
+														? tickId(row)
+														: first === undefined
+															? undefined
+															: savedRowId(first);
 												if (added !== undefined) {
 													clearedFilters.current = cleared;
 													setAddedFocus({ rowId: added, colId: "name" });

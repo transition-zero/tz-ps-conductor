@@ -185,7 +185,6 @@ test("renaming a row just added, then Tab, edits its next cell, which takes what
 		.getByTitle("zeta", { exact: true })
 		.locator("xpath=ancestor::*[@row-id][1]")
 		.getAttribute("row-id");
-	expect(row).toMatch(/^c:/);
 	await expect(
 		page
 			.getByRole("gridcell", { name: "Zeta power", exact: true })

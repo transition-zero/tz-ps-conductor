@@ -10989,6 +10989,10 @@ msgstr "Your constraint edits are on {was}."
 msgid "Your draft"
 msgstr "Your draft"
 
+#: src/features/components/use-type-edit-scope.ts
+msgid "Your draft adds another component named {from}."
+msgstr "Your draft adds another component named {from}."
+
 #: src/features/constraints/constraint-draft.ts
 msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version."
 msgstr "Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version."

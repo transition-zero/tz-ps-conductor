@@ -121,14 +121,23 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
  * next write stores it.
  */
 export function withCreateIds(record: DraftRecord): DraftRecord {
-	const named = (entries: readonly DraftEntry[], part: string) =>
-		entries.some((each) => each.op === "create" && each.id === undefined)
-			? entries.map((each, at) =>
-					each.op === "create" && each.id === undefined
-						? { ...each, id: `${part}-create-${at}` }
-						: each,
-				)
-			: entries;
+	const named = (entries: readonly DraftEntry[], part: string) => {
+		if (!entries.some((each) => each.op === "create" && each.id === undefined))
+			return entries;
+		const held = new Set(
+			entries.flatMap((each) =>
+				each.op === "create" && each.id !== undefined ? [each.id] : [],
+			),
+		);
+		return entries.map((each, at) => {
+			if (each.op !== "create" || each.id !== undefined) return each;
+			let id = `${part}-create-${at}`;
+			for (let again = 1; held.has(id); again += 1)
+				id = `${part}-create-${at}-${again}`;
+			held.add(id);
+			return { ...each, id };
+		});
+	};
 	const entries = named(record.entries, "component");
 	const constraints =
 		record.constraints && named(record.constraints, "constraint");

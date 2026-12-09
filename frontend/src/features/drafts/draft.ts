@@ -863,6 +863,20 @@ export function rowCreate(
 	return entry?.op === "create" && entry.id === row.id ? entry : undefined;
 }
 
+// A saved row whose name a stale draft's create holds, as only one entry can until
+// Re-apply settles it: any write by the row's key would reach the create.
+export function shadowedIn(
+	draft: Draft | undefined,
+	type: string,
+	row: DraftRow,
+): boolean {
+	return (
+		draft !== undefined &&
+		row.status !== "created" &&
+		findEntry(draft, { type, name: row.key })?.op === "create"
+	);
+}
+
 // A rename is taken back with `revertName`, which takes its references back too.
 export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	const entry = findEntry(draft, key);
