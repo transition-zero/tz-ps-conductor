@@ -20,9 +20,12 @@ export function ChartZoom({
 	onZoom,
 	onReset,
 	onPlot,
+	shade,
 	...panel
 }: Omit<ChartPanelProps, "positions"> & {
 	positions: Extract<ChartPositions, { kind: "time" }>;
+	/** Positions, fractional within a bucket, to shade behind the lines. */
+	shade?: readonly [number, number];
 	onZoom: (from: number, to: number) => void;
 	onReset: () => void;
 }) {
@@ -93,6 +96,18 @@ export function ChartZoom({
 				)
 			: [startOf(from), endOf(to)];
 
+	const shadeBox = (() => {
+		if (!shade || !plot) return undefined;
+		const last = point ? Math.max(0, count - 1) : count;
+		// A point scale's last position sits on the plot's edge, so a shade that runs past
+		// it moves back to end there, keeping its width, or the last step would have none.
+		const to = Math.min(shade[1], last);
+		const from = Math.max(0, shade[0] - (shade[1] - to));
+		const at = (position: number) =>
+			plot.x + step * (point ? position : position + BAND_PADDING / 2);
+		return { left: at(from), width: Math.max(1, at(to) - at(from)) };
+	})();
+
 	return (
 		<div
 			data-slot="chart-zoom-layer"
@@ -145,6 +160,19 @@ export function ChartZoom({
 			onPointerCancel={(event) => owns(event) && cancel()}
 			onLostPointerCapture={(event) => owns(event) && cancel()}
 		>
+			{shadeBox && plot && (
+				<div
+					aria-hidden
+					data-slot="chart-shade"
+					className="pointer-events-none absolute bg-brand/8"
+					style={{
+						top: plot.y,
+						height: plot.height,
+						left: shadeBox.left,
+						width: shadeBox.width,
+					}}
+				/>
+			)}
 			<ChartPanel {...panel} onPlot={setPlot} />
 			{span && plot && (
 				<div

@@ -219,6 +219,9 @@ export interface DataGridProps<TRow> {
 	// Space on a range of two or more cells. Answers whether it took the key; if not,
 	// Space goes on to the focused cell as usual.
 	onCellRangeSpace?: (range: CellRange) => boolean;
+	// The range, or else the focused cell, each time that changes; undefined once
+	// neither is held, or after Escape until the focus or the range moves.
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
@@ -376,6 +379,7 @@ export function DataGrid<TRow>({
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onCellRangeSpace,
+	onCellRangeChange,
 	onPaste,
 	takePaste,
 	menuItems,
@@ -414,6 +418,7 @@ export function DataGrid<TRow>({
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
+		onChange: onCellRangeChange,
 	});
 	// Read when the clipboard answers, so a menu Paste offers the page as it then stands.
 	const latestTakePaste = useRef(takePaste);

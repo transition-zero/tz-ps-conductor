@@ -289,6 +289,36 @@ export function positionRange(
 	];
 }
 
+/**
+ * Snapshots `[from, to)` as positions among `positions`, which end at snapshot `end`: a
+ * bucket's snapshots spread evenly from its position to the next, so `end` is
+ * `positions.length`. Undefined when none of them is plotted.
+ */
+export function shadedPositions(
+	positions: Snapshots,
+	end: number,
+	from: number,
+	to: number,
+): [number, number] | undefined {
+	const first = positions[0]?.index;
+	if (first === undefined || to <= first || from >= end || to <= from)
+		return undefined;
+	const at = (snapshot: number) => {
+		let position = 0;
+		while (
+			position < positions.length - 1 &&
+			(positions[position + 1]?.index ?? end) <= snapshot
+		)
+			position++;
+		const start = positions[position]?.index ?? end;
+		const next = positions[position + 1]?.index ?? end;
+		return next > start
+			? position + (snapshot - start) / (next - start)
+			: position;
+	};
+	return [at(Math.max(from, first)), at(Math.min(to, end))];
+}
+
 /** The snapshot after a plotted position's bucket: the next position's, or the period's end. */
 export function positionEnd(
 	positions: Snapshots,
