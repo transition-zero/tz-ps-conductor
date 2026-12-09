@@ -132,7 +132,7 @@ export interface ComponentGridProps
 	timestepsFailed?: boolean;
 	outputs?: OutputValues;
 	quickFilter?: string;
-	rowFilter?: (row: DraftRow) => boolean;
+	rowFilter?: ((row: DraftRow) => boolean) | null;
 	// The page's column filters, in place of the grid's own; `rowFilter` applies them.
 	checklists?: ColumnChecklistSource;
 	noRows: ReactNode;

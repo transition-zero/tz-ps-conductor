@@ -3255,3 +3255,109 @@ test("a range's Revert of the type lets go of an idx held at its saved text", as
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
 });
+
+const CREATED_Z4 = {
+	op: "create",
+	type: "buses",
+	name: "Z4",
+	id: "c4",
+	body: { v_nom: 1 },
+};
+
+async function renameByTab(row: string, to: string) {
+	await userEvent.dblClick(cell(row, "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, to);
+	return async () => {
+		await userEvent.tab();
+	};
+}
+
+test("Tab from a rename another tab's create took the name from stays on the row, and keys work again", async () => {
+	// Arrange
+	storeEntries([CREATED_Z4]);
+	await open();
+	const tab = await renameByTab("Z4", "Z5");
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			CREATED_Z4,
+			{ op: "create", type: "buses", name: "Z5", id: "c5", body: {} },
+		],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await tab();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	await waitFor(() => expect(cell("Z5", "name")).toBeInTheDocument());
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	});
+	expect(screen.queryByRole("textbox", { name: /of Z5$/ })).toBeNull();
+	expect(cell("Z4", "name")).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"Z4",
+	);
+});
+
+test("Tab from a rename whose saved rows cannot be read stays on the row, and keys work again", async () => {
+	// Arrange
+	storeEntries([CREATED_Z4, { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } }]);
+	server.use(
+		http.get(SHAPE_ROWS, () => HttpResponse.json({}, { status: 500 })),
+	);
+	await open();
+	const tab = await renameByTab("Z4", "Z5");
+
+	// Act
+	await tab();
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"Z4",
+	);
+});
+
+test("Tab from a rename of a created row with a column filter on edits its next cell under the new name", async () => {
+	// Arrange
+	storeEntries([CREATED_Z4]);
+	await open(
+		"buses",
+		"Z2",
+		`?filter=${encodeURIComponent(JSON.stringify({ name: { not: ["Z1"] } }))}`,
+	);
+	expect(screen.queryByTestId(gridTestId.cell("Z1", "name"))).toBeNull();
+	const tab = await renameByTab("Z4", "Z5");
+
+	// Act
+	await tab();
+
+	// Assert
+	const next = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: /of Z5$/,
+	});
+	await waitFor(() => expect(next).toHaveFocus());
+	await userEvent.keyboard("9");
+	expect(next.value).toMatch(/9$/);
+});

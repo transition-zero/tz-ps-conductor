@@ -1,4 +1,6 @@
 import type {
+	AgEventListener,
+	AgPublicEventType,
 	CellEditingStartedEvent,
 	Column,
 	GridApi,
@@ -44,11 +46,14 @@ export type EditorMove = "down" | "up";
 
 export type TabMove = "next" | "previous";
 
-// How the grid knows an edit's own update has arrived: the row then passes `landed`.
-// An edit that gives the row a new ID names it in `rowId`, as a rename can.
+// How the grid knows an edit's own update has arrived: the row then passes `landed`,
+// which must tell the edited row from another that reaches the same values. An edit
+// that gives the row a new ID names it in `rowId`, as a rename can. `settled`, where the
+// edit can be refused, answers whether it was kept once it is stored or refused.
 export interface KeptEdit<TRow> {
 	landed: (row: TRow) => boolean;
 	rowId?: string;
+	settled?: Promise<boolean>;
 }
 
 export function enterMove(event: {
@@ -314,11 +319,14 @@ function outOfView(cell: Element) {
 	);
 }
 
-// Tab from the cell once the edit's own update has arrived, editing the next cell as the
-// grid's own Tab does. The grid starts an edit only once the cell is drawn, which a row
-// that has just arrived is not, and Tab moves on from an edit only once it has started.
-// Until the update arrives the grid's keys are swallowed: one would start an edit in the
-// row that is going.
+// How long a Tab waits for its edit's own update before giving up the move.
+const TAB_WAIT_MS = 2000;
+
+// Tab from the cell once the edit's own update has arrived and been kept, editing the
+// next cell as the grid's own Tab does. The grid starts an edit only once the cell is
+// drawn, which a row that has just arrived is not, and Tab moves on from an edit only
+// once it has started. Until then the grid's keys are swallowed: one would start an edit
+// in the row that is going. Escape gives up the move.
 function tabFrom<TRow>(
 	api: GridApi<TRow>,
 	node: IRowNode<TRow>,
@@ -328,32 +336,23 @@ function tabFrom<TRow>(
 	before: TRow | undefined,
 	cell: HTMLElement,
 ) {
-	const tab = (row: IRowNode<TRow>) => {
-		if (row.rowIndex === null) return;
-		focusCell(api, row, column);
-		if (!column.isCellEditable(row)) return;
-		let over = false;
-		const started = (event: CellEditingStartedEvent<TRow>) => {
-			if (over) return;
-			over = true;
-			api.removeEventListener("cellEditingStarted", started);
-			if (event.node !== row || event.column !== column) return;
-			if (move === "next") api.tabToNextCell();
-			else api.tabToPreviousCell();
-		};
-		api.addEventListener("cellEditingStarted", started);
-		api.startEditingCell({
-			rowIndex: row.rowIndex,
-			colKey: column,
-			rowPinned: row.rowPinned,
+	const root = cell.closest(".ag-root-wrapper");
+	let over = false;
+	const cleanups: (() => void)[] = [];
+	const end = () => {
+		if (over) return;
+		over = true;
+		for (const cleanup of cleanups) cleanup();
+	};
+	const listen = <T extends AgPublicEventType>(
+		type: T,
+		listener: AgEventListener<TRow, unknown, T>,
+	) => {
+		api.addEventListener(type, listener);
+		cleanups.push(() => {
+			if (!api.isDestroyed()) api.removeEventListener(type, listener);
 		});
 	};
-	focusCell(api, node, column);
-	if (kept === undefined || before === undefined || kept.landed(before)) {
-		tab(node);
-		return;
-	}
-	const root = cell.closest(".ag-root-wrapper");
 	const swallow = (event: KeyboardEvent) => {
 		if (
 			!(event.target instanceof Node) ||
@@ -362,12 +361,91 @@ function tabFrom<TRow>(
 			return;
 		event.preventDefault();
 		event.stopImmediatePropagation();
+		if (event.key === "Escape") end();
 	};
 	window.addEventListener("keydown", swallow, true);
-	followKept(api, node, kept, undefined, column, root, {
-		arrive: tab,
-		ended: () => window.removeEventListener("keydown", swallow, true),
-	});
+	cleanups.push(() => window.removeEventListener("keydown", swallow, true));
+	const timer = setTimeout(end, TAB_WAIT_MS);
+	cleanups.push(() => clearTimeout(timer));
+	listen("gridPreDestroyed", end);
+
+	const at = (row: IRowNode<TRow>) => {
+		const focused = api.getFocusedCell();
+		return (
+			focused !== null &&
+			focused.column === column &&
+			focused.rowIndex === row.rowIndex &&
+			(focused.rowPinned ?? null) === (row.rowPinned ?? null)
+		);
+	};
+	const tab = (row: IRowNode<TRow>) => {
+		if (over) return;
+		const active = document.activeElement;
+		if (
+			row.rowIndex === null ||
+			api.getFocusedCell()?.column !== column ||
+			(active !== document.body && root?.contains(active) !== true)
+		) {
+			end();
+			return;
+		}
+		focusCell(api, row, column);
+		if (!column.isCellEditable(row)) {
+			end();
+			return;
+		}
+		listen("cellEditingStarted", (event: CellEditingStartedEvent<TRow>) => {
+			if (over) return;
+			const editing = api
+				.getEditingCells()
+				.some(
+					(each) =>
+						each.state === "editing" &&
+						each.rowIndex === row.rowIndex &&
+						each.colId === column.getColId(),
+				);
+			const ours =
+				event.node === row && event.column === column && at(row) && editing;
+			end();
+			if (!ours) return;
+			const moved =
+				move === "next" ? api.tabToNextCell() : api.tabToPreviousCell();
+			if (!moved) api.stopEditing();
+		});
+		listen("cellFocused", () => {
+			if (!at(row)) end();
+		});
+		api.startEditingCell({
+			rowIndex: row.rowIndex,
+			colKey: column,
+			rowPinned: row.rowPinned,
+		});
+	};
+
+	focusCell(api, node, column);
+	if (kept === undefined || before === undefined || kept.landed(before)) {
+		tab(node);
+		return;
+	}
+	let arrived: IRowNode<TRow> | undefined;
+	let confirmed = kept.settled === undefined;
+	void kept.settled?.then((ok) => {
+		if (!ok) {
+			end();
+			return;
+		}
+		confirmed = true;
+		if (arrived !== undefined) tab(arrived);
+	}, end);
+	cleanups.push(
+		followKept(api, node, kept, undefined, column, root, {
+			arrive: (row) => {
+				arrived = row;
+				if (confirmed) tab(row);
+			},
+			superseded: end,
+		}),
+	);
 }
 
 const focusCell = <TRow,>(
@@ -415,6 +493,10 @@ const SUPERSEDED = [
 	"filterChanged",
 ] as const;
 
+// A Tab's wait ends only when the focus moves: it finds its row by `landed` wherever a
+// sort or filter puts it, and a rename can change the row filter.
+const TAB_SUPERSEDED = ["cellFocused", "headerFocused"] as const;
+
 function followKept<TRow>(
 	api: GridApi<TRow>,
 	edited: IRowNode<TRow>,
@@ -422,19 +504,28 @@ function followKept<TRow>(
 	next: IRowNode<TRow> | undefined,
 	column: Column,
 	root: Element | null,
-	tab?: { arrive: (row: IRowNode<TRow>) => void; ended: () => void },
-) {
+	tab?: {
+		arrive: (row: IRowNode<TRow>) => void;
+		superseded: () => void;
+	},
+): () => void {
 	const landed = (row: IRowNode<TRow> | undefined) =>
 		row !== undefined && row.data !== undefined && kept.landed(row.data)
 			? row
 			: undefined;
+	const types = tab === undefined ? SUPERSEDED : TAB_SUPERSEDED;
 	// The grid queues its events, so a listener it has removed can still be called.
 	let over = false;
 	const done = () => {
 		over = true;
-		tab?.ended();
+		if (api.isDestroyed()) return;
 		api.removeEventListener("modelUpdated", settled);
-		for (const type of SUPERSEDED) api.removeEventListener(type, done);
+		for (const type of types) api.removeEventListener(type, supersede);
+	};
+	const supersede = () => {
+		if (over) return;
+		done();
+		tab?.superseded();
 	};
 	const settled = () => {
 		if (over) return;
@@ -445,18 +536,21 @@ function followKept<TRow>(
 				: landed(api.getRowNode(kept.rowId)));
 		if (at === undefined) return;
 		done();
+		if (tab !== undefined) {
+			tab.arrive(at);
+			return;
+		}
 		const row = next?.rowIndex != null ? next : at;
 		const focused = api.getFocusedCell();
 		const active = document.activeElement;
 		if (
-			focused?.column !== column ||
-			(active !== document.body && !root?.contains(active))
+			focused?.column === column &&
+			(focused.rowIndex !== row.rowIndex || !root?.contains(active)) &&
+			(active === document.body || root?.contains(active))
 		)
-			return;
-		if (tab !== undefined) tab.arrive(row);
-		else if (focused.rowIndex !== row.rowIndex || !root?.contains(active))
 			focusCell(api, row, column);
 	};
 	api.addEventListener("modelUpdated", settled);
-	for (const type of SUPERSEDED) api.addEventListener(type, done);
+	for (const type of types) api.addEventListener(type, supersede);
+	return done;
 }

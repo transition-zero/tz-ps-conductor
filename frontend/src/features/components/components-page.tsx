@@ -1981,7 +1981,7 @@ export function ComponentsPageCard({
 									})}
 									{...(globals && { nameNote: globals.nameNote })}
 									quickFilter={quickFilter}
-									rowFilter={filtersRows ? rowFilter : undefined}
+									rowFilter={filtersRows ? rowFilter : null}
 									onShownChange={(count, filtered) => {
 										onShownChange(count, filtered);
 										focusAwaitingGrid();

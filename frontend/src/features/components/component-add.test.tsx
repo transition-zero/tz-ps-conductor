@@ -238,11 +238,13 @@ test("renaming a row just added, then Shift+Tab, edits the cell before it", asyn
 	await userEvent.tab({ shift: true });
 
 	// Assert
-	await waitFor(() => expect(cell("G9", "name")).toBeInTheDocument());
-	await waitFor(() =>
-		expect(document.activeElement?.closest(".ag-popup-editor")).not.toBeNull(),
-	);
-	expect(document.activeElement).not.toBe(input);
+	const before = await screen.findByRole<HTMLInputElement>("textbox", {
+		name: "P nom of New generator 1",
+	});
+	await waitFor(() => expect(before).toHaveFocus());
+	await userEvent.keyboard("7");
+	expect(before.value).toMatch(/7$/);
+	expect(cell("G9", "name")).toBeInTheDocument();
 });
 
 test("Import CSV… is never remembered: the main click still adds a row", async () => {

@@ -589,7 +589,7 @@ export function useTypeEditScope({
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
 					const from = row.body.name;
-					void renaming(
+					return renaming(
 						row,
 						to,
 						t`Couldn't rename ${from}.`,

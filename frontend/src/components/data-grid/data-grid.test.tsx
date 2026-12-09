@@ -1296,7 +1296,7 @@ const PlantEdit = createContext<(id: string, capacity: number) => void>(
 const sortedByCapacity =
 	(
 		edits: { id: string; capacity: number }[],
-		rowFilter?: (row: Plant) => boolean,
+		rowFilter?: ((row: Plant) => boolean) | null,
 	) =>
 	(rows: Plant[]) => (
 		<PlantEdit value={(id, capacity) => edits.push({ id, capacity })}>
@@ -1464,7 +1464,7 @@ test.each([
 );
 
 describe("a row above an open editor", () => {
-	const grid = (kept: ((row: Plant) => boolean) | undefined, rows = PLANTS) =>
+	const grid = (kept: ((row: Plant) => boolean) | null, rows = PLANTS) =>
 		sortedByCapacity([], kept)(rows);
 	const all = () => true;
 	const notFirst = (plant: Plant) => plant.id !== FIRST.id;
@@ -1474,8 +1474,8 @@ describe("a row above an open editor", () => {
 	test.each([
 		["dropped by a filter", grid(all), grid(notFirst)],
 		["returned by a filter", grid(notFirst), grid(all)],
-		["dropped by a filter put on", grid(undefined), grid(notFirst)],
-		["returned by a filter taken off", grid(notFirst), grid(undefined)],
+		["dropped by a filter put on", grid(null), grid(notFirst)],
+		["returned by a filter taken off", grid(notFirst), grid(null)],
 		["removed by an update", grid(all), grid(all, PLANTS.filter(notFirst))],
 		[
 			"moved below it by an update",
@@ -1530,6 +1530,26 @@ describe("a row above an open editor", () => {
 		},
 	);
 
+	test("in a grid mounted with no row filter, a first one mid-edit still applies, ending the edit", async () => {
+		// Arrange
+		const { rerender } = render(sortedByCapacity([])(PLANTS));
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell(SECOND.id, "capacity")),
+		);
+		await screen.findByRole("textbox", {
+			name: `Capacity of ${SECOND.name}`,
+		});
+
+		// Act
+		rerender(grid(notFirst));
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByText(FIRST.name)).not.toBeInTheDocument(),
+		);
+		await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+	});
+
 	test.each([
 		["Escape", () => userEvent.keyboard("{Escape}")],
 		["the page", async () => void act(() => endPopupEdit())],
@@ -1566,7 +1586,7 @@ describe("a row above an open editor", () => {
 
 	test.each([
 		["changes", all],
-		["is put on", undefined],
+		["is put on", null],
 	])(
 		"that a filter which %s drops just before Tab is pressed does not send Tab to another row",
 		async (_, before) => {

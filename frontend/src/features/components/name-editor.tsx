@@ -30,8 +30,14 @@ export function NameEditor({
 					return undefined;
 				}
 				if (rename === undefined) return undefined;
-				rename(row, name);
-				return { landed: (each) => each.body.name === name, rowId: name };
+				const settled = rename(row, name)?.then(
+					(outcome) => outcome === "applied",
+				);
+				return {
+					landed: (each) => each.body.name === name && sameComponent(row, each),
+					rowId: name,
+					settled,
+				};
 			}}
 			rekeys={(name) => row.status === "created" && name !== row.key}
 			onKeep={retry}
@@ -39,3 +45,10 @@ export function NameEditor({
 		/>
 	);
 }
+
+// A saved component keeps its key through a rename, and a create its id; a create the
+// old app wrote has no id, and is told apart only once its rename is kept.
+const sameComponent = (row: DraftRow, other: DraftRow) =>
+	row.status !== "created"
+		? other.key === row.key
+		: row.id === undefined || other.id === row.id;

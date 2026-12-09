@@ -168,8 +168,10 @@ export interface DataGridProps<TRow> {
 	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match. A
 	// row whose cell is being edited stays, whatever filter leaves it out, until its
-	// editor closes.
-	rowFilter?: (row: TRow) => boolean;
+	// editor closes. `null` keeps every row, for a grid that filters only some of the
+	// time: a grid mounted without either ends an open edit when a row filter first comes
+	// or the last one goes.
+	rowFilter?: ((row: TRow) => boolean) | null;
 	// The ids of the rows the quick filter keeps, whatever the other filters leave out, after
 	// each filter or change of rows; undefined while it is empty.
 	onQuickFiltered?: (rowIds: ReadonlySet<string> | undefined) => void;
@@ -640,13 +642,14 @@ export function DataGrid<TRow>({
 
 	// The callbacks never change: the grid ends an open edit when they do. The grid reads
 	// whether the row filter is present only when told the filters changed, which also
-	// ends an edit, so it is always present, and a row filter going on or off as a whole
-	// refreshes as one that changes does.
+	// ends an edit, so a grid that takes one keeps it present while it keeps every row.
 	const latestFilter = useRef(rowFilter);
 	latestFilter.current = rowFilter;
+	const [takesRowFilter] = useState(() => rowFilter !== undefined);
 	const filteredInEdit = useRef(false);
 	const [rowFilters] = useState(() => ({
-		isExternalFilterPresent: () => true,
+		isExternalFilterPresent: () =>
+			takesRowFilter || latestFilter.current != null,
 		doesExternalFilterPass: ({ data }: IRowNode<TRow>) =>
 			data !== undefined && latestFilter.current?.(data) !== false,
 		alwaysPassFilter: (node: IRowNode<TRow>) => {
@@ -666,20 +669,25 @@ export function DataGrid<TRow>({
 		if (api) applyFilters(api, filters);
 	}, [filters]);
 	const clearRange = range.clear;
-	// The grid asks for the row filter again only when told the filters changed.
+	// The grid asks for the row filter again only when told the filters changed, which
+	// ends an open edit, so while one is open it refreshes the rows itself.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
-		if (appliedFilter.current === rowFilter) return;
+		const was = appliedFilter.current;
+		if (was === rowFilter) return;
 		appliedFilter.current = rowFilter;
 		const api = grid.current?.api;
-		if (api === undefined || !isEditing(api)) {
+		if (
+			api === undefined ||
+			!isEditing(api) ||
+			(!takesRowFilter && (was == null) !== (rowFilter == null))
+		) {
 			api?.onFilterChanged();
 			return;
 		}
-		// Not onFilterChanged, which ends the edit.
 		clearRange();
 		api.refreshClientSideRowModel("filter");
-	}, [rowFilter, clearRange]);
+	}, [rowFilter, clearRange, takesRowFilter]);
 	// Drops a row only its editor kept. The grid's focus is an index, so it is set again
 	// on its row, or on the row that takes the dropped one's place.
 	const dropEdited = (api: GridApi<TRow>) => {
@@ -1058,7 +1066,7 @@ export function DataGrid<TRow>({
 					range.shownChanged();
 					onShownChange?.(
 						shownCount(api, uncounted),
-						latestFilter.current !== undefined ||
+						latestFilter.current != null ||
 							api.isQuickFilterPresent() ||
 							api.isColumnFilterPresent(),
 					);
