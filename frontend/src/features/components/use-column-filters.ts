@@ -220,6 +220,20 @@ export function useColumnFilters({
 			}),
 		[change, columns],
 	);
+	const only = useCallback(
+		(colId: string, ids: readonly string[], listed: readonly string[]) =>
+			change((all) => {
+				const { [colId]: _, ...rest } = all;
+				const filter = withTicks(
+					withTicks(columnFilterOf(all, colId), listed, false, listed),
+					ids,
+					true,
+					listed,
+				);
+				return filter === undefined ? rest : { ...all, [colId]: filter };
+			}),
+		[change],
+	);
 
 	return {
 		columns,
@@ -234,6 +248,7 @@ export function useColumnFilters({
 		set,
 		/** `listed` holds the ids the open checklist lists, every row's among them. */
 		tick,
+		only,
 		remove: without,
 		clear: () => change(() => NO_FILTERS),
 		dropUnknown: () => change(known, true),

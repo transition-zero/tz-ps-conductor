@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useState } from "react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { SearchIcon } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -24,6 +25,8 @@ export interface ValueChecklistProps {
 	options: readonly ValueChecklistOption[];
 	ticked: (value: string) => boolean;
 	onTick: (values: string[], on: boolean) => void;
+	// Each row offers Only, and Enter in the search does the same for every match.
+	onOnly?: (values: string[]) => void;
 	// A box over the list ticks or unticks every option the search matches.
 	tickAll?: boolean;
 	// The most options drawn; the search finds the rest.
@@ -34,23 +37,31 @@ export interface ValueChecklistProps {
 	footer?: ReactNode;
 }
 
-const ROW = "cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
+const ROW =
+	"group/option cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent";
 const COUNT = "ms-auto text-muted-foreground tabular-nums";
 
 export function ValueOption({
 	option: { label, name, count, swatch, special },
 	ticked,
 	onTick,
+	onOnly,
 }: {
 	option: ValueChecklistOption;
 	ticked: boolean;
 	onTick: (on: boolean) => void;
+	onOnly?: () => void;
 }) {
-	const { i18n } = useLingui();
+	const { t, i18n } = useLingui();
 	return (
 		<Label className={ROW}>
 			<Checkbox
-				aria-label={name}
+				aria-label={
+					name ??
+					(onOnly === undefined || count === undefined
+						? undefined
+						: t`${label} ${i18n.number(count)}`)
+				}
 				checked={ticked}
 				onCheckedChange={(next) => onTick(next)}
 			/>
@@ -71,8 +82,26 @@ export function ValueOption({
 			>
 				{label}
 			</span>
+			{onOnly !== undefined && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="xs"
+					aria-label={t`Only ${label}`}
+					className="ms-auto font-normal opacity-0 group-focus-within/option:opacity-100 group-hover/option:opacity-100"
+					onClick={(event) => {
+						event.preventDefault();
+						event.stopPropagation();
+						onOnly();
+					}}
+				>
+					{t`Only`}
+				</Button>
+			)}
 			{count !== undefined && (
-				<span className={COUNT}>{i18n.number(count)}</span>
+				<span className={cn(COUNT, onOnly !== undefined && "ms-0")}>
+					{i18n.number(count)}
+				</span>
 			)}
 		</Label>
 	);
@@ -84,6 +113,7 @@ export function ValueChecklist({
 	options,
 	ticked,
 	onTick,
+	onOnly,
 	tickAll = false,
 	limit = Number.POSITIVE_INFINITY,
 	note,
@@ -111,6 +141,17 @@ export function ValueChecklist({
 						placeholder={t`Search values`}
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
+						onKeyDown={(event) => {
+							if (
+								event.key !== "Enter" ||
+								onOnly === undefined ||
+								matches.length === 0 ||
+								typed === ""
+							)
+								return;
+							event.preventDefault();
+							onOnly(matches.map(({ value }) => value));
+						}}
 					/>
 				</InputGroup>
 			</div>
@@ -146,6 +187,7 @@ export function ValueChecklist({
 							option={option}
 							ticked={ticked(option.value)}
 							onTick={(on) => onTick([option.value], on)}
+							onOnly={onOnly && (() => onOnly([option.value]))}
 						/>
 					))}
 					{matches.length > limit && (

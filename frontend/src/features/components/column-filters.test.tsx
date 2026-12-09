@@ -9,7 +9,7 @@ import { filterOf } from "@/features/components/column-filters";
 import { readOnlyNames } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK, rowText } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -121,9 +121,7 @@ async function openFilter(column: string) {
 type Popover = Awaited<ReturnType<typeof openFilter>>;
 
 const entries = (popover: Popover) =>
-	popover
-		.getAllByRole("checkbox")
-		.map((box) => box.closest("label")?.textContent);
+	popover.getAllByRole("checkbox").map((box) => rowText(box));
 
 const toggle = (popover: Popover, name: string | RegExp) =>
 	userEvent.click(popover.getByRole("checkbox", { name }));
@@ -273,6 +271,58 @@ describe("the checklist", () => {
 			"Z2 wind1",
 		]);
 		await shows("Z1 coal", "Z2 solar", "Z3 none");
+	});
+
+	test("Enter in the search keeps only the values it matches, in one step, and writes the shorter list", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("name");
+		const search = popover.getByRole("searchbox", {
+			name: "Search name values",
+		});
+
+		// Act
+		await userEvent.type(search, "wind{Enter}");
+
+		// Assert
+		await shows("Z1 wind", "Z2 wind");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				name: { keep: ["Z1 wind", "Z2 wind"] },
+			}),
+		);
+	});
+
+	test("Enter in an empty search, or one nothing matches, changes nothing", async () => {
+		// Arrange
+		await open();
+		const popover = await openFilter("name");
+		const search = popover.getByRole("searchbox", {
+			name: "Search name values",
+		});
+
+		// Act
+		await userEvent.type(search, "{Enter}");
+		await userEvent.type(search, "zzz{Enter}");
+
+		// Assert
+		await shows(...ALL);
+	});
+
+	test("Only on a value keeps just that value, and leaves its box ticked", async () => {
+		// Arrange
+		const { router } = await open();
+		const popover = await openFilter("carrier");
+
+		// Act
+		await userEvent.click(popover.getByRole("button", { name: "Only wind" }));
+
+		// Assert
+		await shows("Z1 wind", "Z2 wind");
+		expect(popover.getByRole("checkbox", { name: /^wind/ })).toBeChecked();
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: ["wind"] } }),
+		);
 	});
 
 	test("a search puts what its box does in place of Only selected and Clear filter", async () => {
@@ -828,7 +878,7 @@ describe("the URL", () => {
 		expect(
 			popover
 				.getAllByRole("checkbox")
-				.map((box) => [box.closest("label")?.textContent, box.ariaChecked]),
+				.map((box) => [rowText(box), box.ariaChecked]),
 		).toEqual([
 			["Select all5", "mixed"],
 			["coal1", "false"],

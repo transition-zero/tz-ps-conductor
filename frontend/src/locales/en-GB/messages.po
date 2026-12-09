@@ -1385,6 +1385,11 @@ msgstr "{label} ({numbered})"
 msgid "{label} ({unit})"
 msgstr "{label} ({unit})"
 
+#. placeholder {0}: i18n.number(count)
+#: src/components/value-checklist.tsx
+msgid "{label} {0}"
+msgstr "{label} {0}"
+
 #: src/features/visualisation/filters.ts
 msgid "{label} {compared}"
 msgstr "{label} {compared}"
@@ -7269,11 +7274,13 @@ msgstr "One of these versions no longer exists."
 msgid "one time"
 msgstr "one time"
 
+#: src/components/value-checklist.tsx
 #: src/features/components/components-page.tsx
 #: src/features/map/show-on-map.tsx
 msgid "Only"
 msgstr "Only"
 
+#: src/components/value-checklist.tsx
 #: src/features/map/show-on-map.tsx
 msgid "Only {label}"
 msgstr "Only {label}"

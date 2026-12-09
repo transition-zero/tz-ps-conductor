@@ -8,7 +8,7 @@ import {
 	filterSummary,
 } from "@/features/components/column-filters";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK, rowText } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -106,9 +106,7 @@ const quick = (popover: Popover, name: string) =>
 	popover.getByRole("button", { name });
 
 const kinds = (popover: Popover) =>
-	popover
-		.getAllByRole("checkbox")
-		.map((box) => box.closest("label")?.textContent);
+	popover.getAllByRole("checkbox").map((box) => rowText(box));
 
 const chip = async (column: string) =>
 	(await screen.findByRole("button", { name: `Remove the ${column} filter` }))
