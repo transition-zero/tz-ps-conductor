@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import fields, replace
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -24,16 +25,63 @@ from tz_ps_models.grouped_values import (
     ValueFilter,
     ValueQuery,
 )
+from tz_ps_models.network import NetworkKey, NetworkRecord
 from tz_ps_models.query_answers import (
     ANSWER_FORMAT,
     MAX_STORED_ANSWER_NUMBERS,
+    build_answer_key,
     calculate_answer_numbers,
     hash_value_query,
     is_storable_answer,
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
 )
-from tz_ps_models.version import VersionId
+from tz_ps_models.types import NetworkStatus
+from tz_ps_models.version import VersionId, VersionInfo
+
+
+def _build_record(
+    *,
+    created_at: datetime = datetime(2026, 1, 1, tzinfo=UTC),
+    status: NetworkStatus = NetworkStatus.NOT_RUN,
+) -> NetworkRecord:
+    return NetworkRecord(
+        key=NetworkKey(project="acme", name="baseline"),
+        framework_name="pypsa",
+        created_at=created_at,
+        metadata={},
+        version=VersionInfo(
+            version_id=VersionId("1"),
+            version_number=1,
+            title="v1",
+            created_at=created_at,
+            status=status,
+        ),
+    )
+
+
+def test_a_network_created_again_under_one_name_gives_another_answer_key() -> None:
+    query = ValueQuery(expression="Generator.p")
+    before = _build_record(created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    again = _build_record(created_at=datetime(2026, 2, 2, tzinfo=UTC))
+
+    assert build_answer_key(before, query) != build_answer_key(again, query)
+
+
+def test_a_version_that_holds_results_now_gives_another_answer_key() -> None:
+    query = ValueQuery(expression="Generator.p")
+    before = _build_record(status=NetworkStatus.NOT_RUN)
+    solved = _build_record(status=NetworkStatus.SUCCEEDED)
+
+    assert build_answer_key(before, query) != build_answer_key(solved, query)
+
+
+def test_two_queries_on_one_version_give_two_answer_keys() -> None:
+    record = _build_record()
+
+    assert build_answer_key(record, ValueQuery(expression="Generator.p")) != build_answer_key(
+        record, ValueQuery(expression="Load.p")
+    )
 
 
 def test_two_spellings_of_one_query_give_one_digest() -> None:

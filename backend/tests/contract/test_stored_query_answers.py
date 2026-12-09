@@ -17,7 +17,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.grouped_values import build_value_query
-from tz_ps_models.query_answers import hash_value_query, parse_stored_grouped_values
+from tz_ps_models.query_answers import build_answer_key, parse_stored_grouped_values
 from tz_ps_models.query_body import GroupLimit, TimeWindow
 
 from tests.steps.api_client import (
@@ -49,7 +49,7 @@ _BARE_BODY = {
 _BARE_QUERY = ValueQuery(
     expression="Generator.p_max_pu", group_by=("carrier",), over_time=OverTime.SUM
 )
-"""The query ``_BARE_BODY`` asks for, built as ``hash_value_query``'s own tests build one,
+"""The query ``_BARE_BODY`` asks for, built as ``build_answer_key``'s own tests build one,
 so a digest the route works out from another canonical form finds no stored answer."""
 
 _SAVED_PANELS = (
@@ -205,8 +205,9 @@ def _build_sent_body(panel: PanelQuery) -> dict[str, Any]:
 
 
 def _find_stored_answer(query: ValueQuery, version_id: str) -> str | None:
-    return get_warehouse().networks.find_query_answer(
-        NetworkKey(project=PROJECT, name=NETWORK),
-        hash_value_query(query),
-        version_id=VersionId(version_id),
+    key = NetworkKey(project=PROJECT, name=NETWORK)
+    networks = get_warehouse().networks
+    record = networks.get_record(key, version_id=VersionId(version_id))
+    return networks.find_query_answer(
+        key, build_answer_key(record, query), version_id=VersionId(version_id)
     )

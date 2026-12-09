@@ -1162,7 +1162,7 @@ class NetworkWarehouse(Protocol):
         self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
     ) -> None:
         """Store each of ``answers`` on version ``version_id``. A key is a digest from
-        ``hash_value_query`` and its value the text ``serialize_grouped_values_for_storage``
+        ``build_answer_key`` and its value the text ``serialize_grouped_values_for_storage``
         answers. A digest the version already holds takes the new text in place of the old.
 
         The version keeps its id and everything else it holds. A write that changes the

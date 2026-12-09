@@ -87,7 +87,7 @@ from tz_ps_models import (
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.query_answers import (
-    hash_value_query,
+    build_answer_key,
     is_storable_answer,
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
@@ -1054,7 +1054,7 @@ class Project:
         what ``get_network`` raises."""
         held = self._warehouse.networks.find_query_answer(
             planned.record.key,
-            hash_value_query(planned.query),
+            build_answer_key(planned.record, planned.query),
             version_id=planned.record.version.version_id,
         )
         return None if held is None else parse_stored_grouped_values(held)
@@ -1068,7 +1068,11 @@ class Project:
         try:
             self._warehouse.networks.write_query_answers(
                 planned.record.key,
-                {hash_value_query(planned.query): serialize_grouped_values_for_storage(grouped)},
+                {
+                    build_answer_key(planned.record, planned.query): (
+                        serialize_grouped_values_for_storage(grouped)
+                    )
+                },
                 version_id=planned.record.version.version_id,
             )
         except Exception:

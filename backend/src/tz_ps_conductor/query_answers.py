@@ -16,7 +16,7 @@ from typing import Any, Final
 from tz_ps_datawarehouse import SeriesAggregatesWriter
 from tz_ps_models import GroupedValues, NetworkKey, NetworkRecord, Panel, ValueQuery, VersionId
 from tz_ps_models.grouped_values import build_value_query
-from tz_ps_models.query_answers import hash_value_query, is_storable_answer
+from tz_ps_models.query_answers import build_answer_key, is_storable_answer
 from tz_ps_ports import ScheduledJob, UnknownScheduledJobError, set_log_context
 
 from tz_ps_conductor.errors import InvalidFormulaError, QueryTooLargeError, ReadBudgetFullError
@@ -281,7 +281,9 @@ class QueryAnswers:
         if panel.query is None:
             return None
         query = build_value_query(panel.query)
-        found = MissingAnswer(record.key, record.version.version_id, hash_value_query(query), query)
+        found = MissingAnswer(
+            record.key, record.version.version_id, build_answer_key(record, query), query
+        )
         return None if self._holds_answer_for(found) else found
 
     def _holds_answer_for(self, found: MissingAnswer) -> bool:

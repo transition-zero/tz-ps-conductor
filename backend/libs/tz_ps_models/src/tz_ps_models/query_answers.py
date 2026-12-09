@@ -23,6 +23,7 @@ from tz_ps_models.grouped_values import (
     ValueQuery,
 )
 from tz_ps_models.json_numbers import serialize_json_number_row
+from tz_ps_models.network import NetworkRecord, build_version_revision
 from tz_ps_models.version import VersionId
 
 ANSWER_FORMAT: Final = 1
@@ -31,6 +32,18 @@ answer under another format reads as nothing, so every stored answer is worked o
 
 MAX_STORED_ANSWER_NUMBERS: Final = 250_000
 """The most numbers, over every series and column, that one stored answer holds."""
+
+
+def build_answer_key(record: NetworkRecord, query: ValueQuery) -> str:
+    """The key one version's stored answer of ``query`` is held under.
+
+    It digests the version revision as well as the query. A PostgreSQL warehouse gives a
+    network created again under a name it held before the version ids of the network before
+    it, so a key of the version id and the query alone would serve the deleted network's
+    numbers.
+    """
+    parts = f"{build_version_revision(record)}\n{hash_value_query(query)}"
+    return hashlib.sha256(parts.encode()).hexdigest()
 
 
 def hash_value_query(query: ValueQuery) -> str:

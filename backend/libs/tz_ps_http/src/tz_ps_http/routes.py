@@ -120,6 +120,7 @@ from tz_ps_models import (
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
+from tz_ps_models.network import build_version_revision
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
@@ -1571,7 +1572,7 @@ def _build_series_etag(record: NetworkRecord, wanted: _SeriesRequest) -> str:
     the framework gives its type, and leaves out a series of a type it does not declare."""
     revision = get_framework_or_fallback(record.framework_name).revision
     return _build_etag(
-        _hash_revisions([_build_version_revision(record), revision, *wanted.digest_parts])
+        _hash_revisions([build_version_revision(record), revision, *wanted.digest_parts])
     )
 
 
@@ -3420,7 +3421,7 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
-    return _build_etag(_hash_revisions([_build_version_revision(record), revision, *selection]))
+    return _build_etag(_hash_revisions([build_version_revision(record), revision, *selection]))
 
 
 _AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
@@ -3497,24 +3498,6 @@ def list_components(
     )
 
 
-def _build_version_revision(record: NetworkRecord) -> str:
-    """What every conditional read of a stored version digests about that version.
-
-    The version id alone is not enough. A network deleted and created again under a name
-    it held before starts its versions from 1, so a tag of the network before it would
-    still match; ``created_at`` never moves and tells the two apart. The status moves
-    without the version id on a backend that keeps no history, and a body that answers
-    results moves with the status.
-    """
-    return _hash_revisions(
-        [
-            str(record.version.version_id),
-            record.created_at.isoformat(),
-            record.version.status.value,
-        ]
-    )
-
-
 def _build_component_page_etag(
     record: NetworkRecord, outputs: bool, selection: ComponentSelection
 ) -> str:
@@ -3526,7 +3509,7 @@ def _build_component_page_etag(
     return _build_etag(
         _hash_revisions(
             [
-                _build_version_revision(record),
+                build_version_revision(record),
                 revision,
                 marker,
                 selection.component_type,
