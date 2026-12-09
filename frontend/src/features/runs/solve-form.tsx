@@ -1180,13 +1180,19 @@ function OptionsForm({
 										}}
 									/>
 									{method !== undefined && (
-										// Beside the trigger, not in it: a button cannot hold another.
-										<span className="absolute inset-y-0 end-8 flex items-center">
-											<FieldHelp
-												label={method.label}
-												attribute={method.name}
-												description={method.description}
-											/>
+										// Beside the trigger, not in it: a button cannot hold another. The
+										// hidden copy of the name puts the ⓘ just after it.
+										<span className="pointer-events-none absolute inset-y-0 start-0 end-8 flex items-center gap-1 ps-3 text-md">
+											<span aria-hidden className="invisible truncate">
+												{method.label}
+											</span>
+											<span className="pointer-events-auto flex">
+												<FieldHelp
+													label={method.label}
+													attribute={method.name}
+													description={method.description}
+												/>
+											</span>
 										</span>
 									)}
 								</div>
