@@ -618,24 +618,45 @@ const STARTING = new WeakMap<readonly StartingView[], Dashboard[]>();
 export function readStartingViews(views: readonly StartingView[]): Dashboard[] {
 	let read = STARTING.get(views);
 	if (!read) {
-		read = views.map(readStartingView);
+		read = identifyStartingViews(
+			views.map((view) => readView({ ...view, id: "", revision: "" })),
+		);
 		STARTING.set(views, read);
 	}
 	return read;
 }
 
-function readStartingView(view: StartingView, at: number): Dashboard {
-	const read = readView({ ...view, id: "", revision: "" });
-	const id = read.layout ?? `${at}`;
-	return { ...read, id, name: startingName(id) ?? view.name };
+/** Each view under its layout, and a view that saves none under an index. */
+function identifyStartingViews(read: readonly Dashboard[]): Dashboard[] {
+	const layouts = new Set(
+		read.flatMap((view) => (view.layout === null ? [] : [view.layout])),
+	);
+	return read.map((view, at) => {
+		const id = view.layout ?? unusedId(`${at}`, layouts);
+		return { ...view, id, name: startingName(id) ?? view.name };
+	});
 }
 
-/** The cards "Restore default" puts back on a view, from the starting view it matches. */
-export function defaultCards(
+/**
+ * Another view's layout may be "1", and two views under one id leave the second
+ * unselectable, so an index is moved until no layout holds it.
+ */
+function unusedId(at: string, layouts: ReadonlySet<string>): string {
+	let id = at;
+	while (layouts.has(id)) id = `${id}-`;
+	return id;
+}
+
+/**
+ * The cards "Restore default" puts back on a view, from the starting view of the same
+ * layout. Undefined where no starting view has that layout, which is a view there is no
+ * default to put back on: two starting views can read the same data, so the first of those
+ * is another view's default and not this one's.
+ */
+export function startingCards(
 	starting: readonly Dashboard[],
-	needsResults: boolean,
-): Card[] {
-	return (
-		starting.find((view) => view.needs_results === needsResults)?.cards ?? []
-	);
+	layout: string | null,
+): Card[] | undefined {
+	if (layout === null) return undefined;
+	return starting.find((view) => view.layout === layout)?.cards;
 }
