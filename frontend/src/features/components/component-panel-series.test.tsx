@@ -997,7 +997,7 @@ test("a duplicate waits while the time axis is read, and says it is reading it r
 	expect(duplicate.queryByText("Reading the time axis…")).toBeNull();
 });
 
-test("a duplicate whose time axis cannot be read says it is not available, and Retry reads it", async () => {
+test("a duplicate whose time axis cannot be read says it is not available, and Try again reads it", async () => {
 	// Arrange
 	const read = axisRead("fails");
 	const user = await open();
@@ -1006,7 +1006,7 @@ test("a duplicate whose time axis cannot be read says it is not available, and R
 	// Act
 	const alert = await duplicate.findByRole("alert");
 	read.recover();
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent(

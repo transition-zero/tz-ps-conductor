@@ -235,7 +235,7 @@ export function dashboardActions(
 			description: problemOf(error)?.detail,
 			type: "error",
 			actionProps: {
-				children: t`Retry`,
+				children: t`Try again`,
 				onClick: () => {
 					toast.close(toastId);
 					void save(id);
@@ -337,7 +337,7 @@ export function dashboardActions(
 				description: problemOf(error)?.detail,
 				type: "error",
 				actionProps: {
-					children: t`Retry`,
+					children: t`Try again`,
 					onClick: () => {
 						toast.close(toastId);
 						void rename(id, next);

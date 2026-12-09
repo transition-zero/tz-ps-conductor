@@ -1230,7 +1230,7 @@ test("loading a link to a selection opens its inspector once the map has loaded"
 	expect(router.history.length).toBe(1);
 });
 
-test("a tiles Retry does not open an inspector the user left closed", async () => {
+test("a tiles Try again does not open an inspector the user left closed", async () => {
 	// Arrange
 	await openMap(`${NETWORK}/map?selected=buses/North`);
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
@@ -1243,7 +1243,7 @@ test("a tiles Retry does not open an inspector the user left closed", async () =
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	act(() => fireMapEvent("onLoad", {}));
 
 	// Assert
@@ -4833,7 +4833,7 @@ describe("editing", () => {
 			}),
 		);
 		const retry = await screen.findByRole("button", {
-			name: "Retry the map refresh",
+			name: "Try again to refresh the map",
 		});
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"The map didn't refresh",
@@ -4849,7 +4849,7 @@ describe("editing", () => {
 		);
 		await waitFor(() =>
 			expect(
-				screen.queryByRole("button", { name: "Retry the map refresh" }),
+				screen.queryByRole("button", { name: "Try again to refresh the map" }),
 			).toBeNull(),
 		);
 		expect(power).toBeVisible();

@@ -1267,7 +1267,7 @@ export function SeriesPanelFailed({
 				{detail && <span className="text-foreground-secondary">{detail}</span>}
 			</div>
 			<Button variant="outline" size="sm" onClick={onRetry}>
-				{t`Retry`}
+				{t`Try again`}
 			</Button>
 		</div>
 	);

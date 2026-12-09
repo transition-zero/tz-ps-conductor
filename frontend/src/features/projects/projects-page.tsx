@@ -107,7 +107,7 @@ export function ProjectsPage() {
 						void refetch();
 					}}
 				>
-					{t`Retry`}
+					{t`Try again`}
 				</Button>
 			</EmptyState>
 		);

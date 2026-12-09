@@ -3364,6 +3364,7 @@ msgstr "Click two versions in Version history on the left."
 
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
+#: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/quick-look.tsx
@@ -3579,6 +3580,7 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
+#: src/features/shell/error-page.tsx
 #: src/features/shell/full-view-bar.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
@@ -3599,6 +3601,10 @@ msgstr "Conductor could not add Gurobi."
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Conductor could not apply these settings."
 msgstr "Conductor could not apply these settings."
+
+#: src/features/shell/error-page.tsx
+msgid "Conductor ran into a problem"
+msgstr "Conductor ran into a problem"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Conductor restarts its server to use a new folder. It does this once, when you finish setup, and takes a few seconds. You don't need to quit the app."
@@ -3868,8 +3874,8 @@ msgid "Could not load this network. Try again."
 msgstr "Could not load this network. Try again."
 
 #: src/features/home/home-section.tsx
-msgid "Could not load this section."
-msgstr "Could not load this section."
+msgid "Could not load this section"
+msgstr "Could not load this section"
 
 #: src/features/networks/read-failed.tsx
 msgid "Could not load this."
@@ -4232,6 +4238,7 @@ msgid "Custom statistics removed"
 msgstr "Custom statistics removed"
 
 #: src/features/visualisation/card-editor.tsx
+#: src/features/visualisation/card-frame.tsx
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/table-settings.tsx
@@ -5492,6 +5499,7 @@ msgstr "Go to"
 msgid "Go to cell"
 msgstr "Go to cell"
 
+#: src/features/shell/error-page.tsx
 #: src/features/shell/shell-not-found.tsx
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Go to Home"
@@ -7531,6 +7539,14 @@ msgstr "Pagination"
 msgid "Paragraph"
 msgstr "Paragraph"
 
+#: src/features/shell/error-page.tsx
+msgid "Part of Conductor couldn't be loaded"
+msgstr "Part of Conductor couldn't be loaded"
+
+#: src/features/shell/error-page.tsx
+msgid "Part of the app itself broke, so this window can't carry on. Your drafts are kept and come back when you reload."
+msgstr "Part of the app itself broke, so this window can't carry on. Your drafts are kept and come back when you reload."
+
 #: src/features/runs/run-tray-row.tsx
 msgid "partly converged"
 msgstr "partly converged"
@@ -7826,11 +7842,16 @@ msgstr "Refused: {0}"
 #: src/features/drafts/use-draft-lock.ts
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
+#: src/features/shell/error-page.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/use-save-custom-statistics.ts
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Reload"
 msgstr "Reload"
+
+#: src/features/shell/error-page.tsx
+msgid "Reload to continue. Your drafts are kept."
+msgstr "Reload to continue. Your drafts are kept."
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Remove"
@@ -8068,19 +8089,6 @@ msgstr "retries exhausted"
 #: src/features/runs/use-failure-words.ts
 msgid "Retries exhausted"
 msgstr "Retries exhausted"
-
-#: src/features/map/map-status.tsx
-#: src/features/networks/networks-page.tsx
-#: src/features/projects/projects-page.tsx
-#: src/features/series/copy-series-dialog.tsx
-#: src/features/series/series-panel.tsx
-#: src/features/visualisation/use-dashboards.ts
-msgid "Retry"
-msgstr "Retry"
-
-#: src/features/map/map-status.tsx
-msgid "Retry the map refresh"
-msgstr "Retry the map refresh"
 
 #: src/features/statistics/utils.ts
 msgid "Revenue"
@@ -9343,6 +9351,10 @@ msgstr "The {0} column could not be worked out"
 msgid "The {kinds} names could not be read."
 msgstr "The {kinds} names could not be read."
 
+#: src/features/components/components-page.tsx
+msgid "The {lower} table could not be drawn"
+msgstr "The {lower} table could not be drawn"
+
 #: src/features/component-panel/form-panel.tsx
 msgid "The add was not saved to your draft, so nothing was added. Try again."
 msgstr "The add was not saved to your draft, so nothing was added. Try again."
@@ -9709,6 +9721,10 @@ msgstr "The load was not saved to your draft. Try again once the draft is up to 
 msgid "The loaded series"
 msgstr "The loaded series"
 
+#: src/features/map/map-view.tsx
+msgid "The map could not be drawn"
+msgstr "The map could not be drawn"
+
 #: src/features/map/map-status.tsx
 msgid "The map didn't refresh"
 msgstr "The map didn't refresh"
@@ -9765,6 +9781,10 @@ msgstr "The new version was saved after your draft started."
 #: src/features/runs/solve-options-summary.tsx
 msgid "The options set on the Solve page. Change them there."
 msgstr "The options set on the Solve page. Change them there."
+
+#: src/features/visualisation/card-frame.tsx
+msgid "The other cards are fine. Try it again, change its settings, or remove it."
+msgstr "The other cards are fine. Try it again, change its settings, or remove it."
 
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
@@ -10039,9 +10059,18 @@ msgstr "This cannot be undone. The network and all its versions are removed."
 msgid "This cannot be undone. The project and its description are removed."
 msgstr "This cannot be undone. The project and its description are removed."
 
+#: src/features/visualisation/card-frame.tsx
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "This card could not be drawn"
+msgstr "This card could not be drawn"
+
 #: src/features/visualisation/placeholder-card.tsx
 msgid "This card needs a newer version of Conductor."
 msgstr "This card needs a newer version of Conductor."
+
+#: src/features/inspector/component-inspector.tsx
+msgid "This component could not be shown"
+msgstr "This component could not be shown"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "This dashboard changed elsewhere."
@@ -10105,6 +10134,10 @@ msgstr "This network's coordinates are not longitude and latitude"
 #: src/features/map/map-page.tsx
 msgid "This network's framework describes no buses to draw."
 msgstr "This network's framework describes no buses to draw."
+
+#: src/features/shell/error-page.tsx
+msgid "This page could not be loaded"
+msgstr "This page could not be loaded"
 
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
@@ -10396,22 +10429,47 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
+#: src/components/error-boundary.tsx
 #: src/features/component-panel/form-panel.tsx
 #: src/features/component-panel/panel-row.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
+#: src/features/home/home-section.tsx
+#: src/features/map/map-status.tsx
+#: src/features/networks/networks-page.tsx
 #: src/features/networks/read-failed.tsx
+#: src/features/projects/projects-page.tsx
+#: src/features/series/copy-series-dialog.tsx
+#: src/features/series/series-panel.tsx
+#: src/features/shell/error-page.tsx
 #: src/features/solve/solver-log.tsx
 #: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/statistics-tab.tsx
+#: src/features/visualisation/use-dashboards.ts
 msgid "Try again"
 msgstr "Try again"
 
 #: src/features/statistics/built-in-totals.tsx
 msgid "Try again to read the objective"
 msgstr "Try again to read the objective"
+
+#: src/features/map/map-status.tsx
+msgid "Try again to refresh the map"
+msgstr "Try again to refresh the map"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Try again, or close it."
+msgstr "Try again, or close it."
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Try again, or close the editor."
+msgstr "Try again, or close the editor."
+
+#: src/features/map/map-view.tsx
+msgid "Try again, or switch to another tab."
+msgstr "Try again, or switch to another tab."
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
@@ -11096,9 +11154,17 @@ msgstr "Your draft holds this series on another version. Move your changes to th
 msgid "Your draft is as it was. Try again."
 msgstr "Your draft is as it was. Try again."
 
+#: src/features/components/components-page.tsx
+msgid "Your draft is kept. Try again, or pick another type on the left."
+msgstr "Your draft is kept. Try again, or pick another type on the left."
+
 #: src/features/history/compare-table.tsx
 msgid "Your draft's changes don't change anything this comparison lists."
 msgstr "Your draft's changes don't change anything this comparison lists."
+
+#: src/features/shell/error-page.tsx
+msgid "Your drafts are kept, and the rest of Conductor still works."
+msgstr "Your drafts are kept, and the rest of Conductor still works."
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits are on {seriesWere}."

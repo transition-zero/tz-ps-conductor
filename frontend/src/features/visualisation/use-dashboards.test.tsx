@@ -182,7 +182,7 @@ test("Overwrite with mine saves this browser's copy over the server's", async ()
 	expect(screen.queryByText("This dashboard changed elsewhere.")).toBeNull();
 });
 
-test("a save refused for another reason keeps the change on screen and offers Retry", async () => {
+test("a save refused for another reason keeps the change on screen and offers Try again", async () => {
 	// Arrange
 	server.use(
 		getWriteNetworkViewMockHandler(() => {
@@ -212,7 +212,7 @@ test("a save refused for another reason keeps the change on screen and offers Re
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
 	expect(await screen.findByText("Not saved")).toBeVisible();
 	server.use(...dashboards.handlers);
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	await waitFor(() =>
 		expect(dashboards.state.dashboards[0]?.cards).toHaveLength(2),
 	);
@@ -444,7 +444,7 @@ describe("writes to one dashboard", () => {
 			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
 		});
 		expect(listed().map(({ id }) => id)).toEqual(["d1"]);
-		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 		// Assert
 		await settled();
@@ -466,7 +466,7 @@ describe("writes to one dashboard", () => {
 		expect(listed().map(({ id }) => id)).toEqual(["d1", "d2"]);
 	});
 
-	test("Retry creates a starting view a list read since no longer holds, then saves its change", async () => {
+	test("Try again creates a starting view a list read since no longer holds, then saves its change", async () => {
 		// Arrange
 		const { actions, queryClient, listed } = await actionsOn([]);
 		dashboards.refuse("POST", 503, 1);
@@ -481,7 +481,7 @@ describe("writes to one dashboard", () => {
 		expect(listed().map(({ id }) => id)).toEqual(["d1"]);
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 		// Assert
 		await settled();

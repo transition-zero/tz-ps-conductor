@@ -37,10 +37,10 @@ export function MapStatus({
 						variant="ghost"
 						size="sm"
 						className="rounded-full text-sm text-brand hover:text-brand"
-						aria-label={t`Retry the map refresh`}
+						aria-label={t`Try again to refresh the map`}
 						onClick={onRefreshRetry}
 					>
-						{t`Retry`}
+						{t`Try again`}
 					</Button>
 				</span>
 			)}
@@ -53,7 +53,7 @@ export function MapStatus({
 						className="rounded-full text-sm text-brand hover:text-brand"
 						onClick={onRetry}
 					>
-						{t`Retry`}
+						{t`Try again`}
 					</Button>
 				</span>
 			)}

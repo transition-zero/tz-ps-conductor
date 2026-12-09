@@ -91,6 +91,7 @@ import { startUserpilot } from "@/test/usage-events";
 const downloads = captureDownloads();
 
 const chartRenders = vi.hoisted(() => new Map<string, number>());
+const brokenCharts = vi.hoisted(() => ({ on: false }));
 vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
 	const actual =
 		await importOriginal<
@@ -101,7 +102,14 @@ vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
 		ChartCard(props: Parameters<typeof actual.ChartCard>[0]) {
 			const { id } = props.settings;
 			chartRenders.set(id, (chartRenders.get(id) ?? 0) + 1);
+			if (brokenCharts.on && props.settings.aggregate !== "mean")
+				throw new TypeError("Cannot draw this chart");
 			return <actual.ChartCard {...props} />;
+		},
+		ChartCardFill(props: Parameters<typeof actual.ChartCardFill>[0]) {
+			if (brokenCharts.on && props.settings.aggregate !== "mean")
+				throw new TypeError("Cannot draw this chart");
+			return <actual.ChartCardFill {...props} />;
 		},
 	};
 });
@@ -1941,6 +1949,35 @@ test("a Customise change in full view shows on the card in the list", async () =
 	);
 	const listed = await card("p_nom by carrier");
 	await within(listed).findByText("Average of p_nom by carrier");
+});
+
+test("a chart that throws keeps its settings panel under Customise, and a change draws it again", async () => {
+	// Arrange
+	brokenCharts.on = true;
+	onTestFinished(() => {
+		brokenCharts.on = false;
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const heading = await screen.findByRole("heading", {
+		name: "Installed capacity by carrier",
+	});
+	await userEvent.click(
+		within(heading.closest("section") as HTMLElement).getByRole("button", {
+			name: "Customise",
+		}),
+	);
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Aggregation"));
+	await userEvent.click(await screen.findByRole("option", { name: "Average" }));
+
+	// Assert
+	await screen.findByRole("region", {
+		name: "Generators · p_nom by carrier",
+	});
 });
 
 test("full view names the types its formula spans, and its header runs Customise, Export, Full view, then the menu", async () => {
@@ -3822,7 +3859,7 @@ test("a dashboard of cards this build does not draw shows them though the chart 
 	expect(screen.queryByText("The store is down.")).toBeNull();
 });
 
-test("a read that fails under a card's editor address leaves Retry within reach", async () => {
+test("a read that fails under a card's editor address leaves Try again within reach", async () => {
 	// Arrange
 	serve([presetCard("installed-capacity")]);
 	server.use(PRESETS_DOWN);
@@ -7262,6 +7299,24 @@ test("a chart over time whose page window holds no values says so, and keeps the
 			({ body }) => body.time?.offset === 6 && body.time.limit === 12,
 		),
 	).toBe(true);
+});
+
+test("an editor address for a deleted card closes on an empty dashboard", async () => {
+	// Arrange
+	serve([]);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/gone`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "No cards yet" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
 });
 
 // A stored answer is found only where the panel saves the very request the card sends, so

@@ -27,6 +27,10 @@ import {
 } from "react";
 import { ColumnFilterChips } from "@/components/column-filter";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import {
@@ -2105,120 +2109,137 @@ export function ComponentsPageCard({
 								) : !loaded ? (
 									<TypeCardSkeleton />
 								) : (
-									<ComponentGrid
-										ref={grid}
-										type={type}
-										timesteps={axis}
-										timestepsFailed={axisError !== undefined}
-										label={label}
-										seriesLink={seriesLink}
-										fields={shownFields}
-										visible={visible}
-										rows={draftRows}
-										series={shownSeries}
-										draftSeries={draftSeries}
-										editing={editing}
-										refusals={refusals}
-										ticked={ticked}
-										onTickedChange={
-											version === undefined ? setTicked : undefined
-										}
-										shownTicked={shownTicked}
-										onShownTickedChange={
-											version === undefined ? setShownTicked : undefined
-										}
-										noun={noun}
-										onEditRow={openRow("edit")}
-										onDuplicateRow={openRow("duplicate")}
-										onDeleteRows={deleteRows}
-										onRestoreRow={restoreRow}
-										{...(constraints && {
-											onOpenInForm: (row: DraftRow, field: string) =>
-												requestPanel({
-													source: {
-														mode:
-															editing === undefined || row.status === "deleted"
-																? "view"
-																: "edit",
-														row,
-														field,
-													},
-												}),
-										})}
-										deletedReference={deletedReferenceOf}
-										expressionMarks={expressionMarks}
-										onOpenSeries={(row, field) =>
-											requestPanel({ series: { row, field } })
-										}
-										seriesCard={hoverCard}
-										onAddSeries={
-											editing === undefined ||
-											current === undefined ||
-											!axis?.length
-												? undefined
-												: (row, field) =>
-														requestPanel({ series: { row, field }, add: true })
-										}
-										opensSeries={opensSeries}
-										openedSeries={openedSeries}
-										focusCell={focusCell}
-										onFocusCellUsed={onFocusCellUsed}
-										onFocusCellHidden={(rowId) => {
-											const row = draftRows.find(
-												(each) => tickId(each) === rowId,
-											);
-											if (row === undefined || !hidden.has(tickId(row))) return;
-											clearedFilters.current = true;
-											columnFilters.clear();
-										}}
-										checklists={checklists}
-										onQuickFiltered={onQuickFiltered}
-										outputs={outputValues}
-										{...(results && {
-											beside: results.beside,
-											besideFields: results.besideFields,
-										})}
-										{...(globals && { nameNote: globals.nameNote })}
-										quickFilter={quickFilter}
-										rowFilter={filtersRows ? rowFilter : null}
-										onShownChange={(count, filtered) => {
-											onShownChange(count, filtered);
-											focusAwaitingGrid();
-										}}
-										noMatch={
-											<NoMatchingRows
-												lower={lower}
-												columns={columnFilters.chips
-													.filter(
-														({ key }) =>
-															!columnFilters.columns.get(key)?.unread,
-													)
-													.map((chip) => chip.label)}
-												others={[
-													...(quickFilter === "" ? [] : [t`the search`]),
-													...(changedOnly ? [t`Changed`] : []),
-													...(only.size > 0 ? [t`Only`] : []),
-												]}
-												// Every row may be struck, and a filter hides those too.
-												total={liveRows || draftRows.length}
-												onClear={clearFilters}
+									<ErrorBoundary
+										fallback={(error, reset) => (
+											<ErrorBoundaryFallback
+												title={t`The ${lower} table could not be drawn`}
+												hint={t`Your draft is kept. Try again, or pick another type on the left.`}
+												error={error}
+												onRetry={reset}
+												className="p-10"
 											/>
-										}
-										noRows={
-											addsRows ? undefined : !summary?.description ? null : (
-												<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
-													{summary.description}
-												</p>
-											)
-										}
-										foot={
-											addsRows ? (
-												<AddRow onAdd={() => addRow(false)} />
-											) : undefined
-										}
-										clearOf={barUp ? bar : undefined}
-										shrinkToRows={!full}
-									/>
+										)}
+									>
+										<ComponentGrid
+											ref={grid}
+											type={type}
+											timesteps={axis}
+											timestepsFailed={axisError !== undefined}
+											label={label}
+											seriesLink={seriesLink}
+											fields={shownFields}
+											visible={visible}
+											rows={draftRows}
+											series={shownSeries}
+											draftSeries={draftSeries}
+											editing={editing}
+											refusals={refusals}
+											ticked={ticked}
+											onTickedChange={
+												version === undefined ? setTicked : undefined
+											}
+											shownTicked={shownTicked}
+											onShownTickedChange={
+												version === undefined ? setShownTicked : undefined
+											}
+											noun={noun}
+											onEditRow={openRow("edit")}
+											onDuplicateRow={openRow("duplicate")}
+											onDeleteRows={deleteRows}
+											onRestoreRow={restoreRow}
+											{...(constraints && {
+												onOpenInForm: (row: DraftRow, field: string) =>
+													requestPanel({
+														source: {
+															mode:
+																editing === undefined ||
+																row.status === "deleted"
+																	? "view"
+																	: "edit",
+															row,
+															field,
+														},
+													}),
+											})}
+											deletedReference={deletedReferenceOf}
+											expressionMarks={expressionMarks}
+											onOpenSeries={(row, field) =>
+												requestPanel({ series: { row, field } })
+											}
+											seriesCard={hoverCard}
+											onAddSeries={
+												editing === undefined ||
+												current === undefined ||
+												!axis?.length
+													? undefined
+													: (row, field) =>
+															requestPanel({
+																series: { row, field },
+																add: true,
+															})
+											}
+											opensSeries={opensSeries}
+											openedSeries={openedSeries}
+											focusCell={focusCell}
+											onFocusCellUsed={onFocusCellUsed}
+											onFocusCellHidden={(rowId) => {
+												const row = draftRows.find(
+													(each) => tickId(each) === rowId,
+												);
+												if (row === undefined || !hidden.has(tickId(row)))
+													return;
+												clearedFilters.current = true;
+												columnFilters.clear();
+											}}
+											checklists={checklists}
+											onQuickFiltered={onQuickFiltered}
+											outputs={outputValues}
+											{...(results && {
+												beside: results.beside,
+												besideFields: results.besideFields,
+											})}
+											{...(globals && { nameNote: globals.nameNote })}
+											quickFilter={quickFilter}
+											rowFilter={filtersRows ? rowFilter : null}
+											onShownChange={(count, filtered) => {
+												onShownChange(count, filtered);
+												focusAwaitingGrid();
+											}}
+											noMatch={
+												<NoMatchingRows
+													lower={lower}
+													columns={columnFilters.chips
+														.filter(
+															({ key }) =>
+																!columnFilters.columns.get(key)?.unread,
+														)
+														.map((chip) => chip.label)}
+													others={[
+														...(quickFilter === "" ? [] : [t`the search`]),
+														...(changedOnly ? [t`Changed`] : []),
+														...(only.size > 0 ? [t`Only`] : []),
+													]}
+													// Every row may be struck, and a filter hides those too.
+													total={liveRows || draftRows.length}
+													onClear={clearFilters}
+												/>
+											}
+											noRows={
+												addsRows ? undefined : !summary?.description ? null : (
+													<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
+														{summary.description}
+													</p>
+												)
+											}
+											foot={
+												addsRows ? (
+													<AddRow onAdd={() => addRow(false)} />
+												) : undefined
+											}
+											clearOf={barUp ? bar : undefined}
+											shrinkToRows={!full}
+										/>
+									</ErrorBoundary>
 								)}
 								{showsGrid && version === undefined && (
 									<SelectionBar

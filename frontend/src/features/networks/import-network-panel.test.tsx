@@ -422,7 +422,12 @@ test("a failed read of the network an import opened replaces the page with the e
 	await poll();
 
 	// Assert
-	expect(await screen.findByText(/Something went wrong/i)).toBeVisible();
+	expect(
+		await screen.findByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(screen.getByText("The stored network cannot be read.")).toBeVisible();
 	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
 	expect(screen.queryByText("As the import wrote it")).toBeNull();
 });
