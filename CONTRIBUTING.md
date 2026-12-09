@@ -479,11 +479,12 @@ next version from the newest release tag `vX.Y.Z`, then runs the tests the night
 the backend's drift checks, and its tests on Linux with every Python the backend supports
 and on Windows and GitHub's macOS runner with the floor Python. It also runs the tests that
 read a storage root the last published release filled, and the frontend, frontend SDK and
-end-to-end suites. Only when every one passes does it build the wheel and call
-`desktop.yml` to build the desktop app on Windows, Linux and macOS (Apple silicon), so a
-release takes about an hour. Only when every build has passed, it creates the release
-`vX.Y.Z` with all the files at once, so a failed test or build leaves no tag. The release then calls the Pages deploy, and deletes the
-version's release candidates and betas, with their tags.
+end-to-end suites. The tests take most of the hour a release takes. Only when every one
+passes does it build the wheel and call `desktop.yml` to build the desktop app on Windows,
+Linux and macOS (Apple silicon). Only when every build has passed, it creates the release
+`vX.Y.Z` with all the files at once, so a failed test or build leaves no tag. The release
+then calls the Pages deploy, and deletes the version's release candidates and betas, with
+their tags.
 
 **Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
 GitHub pre-release on its own update channel, also from `main` only. The bump is still from the
@@ -542,16 +543,32 @@ version, and a Mac build whose metadata lists no zip or whose `signed` stamp doe
 whether it signed.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
-runs the same tests as a real run and builds only if they pass, then builds and
-smoke-tests the wheel and every desktop target, and creates no release, tag, Slack post or
-prune. A release dry run takes about an hour, as a release does. A nightly dry run never
-touches the `nightly-tests` issue. The installers and
-metadata stay as workflow artifacts for 14 days.
+runs the same tests as a real run. Only if they pass does it build and smoke-test the
+wheel and every desktop target, and it creates no release, tag, Slack post or prune. A
+release dry run takes about an hour, as a release does. A nightly dry run never touches
+the `nightly-tests` issue. The installers and metadata stay as workflow artifacts for 14
+days.
 
 ```bash
 gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
 gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 ```
+
+**A release blocked by the last release's data.** The leg that reads a storage root the
+last published release filled installs that release's wheel and runs its own code. When
+that code can no longer fill a root, for example because a dependency it pins was yanked,
+every release fails at that leg, and no new release can replace the broken one. Delete the
+broken release's wheel:
+
+```bash
+gh release delete-asset vX.Y.Z tz_ps_conductor-X.Y.Z-py3-none-any.whl
+```
+
+`scripts/seed-with-the-last-release.sh` reads the newest release or pre-release that is not
+a draft, is not a nightly and carries a `.whl` asset, so the next run reads the one before
+it. Do not
+mark the broken release a draft instead: that also takes its installers out of the
+update feed. No input skips the leg.
 
 **After a release,** check that:
 
