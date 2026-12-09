@@ -108,6 +108,9 @@ export function ColumnNumbers({
 
 	const ticked = ticksOf(filter);
 	const fallback = field && shownDefault(i18n, field);
+	// Ticking a kind no row holds would otherwise remove its own box.
+	const seen = useRef(new Set<string>());
+	for (const { id } of entries) seen.current.add(id);
 	const listed = NUMBER_KINDS.flatMap((kind) => {
 		const id = `kind:${kind}`;
 		const entry = entries.find((each) => each.id === id);
@@ -116,7 +119,7 @@ export function ColumnNumbers({
 			(kind === "set" ||
 				(kind === "series" && field.series_support !== "none") ||
 				(kind === "default" && fallback !== undefined));
-		if (entry === undefined && !always) return [];
+		if (!seen.current.has(id) && !always) return [];
 		return [
 			{
 				value: id,

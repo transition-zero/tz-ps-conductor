@@ -720,6 +720,25 @@ describe("a column that can hold a series", () => {
 		await shows("zero");
 	});
 
+	test("keeps a kind no row holds listed once ticked", async () => {
+		// Arrange
+		const { router } = await open(
+			withFilter({ p_max_pu: { notKind: ["empty", "default"] } }),
+		);
+		const popover = await openFilter("p_max_pu");
+
+		// Act
+		await userEvent.click(popover.getByRole("checkbox", { name: /^Empty/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ p_max_pu: { notKind: ["default"] } }),
+		);
+		const box = popover.getByRole("checkbox", { name: /^Empty/ });
+		expect(box).toBeChecked();
+		expect(box).toHaveFocus();
+	});
+
 	test("takes a range too, and a row must pass both", async () => {
 		// Arrange
 		await open(withFilter({ p_max_pu: { notKind: ["default"] } }));
