@@ -55,34 +55,38 @@ comes from, states what the preset's query does not carry, and carries its drawi
 {
   "id": "installed-capacity",
   "preset": "installed-capacity",
-  "group_limit": 33,
-  "facet_limit": 12,
-  "split_by_sign": false,
-  "time": "none",
-  "display": { "v": 3, "kind": "chart", "cols": 4, "rows": 8, "...": "..." }
+  "query": { "limits": { "carrier": { "count": 33 } } },
+  "display": { "v": 1, "kind": "chart", "cols": 4, "rows": 8, "...": "..." }
 }
 ```
 
-The package joins each panel onto its preset's query at load, so the route and the job
-both see a finished `ViewContent` and neither knows a join happened. A panel that names
-no preset, as the Results view's objective card does, carries a query of `null`, which
+`query` is laid over the preset's query, field by field, so the document repeats no
+formula and a change to a preset reaches the starting views with it. A panel that names no
+preset, as the Results view's objective card does, carries a query of `null`, which
 `Panel` already allows and which the job skips.
-
-`group_limit` applies to the first group key and `facet_limit` to the facet key, whose
-position the document states. Those two sentences are the only query knowledge the join
-needs.
 
 ### The time window
 
-A starting panel over a time axis cannot carry a fixed `time`: the browser's window is
-the first week when the snapshots are under a day apart and the period runs longer than a
-week, and the whole period otherwise (`openingWindow` in `components/chart/time.ts`). It
-depends on the version's timesteps, which the document cannot know.
+A starting panel over a time axis cannot carry a fixed `time`: the window depends on the
+version's timesteps, which the document cannot know. One snapshot for each plotted point
+opens on the first week, when the snapshots are under a day apart and the period runs
+longer than a week, and on the whole period otherwise. A panel of wider points, such as
+the Overview's availability chart of daily points, opens on the whole period and names the
+first snapshot of each day (`openingTime` and `timeQuery` in
+`components/chart/time.ts`).
 
-So `time` names the rule, and the job works the offset and the limit out from the
-version's own timesteps. The rule is about a period, not about drawing, and it is about
-25 lines. It is the one rule that then exists in both languages, so a committed fixture
-of timestep labels and expected windows pins the two together.
+So the document states how wide one point is, as `time_buckets`, and the server works the
+offset, the limit and the bucket starts out from the version's own timesteps
+(`StartingViews.build_for_timesteps`). How wide a point is, is a drawing decision the
+document states; grouping a period by the calendar is not.
+
+The rule is then written in both languages, so `contracts/fixtures/opening-time-windows.json`
+holds a table of timestep labels and the window each one opens on, and a test in each
+language answers it.
+
+The read route answers the views without a window, because it answers a framework and not
+a network. The job fills the window in, and so does the client, from the period it has
+already loaded.
 
 The alternative, leaving a time-axis panel unanswered, was rejected: those are the two
 most expensive charts on the Overview.
@@ -103,7 +107,7 @@ that the served document is the only definition, and no drift is possible.
 1. `Framework.starting_views`, the document in `tz_ps_pypsa`, and the join.
 2. The read route and its contract entry.
 3. The job's fallback to the framework's starting views.
-4. The window rule and its fixture.
+4. The window rule and the table both languages answer.
 5. The frontend reads the route, the equality test, then the composition is deleted:
    `startingViews`, `defaultCards`, `layoutCards` and `starting-layouts.json`.
    `PRESET_LOOKS` stays, because adding a panel from a preset still uses it.

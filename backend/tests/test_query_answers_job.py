@@ -38,6 +38,10 @@ from tz_ps_conductor.views import NetworkViews
 FRAMEWORK = "pypsa"
 KEY = NetworkKey(project="acme", name="baseline")
 
+HOURLY_SNAPSHOTS = [
+    f"2019-01-{day:02d}T{hour:02d}:00" for day in range(1, 11) for hour in range(24)
+]
+
 DEMAND = "Load.p_set"
 CAPACITY = "Generator.p_nom"
 
@@ -577,3 +581,57 @@ def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
 
     # Act, Assert
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+
+@pytest.fixture
+def one_network_of_hourly_snapshots(isolated_home: object) -> ProjectFactory:
+    """One network, of ten days of hourly snapshots, that has saved no view."""
+    project = Project.create("acme")
+    network = Network(name=KEY.name, framework=FRAMEWORK)
+    network.timesteps = HOURLY_SNAPSHOTS
+    network.add_component("Bus", "b0")
+    network.add_component("Load", "load_1", bus="b0", p_set=500.0)
+    project.save_network(network, title="a version")
+    return Project.build_factory(get_warehouse(), get_series_staging_space())
+
+
+def _list_every_missing_answer(job: QueryAnswers) -> list[MissingAnswer]:
+    found: list[MissingAnswer] = []
+    while (answer := job.find_next_missing_answer()) is not None:
+        found.append(answer)
+    return found
+
+
+def test_the_job_asks_the_starting_views_of_a_network_that_has_saved_none(
+    projects: ProjectFactory,
+) -> None:
+    """A client draws the framework's starting views for such a network, so a page load
+    asks their queries and the job must answer them."""
+    # Act
+    found = _build_job(projects).find_next_missing_answer()
+
+    # Assert
+    expected = PyPSAFramework().starting_views.build_for_timesteps(["t0", "t1"])
+    first = expected[0].panels[0].query
+    assert first is not None
+    assert found is not None
+    assert found.query == build_value_query(first)
+
+
+def test_a_starting_panel_over_time_asks_the_window_the_network_opens_on(
+    one_network_of_hourly_snapshots: ProjectFactory,
+) -> None:
+    """The window is the network's, not the document's: ten days of hourly snapshots open
+    on the first week, and a chart of daily points opens on every day."""
+    # Arrange
+    job = _build_job(one_network_of_hourly_snapshots)
+
+    # Act
+    found = _list_every_missing_answer(job)
+
+    # Assert
+    windows = [answer.query.time for answer in found if answer.query.group_by[:1] == (TIME_KEY,)]
+    assert windows == [
+        TimeWindow(offset=0, limit=168),
+        TimeWindow(offset=0, limit=240, bucket_starts=tuple(day * 24 for day in range(10))),
+    ]

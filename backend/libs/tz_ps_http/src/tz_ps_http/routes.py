@@ -4124,7 +4124,7 @@ def list_framework_starting_views(
     framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.StartingViewPage | Response:
     found = _get_installed_framework(framework)
-    body = schemas.StartingViewPage(items=[*found.starting_views])
+    body = schemas.StartingViewPage(items=[*found.starting_views.views])
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from tz_ps_models import PanelQuery, ViewContent, ViewPreset
+from tz_ps_models import Panel, PanelQuery, ViewContent, ViewPreset
 from tz_ps_models.errors import UnknownStartingPresetError
 from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import hash_value_query
@@ -34,7 +34,7 @@ def _build_document(panels: list[dict[str, Any]]) -> str:
 
 @pytest.fixture
 def views() -> tuple[ViewContent, ...]:
-    return PyPSAFramework().starting_views
+    return PyPSAFramework().starting_views.views
 
 
 def test_every_starting_panel_asks_what_the_frontend_asked(views: tuple[ViewContent, ...]) -> None:
@@ -77,7 +77,7 @@ def test_a_panel_naming_no_preset_asks_no_query(tmp_path: Path) -> None:
     path.write_text(_build_document([{"id": "objective", "display": {}}]), encoding="utf-8")
 
     # Act
-    [view] = load_starting_views(path, ())
+    [view] = load_starting_views(path, ()).views
 
     # Assert
     assert view.panels[0].query is None
@@ -115,10 +115,55 @@ def test_the_document_lays_its_query_over_the_preset(tmp_path: Path) -> None:
     path.write_text(_build_document(panels), encoding="utf-8")
 
     # Act
-    [view] = load_starting_views(path, (preset,))
+    [view] = load_starting_views(path, (preset,)).views
 
     # Assert
     query = view.panels[0].query
     assert query is not None
     assert query.expression == "Generator.p_nom"
     assert query.limits["carrier"].count == 7
+
+
+def test_a_panel_over_time_takes_the_window_the_network_opens_on() -> None:
+    # Arrange
+    labels = [f"2019-01-{day:02d}T{hour:02d}:00" for day in range(1, 11) for hour in range(24)]
+
+    # Act
+    [overview, _] = PyPSAFramework().starting_views.build_for_timesteps(labels)
+
+    # Assert
+    window = _find_panel(overview, "demand-by-bus").query
+    assert window is not None and window.time is not None
+    assert (window.time.offset, window.time.limit) == (0, 168)
+
+
+def test_a_panel_of_daily_points_opens_on_the_whole_period() -> None:
+    # Arrange
+    labels = [f"2019-01-{day:02d}T{hour:02d}:00" for day in range(1, 11) for hour in range(24)]
+
+    # Act
+    [overview, _] = PyPSAFramework().starting_views.build_for_timesteps(labels)
+
+    # Assert
+    query = _find_panel(overview, "availability").query
+    assert query is not None and query.time is not None
+    assert (query.time.offset, query.time.limit) == (0, 240)
+    assert query.time.bucket_starts == [index * 24 for index in range(10)]
+
+
+def test_a_panel_that_is_not_over_time_takes_no_window() -> None:
+    # Arrange
+    labels = [f"2019-01-{day:02d}T00:00" for day in range(1, 11)]
+
+    # Act
+    [overview, _] = PyPSAFramework().starting_views.build_for_timesteps(labels)
+
+    # Assert
+    query = _find_panel(overview, "installed-capacity").query
+    assert query is not None
+    assert query.time is None
+
+
+def _find_panel(view: ViewContent, panel_id: str) -> Panel:
+    [found] = [panel for panel in view.panels if panel.id == panel_id]
+    return found

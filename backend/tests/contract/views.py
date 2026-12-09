@@ -853,7 +853,7 @@ def test_pypsa_answers_its_starting_views_with_the_drawing_the_server_never_read
         ("Results", 17),
     ]
     assert {key for item in items for key in item} == {"name", "display", "panels"}
-    assert items == [view.model_dump(mode="json") for view in PyPSAFramework().starting_views]
+    assert items == [view.model_dump(mode="json") for view in PyPSAFramework().starting_views.views]
     unchanged = client.get(
         "/api/frameworks/pypsa/starting-views", headers={"If-None-Match": response.headers["ETag"]}
     )

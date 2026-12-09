@@ -14,7 +14,16 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from tz_ps_datawarehouse import SeriesAggregatesWriter
-from tz_ps_models import GroupedValues, NetworkKey, NetworkRecord, Panel, ValueQuery, VersionId
+from tz_ps_models import (
+    GroupedValues,
+    NetworkKey,
+    NetworkRecord,
+    Panel,
+    ValueQuery,
+    VersionId,
+    ViewContent,
+)
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import build_answer_key, is_storable_answer
 from tz_ps_ports import (
@@ -279,19 +288,26 @@ class QueryAnswers:
             yield from self._iterate_missing_in(record)
 
     def _iterate_missing_in(self, record: NetworkRecord) -> Iterator[MissingAnswer]:
-        for panel in self._list_first_view_panels(record.key):
+        for panel in self._list_first_view_panels(record):
             found = self._find_missing_answer_of(record, panel)
             if found is not None:
                 yield found
 
-    def _list_first_view_panels(self, key: NetworkKey) -> Sequence[Panel]:
-        """The first view in the stored tab order, which is the view a page opens on."""
+    def _list_first_view_panels(self, record: NetworkRecord) -> Sequence[Panel]:
+        """The first view in the stored tab order, which is the view a page opens on. A
+        network that has saved no view shows its framework's starting views instead, so the
+        first of those is what a page load asks."""
         try:
-            views = self._warehouse.views.find(key)
+            views = self._warehouse.views.find(record.key)
         except Exception:
-            logger.warning("could not read the views of network %r", key.name, exc_info=True)
+            logger.warning("could not read the views of network %r", record.key.name, exc_info=True)
             return ()
-        return () if not views else views[0].panels
+        found = views if views else self._list_starting_views(record)
+        return found[0].panels if found else ()
+
+    def _list_starting_views(self, record: NetworkRecord) -> tuple[ViewContent, ...]:
+        framework = get_framework_or_fallback(record.framework_name)
+        return framework.starting_views.build_for_timesteps(record.timesteps)
 
     def _find_missing_answer_of(self, record: NetworkRecord, panel: Panel) -> MissingAnswer | None:
         if panel.query is None:

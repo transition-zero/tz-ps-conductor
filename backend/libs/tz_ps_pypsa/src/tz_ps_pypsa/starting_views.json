@@ -166,6 +166,7 @@
     {
      "id": "availability",
      "preset": "availability",
+     "time_buckets": "daily",
      "display": {
       "v": 1,
       "kind": "chart",

@@ -19,11 +19,11 @@ from tz_ps_models import (
     RunWarning,
     SolveOptions,
     StandardType,
-    ViewContent,
     ViewPreset,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
+from tz_ps_models.starting_views import StartingViews
 from tz_ps_models.values import MetadataValue
 
 from tz_ps_pypsa._constants import (
@@ -76,7 +76,7 @@ class PyPSAFramework(Framework):
         return VIEW_PRESETS
 
     @property
-    def starting_views(self) -> tuple[ViewContent, ...]:
+    def starting_views(self) -> StartingViews:
         return read_starting_views()
 
     @property
