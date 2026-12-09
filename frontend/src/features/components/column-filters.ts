@@ -76,8 +76,8 @@ const isColumnFilter = (held: unknown): held is ColumnFilter => {
 		!listOf(keepKind, CELL_KINDS)
 	)
 		return false;
-	const hides = not !== undefined || notKind !== undefined;
-	if (keep !== undefined || keepKind !== undefined) return !hides;
+	if (keepsList({ keep, keepKind }))
+		return not === undefined && notKind === undefined;
 	return (not?.length ?? 0) + (notKind?.length ?? 0) > 0;
 };
 
@@ -303,7 +303,10 @@ export function ticksOf(filter: ColumnFilter | undefined) {
 // A chip names at most this many values before it counts them.
 const NAMED = 2;
 
-/** What a chip says of its filter: the values kept or, when those are many, left out. */
+/**
+ * What a chip says of its filter: the values kept or, when those are many, left out, or
+ * else how many of either.
+ */
 export function filterSummary(
 	column: FilterColumn,
 	entries: readonly FilterEntry[],
@@ -316,7 +319,13 @@ export function filterSummary(
 		inReadingOrder(column, each)
 			.map(({ label }) => label)
 			.join(", ");
+	if (kept.length === 0 && keepsList(filter)) return t`every value hidden`;
 	if (kept.length > 0 && kept.length <= NAMED) return named(kept);
+	if (hidden.length === 0)
+		return plural(kept.length, {
+			one: "# value kept",
+			other: "# values kept",
+		});
 	if (hidden.length <= NAMED) {
 		const values = named(hidden);
 		return t`not ${values}`;

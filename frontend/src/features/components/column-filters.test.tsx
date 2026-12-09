@@ -133,6 +133,12 @@ const removeFilter = async (column: string) =>
 		await screen.findByRole("button", { name: `Remove the ${column} filter` }),
 	);
 
+// The count the title shows, which screen readers hear in words of their own.
+const titleCount = () =>
+	screen
+		.getByRole("heading", { level: 1, name: /^Generators/ })
+		.querySelector("span.tabular-nums")?.textContent;
+
 const filterIn = (router: {
 	history: { location: { search: string } };
 }): unknown =>
@@ -660,6 +666,7 @@ describe("the rows", () => {
 		async (filter, names) => {
 			// Act
 			await open(withFilter({ carrier: filter }));
+			await waitFor(() => expect(titleCount()).toBe(`${names.length} of 5`));
 
 			// Assert
 			await shows(...names);
@@ -671,17 +678,18 @@ describe("the rows", () => {
 
 	test("a value an edit adds later is hidden by a filter that lists what it keeps", async () => {
 		// Arrange
-		arrangeGenerators({
-			rows: {
-				generators: [...GENERATORS, generator("Z4 gas", { carrier: "gas" })],
-			},
-		});
+		const user = userEvent.setup();
+		const filter = { carrier: { keep: ["wind", "coal"] } };
+		const { router } = await open(withFilter(filter));
+		await shows("Z1 coal", "Z1 wind", "Z2 wind");
+		await user.click(screen.getByTestId(gridTestId.cell("Z1 wind", "carrier")));
 
 		// Act
-		await open(withFilter({ carrier: { keep: ["wind", "coal"] } }));
+		await user.paste("gas");
 
 		// Assert
-		await shows("Z1 coal", "Z1 wind", "Z2 wind");
+		await shows("Z1 coal", "Z2 wind");
+		expect(filterIn(router)).toEqual(filter);
 	});
 
 	test.each([
@@ -848,7 +856,7 @@ describe("the URL", () => {
 		expect(
 			screen.getByRole("button", { name: "Remove the carrier filter" })
 				.parentElement,
-		).toHaveTextContent("carrier4 values hidden");
+		).toHaveTextContent("carrierevery value hidden");
 
 		// Act
 		await toggle(await openFilter("carrier"), /^Select all/);
@@ -1164,6 +1172,11 @@ describe("the header icon and the chips", () => {
 	test.each([
 		["the values kept", { keep: ["wind"], keepKind: ["empty"] }, "wind, Empty"],
 		["what it leaves out", { keep: ["coal", "wind", "solar"] }, "not Empty"],
+		[
+			"how many it keeps, when it hides none",
+			{ keep: ["coal", "wind", "solar"], keepKind: ["empty"] },
+			"4 values kept",
+		],
 	])("a filter that lists what it keeps names %s", async (_, filter, text) => {
 		// Act
 		await open(withFilter({ carrier: filter }));
@@ -1173,6 +1186,20 @@ describe("the header icon and the chips", () => {
 			name: "Remove the carrier filter",
 		});
 		expect(remove.parentElement).toHaveTextContent(`carrier${text}`);
+	});
+
+	test("a filter that keeps nothing, on a type with no rows, hides every value", async () => {
+		// Arrange
+		arrangeGenerators({ rows: { generators: [] } });
+
+		// Act
+		await open(withFilter({ carrier: { keep: [] } }));
+
+		// Assert
+		const remove = await screen.findByRole("button", {
+			name: "Remove the carrier filter",
+		});
+		expect(remove.parentElement).toHaveTextContent("carrierevery value hidden");
 	});
 
 	test("a chip counts the values it leaves out, when both lists are long", async () => {
@@ -1478,11 +1505,6 @@ describe("filterOf", () => {
 });
 
 describe("the title count", () => {
-	const titleCount = () =>
-		screen
-			.getByRole("heading", { level: 1, name: "Generators" })
-			.textContent?.replace("Generators", "");
-
 	test("is the type's total while nothing is hidden, a filter that hides no row included", async () => {
 		// Act
 		await open(withFilter({ carrier: { not: ["gone"] } }));
@@ -1490,6 +1512,9 @@ describe("the title count", () => {
 		// Assert
 		await shows(...ALL);
 		expect(titleCount()).toBe("5");
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Generators" }),
+		).toBeVisible();
 	});
 
 	test.each([
@@ -1514,6 +1539,12 @@ describe("the title count", () => {
 
 		// Assert
 		await waitFor(() => expect(titleCount()).toBe(count));
+		expect(
+			screen.getByRole("heading", {
+				level: 1,
+				name: `Generators, ${count} shown`,
+			}),
+		).toBeVisible();
 	});
 
 	test("counts the rows the search leaves, and the total again once it is cleared", async () => {

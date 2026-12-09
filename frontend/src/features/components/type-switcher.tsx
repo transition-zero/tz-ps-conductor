@@ -99,23 +99,27 @@ export function TypeSwitcher({
 		);
 	};
 
-	const shownOf = (total: string) => {
-		if (shown === undefined) return total;
-		const rows = i18n.number(shown);
-		return t`${rows} of ${total}`;
-	};
+	const total = i18n.number(counts[type] ?? current?.count ?? 0);
+	const rows = shown === undefined ? undefined : i18n.number(shown);
+	const label = typeLabel(type);
 	const face = (
 		<>
 			{glyph !== undefined && <ComponentGlyph glyph={glyph} />}
-			<span className="truncate @max-3xl/toolbar:sr-only">
+			<span
+				aria-hidden={rows !== undefined}
+				className="truncate @max-3xl/toolbar:sr-only"
+			>
 				{typeLabel(type)}
 			</span>
 			<span
 				aria-hidden
 				className="text-xs font-normal text-foreground-faint tabular-nums"
 			>
-				{shownOf(i18n.number(counts[type] ?? current?.count ?? 0))}
+				{rows === undefined ? total : t`${rows} of ${total}`}
 			</span>
+			{rows !== undefined && (
+				<span className="sr-only">{t`${label}, ${rows} of ${total} shown`}</span>
+			)}
 		</>
 	);
 	if (listShown)
