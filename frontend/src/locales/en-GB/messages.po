@@ -6590,6 +6590,10 @@ msgstr "Network {name}, switch network"
 msgid "Network at a glance"
 msgstr "Network at a glance"
 
+#: src/features/shell/network-details.tsx
+msgid "Network details"
+msgstr "Network details"
+
 #: src/features/map/map-pane.tsx
 msgid "Network map"
 msgstr "Network map"

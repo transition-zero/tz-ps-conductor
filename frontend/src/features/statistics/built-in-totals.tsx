@@ -79,7 +79,7 @@ export function BuiltInTotals({
 		<div
 			role="status"
 			aria-label={t`Loading statistics`}
-			className="flex flex-col gap-3 rounded-lg bg-background px-3 py-3"
+			className="flex flex-col gap-3 rounded-inset bg-background px-3 py-3"
 		>
 			<Skeleton className="h-4 w-40 bg-foreground/8" />
 			<Skeleton className="h-4 w-56 bg-foreground/8" />
