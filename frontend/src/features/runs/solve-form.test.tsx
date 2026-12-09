@@ -529,6 +529,11 @@ test("Method cannot be changed while its run is being sent", async () => {
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Method" })).toBeDisabled(),
 	);
+	expect(
+		dialog
+			.getByRole("combobox", { name: "Method" })
+			.closest("[data-slot=field]"),
+	).toHaveAttribute("data-disabled", "true");
 });
 
 test("a solver option is named from the server's list and sent with its value", async () => {

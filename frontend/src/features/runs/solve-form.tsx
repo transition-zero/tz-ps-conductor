@@ -37,6 +37,7 @@ import {
 } from "@/features/drafts/draft-lock";
 import { useWritesNetwork } from "@/features/drafts/use-writes-network";
 import { FieldHelp } from "@/features/forms/field-help";
+import { hasFieldHelp } from "@/features/forms/utils";
 import {
 	claimRunEnd,
 	runEndProperties,
@@ -1144,7 +1145,9 @@ function OptionsForm({
 										className={cn(
 											BOXED,
 											"w-full px-3 data-[size=default]:h-11.5",
-											method?.description && "*:data-[slot=select-value]:pe-7",
+											// The ⓘ's 24px target and its gap, beside which the name truncates.
+											hasFieldHelp({ description: method?.description }) &&
+												"*:data-[slot=select-value]:pe-7",
 										)}
 										value={values.method}
 										disabled={locked}
@@ -1179,6 +1182,7 @@ function OptionsForm({
 									{method !== undefined && (
 										// Beside the trigger, not in it: a button cannot hold another. The
 										// hidden copy of the name puts the ⓘ just after it.
+										// end-8: the trigger's end padding, gap and chevron.
 										<span className="pointer-events-none absolute inset-y-0 start-0 end-8 flex items-center gap-1 border border-transparent ps-3 text-md">
 											<span className="invisible truncate">{method.label}</span>
 											<span className="pointer-events-auto flex">

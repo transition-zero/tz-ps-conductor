@@ -85,7 +85,7 @@ export function SolveOptionField({
 						aria-invalid={isInvalid}
 						aria-describedby={describedBy}
 					/>
-					<span className="flex min-w-0 items-center gap-1">
+					<span className="flex min-w-0 flex-1 items-center gap-1">
 						<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
 							{label}
 						</FieldLabel>
