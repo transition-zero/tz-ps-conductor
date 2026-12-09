@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from importlib.metadata import distributions
 from pathlib import Path
@@ -10,6 +11,8 @@ from types import ModuleType
 
 import pytest
 from tz_ps_testing.paths import BACKEND
+
+from tests.support.waits import TIMEOUT_SECONDS
 
 
 def _load_script() -> ModuleType:
@@ -349,21 +352,27 @@ sys.stdout.write(os.environ["FAKE_DPKG_QUERY_OUTPUT"])
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake dpkg-query runs through its #! line")
 def test_the_debian_packages_are_listed_with_where_their_copyright_files_are(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     # Arrange
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "dpkg-query").write_text(_FAKE_DPKG_QUERY, encoding="utf-8")
     (bin_dir / "dpkg-query").chmod(0o755)
-    monkeypatch.setenv("PATH", str(bin_dir))
-    monkeypatch.setenv(
-        "FAKE_DPKG_QUERY_OUTPUT", "zlib1g\t1:1.3.dfsg+really1.3.1-1+b1\nbash\t5.2.37-2+b5\n"
-    )
+    environment = {
+        "PATH": str(bin_dir),
+        "FAKE_DPKG_QUERY_OUTPUT": "zlib1g\t1:1.3.dfsg+really1.3.1-1+b1\nbash\t5.2.37-2+b5\n",
+    }
     output = tmp_path / "THIRD_PARTY_NOTICES.txt"
+    script = BACKEND / "ci_scripts" / "write_third_party_notices.py"
 
     # Act
-    notices.main(["--output", str(output), "--debian-packages"])
+    subprocess.run(
+        [sys.executable, "-I", str(script), "--output", str(output), "--debian-packages"],
+        env=environment,
+        check=True,
+        timeout=TIMEOUT_SECONDS,
+    )
 
     # Assert
     debian = output.read_text(encoding="utf-8").partition("\nDebian packages (2)\n")[2]
