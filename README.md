@@ -68,9 +68,11 @@ database and object store.
 
 ![PyPSA's SciGRID model of the German grid on the map: 585 buses, clustered where they are close](docs/images/map.png)
 
-| Results as charts | Components and their time series | Constraints as expressions |
-| --- | --- | --- |
-| ![The results of a solve: the objective and a week of dispatch by carrier](docs/images/results.png) | ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
+| Results as charts | Statistics |
+| --- | --- |
+| ![The results of a solve: the objective and a week of dispatch by carrier](docs/images/results.png) | ![The Statistics tab: each carrier's capacity, energy and costs from a solve](docs/images/statistics.png) |
+| **Components and their time series** | **Constraints as expressions** |
+| ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
 
 ## Documentation
 
