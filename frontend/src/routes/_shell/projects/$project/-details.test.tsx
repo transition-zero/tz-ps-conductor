@@ -50,7 +50,12 @@ const network = (
 		...overrides,
 	});
 
-const summary = (network: Network): NetworkSummary => ({
+/** A network the listing answers, with the latest run the drawer reads beside it. */
+type ListedNetwork = Network & {
+	latest_run_status?: NetworkSummary["latest_run_status"];
+};
+
+const summary = (network: ListedNetwork): NetworkSummary => ({
 	project: network.project,
 	name: network.name,
 	framework: network.framework,
@@ -58,19 +63,19 @@ const summary = (network: Network): NetworkSummary => ({
 	updated_at: network.updated_at,
 	version_id: network.version_id ?? "",
 	status: network.status ?? "not_run",
-	latest_run_status: null,
+	latest_run_status: network.latest_run_status ?? null,
 	component_counts: network.component_counts ?? {},
 	snapshot_count: network.timesteps?.length ?? 0,
 });
 
-const page = (items: Network[]) => ({
+const page = (items: ListedNetwork[]) => ({
 	...empty,
 	items: items.map(summary),
 	total: items.length,
 });
 
 let project: Project;
-let networks: Network[];
+let networks: ListedNetwork[];
 let saved: unknown[];
 
 beforeEach(() => {
@@ -141,6 +146,46 @@ test("the details count every network and give the last-updated one's solve", as
 		/^Last updated3d ago$/,
 	);
 	expect(fact(drawer, "Created")).toHaveTextContent(/^Created8 Oct 2026$/);
+});
+
+test("a run's own word carries no age, because a summary holds no time for a run", async () => {
+	// Arrange
+	networks = [
+		{ ...network("Latest", 3), latest_run_status: "succeeded" as const },
+	];
+
+	// Act
+	const { drawer } = await openDetails();
+
+	// Assert
+	await waitFor(() =>
+		expect(fact(drawer, "Last solve")).toHaveTextContent(
+			/^Last solveSucceeded$/,
+		),
+	);
+	expect(fact(drawer, "Last updated")).toHaveTextContent(
+		/^Last updated3d ago$/,
+	);
+});
+
+test("a failed run whose version says infeasible reads Infeasible with the version's age", async () => {
+	// Arrange
+	networks = [
+		{
+			...network("Latest", 1, { status: "infeasible" }),
+			latest_run_status: "failed" as const,
+		},
+	];
+
+	// Act
+	const { drawer } = await openDetails();
+
+	// Assert
+	await waitFor(() =>
+		expect(fact(drawer, "Last solve")).toHaveTextContent(
+			/^Last solveInfeasible · 1d ago$/,
+		),
+	);
 });
 
 test("a project whose networks never solved reads Not run", async () => {

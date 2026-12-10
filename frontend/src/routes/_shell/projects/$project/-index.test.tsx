@@ -454,7 +454,37 @@ test("a listing that changes between two page reads is read again, so no network
 
 	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(60));
-	expect(starts).toEqual(["0", "50", "0", "50"]);
+	expect(starts).toEqual(["0", "50", "60", "0", "50"]);
+});
+
+test("a listing that never stands still still holds every network it answered", async () => {
+	// Arrange
+	const held = Array.from({ length: 60 }, (_, place) =>
+		network(`n${String(place).padStart(3, "0")}`, place),
+	);
+	let reads = 0;
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const from = Number(asked.get("offset") ?? 0);
+			reads += 1;
+			// Every read answers a different total, so no pass of the listing is whole
+			// and the page shows what the last pass gave.
+			return {
+				...empty,
+				items: held.slice(from, from + 50).map(summary),
+				total: held.length + reads,
+				offset: from,
+			};
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(60));
+	expect(rowNames()).toContain("n059");
 });
 
 test("Last solve reads the latest run, and says so where results have no run", async () => {

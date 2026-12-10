@@ -82,24 +82,28 @@ export const projectNetworksQueryOptions = (project: string) =>
 type ProjectListing = { items: NetworkSummary[]; isWhole: boolean };
 
 // A `total` that moves between two page reads means another client added or deleted a
-// network, and pages joined across that change can miss a row the table would show.
+// network, and pages joined across that change can miss a row the table would show. The
+// read still runs to the last page, so the caller always holds the whole listing as it
+// stood, never the pages before the change. A rename moves no row into or out of the
+// listing, so `total` does not catch one, and a renamed network can read under either
+// name until the next poll.
 const readEveryPage = async (
 	project: string,
 	signal: AbortSignal,
 ): Promise<ProjectListing> => {
 	const items: NetworkSummary[] = [];
-	let total: number | undefined;
+	let total = 0;
+	let isWhole = true;
 	for (;;) {
 		const page = await listAllNetworks(
 			{ project, limit: NETWORKS_PAGE_SIZE, offset: items.length },
 			{ signal },
 		);
-		if (total !== undefined && page.total !== total)
-			return { items, isWhole: false };
+		if (items.length > 0 && page.total !== total) isWhole = false;
 		total = page.total;
 		items.push(...page.items);
 		if (items.length >= total || page.items.length === 0)
-			return { items, isWhole: true };
+			return { items, isWhole };
 	}
 };
 

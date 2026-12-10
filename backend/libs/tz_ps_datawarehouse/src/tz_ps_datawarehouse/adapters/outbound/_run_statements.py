@@ -213,7 +213,6 @@ class RunStatements:
         network whose spans the run falls inside. The window partitions on that place
         rather than on the name the run was submitted under, because a rename frees a name
         for a new network, so one name's runs can belong to two of them.
-
         """
         batches = _iterate_batches(spans_by_network)
         return [self._build_latest_run_query(batch) for batch in batches]
