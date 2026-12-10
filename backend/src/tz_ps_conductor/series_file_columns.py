@@ -126,6 +126,11 @@ def locate_unreadable_file(path: Path, copy: Path, kind: str) -> Iterator[None]:
 
     try:
         yield
+    except duckdb.OutOfMemoryException as exhausted:
+        reason = build_reason(exhausted).replace(copy.as_posix(), path.name)
+        raise UnreadableSeriesFileError(
+            path, f"it cannot be read within the memory limit: {reason}"
+        ) from None
     except duckdb.Error as malformed:
         # DuckDB raises a corrupt Parquet's Thrift errors as the base class, so the
         # subclasses that mean something else, such as a full disk, are left out.
