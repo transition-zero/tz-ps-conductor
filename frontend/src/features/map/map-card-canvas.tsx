@@ -40,11 +40,14 @@ const BUS_LAYERS = new Set(["buses", "bus-dots", "bubbles"]);
 const NEAR_PX = 12;
 // A cluster of up to this many buses is gathered like buses at one place.
 const GATHER_MOST = 12;
-// An event inside a marker's panel is the panel's, not the map's.
+// An event inside a marker's panel is the panel's, not the map's. A click on a
+// panel's button can redraw the panel before the map sees the click, which detaches its
+// target, so read the path the event took when it was sent.
 const onPanel = (event: MapLayerMouseEvent) => {
-	const target = (event.originalEvent as MouseEvent | undefined)?.target;
-	return (
-		target instanceof Element && target.closest(".maplibregl-marker") !== null
+	const sent = event.originalEvent as Event | undefined;
+	return (sent?.composedPath?.() ?? []).some(
+		(node) =>
+			node instanceof Element && node.classList.contains("maplibregl-marker"),
 	);
 };
 

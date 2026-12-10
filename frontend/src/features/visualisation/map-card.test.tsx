@@ -1311,3 +1311,43 @@ test("a bus clicked on the map shows its merit order in the map's top right", as
 		screen.queryByRole("button", { name: "Show merit order" }),
 	).not.toBeInTheDocument();
 });
+
+test("a click on the bus panel that reaches the map after the panel redraws leaves it open", async () => {
+	// Arrange: the panel's button is gone from the page by the time the map sees its click
+	useLinkedMaps.setState({ picks: {}, frames: {} });
+	show(map({ branches: { view: "power-flow" } }));
+	await waitFor(() => expect(mapDouble.sources.get("branches")).toBeDefined());
+	act(() =>
+		fireMapEvent("onClick", {
+			features: [
+				{ layer: { id: "buses" }, properties: { name: "a", id: "a" } },
+			],
+			point: { x: 10, y: 10 },
+			lngLat: { lng: 1, lat: 50 },
+			originalEvent: { target: null },
+		}),
+	);
+	const button = await screen.findByRole("button", {
+		name: "Show merit order",
+	});
+	const marker = button.closest(".maplibregl-marker");
+	const detached = document.createElement("button");
+
+	// Act
+	act(() =>
+		fireMapEvent("onClick", {
+			features: [],
+			point: { x: 10, y: 10 },
+			lngLat: { lng: 1, lat: 50 },
+			originalEvent: {
+				target: detached,
+				composedPath: () => [detached, marker],
+			},
+		}),
+	);
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Show merit order" }),
+	).toBeInTheDocument();
+});
