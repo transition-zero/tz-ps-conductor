@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, Row, Select, func, select
+from sqlalchemy import ColumnElement, Row, Select, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
     NetworkKey,
@@ -151,9 +151,10 @@ def build_summary_total_query(search: str) -> Select[Any]:
 def _build_searched_query(query: Select[Any], search: str) -> Select[Any]:
     if not search:
         return query
-    return query.where(
-        func.strpos(func.casefold(NETWORK.c.name.collate("pg_unicode_fast")), search.casefold()) > 0
-    )
+    collation = "pg_unicode_fast"
+    name = func.casefold(NETWORK.c.name.collate(collation))
+    needle = func.casefold(literal(search).collate(collation))
+    return query.where(func.strpos(name, needle) > 0)
 
 
 def build_network_summary(row: Row[Any]) -> NetworkSummary:

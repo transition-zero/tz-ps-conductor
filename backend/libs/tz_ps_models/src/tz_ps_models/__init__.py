@@ -1,5 +1,6 @@
 import logging
 
+from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentChangeMark,
@@ -119,6 +120,7 @@ from tz_ps_models.grouped_values import (
     TimeWindow,
     ValueFilter,
     ValueQuery,
+    build_value_query,
 )
 from tz_ps_models.job import (
     FailureReason,
@@ -230,10 +232,12 @@ from tz_ps_models.run_method import (
     HAS_RESULTS,
     MethodAvailability,
     MethodPrecondition,
+    MethodWarning,
     MethodWrites,
     RunMethod,
 )
 from tz_ps_models.run_result import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
     RESULTS_RUN_ID,
@@ -249,6 +253,7 @@ from tz_ps_models.run_result import (
     build_constraint_dual_key,
     build_constraint_slack_key,
     build_constraint_value_key,
+    build_fix_applied_key,
     build_global_constraint_not_applied_key,
     list_global_constraint_names,
 )
@@ -390,6 +395,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "CarriedAsset",
     "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
@@ -470,6 +476,7 @@ __all__ = [
     "MethodAvailability",
     "HAS_RESULTS",
     "MethodPrecondition",
+    "MethodWarning",
     "MethodWrites",
     "RunMethod",
     "BuiltIn",
@@ -532,6 +539,7 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
+    "DUALS_NOT_REPORTED",
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
@@ -557,6 +565,7 @@ __all__ = [
     "TimeWindow",
     "ValueFilter",
     "ValueQuery",
+    "build_value_query",
     "RunValueTable",
     "COMPONENT_KEY",
     "COMPONENT_TYPE_KEY",
@@ -571,6 +580,7 @@ __all__ = [
     "build_constraint_dual_key",
     "build_constraint_slack_key",
     "build_constraint_value_key",
+    "build_fix_applied_key",
     "build_global_constraint_not_applied_key",
     "list_global_constraint_names",
     "SERIES_COLUMNS",

@@ -10,9 +10,13 @@ export interface ChartState {
 	highlighted: string | null;
 	toggle: (id: string) => void;
 	only: (id: string, ids: readonly string[]) => void;
+	setHidden: (ids: Iterable<string>) => void;
 	showAll: () => void;
 	hover: (position: number | null) => void;
 	highlight: (id: string | null) => void;
+	/** The legend's filter text: lines whose label does not hold it are faded. */
+	filter: string;
+	setFilter: (filter: string) => void;
 	window: ChartWindow | null;
 	/** The window `reset` returns to: the whole period unless set. */
 	home: ChartWindow | null;
@@ -44,9 +48,12 @@ export const createChartStore = (
 			}),
 		only: (id, ids) =>
 			set({ hidden: new Set(ids.filter((other) => other !== id)) }),
+		setHidden: (ids) => set({ hidden: new Set(ids) }),
 		showAll: () => set({ hidden: new Set() }),
 		hover: (hovered) => set({ hovered }),
 		highlight: (highlighted) => set({ highlighted }),
+		filter: "",
+		setFilter: (filter) => set({ filter }),
 		window,
 		home,
 		zoom: (window) =>

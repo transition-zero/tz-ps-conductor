@@ -9,7 +9,7 @@ export function StoreGlyph({ className }: { className?: string }) {
 			className={cn("size-3.5 shrink-0", className)}
 		>
 			<path
-				d={GLYPHS.get("storage_unit")?.d}
+				d={GLYPHS.get("storage_unit")?.[0]?.d}
 				fill="none"
 				strokeWidth="1.3"
 				className="stroke-type-store"

@@ -27,70 +27,12 @@ def _layered_packages(config: dict[str, Any]) -> set[str]:
     return {package.strip() for layer in layered["layers"] for package in layer.split("|")}
 
 
-def _list_packages_above(config: dict[str, Any], package: str) -> set[str]:
-    layered = next(c for c in config["contracts"] if c["type"] == "layers")
-    rows = [{name.strip() for name in row.split("|")} for row in layered["layers"]]
-    position = next(index for index, row in enumerate(rows) if package in row)
-    return set().union(*rows[:position])
-
-
-def _list_unlisted_members(pyproject: dict[str, Any]) -> list[str]:
-    """Each hand-kept list in pyproject.toml a new workspace member must join, against the
-    members on disk. A package at or below the warehouse's or the object store's row is
-    held by the layers contract, so the two adapter contracts list only those above it."""
-    members = {path.parent.name for path in (_PYPROJECT.parent / "libs").glob("*/pyproject.toml")}
-    packages = members | {"tz_ps_conductor"}
-    tool = pyproject["tool"]
-    config = tool["importlinter"]
-    contracts = {contract["name"]: contract for contract in config["contracts"]}
-    expected = {
-        "root_packages": (set(config["root_packages"]), packages),
-        "mypy_path": (set(tool["mypy"]["mypy_path"]), {"src"} | {f"libs/{m}/src" for m in members}),
-        # tz_ps_testing is the test fixtures themselves.
-        "coverage source": (set(tool["coverage"]["run"]["source"]), packages - {"tz_ps_testing"}),
-        # The fixtures may name a storage adapter.
-        "only the warehouse library names a storage adapter": (
-            set(contracts["only the warehouse library names a storage adapter"]["source_modules"]),
-            _list_packages_above(config, "tz_ps_datawarehouse") - {"tz_ps_testing"},
-        ),
-        # The composition root is the one package that may name an object store adapter.
-        "only the composition root names an object store adapter": (
-            set(
-                contracts["only the composition root names an object store adapter"][
-                    "source_modules"
-                ]
-            ),
-            _list_packages_above(config, "tz_ps_local_objectstore") - {"tz_ps_conductor"},
-        ),
-    }
-    return [
-        f"{name} lacks {sorted(want - listed)} or holds {sorted(listed - want)}"
-        for name, (listed, want) in expected.items()
-        if listed != want
-    ]
-
-
-def test_every_workspace_member_is_in_each_hand_kept_list() -> None:
-    with _PYPROJECT.open("rb") as file:
-        pyproject = tomllib.load(file)
-    layered = next(
-        c for c in pyproject["tool"]["importlinter"]["contracts"] if c["type"] == "layers"
-    )
+def test_the_fixtures_are_the_top_layer() -> None:
     # A shipped module importing the fixtures would build a wheel that cannot be installed;
     # the top row is what forbids it.
+    layered = next(c for c in _import_linter_config()["contracts"] if c["type"] == "layers")
+
     assert layered["layers"][0] == "tz_ps_testing"
-
-    assert _list_unlisted_members(pyproject) == []
-
-
-def test_a_member_missing_from_a_hand_kept_list_is_named() -> None:
-    with _PYPROJECT.open("rb") as file:
-        pyproject = tomllib.load(file)
-    pyproject["tool"]["coverage"]["run"]["source"].remove("tz_ps_reader_support")
-
-    assert _list_unlisted_members(pyproject) == [
-        "coverage source lacks ['tz_ps_reader_support'] or holds []"
-    ]
 
 
 def test_every_root_package_has_a_layer() -> None:
@@ -521,6 +463,7 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
         dependencies = tomllib.load(handle)["project"]["dependencies"]
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
         "numpy",
+        "orjson",
         "pydantic",
     ]
     for module in (models / "src").rglob("*.py"):

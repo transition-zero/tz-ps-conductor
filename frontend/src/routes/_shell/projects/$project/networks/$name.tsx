@@ -11,6 +11,7 @@ import { loadDraft } from "@/features/drafts/store";
 import { useDraftLock } from "@/features/drafts/use-draft-lock";
 import { useFollowNetwork } from "@/features/networks/use-follow-network";
 import { useRememberNetwork } from "@/features/palette/use-remember-network";
+import { ErrorPage } from "@/features/shell/error-page";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
 import { queryAgainIfCancelled } from "@/lib/query-client";
@@ -37,6 +38,13 @@ export const Route = createFileRoute(
 		return loadDraft(params.project, params.name);
 	},
 	component: NetworkLayout,
+	// The tabs read the URL, not the network, so they stay when its read fails.
+	errorComponent: (props) => (
+		<>
+			<NetworkTabs />
+			<ErrorPage {...props} />
+		</>
+	),
 });
 
 // /projects/$project/networks/$name/versions/$version/…, whether or not the version loads.

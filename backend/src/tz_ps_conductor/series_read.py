@@ -19,8 +19,7 @@ from tz_ps_models import (
     TimestepWindow,
     VersionId,
 )
-from tz_ps_models.series_table import SeriesItem
-from tz_ps_models.series_table import SeriesValueDifference as SeriesValueDifference
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import (

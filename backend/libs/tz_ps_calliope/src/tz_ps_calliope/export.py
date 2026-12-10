@@ -172,6 +172,9 @@ def _collect_inputs(
                 ):
                     values[parameter.attribute] = parameter.values[0]
     for (component_type, attribute), frame in series.items():
+        declared = model.find_component_type(component_type)
+        if declared and declared.is_output_attribute(attribute):
+            continue
         for name in frame.columns:
             held[(component_type, str(name))][attribute] = _read_column(frame[name])
     return held

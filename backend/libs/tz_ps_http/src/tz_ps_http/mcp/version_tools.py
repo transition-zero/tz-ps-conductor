@@ -135,7 +135,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             history = owner.list_versions(network)
-            kept = history if solved is None else owner.list_versions(network, solved=solved)
+            kept = [
+                info
+                for info in history
+                if solved is None or (info.authoring_run_id is not None) is solved
+            ]
             counts = Counter(info.version_number for info in history)
             return cap.build_page_within_cap(
                 {"project": owner.name, "name": network},

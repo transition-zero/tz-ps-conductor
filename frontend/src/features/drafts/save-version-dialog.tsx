@@ -39,10 +39,10 @@ import {
 	componentTypeQueryOptions,
 	deletedMessage,
 	deletedReferenceIn,
+	draftId,
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
-	tickId,
 } from "@/features/components/utils";
 import {
 	constraintRows,
@@ -92,6 +92,7 @@ import {
 	trackVersionSaved,
 } from "@/features/drafts/track-save";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useGoToCell } from "@/features/drafts/use-go-to-cell";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
@@ -185,7 +186,12 @@ const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
 const refusalKey = (refusal: BatchRefusal) =>
 	`${refusal.entry.type}/${refusal.entry.name}/${refusal.field}/${refusal.message}`;
 
-type SavedVersion = { version: string; saved: boolean };
+type SavedVersion = {
+	version: string;
+	saved: boolean;
+	// Settles once the saved version's notice is shown.
+	announced?: Promise<void>;
+};
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
@@ -374,6 +380,7 @@ function SaveVersionDialogBody({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const goToCell = useGoToCell();
 	const record = useDraftRecord(project, name);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const framework = network.data?.framework ?? "";
@@ -968,7 +975,7 @@ function SaveVersionDialogBody({
 			batch.constraints = constraintsAfter(parts.constraints, held);
 			sentConstraints = constraintRows(parts.constraints, held)
 				.filter((row) => row.status !== "deleted")
-				.map((row) => ({ key: tickId(row), name: String(row.body.name) }));
+				.map((row) => ({ key: draftId(row), name: String(row.body.name) }));
 		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
@@ -1074,7 +1081,7 @@ function SaveVersionDialogBody({
 			const more = all.length - warned.length;
 			// Not awaited: a solve after the save must not wait on a read made only for the
 			// toast's number.
-			void queryClient
+			const announced = queryClient
 				.fetchQuery(
 					getGetNetworkVersionQueryOptions(project, name, written.version_id),
 				)
@@ -1113,6 +1120,7 @@ function SaveVersionDialogBody({
 						type: warned.length === 0 ? "success" : "warning",
 					});
 				});
+			saved.current = { version: written.version_id, saved: true, announced };
 			// After the number's read has begun, which a read of the network's current
 			// version would otherwise cancel. Components stays read-only until its rows are
 			// read at this version.
@@ -1185,19 +1193,14 @@ function SaveVersionDialogBody({
 		return { ...written, created: true };
 	};
 
-	const goTo = (refusal: BatchRefusal) => {
-		useSaveVersion.getState().goTo({
+	const goTo = (refusal: BatchRefusal) =>
+		goToCell({
 			project,
 			name,
 			type: refusal.entry.type,
 			key: refusal.entry.name,
 			field: refusal.field ?? "name",
 		});
-		void navigate({
-			to: "/projects/$project/networks/$name/components/$type",
-			params: { project, name, type: refusal.entry.type },
-		});
-	};
 
 	const unchangedSinceRefusal =
 		outcome?.kind === "refused" &&

@@ -103,7 +103,7 @@ async function open(path = PAGE) {
 }
 
 function form() {
-	return screen.getByRole("form", { name: /^(Add|Edit|Duplicate) / });
+	return screen.getByRole("form");
 }
 
 async function stored() {
@@ -116,7 +116,7 @@ async function stored() {
 async function fromRowMenu(row: string, item: string) {
 	await userEvent.pointer({ keys: "[MouseRight]", target: cell(row, "name") });
 	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
-	return screen.findByRole("form", { name: /^(Edit|Duplicate) / });
+	return screen.findByRole("form");
 }
 
 async function addInForm() {
@@ -175,7 +175,7 @@ test("Edit… opens the shared form on the constraint, and Apply to draft record
 	// Arrange
 	await open();
 	const opened = await fromRowMenu("gas_cap", "Edit…");
-	expect(opened).toHaveAccessibleName("Edit gas_cap");
+	expect(opened).toHaveAccessibleName("gas_cap");
 
 	// Act
 	typeInto(expressionBox(), "sum(Generator.p_nom) <= 2500");
@@ -209,7 +209,7 @@ test("a refused Apply to draft settles the form at once", async () => {
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "gas_cap" })).toBeNull(),
 	);
 });
 
@@ -742,7 +742,7 @@ test("a row deleted while its form is open keeps the form and its input, and App
 			{ op: "delete", name: "gas_cap" },
 		]),
 	);
-	const form = screen.getByRole("form", { name: "Edit gas_cap" });
+	const form = screen.getByRole("form", { name: "gas_cap" });
 	expect(within(form).getByLabelText("description")).toHaveValue("Gas");
 	const apply = within(form).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());

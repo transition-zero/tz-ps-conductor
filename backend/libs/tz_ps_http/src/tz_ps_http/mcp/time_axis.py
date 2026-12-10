@@ -215,7 +215,7 @@ def open_csv_rows(file: Path) -> Iterator[tuple[str, Iterator[tuple[int, list[st
             stream.seek(0)
             reader = csv.reader(stream, delimiter=delimiter)
 
-            def rows() -> Iterator[tuple[int, list[str]]]:
+            def iterate_rows() -> Iterator[tuple[int, list[str]]]:
                 blank = 0
                 for number, cells in enumerate(reader, start=1):
                     if reader.line_num > _MAX_CSV_LINES:
@@ -230,7 +230,7 @@ def open_csv_rows(file: Path) -> Iterator[tuple[str, Iterator[tuple[int, list[st
                     blank = 0
                     yield number, cells
 
-            yield delimiter, rows()
+            yield delimiter, iterate_rows()
     except UnicodeError as failure:
         raise TimeAxisError(f"Could not read {file} as text.") from failure
     except PermissionError as failure:

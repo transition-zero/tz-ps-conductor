@@ -79,7 +79,7 @@ class _Column:
         self.chunk.extend(token.encode())
         return len(token) + 1
 
-    def flush(self) -> None:
+    def write_chunk(self) -> None:
         if self.chunk:
             with self.path.open("ab") as target:
                 target.write(self.chunk)
@@ -128,7 +128,7 @@ def read_series_csv(
                     size += column.append(number, cell)
                 if size >= _BATCH_BYTES:
                     for column in columns:
-                        column.flush()
+                        column.write_chunk()
                     size = 0
             count += 1
         if count == 0:
@@ -146,7 +146,7 @@ def read_series_csv(
                 raise SeriesCsvError(
                     f"Row {column.first_empty} holds no number in column {column.name!r}."
                 )
-            column.flush()
+            column.write_chunk()
 
         yield ("{" + json.dumps(url_token) + ":{" + json.dumps(attribute) + ":{").encode()
         for position, column in enumerate(kept):

@@ -186,8 +186,8 @@ and ignores the rest; a key no package claims is ignored.
 A `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root, for `serve`, `seed` and
-  `backfill-measures`, which open it.
+- **4** when another process holds the storage root, for `serve` and `seed`,
+  which open it.
 
 ### Checking for a newer release
 
@@ -325,15 +325,19 @@ message:
 2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
 ```
 
-The ids are `request=` for a line made while the service answers a request, and `run=`
-and `job=` for a line made for a run. Only the ids that apply are shown, so
-`grep run=<id>` over the file follows one run from its submission to its outcome.
+The ids are `request=` for a line made while the service answers a request, `workflow_run=`
+and `step=` for a line made in a workflow run, and `run=` and `job=` for a line made for a
+run. `step=` is the step key of the step or the pass that runs, such as `years/2/solve`.
+Only the ids that apply are shown, so `grep run=<id>` over the file follows one run from its
+submission to its outcome, and `grep workflow_run=<id>` follows one workflow run. A solve
+that a workflow step starts logs under its own `run=` and `job=`. The line that submits it
+holds the ids of the workflow run, the step, the run and the job.
 
 | Level | What you see | Examples |
 | --- | --- | --- |
 | `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
-| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
-| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status; the start and the end of each pass of a workflow run, with its item and seconds, and the end of each recorded step |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure; a failed workflow run, with the step key and the item that failed |
 | `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
 | `CRITICAL` | Not used. A failure at start-up stops the process. | |
 
@@ -367,8 +371,8 @@ fragment, or a user name or password. Collector credentials go in
 
 The logs are the service's own log records: each one the log file gets, at the file's
 level (the console's when `logging.file` is `null`), including those a solve process
-sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
-`job.id`, and one logged with an exception carries `exception.type`,
+sends. A record carries each id of its line in the file as an attribute, such as `run.id`
+for `run=`, and one logged with an exception carries `exception.type`,
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
@@ -406,7 +410,7 @@ A network file is imported the same way, as a job:
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
 
-`http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
+`http_server.max_import_bytes` (default 4 GiB) is the largest file the import takes; a
 larger one is refused with 413. See
 [Import a network file](#import-a-network-file).
 
@@ -603,9 +607,9 @@ the import ends, whether it succeeded or failed, unless the server stops between
 recording the outcome and deleting the file, which leaves the file in `imports/`.
 
 The server refuses a file larger than `http_server.max_import_bytes`, with 413
-`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
-the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
-not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+`file-too-large`. The default is 4 GiB (4294967296 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 8589934592}}`. The app does
+not send a file larger than 4 GiB, whatever the server's limit is, so a larger file goes
 through the API only.
 
 The same import through the API, with the container above and its `Demo` project:
@@ -677,7 +681,7 @@ Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill or an export, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
@@ -698,25 +702,18 @@ heartbeat fields are fixed when the process launches and cannot be changed witho
 
 ### The measures backfill
 
-When the server starts, it queues one more durable job: the measures backfill. It gives
-each succeeded run the measures its framework now declares and its version does not hold,
-such as a measure an update added. It works out only what a run lacks, from the run's
-stored version, in a process of its own as a solve does, and adds it to that version. The
-backfill has a queue of its own and works on one run at a time, in a process that takes
-the solve memory limit. A restart resumes it without working out a finished run again.
-When it cannot work out a run's measures, it records the reason on the run's version and
-does not try that run again until a release of the service changes how measures are
-worked out. A PostgreSQL warehouse keeps no measures, so
-there the server queues no backfill.
-
-To run it by hand, with no server running on the same storage root:
-
-```bash
-tz-ps-conductor backfill-measures [--root <path>]
-```
-
-It prints how many runs gained measures, names each run that failed on standard error,
-and exits 1 when any failed.
+The measures backfill runs on a schedule, every fifth minute, under the job name
+`write-missing-measures`. It gives each stored version that holds results the measures its
+framework now declares and the version does not hold, such as a measure an update added.
+It works out only what a version lacks, from that stored version, in a process of its own
+as a solve does, and adds it to the version. One firing of the schedule fills one version
+at a time, so a version imported while the server runs is filled within the next few
+minutes without a restart. The process takes the solve memory limit, and the schedule's
+queue runs one part at a time across every process, so one such process runs beside the
+solves. When the backfill cannot work out a version's measures, it records the reason on
+the version and does not try that version again until a release of the service changes how
+measures are worked out. A PostgreSQL warehouse keeps no measures, so there the job finds
+nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -739,8 +736,8 @@ Each solve process may use `compute.solve_memory_limit_bytes` more memory than i
 when the solve starts. Left out, the limit is worked out when the service starts:
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
-[measures backfill](#the-measures-backfill), which can run one solve-sized process beside
-the solves. The memory the process can see is
+[measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
+queue and therefore run one solve-sized process between them beside the solves. The memory the process can see is
 the container's cgroup limit when one is set (v2 `memory.max`, v1
 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
@@ -773,7 +770,7 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` plus one, for the measures backfill, times
+container: `durable.worker_concurrency` plus one, for the measures backfill or an export, times
 `solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
 container's limit.
 

@@ -1,6 +1,9 @@
 import type { ResizeHandleAxis } from "react-grid-layout";
 import type { ChartFilter } from "@/features/visualisation/filters";
 
+// One array for a network with no snapshots: the save path memoises on it, so a fresh
+// one each render would rebuild the actions.
+export const NO_PERIOD: readonly string[] = [];
 export const FACET_LIMIT = 12;
 export const X_LIMIT = 100;
 export const ZOOM_PAUSE = 350;

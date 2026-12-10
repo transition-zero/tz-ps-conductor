@@ -48,6 +48,7 @@ from tz_ps_conductor.dependencies import (
     get_import_staging_space,
     get_import_store,
     get_network_file_formats,
+    get_scheduled_job_submitter,
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
@@ -967,6 +968,7 @@ def _build_network_imports() -> NetworkImports:
         get_import_store(),
         get_import_staging_space(),
         get_import_executor(),
+        get_scheduled_job_submitter(),
     )
 
 

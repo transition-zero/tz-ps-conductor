@@ -76,7 +76,7 @@ const panel = (page: Page) => page.getByRole("dialog", { name: "Columns" });
 async function open(page: Page, path: string) {
 	await page.goto(`${path}/components/generators`);
 	await expect(
-		grid(page).getByRole("gridcell", { name: "gas-north" }),
+		grid(page).getByRole("gridcell", { name: "gas-north", exact: true }),
 	).toBeVisible();
 }
 
@@ -367,7 +367,7 @@ test("a view picked in the Map's table is the view the Components grid names", a
 	const table = page.getByRole("region", { name: "Component table" });
 	await table.getByRole("button", { name: /^Generators/ }).click();
 	await expect(
-		grid(page).getByRole("gridcell", { name: "gas-north" }),
+		grid(page).getByRole("gridcell", { name: "gas-north", exact: true }),
 	).toBeVisible();
 
 	// Act

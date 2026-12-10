@@ -2961,7 +2961,9 @@ def test_list_summaries_reads_every_search_character_literally(tools: _Tools) ->
     assert [summary.key.name for summary in percent.items] == ["a%b"]
 
 
-@pytest.mark.parametrize(("name", "search"), [("ΟΣΑ", "ΟΣ"), ("Straße", "STRASSE")])
+@pytest.mark.parametrize(
+    ("name", "search"), [("ΟΣΑ", "ΟΣ"), ("Straße", "STRASSE"), ("Plant-\u1c89", "Plant-\u1c89")]
+)
 def test_list_summaries_casefolds_names_before_matching(
     tools: _Tools,
     name: str,

@@ -27,6 +27,7 @@ import {
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
+	getListFrameworkStartingViewsMockHandler,
 	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
@@ -56,6 +57,7 @@ export function solverOption(highs = "HiGHS"): SolveOption {
 		allowed_keys: [],
 		applies_when: [],
 		group: { slug: "pypsa", label: "PyPSA" },
+		writes_inputs: false,
 	};
 }
 
@@ -175,6 +177,7 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getListFrameworkStartingViewsMockHandler({ items: [] }),
 	getListFrameworkViewPresetsMockHandler({ items: [] }),
 	getListNetworkViewsMockHandler({
 		items: [

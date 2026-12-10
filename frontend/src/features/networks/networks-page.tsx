@@ -129,7 +129,7 @@ export function NetworksPage() {
 	let body: ReactNode;
 	if (error && !data) {
 		body = (
-			<Card className="rounded-xl">
+			<Card>
 				<EmptyState
 					icon={<CircleAlertIcon className="text-destructive" />}
 					title={t`Could not load your networks`}
@@ -142,7 +142,7 @@ export function NetworksPage() {
 							void refetch();
 						}}
 					>
-						{t`Retry`}
+						{t`Try again`}
 					</Button>
 				</EmptyState>
 			</Card>
@@ -182,7 +182,7 @@ export function NetworksPage() {
 		);
 	} else if (none) {
 		body = (
-			<Card className="rounded-xl">
+			<Card>
 				<EmptyState
 					icon={<CustomNetwork />}
 					title={t`No networks yet`}
