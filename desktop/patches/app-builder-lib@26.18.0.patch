@@ -1,16 +1,17 @@
 diff --git a/templates/nsis/include/extractAppPackage.nsh b/templates/nsis/include/extractAppPackage.nsh
-index f5470bf52e923dc47266cea4684c76ef78ced451..004d7d7f98b3589175398e8f04db44da9925a4f6 100644
+index f5470bf52e923dc47266cea4684c76ef78ced451..46068506e02f543013dd6b816f7d7dbd621b8cdd 100644
 --- a/templates/nsis/include/extractAppPackage.nsh
 +++ b/templates/nsis/include/extractAppPackage.nsh
-@@ -90,6 +90,15 @@
+@@ -90,6 +90,16 @@
  !macroend
  
  !macro extractUsing7za FILE
-+  # Conductor: with no app in $OUTDIR (a first install, or an update whose old
-+  # uninstaller moved every file out) nothing there can be locked, so extract into it
-+  # directly rather than writing every file twice. When the old app is still there,
-+  # as when its uninstaller could not run, keep the copy, which retries a locked file.
-+  IfFileExists "$OUTDIR\${APP_EXECUTABLE_FILENAME}" CopyExtract7za
++  # Conductor: extract straight into $OUTDIR only when it holds no resources folder,
++  # which every earlier build has whatever its executable was named: a first install,
++  # or an update whose old uninstaller moved every file out. Nsis7z ignores a file it
++  # cannot write, so over an old app, as when its uninstaller could not run, keep the
++  # stock copy, which retries a locked file.
++  IfFileExists "$OUTDIR\resources\*.*" CopyExtract7za
 +  Nsis7z::Extract "${FILE}"
 +  Goto DoneExtract7za
 +

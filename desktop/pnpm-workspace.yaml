@@ -14,7 +14,6 @@ overrides:
   # modules, which this app has none of. Remove once every parent allows 8.0.2 or later.
   "tar@<8.0.2": 8.0.5
 
-# The NSIS installer extracts the app straight into its folder; the patch says why.
 # pnpm refuses a patch for a version it no longer installs, so bumping electron-builder
 # (Dependabot's dev-dependencies group included) needs it remade with `pnpm patch`.
 patchedDependencies:
