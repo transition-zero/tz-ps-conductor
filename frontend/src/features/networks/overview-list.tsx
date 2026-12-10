@@ -95,7 +95,7 @@ export function OverviewListRow({
 					{value}
 				</span>
 			)}
-			<ChevronRight className="size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover:opacity-100" />
+			<ChevronRight className="pointer-events-none size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover:opacity-100" />
 		</li>
 	);
 }
