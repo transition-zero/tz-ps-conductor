@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from numbers import Real
 from typing import Any, NamedTuple
@@ -207,16 +209,52 @@ def _build_group(
 ) -> ComponentGroup:
     names = _read_component_names(dataset, list_name)
     from_file = pd.DataFrame() if names.empty else _build_static_frame(dataset, owned.static, names)
-    defaults = _build_defaults_frame(registry, component_type)
+    dynamic = _build_dynamic_frames(dataset, owned.dynamic, snapshots)
+    defaults = _add_expanded_ports(
+        _build_defaults_frame(registry, component_type),
+        (registry["components"].get(component_type) or {}).get("port_expansion"),
+        [*from_file.columns, *dynamic],
+    )
     static = _build_over_the_shipped_catalogue(component_type, from_file, defaults)
     return ComponentGroup(
         name=component_type,
         empty=static.index.empty,
         defaults=defaults,
         static=static,
-        dynamic=_build_dynamic_frames(dataset, owned.dynamic, snapshots),
+        dynamic=dynamic,
         piecewise=_build_piecewise_frames(dataset, owned.piecewise),
     )
+
+
+def _add_expanded_ports(
+    defaults: pd.DataFrame, expansion: dict[str, Any] | None, columns: Iterable[str]
+) -> pd.DataFrame:
+    """Declares each family's attribute for every further port the file uses, as PyPSA
+    does for a network that has one: a file with ``bus2`` declares ``efficiency2`` and
+    ``p2`` too. Without this the importer keeps ``bus2`` in ``unmapped`` and the link loses
+    the port."""
+    if not expansion:
+        return defaults
+    families = {family["name"]: family["base"] for family in expansion["families"]}
+    names = "|".join(re.escape(name) for name in sorted(families, key=len, reverse=True))
+    member = re.compile(f"(?:{names})(?P<port>{expansion['port_pattern']})")
+    ports = sorted(
+        {found["port"] for column in columns if (found := member.fullmatch(str(column)))}, key=int
+    )
+    added = {
+        f"{name}{port}": defaults.loc[base]
+        for port in ports
+        for name, base in families.items()
+        if base in defaults.index and f"{name}{port}" not in defaults.index
+    }
+    if not added:
+        return defaults
+    expanded = pd.concat([defaults, pd.DataFrame(added).T])
+    # Only the first two buses are required; PyPSA declares each further one optional.
+    expanded.loc[list(added), "status"] = expanded.loc[list(added), "status"].str.replace(
+        "(required)", "(optional)", regex=False
+    )
+    return expanded
 
 
 def _build_over_the_shipped_catalogue(

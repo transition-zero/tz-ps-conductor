@@ -643,3 +643,54 @@ def test_an_objective_the_file_holds_at_another_width_is_still_read(
 
     assert read.objective == pytest.approx(1250.5)
     assert read.objective_constant == 7.0
+
+
+class TestALinkWithMoreThanTwoPorts:
+    def _file(self, tmp_path: Path) -> Path:
+        import pypsa
+
+        network = pypsa.Network()
+        network.set_snapshots(["t0", "t1"])
+        for bus in ("gas", "power", "heat", "co2"):
+            network.add("Bus", bus)
+        network.add("Link", "boiler", bus0="gas", bus1="heat")
+        network.add(
+            "Link", "chp", bus0="gas", bus1="power", bus2="heat", bus3="co2",
+            efficiency=0.3, efficiency2=[0.3, 0.4], efficiency3=0.2,
+        )  # fmt: skip
+        path = tmp_path / "multi-port.nc"
+        network.export_to_netcdf(path)
+        return path
+
+    def test_no_port_is_left_in_unmapped(self, tmp_path: Path) -> None:
+        from tz_ps_files_pypsa.loader import load_pypsa_network
+        from tz_ps_pypsa.statics import import_pypsa_network
+
+        model = import_pypsa_network(load_pypsa_network(self._file(tmp_path)))
+
+        links = {c.name: c for c in model.components if c.component_type == "Link"}
+        assert links["chp"].unmapped == {}
+        assert links["boiler"].unmapped == {}
+
+    def test_each_port_reads_the_same_as_the_framework_reads_it(self, tmp_path: Path) -> None:
+        import pypsa
+        from tz_ps_files_pypsa.loader import load_pypsa_network
+        from tz_ps_models import ComponentKey
+        from tz_ps_pypsa.statics import import_pypsa_network
+
+        path = self._file(tmp_path)
+        ours = import_pypsa_network(load_pypsa_network(path))
+        theirs = import_pypsa_network(pypsa.Network(str(path)))
+
+        chp = ComponentKey(name="chp", component_type="Link")
+        ours_chp, theirs_chp = (
+            next(c for c in model.components if c.name == "chp" and c.component_type == "Link")
+            for model in (ours, theirs)
+        )
+        for attribute in ("bus2", "bus3", "efficiency3"):
+            assert getattr(ours_chp, attribute) == getattr(theirs_chp, attribute), attribute
+        ports = ours_chp.model_dump()
+        assert (ports["bus2"], ports["bus3"]) == ("heat", "co2")
+        varying = ours.find_value(chp, "efficiency2")
+        assert varying is not None and not isinstance(varying, float)
+        assert varying.tolist() == [0.3, 0.4]
