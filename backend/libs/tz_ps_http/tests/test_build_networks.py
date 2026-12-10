@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-import duckdb
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
@@ -810,27 +809,15 @@ def _write_wide_csv(
     return name
 
 
-def _write_wide_parquet(
-    folder: Path, name: str, columns: dict[str, list[float]], labels: list[str] | None = None
-) -> str:
-    connection = duckdb.connect()
-    try:
-        connection.execute("CREATE TABLE wide (timestep VARCHAR)")
-        for column in columns:
-            connection.execute(f'ALTER TABLE wide ADD COLUMN "{column}" DOUBLE')
-        for position, label in enumerate(labels or _read_axis()):
-            marks = ", ".join("?" for _ in range(len(columns) + 1))
-            connection.execute(
-                f"INSERT INTO wide VALUES ({marks})",
-                [label, *(values[position] for values in columns.values())],
-            )
-        connection.execute(f"COPY wide TO '{(folder / name).as_posix()}' (FORMAT parquet)")
-    finally:
-        connection.close()
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _copy_wide_parquet(folder: Path, fixture: str, name: str) -> str:
+    """The fixtures are wide files of the three-timestep network ``_create_network`` builds,
+    written once with DuckDB; ``demand_wrong_label.parquet`` holds ``not-a-timestep`` for
+    its second label."""
+    shutil.copyfile(_FIXTURES / fixture, folder / name)
     return name
-
-
-_WRITERS = {"csv": _write_wide_csv, "parquet": _write_wide_parquet}
 
 
 def _write_files(call_tool: CallTool, files: list[dict[str, str]], **more: Any) -> CallToolResult:
@@ -847,11 +834,12 @@ def test_write_series_reads_each_column_of_a_file_as_a_components_series_in_one_
     _create_network(call_tool)
     _add_demand(call_tool)
     _add_industry(call_tool)
-    name = _WRITERS[file_format](
-        import_folder,
-        f"p_set.{file_format}",
-        {"demand": [1.0, 2.0, 3.0], "industry": [4.0, 5.0, 6.0]},
-    )
+    columns = {"demand": [1.0, 2.0, 3.0], "industry": [4.0, 5.0, 6.0]}
+    name = f"p_set.{file_format}"
+    if file_format == "csv":
+        _write_wide_csv(import_folder, name, columns)
+    else:
+        _copy_wide_parquet(import_folder, "demand_and_industry.parquet", name)
     before = _read_version_number()
 
     # Act
@@ -939,7 +927,7 @@ def test_write_series_refuses_a_series_two_files_name(
     _create_network(call_tool)
     _add_demand(call_tool)
     first = _write_wide_csv(import_folder, "first.csv", {"demand": [1.0, 2.0, 3.0]})
-    second = _write_wide_parquet(import_folder, "second.parquet", {"demand": [4.0, 5.0, 6.0]})
+    second = _copy_wide_parquet(import_folder, "demand_second.parquet", "second.parquet")
     before = _read_version_number()
 
     # Act
@@ -1000,10 +988,12 @@ def test_write_series_refuses_a_file_whose_timesteps_miss_the_axis_and_writes_no
     # Arrange
     _create_network(call_tool)
     _add_demand(call_tool)
-    wrong = [_read_axis()[0], "not-a-timestep", _read_axis()[2]]
-    name = _WRITERS[file_format](
-        import_folder, f"p_set.{file_format}", {"demand": [1.0, 2.0, 3.0]}, wrong
-    )
+    name = f"p_set.{file_format}"
+    if file_format == "csv":
+        wrong = [_read_axis()[0], "not-a-timestep", _read_axis()[2]]
+        _write_wide_csv(import_folder, name, {"demand": [1.0, 2.0, 3.0]}, wrong)
+    else:
+        _copy_wide_parquet(import_folder, "demand_wrong_label.parquet", name)
     before = _read_version_number()
 
     # Act
@@ -1021,18 +1011,30 @@ def test_write_series_publishes_its_files_and_describes_them(tools: dict[str, To
     tool = tools["write_series"]
 
     # Act
-    description = tool.description or ""
+    description = " ".join((tool.description or "").split())
     schema = tool.input_schema
 
     # Assert
     assert ".csv" in description
     assert ".parquet" in description
-    assert "with a script" in description
+    for phrase in (
+        "with a script when you can run one",
+        "the user's own file as it stands",
+        "send values inline",
+        "only where the values truly repeat",
+    ):
+        assert phrase in description
+    assert "otherwise a pattern" not in description
+    assert "A Parquet null is refused in a column that also holds values" in description
+    assert "a column that is null throughout writes nothing" in description
     for delimiter in ("comma", "semicolon", "tab", "pipe"):
         assert delimiter in description
     assert "decimal comma" in description
     assert "reset_index()" in description
-    assert "timestep labels first and write them as strings" in description
+    assert "exact timestep labels the first column, as text" in description
+    assert "PyPSA" not in description
+    assert "A blank cell in any other column is refused" in description
+    assert description.count("decimal comma") == 1
     assert set(schema["$defs"]["SeriesFileToRead"]["properties"]) == {"path", "type", "attribute"}
     assert set(schema["required"]) == {"project", "network", "expected_version_id"}
 
@@ -1096,4 +1098,27 @@ def test_write_series_refuses_a_column_that_names_no_component_of_the_type(
     assert result.is_error
     assert "madrid" in _text(result)
     assert "no component" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_write_series_refuses_a_cell_that_is_not_a_number_locating_it(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    first, second, third = _read_axis()
+    (import_folder / "p_set.csv").write_text(
+        f"timestep,demand\n{first},1.0\n{second},abc\n{third},3.0\n"
+    )
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(call_tool, [{"path": "p_set.csv", "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    assert result.is_error
+    assert "p_set.csv" in _text(result)
+    assert f"timestep {second!r}" in _text(result)
+    assert "('demand') holds no number" in _text(result)
     assert _read_version_number() == before

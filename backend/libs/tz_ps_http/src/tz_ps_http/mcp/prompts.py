@@ -44,11 +44,13 @@ def add_prompts(server: MCPServer, import_folder: Path) -> None:
             "Wait for me to agree.\n"
             "3. create_project if it does not exist, then create_network. Give it its timesteps "
             "from a timestep CSV in the import folder, or with set_timesteps.\n"
-            "4. add_components in batches, then write_series for the time-varying values. Write "
-            "the series of one type and attribute as one wide CSV or Parquet file in the import "
-            "folder (a timestep column, then a column for each component) with a script when "
-            "you can run one, and pass it in files; otherwise a pattern, in place of every "
-            "value.\n"
+            "4. add_components in batches, then write_series for the time-varying values. Put "
+            "the series of one type and attribute in one wide CSV or Parquet file in the import "
+            "folder (a timestep column, then a column for each component) and pass it in files: "
+            "write it with a script when you can run one, or use the user's own file as it "
+            "stands when it already has that shape. Otherwise send values inline. Use a "
+            "pattern only where the values truly repeat, such as a daily profile or a "
+            "constant.\n"
             "5. list_components, and tell me what the network now holds against what the files "
             "held.",
             declared.guide.notes.get(BUILDING, ()),
