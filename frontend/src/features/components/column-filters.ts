@@ -57,7 +57,6 @@ export interface ColumnFilter extends NumberFilter {
 	keepKind?: CellKind[];
 }
 
-/** By column id, as the URL's `filter` holds them. */
 export type ColumnFilters = Record<string, ColumnFilter>;
 
 // Own properties only, as a column may be named `constructor`.

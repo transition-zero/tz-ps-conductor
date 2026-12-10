@@ -5,6 +5,7 @@ import type {
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
+import { findCellOf } from "@/test/grid-rows";
 import { named, rightClick } from "@/test/maplibre";
 import { mapHandlers, networkMap } from "@/test/network-map";
 import {
@@ -289,4 +290,61 @@ test("coming back to the Map drops the table's column filters", async () => {
 	// Assert
 	await screen.findByTestId("map");
 	await shows("G1", "G2");
+});
+
+test("when the Map table's filters hide every row, it says which and Clear filters brings the rows back with focus", async () => {
+	// Arrange
+	await openTable();
+	await userEvent.click(
+		await within(table()).findByRole("button", { name: /^Filter name\b/ }),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter name" }),
+	);
+	await userEvent.click(popover.getByRole("checkbox", { name: /^Select all/ }));
+	await userEvent.keyboard("{Escape}");
+	await shows();
+	expect(
+		within(table()).getByText("No generators match these filters"),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Clear filters" }),
+	);
+
+	// Assert
+	await shows("G1", "G2");
+	await waitFor(() =>
+		expect(
+			table().querySelector("[role=grid]")?.contains(document.activeElement),
+		).toBe(true),
+	);
+});
+
+test("a row added under a column filter that hides it clears the filters and takes focus", async () => {
+	// Arrange
+	await openTable();
+	await userEvent.click(
+		await within(table()).findByRole("button", { name: /^Filter p_nom\b/ }),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter p_nom" }),
+	);
+	await userEvent.click(popover.getByRole("button", { name: "Not zero" }));
+	await userEvent.keyboard("{Escape}");
+	await shows("G1", "G2");
+
+	// Act
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Add a row" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await findCellOf("New generator 1", "name")).toHaveFocus(),
+	);
+	expect(
+		within(table()).queryByRole("list", { name: "Column filters" }),
+	).toBeNull();
 });
