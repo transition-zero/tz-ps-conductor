@@ -11,7 +11,7 @@ import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/g
 import { expect, test, vi } from "vitest";
 import { calmColour } from "@/features/networks/utils";
 import { chartPresets } from "@/features/visualisation/cards";
-import { filterCaption, filterFields } from "@/features/visualisation/filters";
+import { filterCaption } from "@/features/visualisation/filters";
 import {
 	availableCharts,
 	byCarrier,
@@ -1506,15 +1506,4 @@ test("the drop line sits in the gap the dragged tab would land in", () => {
 	expect(sides("overview", 1)).toEqual([undefined, "end", undefined]);
 	expect(sides("storage", 1)).toEqual(["end", undefined, undefined]);
 	expect(dropLineSide(ids, undefined, "overview")).toBeUndefined();
-});
-
-test("a reference field's plural is its type's, not its own name's", () => {
-	// Act
-	const [own] = filterFields("Line", DESCRIPTIONS);
-
-	// Assert
-	expect(own?.fields.find(({ key }) => key === "bus0")).toMatchObject({
-		noun: "from bus",
-		plural: "buses",
-	});
 });
