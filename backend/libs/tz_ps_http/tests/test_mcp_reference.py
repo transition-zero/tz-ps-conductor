@@ -359,4 +359,5 @@ def test_the_build_prompt_sends_a_client_to_series_files_and_patterns(ask_mcp: A
     assert "write_series" in prompt
     assert "with a script" in prompt
     assert "files" in prompt.split("write_series", 1)[1]
+    assert "of one type and attribute as one wide CSV or Parquet file" in prompt
     assert "otherwise a pattern" in prompt

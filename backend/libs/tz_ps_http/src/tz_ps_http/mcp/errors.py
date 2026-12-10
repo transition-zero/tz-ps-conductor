@@ -85,10 +85,10 @@ class NoSeriesGivenError(McpError):
 
 
 class UnknownSeriesFileTypeError(McpError):
-    def __init__(self, path: str, extensions: Sequence[str]) -> None:
+    def __init__(self, path: Path, extensions: Sequence[str]) -> None:
         super().__init__(
-            f"{path} is not a series file this server can read; the file's extension must be "
-            f"{' or '.join(extensions)}"
+            f"{path.name} is not a series file this server can read; the file's extension "
+            f"must be {' or '.join(extensions)}"
         )
 
 

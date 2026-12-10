@@ -4,7 +4,7 @@ process that holds the storage root."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -17,6 +17,7 @@ from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
     ComponentSelection,
+    ComponentType,
     ExtendedFloat,
     Framework,
     ImportStatus,
@@ -25,6 +26,7 @@ from tz_ps_models import (
     NetworkRecord,
     ProjectRecord,
     SeriesSelection,
+    TypeColumns,
     TypeVisibility,
     VersionId,
 )
@@ -40,6 +42,7 @@ from tz_ps_conductor import (
     SeriesSource,
     VersionNotFoundError,
 )
+from tz_ps_conductor.component_columns import ColumnsRequest
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     get_import_executor,
@@ -580,8 +583,11 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         timestep labels, then one column for each component, headed by its exact name. A
         CSV takes a comma, or a semicolon with a decimal comma. Each label must equal one of
         the network's timesteps, once each, in any order. A column that is blank from top
-        to bottom writes nothing. A Parquet file's labels are text and its other columns
-        numbers.
+        to bottom writes nothing. A CSV is split by a comma, semicolon, tab or pipe, which
+        the first lines show, and takes a decimal comma with a semicolon. A Parquet file's
+        labels are text and its other columns numbers: from pandas, ``reset_index()``, put
+        the timestep labels first and write them as strings, since ``to_parquet()`` writes
+        the index as the last column and as a timestamp for a PyPSA frame.
 
         A series named twice, in one entry list or across ``series`` and ``files``, is
         refused. A write that changes nothing writes no version.
@@ -589,7 +595,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         with raise_refusals_as_tool_errors():
             if not series and not files:
                 raise NoSeriesGivenError
-            located = _locate_series_files(files or [], settings.import_folder)
+            located = _validate_series_files(files or [], settings.import_folder)
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             record = owner.get_network_record(network, version_id=before)
@@ -598,20 +604,16 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             if series:
                 patch = _build_series_patch(spellings, series, len(record.timesteps))
                 sources.append(InlineSeriesPatch(patch))
-            names_by_type: dict[str, frozenset[str]] = {}
-            for entry, path, build_source in located:
-                declared = get_declared_type(spellings, entry["type"])
-                if declared.name not in names_by_type:
-                    names_by_type[declared.name] = _read_component_names(
-                        owner, network, before, declared.name
-                    )
+            declared = [get_declared_type(spellings, entry["type"]) for entry, _, _ in located]
+            names = _read_component_names(owner, network, before, declared)
+            for (entry, path, source_type), declared_type in zip(located, declared, strict=True):
                 sources.append(
-                    build_source(
-                        path,
-                        declared.url_token,
-                        entry["attribute"],
-                        record.timesteps,
-                        names_by_type[declared.name],
+                    source_type(
+                        path=path,
+                        url_token=declared_type.url_token,
+                        attribute=entry["attribute"],
+                        timesteps=record.timesteps,
+                        component_names=names[declared_type.url_token],
                     )
                 )
             summary = owner.write_series(
@@ -911,33 +913,42 @@ def _build_series_values(
     ]
 
 
-_SERIES_FILE_SOURCES: dict[str, Callable[..., SeriesSource]] = {
+_SERIES_FILE_SOURCES: dict[str, type[SeriesCsvFile] | type[SeriesParquetFile]] = {
     ".csv": SeriesCsvFile,
     ".parquet": SeriesParquetFile,
 }
 
 
-def _locate_series_files(
+def _validate_series_files(
     files: list[SeriesFileToRead], folder: Path
-) -> list[tuple[SeriesFileToRead, Path, Callable[..., SeriesSource]]]:
-    """Checks every path and extension before a file is read."""
+) -> list[tuple[SeriesFileToRead, Path, type[SeriesCsvFile] | type[SeriesParquetFile]]]:
+    """Checks every path and extension before a file is read. The extension is the resolved
+    path's, as ``import_network_file`` reads it."""
     located = []
     for entry in files:
         path = validate_path_in_folder(entry["path"], folder)
-        build_source = _SERIES_FILE_SOURCES.get(path.suffix.lower())
-        if build_source is None:
-            raise UnknownSeriesFileTypeError(entry["path"], sorted(_SERIES_FILE_SOURCES))
-        located.append((entry, path, build_source))
+        source_type = _SERIES_FILE_SOURCES.get(path.suffix.lower())
+        if source_type is None:
+            raise UnknownSeriesFileTypeError(path, sorted(_SERIES_FILE_SOURCES))
+        located.append((entry, path, source_type))
     return located
 
 
 def _read_component_names(
-    owner: Project, network: str, version_id: VersionId, component_type: str
-) -> frozenset[str]:
-    page = owner.get_network_no_series(
-        network, version_id=version_id, components=ComponentSelection(component_type)
+    owner: Project, network: str, version_id: VersionId, declared_types: Sequence[ComponentType]
+) -> dict[str, frozenset[str]]:
+    """The names of the components of each type, by the type's url token, from one read that
+    holds no attribute."""
+    if not declared_types:
+        return {}
+    request = ColumnsRequest(
+        tuple(
+            TypeColumns(name, frozenset())
+            for name in {declared.name for declared in declared_types}
+        )
     )
-    return frozenset(body["name"] for body in page.bodies)
+    read = owner.read_component_columns(network, request, version_id=version_id)
+    return {section.url_token: frozenset(section.names) for section in read.sections}
 
 
 def _build_network_imports() -> NetworkImports:

@@ -928,7 +928,7 @@ def test_write_series_refuses_a_series_named_in_both_series_and_a_file(
 
     # Assert
     assert result.is_error
-    assert "demand" in _text(result)
+    assert "Load.demand.p_set: the change names this series 2 times" in _text(result)
     assert _read_version_number() == before
 
 
@@ -953,7 +953,7 @@ def test_write_series_refuses_a_series_two_files_name(
 
     # Assert
     assert result.is_error
-    assert "demand" in _text(result)
+    assert "Load.demand.p_set: the change names this series 2 times" in _text(result)
     assert _read_version_number() == before
 
 
@@ -1012,6 +1012,7 @@ def test_write_series_refuses_a_file_whose_timesteps_miss_the_axis_and_writes_no
     # Assert
     assert result.is_error
     assert name in _text(result)
+    assert "not-a-timestep" in _text(result)
     assert _read_version_number() == before
 
 
@@ -1027,5 +1028,72 @@ def test_write_series_publishes_its_files_and_describes_them(tools: dict[str, To
     assert ".csv" in description
     assert ".parquet" in description
     assert "with a script" in description
+    for delimiter in ("comma", "semicolon", "tab", "pipe"):
+        assert delimiter in description
+    assert "decimal comma" in description
+    assert "reset_index()" in description
+    assert "timestep labels first and write them as strings" in description
     assert set(schema["$defs"]["SeriesFileToRead"]["properties"]) == {"path", "type", "attribute"}
     assert set(schema["required"]) == {"project", "network", "expected_version_id"}
+
+
+def test_write_series_names_the_resolved_path_of_a_file_it_cannot_read_by_its_extension(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    (import_folder / "p_set.txt").write_text("timestep,demand\n")
+    (import_folder / "p_set.csv").symlink_to(import_folder / "p_set.txt")
+
+    # Act
+    result = _write_files(call_tool, [{"path": "p_set.csv", "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    assert result.is_error
+    assert "p_set.txt is not a series file" in _text(result)
+
+
+def test_write_series_names_ten_refused_series_and_counts_the_rest(call_tool: CallTool) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    series = [
+        {
+            "type": "Load",
+            "attribute": "p_set",
+            "component": f"ghost{number:02}",
+            "values": [1.0] * 3,
+        }
+        for number in range(1, 13)
+    ]
+
+    # Act
+    result = _edit(
+        call_tool, "write_series", {"project": "iberia", "network": "zonal", "series": series}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "Load.ghost10.p_set" in _text(result)
+    assert "Load.ghost11.p_set" not in _text(result)
+    assert "and 2 more" in _text(result)
+
+
+def test_write_series_refuses_a_column_that_names_no_component_of_the_type(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    name = _write_wide_csv(import_folder, "p_set.csv", {"madrid": [1.0, 2.0, 3.0]})
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(call_tool, [{"path": name, "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    assert result.is_error
+    assert "madrid" in _text(result)
+    assert "no component" in _text(result)
+    assert _read_version_number() == before

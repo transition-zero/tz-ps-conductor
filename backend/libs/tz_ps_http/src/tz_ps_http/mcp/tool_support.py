@@ -272,7 +272,7 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
         ) from failure
     if isinstance(failure, SeriesChangeRefusedError):
-        raise ToolError(_describe_refused_series(failure)) from failure
+        raise ToolError(_build_refused_series_message(failure)) from failure
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):
         message = failure.args[0]
@@ -281,7 +281,7 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
     raise ToolError(message) from failure
 
 
-def _describe_refused_series(failure: SeriesChangeRefusedError) -> str:
+def _build_refused_series_message(failure: SeriesChangeRefusedError) -> str:
     """``SeriesChangeRefusedError`` names the count alone."""
     named = failure.refused[:_NAMED_REFUSED_SERIES]
     lines = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
