@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 import pytest
-from dbos import DBOS, WorkflowStatusString
+from dbos import DBOS, SetWorkflowID, WorkflowStatusString
 from tz_ps_durable_runner import runtime, start_durable_runtime, stop_durable_runtime
 from tz_ps_durable_runner.runtime import (
     IN_PROCESS_JOB_QUEUE_NAME,
@@ -552,3 +553,40 @@ def _list_queues_of_the_second_part(job_name: str) -> set[str | None]:
     return {
         workflow.queue_name for workflow in DBOS.list_workflows() if workflow.workflow_id == second
     }
+
+
+class SlowJobs:
+    """One part that holds its thread for a while after it has started."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.ended = threading.Event()
+
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [JOB]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        self.started.set()
+        time.sleep(0.5)
+        self.ended.set()
+        return False
+
+
+def test_a_stop_in_the_test_process_waits_for_the_running_part_of_a_scheduled_job(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+) -> None:
+    """The wait is tz_ps_testing's, not the server's: a part left running would checkpoint
+    into the next test's DBOS and log an ERROR there."""
+    # Arrange
+    jobs = SlowJobs()
+    start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=(jobs,)))
+    with SetWorkflowID(_build_cron_firing_id(FIRED_AT)):
+        DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+    _wait_until(jobs.started.is_set, "the part started")
+
+    # Act
+    stop_durable_runtime()
+
+    # Assert
+    assert jobs.ended.is_set()

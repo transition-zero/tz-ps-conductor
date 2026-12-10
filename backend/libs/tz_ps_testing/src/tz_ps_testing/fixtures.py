@@ -39,6 +39,16 @@ def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp("matplotlib")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def scheduled_jobs_drained_on_stop() -> Iterator[None]:
+    from dbos import DBOS
+    from tz_ps_testing.scheduled_job_drain import build_draining_destroy
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(DBOS, "destroy", classmethod(build_draining_destroy(DBOS.destroy)))
+        yield
+
+
 @pytest.fixture(autouse=True)
 def isolated_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path, matplotlib_folder: Path
