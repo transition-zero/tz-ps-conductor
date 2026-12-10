@@ -38,17 +38,14 @@ work.
 bring in a PyPSA network of your own, select **New network**, then **Load a model**, and
 choose its `.nc` file.
 
-Without the desktop app, install the wheel with
+Without the desktop app, install it from
+[PyPI](https://pypi.org/project/tz-ps-conductor/) with
 [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
-uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install tz-ps-conductor
 tz-ps-conductor serve
 ```
-
-`vX.Y.Z` is the release's tag. A pre-release's wheel spells its version as Python does, so
-`v1.0.0-rc.2` ships `tz_ps_conductor-1.0.0rc2-py3-none-any.whl`.
 
 It opens http://127.0.0.1:8080/ and keeps its data under `~/tz-ps-conductor`.
 [Running a release](backend/README.md#running-a-release) has the flags, the storage
@@ -71,9 +68,11 @@ database and object store.
 
 ![PyPSA's SciGRID model of the German grid on the map: 585 buses, clustered where they are close](docs/images/map.png)
 
-| Results as charts | Components and their time series | Constraints as expressions |
-| --- | --- | --- |
-| ![The results of a solve: the objective, curtailment and dispatch over a year](docs/images/results.png) | ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
+| Results as charts | Statistics |
+| --- | --- |
+| ![The results of a solve: the objective and a week of dispatch by carrier](docs/images/results.png) | ![The Statistics tab: each carrier's capacity, energy and costs from a solve](docs/images/statistics.png) |
+| **Components and their time series** | **Constraints as expressions** |
+| ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
 
 ## Documentation
 
