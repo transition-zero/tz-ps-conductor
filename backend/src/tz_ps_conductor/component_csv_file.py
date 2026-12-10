@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import math
 import re
 from collections.abc import Iterator, Sequence
@@ -16,6 +17,7 @@ from tz_ps_conductor.errors import (
     ComponentFileInvalidCellError,
     ComponentFileNameMissingError,
     ComponentFileRepeatedColumnError,
+    ComponentFileRepeatedNameError,
     ComponentFileUnknownAttributeError,
     UnreadableComponentFileError,
 )
@@ -30,6 +32,8 @@ from tz_ps_conductor.series_csv_file import (
 
 _NAME = "name"
 
+_DELIMITERS = ",;\t|"
+
 _MOST_SAFE_INTEGER = 2**53 - 1
 """JavaScript's ``Number.MAX_SAFE_INTEGER``, past which the UI cannot hold an int exactly."""
 
@@ -42,6 +46,8 @@ _DECIMAL_COMMA = re.compile(DECIMAL_COMMA, re.ASCII)
 _GROUPED = re.compile(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?", re.ASCII)
 """As ``GROUPED`` in ``frontend/src/features/components/utils.ts``: a comma groups digits
 in threes, or it is no grouping."""
+
+_TOO_LARGE = "a whole number too large to keep exactly"
 
 _WHOLE = re.compile(r"[+-]?\d+", re.ASCII)
 
@@ -62,16 +68,17 @@ _CURVE_LABEL = re.compile(r"curve · \d+ points?", re.IGNORECASE | re.ASCII)
 
 def read_component_csv(path: Path, component_type: ComponentType) -> list[ComponentEdit]:
     """An edit creating the component each row names, one row per component and one
-    column per input attribute of ``component_type``, matched by its name exactly.
+    column per input attribute of ``component_type``, matched by its name exactly once
+    trimmed as the UI trims it.
 
-    A ``name`` column is required. An empty cell leaves its attribute unset, and a row
-    whose cells are all empty is passed over. A cell is converted by its attribute's
-    ``value_type`` as the UI converts it, with a decimal comma read where the sniffed
-    delimiter is ``;``. A refusal names the row as a spreadsheet counts it, the header
-    being row 1.
+    A ``name`` column is required, and a name may name one row only. An empty cell leaves
+    its attribute unset, and a row whose cells are all empty is passed over. A cell is
+    converted by its attribute's ``value_type`` as the UI converts it, with a decimal comma
+    read where the delimiter is ``;``. A refusal names the row as a spreadsheet counts it,
+    the header being row 1.
     """
     with _open_text(path) as stream:
-        delimiter = find_delimiter(read_sample_records(stream))
+        delimiter = _find_delimiter_by_name(read_sample_records(stream))
         stream.seek(0)
         reader = csv.reader(stream, delimiter=delimiter, strict=True)
         try:
@@ -79,12 +86,7 @@ def read_component_csv(path: Path, component_type: ComponentType) -> list[Compon
             if not header:
                 raise UnreadableComponentFileError(path, "it holds no header row")
             columns = _list_columns(path, header, component_type)
-            return [
-                edit
-                for row, cells in enumerate(reader, start=2)
-                if (edit := _build_edit(path, component_type, columns, row, cells, delimiter))
-                is not None
-            ]
+            return _list_edits(path, component_type, columns, reader, delimiter)
         except csv.Error as malformed:
             raise UnreadableComponentFileError(
                 path, f"it cannot be read as CSV at line {reader.line_num}: {malformed}"
@@ -124,16 +126,36 @@ def _open_text(path: Path) -> Iterator[IO[str]]:
         ) from unopened
 
 
+def _find_delimiter_by_name(records: Sequence[str]) -> str:
+    """The sniffed delimiter, unless it splits no ``name`` out of the header: the sniff
+    wants every sampled record to be one width, which a blank or ragged record breaks.
+    The one delimiter that does then wins, if only one does."""
+    sniffed = find_delimiter(records)
+    if not records or _holds_name(records[0], sniffed):
+        return sniffed
+    named = [delimiter for delimiter in _DELIMITERS if _holds_name(records[0], delimiter)]
+    return named[0] if len(named) == 1 else sniffed
+
+
+def _holds_name(header: str, delimiter: str) -> bool:
+    try:
+        cells = next(csv.reader(io.StringIO(header, newline=""), delimiter=delimiter, strict=True))
+    except (csv.Error, StopIteration):
+        return False
+    return any(cell.strip(UI_WHITESPACE) == _NAME for cell in cells)
+
+
 def _list_columns(
     path: Path, header: Sequence[str], component_type: ComponentType
 ) -> list[_Column]:
-    if _NAME not in header:
+    headers = [text.strip(UI_WHITESPACE) for text in header]
+    if _NAME not in headers:
         raise ComponentFileNameMissingError(path, f"it holds no {_NAME!r} column")
     columns: list[_Column] = []
     first_position_of: dict[str, int] = {}
-    for position, text in enumerate(header):
+    for position, text in enumerate(headers):
         parameter_type = None
-        if text != _NAME and text.strip(UI_WHITESPACE):
+        if text not in (_NAME, ""):
             parameter_type = component_type.find_parameter_type(text)
             if parameter_type is None or parameter_type.is_output_field:
                 raise ComponentFileUnknownAttributeError(
@@ -141,7 +163,7 @@ def _list_columns(
                     f"column {position + 1} ({text!r}) names no input attribute of "
                     f"{component_type.name}",
                 )
-        if text.strip(UI_WHITESPACE):
+        if text:
             if (first := first_position_of.get(text)) is not None:
                 raise ComponentFileRepeatedColumnError(
                     path, f"columns {first + 1} and {position + 1} both name {text!r}"
@@ -149,6 +171,28 @@ def _list_columns(
             first_position_of[text] = position
         columns.append(_Column(position, text, parameter_type))
     return columns
+
+
+def _list_edits(
+    path: Path,
+    component_type: ComponentType,
+    columns: Sequence[_Column],
+    reader: Iterator[list[str]],
+    delimiter: str,
+) -> list[ComponentEdit]:
+    edits: list[ComponentEdit] = []
+    first_row_of: dict[str, int] = {}
+    for row, cells in enumerate(reader, start=2):
+        edit = _build_edit(path, component_type, columns, row, cells, delimiter)
+        if edit is None:
+            continue
+        if (first := first_row_of.get(edit.name)) is not None:
+            raise ComponentFileRepeatedNameError(
+                path, f"rows {first} and {row} both name {edit.name!r}"
+            )
+        first_row_of[edit.name] = row
+        edits.append(edit)
+    return edits
 
 
 def _build_edit(
@@ -232,9 +276,11 @@ def _parse_int(text: str) -> int:
     digits = _remove_grouping(text)
     if digits is None or not _WHOLE.fullmatch(digits):
         raise _CellNotParsedError("no whole number")
+    if len(digits.lstrip("+-").lstrip("0")) > len(str(_MOST_SAFE_INTEGER)):
+        raise _CellNotParsedError(_TOO_LARGE)
     number = int(digits)
     if abs(number) > _MOST_SAFE_INTEGER:
-        raise _CellNotParsedError("a whole number too large to keep exactly")
+        raise _CellNotParsedError(_TOO_LARGE)
     return number
 
 

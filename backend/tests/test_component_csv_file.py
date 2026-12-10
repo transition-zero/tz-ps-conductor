@@ -25,6 +25,7 @@ from tz_ps_conductor.errors import (
     ComponentFileNameMissingError,
     ComponentFileRefusedError,
     ComponentFileRepeatedColumnError,
+    ComponentFileRepeatedNameError,
     ComponentFileUnknownAttributeError,
     UnreadableComponentFileError,
 )
@@ -205,9 +206,9 @@ def test_a_tab_delimited_file_is_read(tmp_path: Path) -> None:
     assert attributes == [{"bus": "zone_1", "p_nom": 2.0}]
 
 
-def test_a_file_opening_with_a_byte_order_mark_names_its_first_column(tmp_path: Path) -> None:
+def test_a_byte_order_mark_before_a_quoted_header_is_dropped(tmp_path: Path) -> None:
     # Act
-    attributes = _read_attributes(tmp_path, "﻿name,bus\ngas,zone_1\n")
+    attributes = _read_attributes(tmp_path, '\N{ZERO WIDTH NO-BREAK SPACE}"name",bus\ngas,zone_1\n')
 
     # Assert
     assert attributes == [{"bus": "zone_1"}]
@@ -516,3 +517,100 @@ def test_the_edits_add_their_components_with_their_converted_values(tmp_path: Pa
         "p_nom_extendable": True,
         "build_year": 2030,
     }
+
+
+@pytest.mark.parametrize("name", ["name", " name "])
+def test_a_semicolon_file_with_a_quoted_blank_record_takes_its_delimiter_from_the_name_header(
+    tmp_path: Path, name: str
+) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, f'{name};bus;p_nom\ngas;zone_1;1,5\n""\n')
+
+    # Assert
+    assert attributes == [{"bus": "zone_1", "p_nom": 1.5}]
+
+
+def test_a_ragged_row_in_a_semicolon_file_is_refused_with_its_row(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name;bus;p_nom\ngas;zone_1;1,5\nwind;zone_1;2;7\n")
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == "row 3 holds 4 cells where the header holds 3"
+
+
+def test_a_header_is_trimmed_as_the_ui_trims_it(tmp_path: Path) -> None:
+    # Arrange
+    path = _write_file(tmp_path, " name, bus ,p_nom\ngas,zone_1,1\n")
+
+    # Act
+    [edit] = read_component_csv(path, _get_type())
+
+    # Assert
+    assert (edit.name, edit.attributes) == ("gas", {"bus": "zone_1", "p_nom": 1.0})
+
+
+def test_two_headers_naming_one_attribute_once_trimmed_are_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,p_nom, p_nom\ngas,1,2\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileRepeatedColumnError)
+    assert refused.reason == "columns 2 and 3 both name 'p_nom'"
+
+
+def test_a_name_repeated_in_the_file_is_refused_naming_both_rows(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,bus\ngas,zone_1\nwind,zone_1\n gas,zone_2\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileRepeatedNameError)
+    assert refused.reason == "rows 2 and 4 both name 'gas'"
+
+
+@pytest.mark.parametrize("digits", [17, 5000])
+def test_an_int_of_many_digits_is_refused_with_its_row_and_column(
+    tmp_path: Path, digits: int
+) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,build_year\ngas,{'9' * digits}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == (
+        "row 2, column 2 ('build_year') holds a whole number too large to keep exactly"
+    )
+
+
+def test_an_int_with_leading_zeros_is_read_by_its_value(tmp_path: Path) -> None:
+    # Act
+    value = _read_one(tmp_path, "build_year", "-00000000000000002030")
+
+    # Assert
+    assert value == -2030
+
+
+def test_a_text_cell_keeps_its_spaces(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name,carrier\ngas, solar \n")
+
+    # Assert
+    assert attributes == [{"carrier": " solar "}]
+
+
+def test_a_semicolon_file_refuses_a_decimal_comma_in_an_int(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name;build_year\ngas;1,5\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('build_year') holds no whole number"
+
+
+def test_a_header_two_delimiters_split_a_name_from_keeps_the_sniffed_one(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, 'name;bus|name\ngas;zone_1|x\n""\n')
+
+    # Assert
+    assert isinstance(refused, ComponentFileNameMissingError)
+    assert refused.reason == "it holds no 'name' column"
