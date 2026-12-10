@@ -896,7 +896,7 @@ export function ChartCard({
 		>
 			<header
 				ref={header}
-				className="flex h-11 min-w-0 shrink-0 items-center gap-2 border-b ps-4 pe-2 text-sm"
+				className="flex h-11 min-w-0 shrink-0 items-center gap-2.5 border-b ps-4 pe-2 text-sm"
 			>
 				{handle}
 				{several ? (

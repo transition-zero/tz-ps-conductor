@@ -175,7 +175,7 @@ export function FilterValues({
 				}
 			>
 				{empty ? (
-					<span id={`${id}-held`} className="px-1 text-muted-foreground">
+					<span id={`${id}-held`} className="px-1 text-foreground-faint">
 						{t`Choose ${plural}…`}
 					</span>
 				) : (
