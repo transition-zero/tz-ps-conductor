@@ -35,6 +35,7 @@ from tests.steps.api_client import (
     patch,
     use_storage,
 )
+from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.project import Project
 from tz_ps_conductor.read_limits import ReadBudget
@@ -95,6 +96,14 @@ def api_client(
     monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> Iterator[TestClient]:
     use_storage(monkeypatch, default_storage)
+    # The answers job fires at start and reads and stores the same panels, so a test that
+    # counts the route's reads or writes would count the job's as well on a slow runner.
+    start = dependencies.start_runner
+    monkeypatch.setattr(
+        dependencies,
+        "start_runner",
+        lambda **_: start(submits_the_jobs_due_at_start=False),
+    )
     with ExitStack() as stack:
         yield build_client(stack)
 
