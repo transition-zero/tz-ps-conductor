@@ -714,11 +714,12 @@ at a time, so a version imported while the server runs is filled within the next
 minutes without a restart. The process takes `compute.measures_memory_limit_bytes` and not
 the solve limit, and the schedule's queue runs one part at a time across every process, so
 one such process runs beside the solves. When the backfill cannot work out a version's
-measures, it records the reason on the version and does not try that version again until a
-release of the service changes how measures are worked out. A version whose statistics do
-not fit that limit therefore reports every measure as unavailable, and the job leaves the
-machine's memory to the user's own work. A PostgreSQL warehouse keeps no measures, so
-there the job finds nothing to do.
+measures, it records the reason on the version and does not try that version again while
+the service runs. A restart tries each recorded failure once more, and so does a release
+that changes how measures are worked out. A version whose statistics do not fit that limit
+therefore reports each missing measure as unavailable, and the job leaves the machine's
+memory to the user's own work. A PostgreSQL warehouse keeps no measures, so there the job
+finds nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -744,16 +745,18 @@ process can see, divided by `durable.worker_concurrency` plus one. The one is th
 [measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
 queue and therefore run one solve-sized process between them beside the solves. The
 backfill takes `compute.measures_memory_limit_bytes` instead, which this section describes
-further down. A derived solve limit is never less than that one, so the slot holds it. The
-memory the process can see is the container's cgroup limit when one is set (v2
-`memory.max`, v1 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
-than 256 MiB, the service does not start, and its error names the memory it saw. A solve
-gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
-`solve_memory_fraction` is), so all the solves together may use more than the fraction.
-Only the process's own cgroup files are read. On a host that limits Conductor through a
-systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
-`compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
-refused, since a quarter of it would leave the queries no memory.
+further down. Budget that slot at the larger of the two limits. A derived solve limit is
+never less than the default measures limit, so a deployment that sets neither limit
+budgets the slot at the solve limit. The memory the process can see is the container's
+cgroup limit when one is set (v2 `memory.max`, v1 `memory.limit_in_bytes`), and otherwise
+the machine's total. If that leaves a solve less than 256 MiB, the service does not start,
+and its error names the memory it saw. A solve gets at least 4 GiB, but never more than
+80% of the visible memory (a fixed share, whatever `solve_memory_fraction` is), so all the
+solves together may use more than the fraction. Only the process's own cgroup files are
+read. On a host that limits Conductor through a systemd slice without a cgroup namespace,
+set `compute.solve_memory_fraction` or `compute.solve_memory_limit_bytes` explicitly. A
+`solve_memory_limit_bytes` below 4 is refused, since a quarter of it would leave the
+queries no memory.
 
 `compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
 disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
@@ -768,9 +771,9 @@ set: `compute.solve_memory_unlimited` leaves it as it is.
 
 The two limits are worked out apart, so a `solve_memory_limit_bytes` that you set below
 2 GiB leaves the job a limit above the slot the solves reserve for it. On a 4 GiB container
-with two workers and a 1 GiB solve limit, the three processes budgeted 3 GiB before this
-release and the job now takes 2 GiB of its own. Set `measures_memory_limit_bytes` as well
-wherever you set a small solve limit.
+with two workers and a 1 GiB solve limit, each solve takes 1 GiB and the measures job takes
+2 GiB, which is the whole container before the API's own memory. Set
+`measures_memory_limit_bytes` as well wherever you set a small solve limit.
 
 | Memory the process can see | Each solve (2 at once) | Its queries | The measures job | Its queries |
 | --- | --- | --- | --- | --- |

@@ -74,6 +74,9 @@ _EXIT_GRACE_SECONDS = 5.0
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
 _CONTEXT = multiprocessing.get_context("spawn")
 
+_SOLVE_WORK_NAME = "solve"
+_MEASURES_WORK_NAME = "measures job"
+
 # At the few GiB a second a solve can write, it passes its limit by well under a GiB
 # before it is killed.
 _FOOTPRINT_POLL_SECONDS = 0.1
@@ -215,7 +218,7 @@ class _ProcessRun:
             exit_code, response = self._run_process(directory, request, record)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        _validate_response(response, exit_code, self._settings.memory_limit_bytes)
+        _validate_response(response, exit_code, self._build_ceiling(request))
 
     def _run_process(
         self, directory: Path, request: _ProcessRequest, record: ProcessRecord
@@ -292,8 +295,15 @@ class _ProcessRun:
         answered = _read_the_rest_of_the_log(receiver, request.log)
         if answered is not None:
             return answered
-        logger.warning("solve %r ran out of memory", request.solve_id)
-        return _build_out_of_memory(self._settings.memory_limit_bytes)
+        ceiling = self._build_ceiling(request)
+        logger.warning("%s %r ran out of memory", ceiling.work_name, request.solve_id)
+        return _build_out_of_memory(ceiling)
+
+    def _build_ceiling(self, request: _ProcessRequest) -> _MemoryCeiling:
+        work_name = (
+            _MEASURES_WORK_NAME if isinstance(request, MeasuresRequest) else _SOLVE_WORK_NAME
+        )
+        return _MemoryCeiling(work_name, self._settings.memory_limit_bytes)
 
 
 @dataclass(frozen=True)
@@ -413,7 +423,7 @@ def _stop(process: multiprocessing.process.BaseProcess) -> None:
 
 
 def _validate_response(
-    response: ProcessResponse | None, exit_code: int | None, limit_bytes: int | None
+    response: ProcessResponse | None, exit_code: int | None, ceiling: _MemoryCeiling
 ) -> None:
     if isinstance(response, SolvedResponse):
         return
@@ -423,8 +433,8 @@ def _validate_response(
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
-    if limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
-        out_of_memory = _build_out_of_memory(limit_bytes)
+    if ceiling.limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
+        out_of_memory = _build_out_of_memory(ceiling)
         raise SolveError(out_of_memory.reason, out_of_memory.detail)
     raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
 
@@ -530,8 +540,11 @@ def _solve_under_the_limit(
     except Exception as failure:
         if not _is_a_failure_to_get_memory(failure):
             raise
-        logger.warning("solve %r ran out of memory", prepared.request.solve_id, exc_info=True)
-        return _build_out_of_memory(limit_bytes)
+        work_name = _build_work_name(prepared)
+        logger.warning(
+            "%s %r ran out of memory", work_name, prepared.request.solve_id, exc_info=True
+        )
+        return _build_out_of_memory(_MemoryCeiling(work_name, limit_bytes))
     return SolvedResponse()
 
 
@@ -555,15 +568,31 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     return is_near_the_memory_limit()
 
 
-def _build_out_of_memory(limit_bytes: int | None) -> SolveErrorResponse:
-    if limit_bytes is None:
+def _build_work_name(prepared: PreparedWork) -> str:
+    return _MEASURES_WORK_NAME if isinstance(prepared, PreparedMeasures) else _SOLVE_WORK_NAME
+
+
+@dataclass(frozen=True)
+class _MemoryCeiling:
+    """The measures job and a solve take separate limits, so a failure's detail names
+    which of them went over."""
+
+    work_name: str
+    limit_bytes: int | None
+
+
+def _build_out_of_memory(ceiling: _MemoryCeiling) -> SolveErrorResponse:
+    if ceiling.limit_bytes is None:
         return SolveErrorResponse(
             reason=FailureReason.OUT_OF_MEMORY,
-            detail="the solve ran out of memory, with no memory limit set",
+            detail=f"the {ceiling.work_name} ran out of memory, with no memory limit set",
         )
     return SolveErrorResponse(
         reason=FailureReason.OUT_OF_MEMORY,
-        detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
+        detail=(
+            f"the {ceiling.work_name} went over its memory limit of "
+            f"{_describe_bytes(ceiling.limit_bytes)}"
+        ),
     )
 
 

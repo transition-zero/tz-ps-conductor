@@ -295,7 +295,6 @@ def test_no_solve_limit_is_refused_beside_more_than_one_solve_at_a_time() -> Non
 def test_the_measures_job_gets_2_gib_by_default_capped_at_80_percent_of_the_memory(
     visible_memory: int, measures_limit: int, query_limit: int
 ) -> None:
-    """A fixed figure, so a large machine gives the job no more than a small one."""
     limits = ComputeConfig().calculate_memory_limits(_SOLVES_AT_ONCE, visible_memory)
 
     assert limits.measures_memory_limit_bytes == measures_limit
