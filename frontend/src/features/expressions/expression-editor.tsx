@@ -367,7 +367,7 @@ export function ExpressionEditor({
 			htmlFor={id}
 			required={required}
 			invalid={invalid}
-			end={
+			help={
 				<FieldHelp
 					label={label}
 					description={[

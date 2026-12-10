@@ -148,7 +148,7 @@ export function ExpressionReference({
 				);
 
 	return (
-		<div className="flex flex-col gap-3">
+		<div className="flex flex-col gap-3 empty:hidden">
 			{(reading !== undefined || signature !== undefined) && (
 				<Panel id={`${id}-cursor`} label={t`At the cursor`}>
 					{call !== undefined && signature !== undefined && (
