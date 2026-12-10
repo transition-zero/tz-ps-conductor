@@ -11,6 +11,7 @@ import pyarrow
 import pyarrow.parquet
 import pytest
 import tz_ps_pypsa
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -20,7 +21,7 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Project, series_parquet_file
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.errors import (
     SeriesFileComponentNotFoundError,
@@ -31,6 +32,7 @@ from tz_ps_conductor.errors import (
 )
 from tz_ps_conductor.series_csv_file import SeriesCsvFile
 from tz_ps_conductor.series_parquet_file import SeriesParquetFile
+from tz_ps_conductor.series_patch import open_limited_connection
 
 _PROJECT = "acme"
 
@@ -358,8 +360,8 @@ def test_two_headers_naming_one_component_are_refused(project: Project, tmp_path
 
 def test_names_that_differ_only_by_case_are_kept_apart(project: Project, tmp_path: Path) -> None:
     # Arrange
-    # DuckDB renames a column whose name repeats another's but for case, as it writes and as
-    # it reads, so the file is written with "gaz" and its footer patched.
+    # DuckDB renames the second such name as it writes, so the file is written with "gaz" and
+    # its footer patched.
     path = _write_parquet(tmp_path, 'timestep, 1.0 AS "Gas", 2.0 AS gaz')
     path.write_bytes(path.read_bytes().replace(b"gaz", b"gas"))
 
@@ -612,3 +614,27 @@ def test_a_nested_column_is_named_as_not_numeric_beside_names_that_differ_by_cas
 
     # Assert
     assert "column 4 ('wind')" in str(refused.value)
+
+
+def test_the_fields_of_a_wide_file_are_read_in_the_files_order(tmp_path: Path) -> None:
+    # Arrange
+    count = 5_000
+    kinds = ("DOUBLE", "FLOAT", "DECIMAL(3,2)", "INTEGER")
+    path = _write_query(
+        tmp_path / "wide.parquet",
+        "SELECT 't' || position AS timestep, "
+        + ", ".join(f"1::{kinds[index % 4]} AS gen_{index}" for index in range(count))
+        + " FROM range(3) AS rows(position)",
+    )
+    file = series_parquet_file._ParquetFile(path, path)
+    limits = DuckdbLimits(256 * 1024 * 1024, tmp_path / "duckdb-temp")
+
+    # Act
+    with open_limited_connection(limits) as connection:
+        reads = [series_parquet_file._read_fields(connection, file) for _ in range(30)]
+
+    # Assert
+    expected = [("timestep", "VARCHAR")] + [
+        (f"gen_{index}", kinds[index % 4]) for index in range(count)
+    ]
+    assert all([(field.name, field.type) for field in read] == expected for read in reads)

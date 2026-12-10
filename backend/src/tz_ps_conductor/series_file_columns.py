@@ -26,7 +26,7 @@ headroom over what it was measured at.
 ``list(... ORDER BY ...)`` holds every value of every group and does not spill, so the
 columns are gathered a batch at a time. Measured on DuckDB 1.5.6 with 14 threads, the
 smallest figure that finished was 256 under 128 MiB, on a file of 240 columns, and 160
-under 1 GiB, on a file of 1,142 columns: the CSV reader's own blocks cost more of a small
+under 1 GiB, on a file of 1,142 columns: a reader's own blocks cost more of a small
 limit.
 """
 

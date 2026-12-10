@@ -24,6 +24,7 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.series_csv_file import (
     DECIMAL_COMMA,
     NUMBER,
+    PREFERRED_DELIMITERS,
     UI_WHITESPACE,
     find_delimiter,
     normalise_guarded,
@@ -32,7 +33,7 @@ from tz_ps_conductor.series_csv_file import (
 
 _NAME = "name"
 
-_DELIMITERS = ",;\t|"
+_LINE_ENDS = "\r\n"
 
 _MOST_SAFE_INTEGER = 2**53 - 1
 """JavaScript's ``Number.MAX_SAFE_INTEGER``, past which the UI cannot hold an int exactly."""
@@ -59,6 +60,8 @@ _NON_FINITE_DEFAULTS = frozenset({"Infinity", "-Infinity", "NaN"})
 """A float whose default is one of these takes NaN and the infinities, as the UI's
 ``takesNonFinite`` reads an ``ExtendedFloat``."""
 
+_NUMERIC_VALUE_TYPES = (ValueType.INT, ValueType.FLOAT)
+
 _SERIES_LABEL = re.compile(r"series · \S+", re.IGNORECASE)
 """What the UI's grid export writes for a series."""
 
@@ -80,17 +83,90 @@ def read_component_csv(path: Path, component_type: ComponentType) -> list[Compon
     with _open_text(path) as stream:
         delimiter = _find_delimiter_by_name(read_sample_records(stream))
         stream.seek(0)
-        reader = csv.reader(stream, delimiter=delimiter, strict=True)
+        record = _RecordLines(stream)
+        reader = csv.reader(record, delimiter=delimiter, strict=True)
+        headers: list[str] = []
         try:
-            header = next(reader, None)
-            if not header:
-                raise UnreadableComponentFileError(path, "it holds no header row")
-            columns = _list_columns(path, header, component_type)
-            return _list_edits(path, component_type, columns, reader, delimiter)
+            rows = _iterate_rows(reader, record)
+            columns = _list_columns(path, _read_header(path, rows), component_type)
+            headers = [column.header for column in columns]
+            return _list_edits(path, component_type, columns, rows, delimiter)
         except csv.Error as malformed:
+            where = _build_break_location("".join(record.lines), delimiter, headers)
             raise UnreadableComponentFileError(
-                path, f"it cannot be read as CSV at line {reader.line_num}: {malformed}"
+                path, f"it cannot be read as CSV at line {reader.line_num}{where}: {malformed}"
             ) from None
+
+
+class _RecordLines:
+    """The lines of the record the CSV reader is reading, so a refusal of it can name the
+    column it broke in."""
+
+    def __init__(self, stream: IO[str]) -> None:
+        self._stream = stream
+        self.lines: list[str] = []
+
+    def __iter__(self) -> Iterator[str]:
+        for line in self._stream:
+            self.lines.append(line)
+            yield line
+
+
+def _iterate_rows(reader: Iterator[list[str]], record: _RecordLines) -> Iterator[list[str]]:
+    """The reader answers a row as soon as its record ends, having read no further."""
+    for cells in reader:
+        record.lines.clear()
+        yield cells
+
+
+def _read_header(path: Path, rows: Iterator[list[str]]) -> list[str]:
+    header = next(rows, None)
+    if header is None:
+        raise UnreadableComponentFileError(path, "it holds no header row")
+    if not any(cell.strip(UI_WHITESPACE) for cell in header):
+        raise UnreadableComponentFileError(path, "its first row is blank, where the header must be")
+    return header
+
+
+def _build_break_location(record: str, delimiter: str, headers: Sequence[str]) -> str:
+    field = _find_broken_field(record, delimiter)
+    if field is None:
+        return ""
+    named = f" ({headers[field]!r})" if field < len(headers) else ""
+    return f", column {field + 1}{named}"
+
+
+def _find_broken_field(record: str, delimiter: str) -> int | None:
+    """The field, counting from 0, where the strict CSV reader refuses ``record``: a closing
+    quote followed by neither the delimiter nor a line end, or a quote still open at its
+    end. As that reader reads one, a quote opens a field only as its first character, and a
+    doubled quote inside one is a quote. Not the sniff's quote scan, which reads text after a
+    closing quote as part of the field. None where the record holds no such break."""
+    field = 0
+    at_start = True
+    quoted = False
+    position = 0
+    while position < len(record):
+        character = record[position]
+        position += 1
+        if quoted and character == '"':
+            following = record[position : position + 1]
+            if following == '"':
+                position += 1
+            elif following and following != delimiter and following not in _LINE_ENDS:
+                return field
+            else:
+                quoted = False
+        elif not quoted and character == delimiter:
+            field += 1
+            at_start = True
+            continue
+        elif not quoted and character == '"' and at_start:
+            quoted = True
+        elif not quoted and character in _LINE_ENDS:
+            return None
+        at_start = False
+    return field if quoted else None
 
 
 @dataclass(frozen=True)
@@ -133,7 +209,7 @@ def _find_delimiter_by_name(records: Sequence[str]) -> str:
     sniffed = find_delimiter(records)
     if not records or _holds_name(records[0], sniffed):
         return sniffed
-    named = [delimiter for delimiter in _DELIMITERS if _holds_name(records[0], delimiter)]
+    named = [delimiter for delimiter in PREFERRED_DELIMITERS if _holds_name(records[0], delimiter)]
     return named[0] if len(named) == 1 else sniffed
 
 
@@ -205,13 +281,11 @@ def _build_edit(
 ) -> ComponentEdit | None:
     if not any(cell.strip(UI_WHITESPACE) for cell in cells):
         return None
-    if len(cells) != len(columns):
-        raise UnreadableComponentFileError(
-            path, f"row {row} holds {len(cells)} cells where the header holds {len(columns)}"
-        )
+    _validate_nothing_past_the_header(path, row, cells, len(columns))
     name = ""
     attributes: dict[str, Any] = {}
-    for column, cell in zip(columns, cells, strict=True):
+    padded = [*cells[: len(columns)], *[""] * (len(columns) - len(cells))]
+    for column, cell in zip(columns, padded, strict=True):
         if column.header == _NAME:
             name = normalise_guarded(cell.strip(UI_WHITESPACE))
             if not name:
@@ -236,6 +310,18 @@ def _build_edit(
     return ComponentEdit(ComponentEditKind.CREATE, component_type.name, name, attributes)
 
 
+def _validate_nothing_past_the_header(
+    path: Path, row: int, cells: Sequence[str], width: int
+) -> None:
+    """A row may be shorter than the header, and longer while what is past it is blank,
+    as the UI reads one."""
+    for position in range(width, len(cells)):
+        if cells[position].strip(UI_WHITESPACE):
+            raise ComponentFileUnknownAttributeError(
+                path, f"row {row} holds a value in column {position + 1}, which has no header"
+            )
+
+
 def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any:
     """None for a blank cell, which leaves its attribute unset."""
     text = normalise_guarded(cell.strip(UI_WHITESPACE))
@@ -246,23 +332,26 @@ def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any
     if value_type is ValueType.BOOL:
         return _parse_bool(text)
     if value_type is ValueType.INT:
-        return _parse_int(text)
+        return _parse_int(text, delimiter)
     if value_type is ValueType.FLOAT:
         return _parse_float(text, parameter_type, delimiter)
     return normalise_guarded(cell)
 
 
 def _validate_no_placeholder(text: str, parameter_type: ParameterType) -> None:
-    """A curve is looked for in any attribute that is not text, since a write path reads
-    which attributes take a curve from the framework's model, never from the type."""
+    """A curve is looked for in every numeric attribute, and refused in words true of one
+    that takes no curve too: a write path reads which attributes take a curve from the
+    framework's model, never from the type."""
     if parameter_type.series_support is not SeriesSupport.NONE and (
         _SERIES_LABEL.fullmatch(text) or text.startswith("[")
     ):
         raise _CellNotParsedError("a series, which is written apart from its component")
-    if parameter_type.value_type is not ValueType.STRING and (
+    if parameter_type.value_type in _NUMERIC_VALUE_TYPES and (
         _CURVE_LABEL.fullmatch(text) or text.startswith("{")
     ):
-        raise _CellNotParsedError("a curve, which a cell cannot hold")
+        raise _CellNotParsedError(
+            "no finite number (a series or curve placeholder is not read from a file)"
+        )
 
 
 def _parse_bool(text: str) -> bool:
@@ -272,13 +361,16 @@ def _parse_bool(text: str) -> bool:
     return lowered == "true"
 
 
-def _parse_int(text: str) -> int:
-    digits = _remove_grouping(text)
+def _parse_int(text: str, delimiter: str) -> int:
+    """A comma groups digits only where it is not the decimal mark, which it is in a file
+    delimited by ``;``."""
+    digits = text if delimiter == ";" else _remove_grouping(text)
     if digits is None or not _WHOLE.fullmatch(digits):
         raise _CellNotParsedError("no whole number")
-    if len(digits.lstrip("+-").lstrip("0")) > len(str(_MOST_SAFE_INTEGER)):
+    significant = digits.lstrip("+-").lstrip("0")
+    if len(significant) > len(str(_MOST_SAFE_INTEGER)):
         raise _CellNotParsedError(_TOO_LARGE)
-    number = int(digits)
+    number = int(significant or "0") * (-1 if digits.startswith("-") else 1)
     if abs(number) > _MOST_SAFE_INTEGER:
         raise _CellNotParsedError(_TOO_LARGE)
     return number
@@ -287,8 +379,8 @@ def _parse_int(text: str) -> int:
 def _parse_float(text: str, parameter_type: ParameterType, delimiter: str) -> float:
     """As the UI's ``readCell``: a number, or a decimal comma in a file delimited by
     ``;``, then NaN or an infinity where the attribute takes one, then a number with its
-    digits grouped by commas. A number past a double's range is refused, not read as an
-    infinity nobody wrote."""
+    digits grouped by commas in any other file, as ``_parse_int`` reads one. A number past
+    a double's range is refused, not read as an infinity nobody wrote."""
     number: float | None = None
     if _NUMBER.fullmatch(text):
         number = float(text)
@@ -297,7 +389,11 @@ def _parse_float(text: str, parameter_type: ParameterType, delimiter: str) -> fl
     elif (non_finite := _find_non_finite(text)) is not None:
         if _can_hold_non_finite(parameter_type):
             return non_finite
-    elif (digits := _remove_grouping(text)) is not None and _NUMBER.fullmatch(digits):
+    elif (
+        delimiter != ";"
+        and (digits := _remove_grouping(text)) is not None
+        and _NUMBER.fullmatch(digits)
+    ):
         number = float(digits)
     if number is None or not math.isfinite(number):
         raise _CellNotParsedError("no finite number")
