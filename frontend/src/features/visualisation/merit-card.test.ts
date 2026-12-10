@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { MapData } from "@/features/map/map-reads";
 import type { Network as DrawnNetwork } from "@/features/map/network";
-import { pickMeritBuses } from "@/features/visualisation/merit-card";
+import { niceTicks, pickMeritBuses } from "@/features/visualisation/merit-card";
 import type { MeritCard } from "@/features/visualisation/model";
 import { writePanel } from "@/features/visualisation/saved-views";
 import { readPanel } from "@/features/visualisation/views";
@@ -112,4 +112,16 @@ test("a merit order card is stored with the map it follows and reads back", () =
 		},
 	});
 	expect(readPanel(panel)).toEqual(card);
+});
+
+test.each([
+	[0, 87, [0, 20, 40, 60, 80]],
+	[-12, 30, [-10, 0, 10, 20, 30]],
+	[0, 1, [0, 0.25, 0.5, 0.75, 1]],
+])("the price axis from %d to %d reads %j", (low, high, ticks) => {
+	// Act
+	const read = niceTicks(low, high);
+
+	// Assert
+	expect(read).toEqual(ticks);
 });

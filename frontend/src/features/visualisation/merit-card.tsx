@@ -6,12 +6,20 @@ import type {
 	Network,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { bucketStarts } from "@/components/chart";
 import { formatLabel, snapshotStep } from "@/components/chart/time";
 import { type MapData, networkMapQueryOptions } from "@/features/map/map-reads";
 import type { Network as DrawnNetwork } from "@/features/map/network";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import { rowsFor } from "@/features/visualisation/grid";
 import { answered } from "@/features/visualisation/map-views";
 import type { MeritCard as MeritCardModel } from "@/features/visualisation/model";
 import {
@@ -32,11 +40,11 @@ import {
 	XIcon,
 } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import { ScrollArea } from "@/ui/scroll-area";
 
 /** Two columns of facets, so a new row adds two. */
 export const MERIT_COLUMNS = 2;
 export const MERIT_DEFAULT_COUNT = 4;
+export const MERIT_LEAST_ROWS = 6;
 // The most buses a search can pin at once; each is a facet and a share of every read.
 const MAX_PINNED = 48;
 // Waits for the map to stop moving before the buses, and so the reads, change.
@@ -151,6 +159,22 @@ export function MeritCard({
 	const solved = network.results_run_id != null;
 	const title = t`Merit order`;
 
+	// The card takes as many grid rows as its content needs, so no chart scrolls.
+	const content = useRef<HTMLDivElement>(null);
+	const rows = card.rows;
+	useEffect(() => {
+		const node = content.current;
+		if (!node || !onChange || typeof ResizeObserver === "undefined") return;
+		const fit = () => {
+			// The border's two pixels sit outside the measured content.
+			const wanted = rowsFor(node.offsetHeight + 2, MERIT_LEAST_ROWS);
+			if (wanted !== rows) onChange({ rows: wanted });
+		};
+		const observer = new ResizeObserver(fit);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, [onChange, rows]);
+
 	let body: ReactNode;
 	if (mapId === null && card.map === null)
 		body = (
@@ -176,20 +200,22 @@ export function MeritCard({
 		<section
 			data-slot="merit-card"
 			aria-labelledby={titleId}
-			className="@container flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card"
+			className="@container h-full min-w-0 overflow-hidden rounded-lg border bg-card"
 		>
-			<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
-				{handle}
-				<ChartColumn
-					aria-hidden
-					className="size-3.5 shrink-0 text-muted-foreground"
-				/>
-				<h2 id={titleId} className="min-w-0 truncate font-medium">
-					{title}
-				</h2>
-				<div className="ms-auto flex shrink-0 items-center gap-1">{menu}</div>
-			</header>
-			{body}
+			<div ref={content} className="flex flex-col">
+				<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+					{handle}
+					<ChartColumn
+						aria-hidden
+						className="size-3.5 shrink-0 text-muted-foreground"
+					/>
+					<h2 id={titleId} className="min-w-0 truncate font-medium">
+						{title}
+					</h2>
+					<div className="ms-auto flex shrink-0 items-center gap-1">{menu}</div>
+				</header>
+				{body}
+			</div>
 		</section>
 	);
 }
@@ -469,8 +495,8 @@ function MeritFacets({
 		grid = <ChartCardState>{t`Loading…`}</ChartCardState>;
 	else
 		grid = (
-			<ScrollArea className="min-h-0 flex-1">
-				<div className="grid grid-cols-2 gap-3 pe-3">
+			<div>
+				<div className="grid grid-cols-2 gap-3">
 					{facets.map((facet) => (
 						<MeritFacet
 							key={facet.bus}
@@ -506,11 +532,11 @@ function MeritFacets({
 						)}
 					</div>
 				)}
-			</ScrollArea>
+			</div>
 		);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-2 px-4 pt-2 pb-3">
+		<div className="flex flex-col gap-2 px-4 pt-2 pb-3">
 			{onChange && (
 				<div className="flex shrink-0 flex-col gap-1.5">
 					<div className="flex flex-wrap items-center gap-2">
@@ -639,6 +665,27 @@ const at = (series: readonly (number | null)[] | undefined, step: number) =>
 			? series[0]
 			: series[Math.min(step, series.length - 1)];
 
+/** About `count` round values from `low` to `high`, 0 among them when the range holds it. */
+export function niceTicks(low: number, high: number, count = 4): number[] {
+	const span = high - low;
+	if (!(span > 0)) return [low];
+	const rough = span / count;
+	const power = 10 ** Math.floor(Math.log10(rough));
+	const step = [1, 2, 2.5, 5, 10]
+		.map((factor) => factor * power)
+		.reduce((best, each) =>
+			Math.abs(each - rough) < Math.abs(best - rough) ? each : best,
+		);
+	const ticks: number[] = [];
+	for (
+		let tick = Math.ceil(low / step) * step;
+		tick <= high + step * 1e-9;
+		tick += step
+	)
+		ticks.push(Math.round(tick / step) * step);
+	return ticks;
+}
+
 const percent = (value: number) => `${Math.min(100, Math.max(0, value))}%`;
 
 function MeritFacet({
@@ -667,6 +714,12 @@ function MeritFacet({
 	const x = (mw: number) => (mw / width) * 100;
 	const y = (cost: number) => ((cost - bottom) / (top - bottom || 1)) * 100;
 	const zero = y(0);
+	const ticks = niceTicks(bottom, top);
+	const axisNumber = (value: number) =>
+		i18n.number(value, {
+			notation: Math.abs(value) >= 10_000 ? "compact" : "standard",
+			maximumFractionDigits: 1,
+		});
 	const [hover, setHover] = useState<{ name: string; x: number; y: number }>();
 	const plot = useRef<HTMLDivElement>(null);
 	const show = (name: string, clientX: number, clientY: number) => {
@@ -700,100 +753,122 @@ function MeritFacet({
 					</Button>
 				)}
 			</figcaption>
-			<div
-				ref={plot}
-				className="relative min-h-0 flex-1 rounded-sm bg-muted/40"
-			>
+			<div className="flex min-h-0 flex-1 gap-1.5">
 				<div
 					aria-hidden
-					className="absolute inset-x-0 border-border border-t"
-					style={{ bottom: percent(zero) }}
-				/>
-				{blocks.map((block) => {
-					const imported = block.carrier === IMPORTS;
-					const colour = imported ? undefined : colourOf(block.carrier);
-					const floor = Math.min(zero, y(block.cost));
-					const height = Math.abs(y(block.cost) - zero);
-					const label = imported
-						? t`Imports, ${number(block.dispatch)} MW`
-						: t`${block.name}, ${block.carrier}: ${number(block.dispatch)} MW at ${number(block.cost)} ${costUnit}`;
-					return (
-						<button
-							key={block.name}
-							type="button"
-							aria-label={label}
-							onMouseMove={(event) =>
-								show(block.name, event.clientX, event.clientY)
-							}
-							onMouseLeave={() => setHover(undefined)}
-							onFocus={(event) => {
-								const box = event.currentTarget.getBoundingClientRect();
-								show(block.name, box.left + box.width / 2, box.top);
-							}}
-							onBlur={() => setHover(undefined)}
-							className={cn(
-								"absolute min-h-0.5 min-w-px cursor-default overflow-hidden border outline-none focus-visible:ring-2 focus-visible:ring-ring",
-								imported && "border-muted-foreground bg-muted-foreground/50",
-								hover !== undefined &&
-									hover.name !== block.name &&
-									"opacity-50",
-							)}
-							style={{
-								left: percent(x(block.from)),
-								width: percent(x(block.available)),
-								bottom: percent(floor),
-								height: percent(height),
-								...(colour && {
-									borderColor: colour,
-									backgroundColor: `color-mix(in srgb, ${colour} 25%, transparent)`,
-								}),
-							}}
+					className="relative w-9 shrink-0 text-end text-muted-foreground text-xs tabular-nums"
+				>
+					{ticks.map((tick) => (
+						<span
+							key={tick}
+							className="absolute end-0 translate-y-1/2 leading-none"
+							style={{ bottom: percent(y(tick)) }}
 						>
-							{!imported && (
-								<span
-									aria-hidden
-									className="absolute inset-y-0 start-0"
-									style={{
-										width: percent(
-											(Math.min(block.dispatch, block.available) /
-												(block.available || 1)) *
-												100,
-										),
-										backgroundColor: colour,
-									}}
-								/>
+							{axisNumber(tick)}
+						</span>
+					))}
+				</div>
+				<div
+					ref={plot}
+					className="relative min-h-0 flex-1 rounded-sm bg-muted/40"
+				>
+					{ticks.map((tick) => (
+						<div
+							key={tick}
+							aria-hidden
+							className={cn(
+								"absolute inset-x-0 border-t",
+								tick === 0 ? "border-border" : "border-border/50",
 							)}
-						</button>
-					);
-				})}
-				{facet.price !== null && (
-					<div
-						aria-hidden
-						className="pointer-events-none absolute inset-x-0 border-foreground border-t border-dashed"
-						style={{ bottom: percent(y(facet.price)) }}
-					/>
-				)}
-				{facet.load !== null && facet.load > 0 && (
-					<div
-						aria-hidden
-						className="pointer-events-none absolute inset-y-0 border-foreground border-s-2"
-						style={{ left: percent(x(facet.load)) }}
-					/>
-				)}
-				{hover && (
-					<MeritFacetTooltip
-						facet={facet}
-						name={hover.name}
-						x={hover.x}
-						y={hover.y}
-						right={hover.x > (plot.current?.clientWidth ?? 0) / 2}
-						colourOf={colourOf}
-						costUnit={costUnit}
-						number={number}
-					/>
-				)}
+							style={{ bottom: percent(y(tick)) }}
+						/>
+					))}
+					{blocks.map((block) => {
+						const imported = block.carrier === IMPORTS;
+						const colour = imported ? undefined : colourOf(block.carrier);
+						const floor = Math.min(zero, y(block.cost));
+						const height = Math.abs(y(block.cost) - zero);
+						const label = imported
+							? t`Imports, ${number(block.dispatch)} MW`
+							: t`${block.name}, ${block.carrier}: ${number(block.dispatch)} MW at ${number(block.cost)} ${costUnit}`;
+						return (
+							<button
+								key={block.name}
+								type="button"
+								aria-label={label}
+								onMouseMove={(event) =>
+									show(block.name, event.clientX, event.clientY)
+								}
+								onMouseLeave={() => setHover(undefined)}
+								onFocus={(event) => {
+									const box = event.currentTarget.getBoundingClientRect();
+									show(block.name, box.left + box.width / 2, box.top);
+								}}
+								onBlur={() => setHover(undefined)}
+								className={cn(
+									"absolute min-h-0.5 min-w-px cursor-default overflow-hidden border outline-none focus-visible:ring-2 focus-visible:ring-ring",
+									imported && "border-muted-foreground bg-muted-foreground/50",
+									hover !== undefined &&
+										hover.name !== block.name &&
+										"opacity-50",
+								)}
+								style={{
+									left: percent(x(block.from)),
+									width: percent(x(block.available)),
+									bottom: percent(floor),
+									height: percent(height),
+									...(colour && {
+										borderColor: colour,
+										backgroundColor: `color-mix(in srgb, ${colour} 25%, transparent)`,
+									}),
+								}}
+							>
+								{!imported && (
+									<span
+										aria-hidden
+										className="absolute inset-y-0 start-0"
+										style={{
+											width: percent(
+												(Math.min(block.dispatch, block.available) /
+													(block.available || 1)) *
+													100,
+											),
+											backgroundColor: colour,
+										}}
+									/>
+								)}
+							</button>
+						);
+					})}
+					{facet.price !== null && (
+						<div
+							aria-hidden
+							className="pointer-events-none absolute inset-x-0 border-foreground border-t border-dashed"
+							style={{ bottom: percent(y(facet.price)) }}
+						/>
+					)}
+					{facet.load !== null && facet.load > 0 && (
+						<div
+							aria-hidden
+							className="pointer-events-none absolute inset-y-0 border-foreground border-s-2"
+							style={{ left: percent(x(facet.load)) }}
+						/>
+					)}
+					{hover && (
+						<MeritFacetTooltip
+							facet={facet}
+							name={hover.name}
+							x={hover.x}
+							y={hover.y}
+							right={hover.x > (plot.current?.clientWidth ?? 0) / 2}
+							colourOf={colourOf}
+							costUnit={costUnit}
+							number={number}
+						/>
+					)}
+				</div>
 			</div>
-			<div className="flex justify-between gap-2 text-muted-foreground text-xs tabular-nums">
+			<div className="flex justify-between gap-2 ps-10.5 text-muted-foreground text-xs tabular-nums">
 				<span className="truncate">
 					{[
 						facet.load === null ? "" : t`Demand ${number(facet.load)} MW`,
