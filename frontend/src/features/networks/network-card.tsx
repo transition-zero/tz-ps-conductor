@@ -95,8 +95,11 @@ export function NetworkCard({
 	const held =
 		last !== undefined &&
 		last.view === view &&
+		last.buses > 0 &&
 		(saving || (wrote !== last.wrote && wrote?.version != null)) &&
-		(source === undefined || source.version_id === last.version);
+		(source === undefined
+			? map.error === null
+			: source.version_id === last.version);
 	const shown = held
 		? last
 		: {
@@ -151,7 +154,12 @@ export function NetworkCard({
 	);
 
 	let body: ReactNode;
-	if (!held && (map.error !== null || draft.status === "failed"))
+	const drawsSaved = draft.status === "saved" || draft.status === "stale";
+	if (
+		!held &&
+		(draft.status === "failed" ||
+			(drawsSaved && savedBuses > 0 && map.error !== null))
+	)
 		body = text(countsLine);
 	else if (!held && buses === 0 && draft.status !== "pending")
 		body = text(
