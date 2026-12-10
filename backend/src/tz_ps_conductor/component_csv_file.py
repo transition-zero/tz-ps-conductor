@@ -22,6 +22,7 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.series_csv_file import (
     DECIMAL_COMMA,
     NUMBER,
+    UI_WHITESPACE,
     find_delimiter,
     normalise_guarded,
     read_sample_records,
@@ -132,7 +133,7 @@ def _list_columns(
     first_position_of: dict[str, int] = {}
     for position, text in enumerate(header):
         parameter_type = None
-        if text != _NAME and text.strip():
+        if text != _NAME and text.strip(UI_WHITESPACE):
             parameter_type = component_type.find_parameter_type(text)
             if parameter_type is None or parameter_type.is_output_field:
                 raise ComponentFileUnknownAttributeError(
@@ -140,7 +141,7 @@ def _list_columns(
                     f"column {position + 1} ({text!r}) names no input attribute of "
                     f"{component_type.name}",
                 )
-        if text.strip():
+        if text.strip(UI_WHITESPACE):
             if (first := first_position_of.get(text)) is not None:
                 raise ComponentFileRepeatedColumnError(
                     path, f"columns {first + 1} and {position + 1} both name {text!r}"
@@ -158,7 +159,7 @@ def _build_edit(
     cells: Sequence[str],
     delimiter: str,
 ) -> ComponentEdit | None:
-    if not any(cell.strip() for cell in cells):
+    if not any(cell.strip(UI_WHITESPACE) for cell in cells):
         return None
     if len(cells) != len(columns):
         raise UnreadableComponentFileError(
@@ -168,13 +169,13 @@ def _build_edit(
     attributes: dict[str, Any] = {}
     for column, cell in zip(columns, cells, strict=True):
         if column.header == _NAME:
-            name = normalise_guarded(cell.strip())
+            name = normalise_guarded(cell.strip(UI_WHITESPACE))
             if not name:
                 raise ComponentFileNameMissingError(
                     path, f"row {row} names no component in {column.location}"
                 )
         elif column.parameter_type is None:
-            if cell.strip():
+            if cell.strip(UI_WHITESPACE):
                 raise ComponentFileUnknownAttributeError(
                     path,
                     f"row {row} holds a value in column {column.position + 1}, which has no header",
@@ -193,7 +194,7 @@ def _build_edit(
 
 def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any:
     """None for a blank cell, which leaves its attribute unset."""
-    text = normalise_guarded(cell.strip())
+    text = normalise_guarded(cell.strip(UI_WHITESPACE))
     if not text:
         return None
     value_type = parameter_type.value_type

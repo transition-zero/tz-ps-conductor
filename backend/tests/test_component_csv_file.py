@@ -371,6 +371,56 @@ def test_a_quote_never_closed_is_refused(tmp_path: Path) -> None:
     assert refused.reason == "it cannot be read as CSV at line 3: unexpected end of data"
 
 
+def test_text_after_a_quoted_fields_closing_quote_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, 'name,carrier\ngas,"a"b\nwind,c\n')
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == "it cannot be read as CSV at line 2: ',' expected after '\"'"
+
+
+def test_a_quoted_carriage_return_is_kept_in_its_cell(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, 'name,carrier,p_nom\r\ngas,"a\rb",1\r\nwind,c,2\r\n')
+
+    # Assert
+    assert attributes == [{"carrier": "a\rb", "p_nom": 1.0}, {"carrier": "c", "p_nom": 2.0}]
+
+
+def test_records_ending_in_a_carriage_return_alone_are_read(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name;bus;p_nom\rgas;zone_1;1,5\rwind;zone_1;2\r")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1", "p_nom": 1.5}, {"bus": "zone_1", "p_nom": 2.0}]
+
+
+def test_a_cell_is_trimmed_as_the_ui_trims_it(tmp_path: Path) -> None:
+    # Arrange
+    no_break, mark, wide = (
+        "\N{NO-BREAK SPACE}",
+        "\N{ZERO WIDTH NO-BREAK SPACE}",
+        "\N{IDEOGRAPHIC SPACE}",
+    )
+    path = _write_file(tmp_path, f"name,p_nom,carrier\n{no_break}gas{mark},{mark} 5{wide},{mark}\n")
+
+    # Act
+    [edit] = read_component_csv(path, _get_type())
+
+    # Assert
+    assert (edit.name, edit.attributes) == ("gas", {"p_nom": 5.0})
+
+
+def test_a_character_the_ui_does_not_trim_is_kept(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,p_nom\ngas,\x1c5\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"
+
+
 @pytest.mark.parametrize("cell", ["series · 8760", "SERIES · ?", "[1, 2]"])
 def test_a_series_placeholder_is_refused(tmp_path: Path, cell: str) -> None:
     # Act
