@@ -22,6 +22,7 @@ from tz_ps_conductor import (
     MalformedSeriesChangeError,
     Project,
     SeriesChangeTable,
+    SeriesItem,
     SeriesSource,
 )
 from tz_ps_conductor.dependencies import get_warehouse
@@ -183,4 +184,35 @@ def test_a_list_that_mixes_sources_and_body_chunks_is_a_wrong_call(project: Proj
 
     # Assert
     assert str(wrong.value) == "every item of a list of sources is a SeriesSource"
+    assert _read_current_version_id() == before
+
+
+def test_a_row_with_empty_numbers_and_given_values_writes_the_values(project: Project) -> None:
+    # Arrange
+    source = _QuerySource(
+        "SELECT 'generators' AS url_token, 'p_max_pu' AS attribute, 'gas' AS component_name, "
+        "CAST([] AS DOUBLE[]) AS numbers, CAST([0.1, 0.2, 0.3] AS JSON[]) AS value"
+    )
+
+    # Act
+    project.write_series(_NETWORK, [source], title="update")
+
+    # Assert
+    assert _find_held("gas") == [0.1, 0.2, 0.3]
+
+
+@pytest.mark.parametrize("url_token", ["generators", "bogus"])
+def test_sources_given_with_an_item_are_a_wrong_call(project: Project, url_token: str) -> None:
+    # Arrange
+    before = _read_current_version_id()
+    source = InlineSeriesPatch({"generators": {"p_max_pu": {"gas": [0.1, 0.2, 0.3]}}})
+
+    # Act
+    with pytest.raises(TypeError) as wrong:
+        project.write_series(
+            _NETWORK, [source], title="update", item=SeriesItem(url_token, "p_max_pu", "gas")
+        )
+
+    # Assert
+    assert str(wrong.value) == "an item's content is the bytes of its values, not a list of sources"
     assert _read_current_version_id() == before
