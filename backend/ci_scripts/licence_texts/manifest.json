@@ -45,6 +45,16 @@
 			"version": "krb5-1.21.3-final",
 			"sha256": "7601361a275aadbe35c90185519323c28730d60c553683e56fd06cf9c5f749a6"
 		},
+		"LicenseRef-Mantle": {
+			"source": "https://github.com/Mantle/Mantle/blob/2a8e2123a3931038179ee06105c9e6ec336b12ea/LICENSE.md",
+			"version": "2a8e2123a3931038179ee06105c9e6ec336b12ea",
+			"sha256": "285eede6f638adc9c352be7d66134611e5ea95044095a84de9867fb864e66eab"
+		},
+		"LicenseRef-Squirrel.Mac": {
+			"source": "https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/LICENSE",
+			"version": "fffea30e4a339a7f7d69a3391314b72548d209bd",
+			"sha256": "06f00c29595c864a5520a83ad77c4e02aca0b2479544a2344ec4e6fa38130656"
+		},
 		"LicenseRef-com_err": {
 			"source": "https://github.com/tytso/e2fsprogs/blob/v1.42.9/lib/et/com_err.c#L2-L11",
 			"version": "v1.42.9",
@@ -114,7 +124,7 @@
 		{
 			"name": "Mantle",
 			"version": "2a8e2123a3931038179ee06105c9e6ec336b12ea",
-			"licence": "MIT",
+			"licence": "LicenseRef-Mantle",
 			"copyright": "GitHub, Inc.",
 			"source": "https://github.com/Mantle/Mantle/blob/2a8e2123a3931038179ee06105c9e6ec336b12ea/LICENSE.md",
 			"files": { "darwin": ["Mantle.framework"] }
@@ -130,7 +140,7 @@
 		{
 			"name": "Squirrel.Mac",
 			"version": "fffea30e4a339a7f7d69a3391314b72548d209bd",
-			"licence": "MIT",
+			"licence": "LicenseRef-Squirrel.Mac",
 			"copyright": "2013 GitHub",
 			"source": "https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/LICENSE",
 			"files": { "darwin": ["Squirrel.framework"] }

@@ -180,9 +180,26 @@ test("names Electron's licence files and gives a recorded framework its licence 
 		"They cover these files: Conductor Helper (GPU).app, Electron Framework.framework.",
 	);
 	expect(notices).toContain(
-		"--- Mantle 2a8e2123a3931038179ee06105c9e6ec336b12ea ---\nLicence: MIT\nCopyright (c) GitHub, Inc.\n",
+		"--- ReactiveObjC 74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76 ---\nLicence: MIT\nCopyright (c) 2012 - 2016, GitHub, Inc.\n",
 	);
 	expect(notices.match(/\nMIT licence text\n/g)).toHaveLength(1);
+});
+
+test("prints the full pinned notice of a native framework that bundles other code", async () => {
+	// Arrange
+	const layout = await packApp(
+		{},
+		{ nativeFiles: ["Mantle.framework", "Squirrel.framework"] },
+	);
+
+	// Act
+	const notices = buildNotices(layout, manifest);
+
+	// Assert
+	expect(notices).toContain("Proton is copyright (c) 2012, Bitswift, Inc.");
+	expect(notices).toContain("Copyright (c) 2006-2013 Andy Matuschak.");
+	expect(notices).toContain("Copyright 2003-2005 Colin Percival");
+	expect(notices).toContain("Copyright (c) 2008-2010 Yuta Mori");
 });
 
 test("refuses a native file the manifest does not name", async () => {
