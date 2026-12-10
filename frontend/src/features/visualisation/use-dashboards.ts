@@ -363,6 +363,21 @@ export function dashboardActions(
 			if (state !== "conflict" && state !== "saving") wait(id);
 		},
 
+		/** Links or unlinks a dashboard's timelines, and saves it as a change of cards is. */
+		setLinkTimelines(shown: string, linked: boolean) {
+			const id = real(shown);
+			const view = viewOf(id);
+			if (view === undefined) return;
+			const held = unsavedOf(id);
+			const state = held?.state;
+			hold(id, {
+				...held,
+				draft: { ...view, link_timelines: linked },
+				state: state === "conflict" || state === "saving" ? state : "waiting",
+			});
+			if (state !== "conflict" && state !== "saving") wait(id);
+		},
+
 		/** Drops this browser's unsaved changes for the server's copy. */
 		reload(id: string) {
 			hold(id, undefined);

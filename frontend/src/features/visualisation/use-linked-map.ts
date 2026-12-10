@@ -28,8 +28,32 @@ export interface MapPick {
 	open: boolean;
 }
 
+/**
+ * One network's shared timeline, which every map card on a dashboard with linked
+ * timelines plays: the time shown, as a snapshot index, and the map whose ticker moves it.
+ */
+export interface SharedTimeline {
+	linked: boolean;
+	snapshot: number | null;
+	running: boolean;
+	/** How many times as fast as 1x. */
+	speed: number;
+	leader: string | null;
+}
+
+export const NO_TIMELINE: SharedTimeline = {
+	linked: false,
+	snapshot: null,
+	running: false,
+	speed: 1,
+	leader: null,
+};
+
 interface LinkedMaps {
 	frames: Record<string, LinkedMapFrame>;
+	/** By network, as `picks` is. */
+	timelines: Record<string, SharedTimeline>;
+	setTimeline: (key: string, change: Partial<SharedTimeline>) => void;
 	/** By network: held apart from the card, so a dashboard change that draws it again keeps it. */
 	picks: Record<string, MapPick | null>;
 	publish: (id: string, frame: Partial<LinkedMapFrame>) => void;
@@ -54,6 +78,14 @@ const EMPTY: LinkedMapFrame = {
 export const useLinkedMaps = create<LinkedMaps>()((set) => ({
 	frames: {},
 	picks: {},
+	timelines: {},
+	setTimeline: (key, change) =>
+		set((held) => ({
+			timelines: {
+				...held.timelines,
+				[key]: { ...(held.timelines[key] ?? NO_TIMELINE), ...change },
+			},
+		})),
 	setPick: (id, pick) =>
 		set((held) => ({
 			picks: {
@@ -77,3 +109,6 @@ export const useLinkedMaps = create<LinkedMaps>()((set) => ({
 
 export const useLinkedMap = (id: string | null) =>
 	useLinkedMaps((state) => (id === null ? undefined : state.frames[id]));
+
+export const useSharedTimeline = (key: string) =>
+	useLinkedMaps((state) => state.timelines[key] ?? NO_TIMELINE);

@@ -576,8 +576,14 @@ test("a view keeps its need for results and its starting layout in its display",
 		v: 1,
 		needs_results: true,
 		layout: "results",
+		link_timelines: true,
 	});
-	expect(read).toEqual({ id: "v1", revision: "r1", ...dashboard });
+	expect(read).toEqual({
+		id: "v1",
+		revision: "r1",
+		...dashboard,
+		link_timelines: true,
+	});
 	expect(
 		readView({
 			id: "v2",
@@ -979,4 +985,25 @@ test("a saved chart panel holds the three parts the card's own request sends", (
 		limits: sent.limits,
 		split_by_sign: sent.split_by_sign,
 	});
+});
+
+test("a view with its timelines unlinked keeps them unlinked", () => {
+	// Arrange
+	const dashboard = {
+		name: "Maps",
+		needs_results: true,
+		layout: null,
+		link_timelines: false,
+		cards: [],
+	};
+
+	// Act
+	const read = readView({
+		id: "v1",
+		revision: "r1",
+		...writeView(dashboard, []),
+	});
+
+	// Assert
+	expect(read.link_timelines).toBe(false);
 });

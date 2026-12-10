@@ -158,7 +158,7 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 export function writeView(
 	dashboard: Pick<
 		Dashboard,
-		"name" | "needs_results" | "layout" | "cards" | "unread"
+		"name" | "needs_results" | "layout" | "cards" | "unread" | "link_timelines"
 	>,
 	period: readonly string[],
 ): ViewWrite {
@@ -168,6 +168,7 @@ export function writeView(
 			v: DISPLAY,
 			needs_results: dashboard.needs_results,
 			layout: dashboard.layout,
+			link_timelines: dashboard.link_timelines !== false,
 		},
 		panels: dashboard.cards.map((card) => writePanel(card, period)),
 	};

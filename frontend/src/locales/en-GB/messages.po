@@ -6501,6 +6501,10 @@ msgstr "link {name}"
 msgid "Link {name}"
 msgstr "Link {name}"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Link timelines"
+msgstr "Link timelines"
+
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "links"
@@ -8131,6 +8135,11 @@ msgstr "Pie"
 #: src/features/visualisation/map-card.tsx
 msgid "Play"
 msgstr "Play"
+
+#. placeholder {0}: speedName(speed)
+#: src/features/visualisation/map-card.tsx
+msgid "Playback speed, {0}"
+msgstr "Playback speed, {0}"
 
 #: src/features/visualisation/map-settings.tsx
 msgid "Plays over the card's time window when it varies."

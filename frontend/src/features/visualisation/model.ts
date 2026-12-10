@@ -182,6 +182,8 @@ export interface Dashboard {
 	revision: string;
 	needs_results: boolean;
 	layout: string | null;
+	/** Whether its map cards play one timeline together; linked when left out. */
+	link_timelines?: boolean;
 	/** A display of a version this build does not read, written back as it came. */
 	unread?: Record<string, unknown>;
 	cards: Card[];

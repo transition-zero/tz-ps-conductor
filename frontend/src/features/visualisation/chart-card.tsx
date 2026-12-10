@@ -35,6 +35,7 @@ import {
 	slantedLabelRoom,
 	timeQuery,
 } from "@/components/chart";
+import { positionRange } from "@/components/chart/time";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -82,6 +83,7 @@ import {
 } from "@/features/visualisation/filters";
 import { rowsFor } from "@/features/visualisation/grid";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
+import { useSharedTimeline } from "@/features/visualisation/use-linked-map";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
@@ -670,6 +672,32 @@ export function ChartCard({
 	else if (!chart) state = <ChartCardLoading title={title} fill={inGrid} />;
 
 	const positions = chart?.props.positions;
+	// With its dashboard's timelines linked, a chart over time marks the maps' time with
+	// its crosshair, as a pointer over it would.
+	const timeline = useSharedTimeline(`${project}/${name}`);
+	const marked =
+		timeline.linked && overTime && timeline.snapshot !== null
+			? timeline.snapshot
+			: null;
+	useEffect(() => {
+		if (marked === null || positions?.kind !== "time") return;
+		const { snapshots } = positions;
+		const [start, end] = positionRange(
+			snapshots,
+			store.getState().window,
+			period.length,
+		);
+		let at = -1;
+		for (
+			let index = start;
+			index < Math.min(end, snapshots.length);
+			index += 1
+		) {
+			if ((snapshots[index]?.index ?? 0) > marked) break;
+			at = index;
+		}
+		store.getState().hover(at < start ? null : at - start);
+	}, [marked, positions, store, period.length]);
 	const rows =
 		settings.type === "bar" && positions?.kind === "groups"
 			? positions.names.length * ROW_HEIGHT

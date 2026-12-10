@@ -361,6 +361,7 @@ export function readView(view: View): Dashboard {
 		revision: view.revision,
 		needs_results: read && display.needs_results === true,
 		layout: read && isText(display.layout) ? display.layout : null,
+		link_timelines: !read || display.link_timelines !== false,
 		...(isFields(display) && !read && { unread: display }),
 		cards: view.panels.map(readPanel),
 	};

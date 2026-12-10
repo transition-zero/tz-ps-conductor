@@ -136,6 +136,7 @@ import { RunSummary } from "@/features/visualisation/run-summary";
 import { TableCard } from "@/features/visualisation/table-card";
 import { TableSettings } from "@/features/visualisation/table-settings";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
+import { useLinkedMaps } from "@/features/visualisation/use-linked-map";
 import { PageFilterContext } from "@/features/visualisation/use-page-filter";
 import {
 	availableCharts,
@@ -149,6 +150,7 @@ import {
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import {
 	GripVerticalIcon,
@@ -156,6 +158,7 @@ import {
 	LayoutDashboardIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
+import { Label } from "@/ui/label";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -329,6 +332,7 @@ function VisualisationTabDashboards({
 				saveState={saving ? t`Saving…` : unsaved ? t`Not saved` : t`Saved`}
 				onChange={(change) => actions.change(shown.id, change)}
 				onRename={(next) => actions.rename(shown.id, next)}
+				onLinkTimelines={(linked) => actions.setLinkTimelines(shown.id, linked)}
 				notice={
 					conflicts.includes(shown.id) && (
 						<div
@@ -408,6 +412,7 @@ function VisualisationTabCharts({
 	saveState,
 	onChange,
 	onRename,
+	onLinkTimelines,
 	notice,
 	children,
 }: {
@@ -420,6 +425,7 @@ function VisualisationTabCharts({
 	onCover: (covered: boolean) => void;
 	saveState: string;
 	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
+	onLinkTimelines: (linked: boolean) => void;
 	onRename: (name: string) => Promise<void>;
 	/** Shown above the cards. */
 	notice: ReactNode;
@@ -711,6 +717,13 @@ function VisualisationTabCharts({
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
 	const firstMap = cards.find((card) => card.kind === "map")?.id ?? null;
+	const linkTimelines = dashboard.link_timelines !== false;
+	const setTimeline = useLinkedMaps((state) => state.setTimeline);
+	const timelineKey = `${network.project}/${network.name}`;
+	useEffect(
+		() => setTimeline(timelineKey, { linked: linkTimelines }),
+		[setTimeline, timelineKey, linkTimelines],
+	);
 	// A merit order has no settings yet: it is added at once, following the first map.
 	const add = (kind: CardContent["kind"]) => {
 		if (kind !== "merit") return edit(NEW_CARD, { kind });
@@ -749,6 +762,15 @@ function VisualisationTabCharts({
 					</span>
 					<VisualisationTabTitle name={dashboard.name} onRename={onRename} />
 				</div>
+				{firstMap !== null && (
+					<Label className="flex h-8 cursor-pointer items-center gap-2 px-1 font-normal text-sm">
+						<Checkbox
+							checked={linkTimelines}
+							onCheckedChange={(checked) => onLinkTimelines(checked)}
+						/>
+						{t`Link timelines`}
+					</Label>
+				)}
 				<PageFilter
 					network={network}
 					page={pageFilter}

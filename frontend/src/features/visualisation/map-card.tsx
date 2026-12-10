@@ -73,7 +73,10 @@ import {
 	type MapPick,
 	useLinkedMaps,
 } from "@/features/visualisation/use-linked-map";
-import { useMapPlayback } from "@/features/visualisation/use-map-playback";
+import {
+	SPEEDS,
+	useMapPlayback,
+} from "@/features/visualisation/use-map-playback";
 import { useMapReads } from "@/features/visualisation/use-map-reads";
 import { useMeritOrder } from "@/features/visualisation/use-merit-order";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
@@ -88,6 +91,13 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
 import {
 	ArrowLeftIcon,
 	ChevronLeftIcon,
@@ -305,11 +315,15 @@ export function MapCard({
 		advancing,
 		toggle,
 		goTo,
+		speed,
+		setSpeed,
 	} = useMapPlayback({
 		steps: stepCount,
+		starts,
 		window: [pageKey, shownWindow],
 		frame: [pageKey, loaded.window],
 		seen,
+		link: { key: `${project}/${name}`, id: card.id },
 	});
 
 	const publish = useLinkedMaps((state) => state.publish);
@@ -842,6 +856,8 @@ export function MapCard({
 							stamp={stampLabel}
 							onRun={toggle}
 							onStep={goTo}
+							speed={speed}
+							onSpeed={setSpeed}
 						/>
 					)}
 					{datesShown && (
@@ -1109,6 +1125,8 @@ function MapCardTimeline({
 	stamp,
 	onRun,
 	onStep,
+	speed,
+	onSpeed,
 }: {
 	compact: boolean;
 	step: number;
@@ -1118,8 +1136,12 @@ function MapCardTimeline({
 	stamp: string;
 	onRun: () => void;
 	onStep: (step: number) => void;
+	speed: number;
+	onSpeed: (speed: number) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
+	const speedName = (value: number) =>
+		`${i18n.number(value, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}x`;
 	const path = useMemo(() => {
 		if (trace.length === 0) return "";
 		let high = 0;
@@ -1168,6 +1190,36 @@ function MapCardTimeline({
 						</Button>
 					</>
 				)}
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="sm"
+								className="min-w-14 tabular-nums"
+								aria-label={t`Playback speed, ${speedName(speed)}`}
+							/>
+						}
+					>
+						{speedName(speed)}
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="start">
+						<DropdownMenuRadioGroup
+							value={String(speed)}
+							onValueChange={(value) => onSpeed(Number(value))}
+						>
+							{SPEEDS.map((value) => (
+								<DropdownMenuRadioItem
+									key={value}
+									value={String(value)}
+									className="tabular-nums"
+								>
+									{speedName(value)}
+								</DropdownMenuRadioItem>
+							))}
+						</DropdownMenuRadioGroup>
+					</DropdownMenuContent>
+				</DropdownMenu>
 			</div>
 			<div className="relative h-8 min-w-0 flex-1 rounded-md has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
 				<svg
