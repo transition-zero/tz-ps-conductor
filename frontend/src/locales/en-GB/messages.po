@@ -8620,8 +8620,8 @@ msgid "Shapes"
 msgstr "Shapes"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Share usage data with TransitionZero"
-msgstr "Share usage data with TransitionZero"
+msgid "Share usage data with TransitionZero and our analytics provider"
+msgstr "Share usage data with TransitionZero and our analytics provider"
 
 #: src/components/chart/share-y-axis.tsx
 msgid "Share y-axis"
