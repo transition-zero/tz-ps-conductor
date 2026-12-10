@@ -96,8 +96,7 @@ class _ParquetFile:
     direct cast writes ``0.1`` held as a FLOAT as ``0.10000000149011612``."""
 
     def build_read(self, columns: Sequence[Column]) -> str:
-        """The label, then ``columns`` as DOUBLE, each selected by its position because
-        DuckDB renames a column whose name repeats another's but for case."""
+        """The label, then ``columns`` as DOUBLE, each selected by its position."""
         kept = "".join(
             f", CAST({self._build_cell(column)} AS DOUBLE) AS {column.sql_name}"
             for column in columns
