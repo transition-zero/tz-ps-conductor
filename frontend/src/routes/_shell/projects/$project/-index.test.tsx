@@ -83,7 +83,12 @@ function network(
 	});
 }
 
-const summary = (network: Network): NetworkSummary => ({
+/** A network the listing answers, with the latest run the row reads beside it. */
+type ListedNetwork = Network & {
+	latest_run_status?: NetworkSummary["latest_run_status"];
+};
+
+const summary = (network: ListedNetwork): NetworkSummary => ({
 	project: network.project,
 	name: network.name,
 	framework: network.framework,
@@ -91,27 +96,25 @@ const summary = (network: Network): NetworkSummary => ({
 	updated_at: network.updated_at,
 	version_id: network.version_id ?? "",
 	status: network.status ?? "not_run",
-	latest_run_status: null,
+	latest_run_status: network.latest_run_status ?? null,
 	component_counts: network.component_counts ?? {},
 	snapshot_count: network.timesteps?.length ?? 0,
 });
 
 /** The project page's own read: every network of the project `project` names. */
 const listProjectNetworks = (
-	held: (project: string) => Network[] = (project) =>
+	held: (project: string) => ListedNetwork[] = (project) =>
 		networks.filter((n) => n.project === project),
 ) =>
 	getListAllNetworksMockHandler(({ request }) => {
 		const project = new URL(request.url).searchParams.get("project");
 		if (project === null) return empty;
-		if (!projects.some((p) => p.name === project))
-			throw problem(404, "No such project.");
 		const items = held(project).map(summary);
 		return { ...empty, items, total: items.length };
 	});
 
 let projects: Project[];
-let networks: Network[];
+let networks: ListedNetwork[];
 let runRequests: number;
 let projectReads: number;
 
@@ -550,8 +553,8 @@ test("Quick look over a row whose network is solving reads its newest run as the
 	networks = [
 		{
 			...network("A", 0, { framework: "pypsa" }),
-			latest_run_status: "running",
-		} as Network,
+			latest_run_status: "running" as const,
+		},
 	];
 	const limits: (string | null)[] = [];
 	server.use(

@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     RunStore,
     UnknownJobError,
 )
+from tz_ps_datawarehouse.adapters.outbound._run_statements import SPANS_PER_QUERY
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
@@ -365,6 +366,8 @@ def test_the_latest_run_carries_the_status_of_its_newest_attempt(run_store: RunS
     # Arrange
     submitted = run_store.submit(_request_for(BASELINE))
     run_store.record_outcome(submitted.job_id, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+    retry = run_store.create_job(submitted.run_id)
+    run_store.mark_running(retry)
 
     # Act
     latest = run_store.read_latest_runs(
@@ -372,7 +375,7 @@ def test_the_latest_run_carries_the_status_of_its_newest_attempt(run_store: RunS
     )
 
     # Assert
-    assert latest[_BASELINE_KEY].latest_attempt.status is JobStatus.FAILED
+    assert latest[_BASELINE_KEY].latest_attempt.status is JobStatus.RUNNING
 
 
 def test_a_network_with_no_run_inside_its_spans_is_left_out(run_store: RunStore) -> None:
@@ -418,6 +421,62 @@ def test_one_name_two_networks_held_in_turn_each_read_their_own_run(run_store: R
         held_before: deleted,
         _BASELINE_KEY: renamed,
     }
+
+
+def test_more_networks_than_one_query_holds_each_read_their_own_run(
+    run_store: RunStore,
+) -> None:
+    """The read is batched, so a page of networks is more than one query."""
+    # Arrange
+    names = [f"network-{place}" for place in range(SPANS_PER_QUERY + 1)]
+    submitted = {
+        name: run_store.submit(
+            _request_for(NetworkRef(project="acme", name=name, version_id=VersionId("v1")))
+        ).run_id
+        for name in names
+    }
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            NetworkKey(project="acme", name=name): (RunNameSpan(project="acme", network=name),)
+            for name in names
+        }
+    )
+
+    # Assert
+    assert {key.name: view.run.run_id for key, view in latest.items()} == submitted
+
+
+def test_a_network_whose_spans_fill_two_queries_reads_the_newest_run_of_them_all(
+    run_store: RunStore,
+) -> None:
+    """A network renamed more often than one query holds spans is split across queries,
+    and the newest run can be in either."""
+    # Arrange
+    older = run_store.submit(
+        _request_for(NetworkRef(project="acme", name="stale", version_id=VersionId("v1")))
+    ).run_id
+    newer = run_store.submit(
+        _request_for(NetworkRef(project="acme", name="fresh", version_id=VersionId("v1")))
+    ).run_id
+    unused = tuple(
+        RunNameSpan(project="acme", network=f"unused-{place}")
+        for place in range(SPANS_PER_QUERY - 1)
+    )
+    spans = (
+        RunNameSpan(project="acme", network="fresh"),
+        *unused,
+        RunNameSpan(project="acme", network="stale"),
+    )
+
+    # Act
+    latest = run_store.read_latest_runs({_BASELINE_KEY: spans})
+
+    # Assert
+    assert len(spans) > SPANS_PER_QUERY
+    assert older != newer
+    assert latest[_BASELINE_KEY].run.run_id == newer
 
 
 def test_no_network_reads_no_run(run_store: RunStore) -> None:

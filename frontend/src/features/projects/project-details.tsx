@@ -10,7 +10,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useState } from "react";
 import { LastSolve } from "@/features/networks/last-solve";
-import { readLastSolve } from "@/features/networks/utils";
+import {
+	isLastSolveOnTheVersion,
+	readLastSolve,
+} from "@/features/networks/utils";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { problemOf } from "@/lib/errors";
@@ -155,7 +158,7 @@ export function ProjectDetails({
 									lastUpdated && (
 										<>
 											<LastSolve network={lastUpdated} />
-											{lastUpdated.status !== "not_run" &&
+											{isLastSolveOnTheVersion(lastUpdated) &&
 												t({
 													context: "Last solve, after its status",
 													message: ` · ${relative(lastUpdated.updated_at)}`,

@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import Header, Path, Query
 from fastapi.exceptions import RequestValidationError
-from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, VersionId
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, StorableText, VersionId
 
 # One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
 # is a tag starting with `@`, which VersionId reserves and no stored version holds.
@@ -47,7 +47,9 @@ def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
-def parse_project_query(project: Annotated[str | None, Query(min_length=1)] = None) -> str | None:
+def parse_project_query(
+    project: Annotated[StorableText | None, Query(min_length=1)] = None,
+) -> str | None:
     """The reserved project is named by its token here as it is in a path."""
     return None if project is None else parse_project_segment(project)
 

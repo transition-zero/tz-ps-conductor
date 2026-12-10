@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
 	getRouteApi,
 	notFound,
@@ -10,7 +10,7 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	getListAllNetworksQueryKey,
-	listAllNetworks,
+	getListAllNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -36,7 +36,7 @@ import { SearchBox } from "@/components/search-box";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
 import {
-	NETWORKS_PAGE_SIZE,
+	NETWORKS_LISTING_LIMIT,
 	NETWORKS_SORTS,
 } from "@/features/networks/constants";
 import { DeleteNetworksBar } from "@/features/networks/delete-networks-bar";
@@ -59,23 +59,14 @@ import { SearchIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
+// The page filters and sorts the whole project itself, so it reads one page of the
+// most networks the contract serves at once rather than joining pages, which another
+// client's delete between two reads would leave a row short.
 export const projectNetworksQueryOptions = (project: string) =>
-	queryOptions({
-		queryKey: [...getListAllNetworksQueryKey({ project }), "all"],
-		retryOnMount: false,
-		queryFn: async ({ signal }) => {
-			const items: NetworkSummary[] = [];
-			for (;;) {
-				const page = await listAllNetworks(
-					{ project, limit: NETWORKS_PAGE_SIZE, offset: items.length },
-					{ signal },
-				);
-				items.push(...page.items);
-				if (page.items.length === 0 || items.length >= page.total)
-					return { items };
-			}
-		},
-	});
+	getListAllNetworksQueryOptions(
+		{ project, limit: NETWORKS_LISTING_LIMIT },
+		{ query: { retryOnMount: false } },
+	);
 
 export function ProjectPage() {
 	const { t } = useLingui();

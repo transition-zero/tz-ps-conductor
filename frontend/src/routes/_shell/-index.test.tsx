@@ -687,6 +687,27 @@ test("a network whose version holds results but has no run reads Results, no run
 	expect(await lastSolves()).toEqual(["Results, no run", "Cancelled"]);
 });
 
+test("a network whose solve ended infeasible reads Infeasible, not the run's Failed", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([
+				network("infeasible", {
+					status: "infeasible",
+					latest_run_status: "failed",
+				}),
+				network("broken", { status: "failed", latest_run_status: "failed" }),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await lastSolves()).toEqual(["Infeasible", "Failed"]);
+});
+
 test("the Networks section's View all opens every network with the Networks tab lit", async () => {
 	// Arrange
 	server.use(getListAllNetworksMockHandler(page([network("base")])));

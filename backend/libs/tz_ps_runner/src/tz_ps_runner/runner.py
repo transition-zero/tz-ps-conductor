@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Iterable
 from concurrent.futures import Future
+from datetime import datetime
 from typing import NamedTuple
 
 from tz_ps_datawarehouse import (
@@ -224,12 +225,7 @@ class Runner:
             created_at = self.networks.get_record(key).created_at
         except NetworkNotFoundError:
             return spans
-        return [
-            span
-            if span.created_from is not None and span.created_from >= created_at
-            else span.model_copy(update={"created_from": created_at})
-            for span in spans
-        ]
+        return _clamp_spans_to_creation(spans, created_at)
 
     def read_latest_run_statuses(
         self, networks: Iterable[NetworkSummary]
@@ -247,8 +243,9 @@ class Runner:
         network_aliases = self.networks.list_aliases()
         spans_by_network = {
             key: tuple(
-                self._build_spans_since_creation(
-                    list_name_spans(project_aliases, network_aliases, key.project, key.name), key
+                _clamp_spans_to_creation(
+                    list_name_spans(project_aliases, network_aliases, key.project, key.name),
+                    created_at[key],
                 )
             )
             for key in created_at
@@ -470,3 +467,12 @@ def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:
     future: Future[Outcome] = Future()
     future.set_result(outcome)
     return future
+
+
+def _clamp_spans_to_creation(spans: list[RunNameSpan], created_at: datetime) -> list[RunNameSpan]:
+    return [
+        span
+        if span.created_from is not None and span.created_from >= created_at
+        else span.model_copy(update={"created_from": created_at})
+        for span in spans
+    ]

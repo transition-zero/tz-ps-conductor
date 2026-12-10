@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Insert, func, literal, select, true
+from sqlalchemy import Connection, Insert, Row, func, literal, select, true
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
@@ -55,6 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_statements import (
     NewRun,
     RunClosing,
     RunStatements,
+    build_newest_run_rows,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
@@ -312,11 +313,14 @@ class SqliteRunStore(DurableRunStore):
     def read_latest_runs(
         self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
     ) -> dict[NetworkKey, RunView]:
-        latest: dict[NetworkKey, RunView] = {}
+        rows: list[tuple[NetworkKey, Row[Any]]] = []
         for query in _STATEMENTS.build_latest_run_queries(spans_by_network):
             with self._engine.connect() as connection:
-                for row in connection.execute(query.statement):
-                    latest[query.networks[row.network_place]] = build_run_view(row)
+                rows.extend(
+                    (query.networks[row.network_place], row)
+                    for row in connection.execute(query.statement)
+                )
+        latest = {key: build_run_view(row) for key, row in build_newest_run_rows(rows).items()}
         logger.debug("read the latest run of each network: %d found", len(latest))
         return latest
 

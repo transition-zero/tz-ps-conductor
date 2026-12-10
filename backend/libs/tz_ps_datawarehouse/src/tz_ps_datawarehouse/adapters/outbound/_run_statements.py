@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
     ColumnElement,
     Insert,
+    Row,
     ScalarSelect,
     Select,
     Table,
@@ -39,9 +40,11 @@ from tz_ps_datawarehouse.run_store import RunFilter, RunNameSpan, RunRequest
 
 LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
 
-# Spans in one latest-run query. Each is written twice and binds up to four values, so a
-# batch stays under the 999 bound values the oldest SQLite build takes.
-SPANS_PER_QUERY = 100
+# Spans in one latest-run query. Each is written three times, twice to place a run and
+# once to narrow the runs, and binds up to four values each time, so a batch stays under
+# the 999 bound values the oldest SQLite build takes. test_run_statements.py holds it
+# there.
+SPANS_PER_QUERY = 60
 
 
 class LatestRunQuery(NamedTuple):
@@ -54,18 +57,33 @@ class LatestRunQuery(NamedTuple):
 def _build_batches(
     spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]],
 ) -> Iterator[Mapping[NetworkKey, Sequence[RunNameSpan]]]:
-    batch: dict[NetworkKey, Sequence[RunNameSpan]] = {}
+    """A network with more spans than one batch holds is split across batches, so
+    ``build_newest_run_rows`` decides which of its rows is the newest."""
+    batch: dict[NetworkKey, list[RunNameSpan]] = {}
     held = 0
     for key, spans in spans_by_network.items():
-        if not spans:
-            continue
-        if batch and held + len(spans) > SPANS_PER_QUERY:
-            yield batch
-            batch, held = {}, 0
-        batch[key] = spans
-        held += len(spans)
+        for span in spans:
+            batch.setdefault(key, []).append(span)
+            held += 1
+            if held == SPANS_PER_QUERY:
+                yield batch
+                batch, held = {}, 0
     if batch:
         yield batch
+
+
+def build_newest_run_rows(
+    rows: Iterable[tuple[NetworkKey, Row[Any]]],
+) -> dict[NetworkKey, Row[Any]]:
+    """The row of greatest ``sequence`` for each network, which is its newest run. Each
+    batch answers one row for each network whose spans it holds, and a network's spans can
+    fall in two batches."""
+    newest: dict[NetworkKey, Row[Any]] = {}
+    for key, row in rows:
+        held = newest.get(key)
+        if held is None or row.sequence > held.sequence:
+            newest[key] = row
+    return newest
 
 
 class NewRun(NamedTuple):
@@ -196,8 +214,9 @@ class RunStatements:
         rather than on the name the run was submitted under, because a rename frees a name
         for a new network, so one name's runs can belong to two of them.
 
-        The spans are written twice, once to narrow the runs and once to place each one, so
-        a batch's size is what keeps the bound values under the fewest a driver takes.
+        The spans are written three times, twice to place each run and once to narrow the
+        runs, so a batch's size is what keeps the bound values under the fewest a driver
+        takes.
         """
         batches = _build_batches(spans_by_network)
         return [self._build_latest_run_query(batch) for batch in batches]

@@ -615,16 +615,37 @@ export function calmColour(colour: string): string {
  * What a network's "Last solve" reads: its latest run's status where it has a run,
  * otherwise what its current version holds. `results_without_a_run` is the one state
  * neither carries a word for: the version holds results that no run we can show
- * produced, as an import of a solved file leaves.
+ * produced, as an import of a solved file leaves. A solve that ends infeasible or
+ * invalid records a failed run, and only the version says which of the two it was, so
+ * a failed run reads the version's word there.
  */
 export type LastSolve =
 	| RunStatus
 	| NetworkSummaryStatus
 	| "results_without_a_run";
 
-export const readLastSolve = (network: NetworkSummary): LastSolve =>
-	network.latest_run_status ??
-	(network.status === "succeeded" ? "results_without_a_run" : network.status);
+export const readLastSolve = (network: NetworkSummary): LastSolve => {
+	const run = network.latest_run_status;
+	if (run === null || run === undefined) {
+		return network.status === "succeeded"
+			? "results_without_a_run"
+			: network.status;
+	}
+	return run === "failed" &&
+		(network.status === "infeasible" || network.status === "invalid")
+		? network.status
+		: run;
+};
+
+/**
+ * Whether `readLastSolve` takes its word from the network's current version rather
+ * than from a run, so the version's `updated_at` is the time of what the word names.
+ * A run carries its own time, which a summary does not hold.
+ */
+export const isLastSolveOnTheVersion = (network: NetworkSummary): boolean =>
+	network.latest_run_status === null ||
+	network.latest_run_status === undefined ||
+	readLastSolve(network) === network.status;
 
 /** Keeps the rows whose name contains `search` anywhere, in any case. */
 export function filterByName<T extends { name: string }>(

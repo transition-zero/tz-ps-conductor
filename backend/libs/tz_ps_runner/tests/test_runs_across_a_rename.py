@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
+    JobStatus,
     NetworkKey,
     NetworkModel,
     NetworkRef,
@@ -686,3 +687,31 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         # Assert
         assert reopened.get_run(solved.run_id).output_version_id is not None
         assert _read_objective(reopened, solved.run_id) == 1
+
+
+class TestTheLatestRunOfEachListedNetwork:
+    def test_the_read_is_batched_and_reads_no_network_record(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A listing holds each network's creation date already, so a read for each one
+        would put a warehouse query for each row on every poll of the page."""
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        _solve_and_publish(runner, network)
+        listed = runner.networks.list_summaries(limit=10).items
+        records_read = 0
+        reading = runner.networks.get_record
+
+        def _counted(key: NetworkKey) -> Any:
+            nonlocal records_read
+            records_read += 1
+            return reading(key)
+
+        monkeypatch.setattr(runner.networks, "get_record", _counted)
+
+        # Act
+        statuses = runner.read_latest_run_statuses(listed)
+
+        # Assert
+        assert statuses == {OLD_KEY: JobStatus.SUCCEEDED}
+        assert records_read == 0

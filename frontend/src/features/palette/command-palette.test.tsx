@@ -451,7 +451,7 @@ const summary = (
 	project: string,
 	name: string,
 	status: NetworkSummary["status"] = "succeeded",
-	unfinished: NetworkSummary["latest_run_status"] = null,
+	latestRun: NetworkSummary["latest_run_status"] = null,
 	updatedMinutesAgo = 10,
 ): NetworkSummary => ({
 	project,
@@ -461,7 +461,7 @@ const summary = (
 	updated_at: minutesAgo(updatedMinutesAgo),
 	version_id: "v1",
 	status,
-	latest_run_status: unfinished,
+	latest_run_status: latestRun,
 	component_counts: {},
 	snapshot_count: 0,
 });

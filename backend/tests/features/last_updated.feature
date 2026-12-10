@@ -243,6 +243,15 @@ Feature: Listing networks and projects by when they were last updated
     And the network listing reads "acme"/"baseline", "acme"/"expansion"
     And the network listing reports 2 networks in total
 
+  Scenario: A listing narrowed to the unassigned project holds the networks no project names
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And network "loose" of the unassigned project holds the dispatch components
+    When every network is listed with "project=_unassigned"
+    Then the API answers 200
+    And the listed network names are "loose"
+    And the network listing reports 1 networks in total
+
   Scenario Outline: A network imported from a solved file holds results and has no run, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" exists for uploads
