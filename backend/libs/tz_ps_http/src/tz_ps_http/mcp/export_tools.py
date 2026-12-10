@@ -91,9 +91,9 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
 
         ``component_names`` omitted writes every component that holds a series for the
         attribute; a component named that holds none has an empty column.
-        ``version_id`` omitted reads the current version. The server names the file for
-        the network, its version number, the type and the attribute, in a folder for
-        its project, and a later call for the same four replaces the file. write_series
+        ``version_id`` omitted reads the current version. In the project folder, a later call for
+        the same network version, type, attribute and ordered component selection replaces the file.
+        A different component selection writes a separate file. write_series
         reads such a file from the import folder.
         """
         with raise_refusals_as_tool_errors():

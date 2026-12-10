@@ -3113,7 +3113,7 @@ test("Let AI agents delete networks shows only while agents may connect, and wri
 test("a file whose Let AI agents delete networks is not a boolean shows the box unticked, and Save and apply writes it", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		mcp: { enabled: true, allow_deletes: "yes" },
+		mcp: { enabled: true, allow_deletes: null },
 	});
 	const settings = await openSettings(app, "AI Agents");
 	const deletes = settings.getByRole("checkbox", {

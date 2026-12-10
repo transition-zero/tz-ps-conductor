@@ -190,6 +190,9 @@ def test_extreme_exponents_keep_their_exact_integrality(tmp_path: Path) -> None:
     file = tmp_path / "axis.csv"
     file.write_text("hour\n1e9999\n")
     assert read_csv_labels(file, 1) == ["1e9999"]
+    file.write_text("hour\n1e99999999999999999999\n")
+    with pytest.raises(TimeAxisError, match="Row 2 holds 1e99999999999999999999"):
+        read_csv_labels(file, 1)
     file.write_text("hour\n1e-324\n")
     with pytest.raises(TimeAxisError, match="Row 2 holds 1e-324"):
         read_csv_labels(file, 1)

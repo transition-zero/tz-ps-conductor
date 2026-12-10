@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, Row, Select, func, literal, select
+from sqlalchemy import ARRAY, BigInteger, ColumnElement, Row, Select, any_, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
     NetworkKey,
@@ -42,7 +42,9 @@ def build_summary_page_query(
     their current version and count their components."""
     page_query = _build_page_query(order, search=search, limit=limit, offset=offset)
     if network_ids is not None:
-        page_query = page_query.where(NETWORK.c.network_id.in_(network_ids))
+        page_query = page_query.where(
+            NETWORK.c.network_id == any_(literal(list(network_ids), type_=ARRAY(BigInteger)))
+        )
     page = page_query.subquery("page")
     return (
         select(

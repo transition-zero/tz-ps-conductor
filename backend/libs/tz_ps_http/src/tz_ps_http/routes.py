@@ -121,6 +121,7 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
 from tz_ps_models.network import build_version_revision
 from tz_ps_models.project import serialize_project_name
+from tz_ps_models.series_table import SeriesItem
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     ExportExecutor,
@@ -161,7 +162,6 @@ from tz_ps_conductor import (
     NetworkImports,
     Project,
     ProjectFactory,
-    SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
     TimestepsSliceSummary,

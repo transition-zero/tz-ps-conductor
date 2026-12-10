@@ -448,6 +448,6 @@ def test_the_instructions_say_that_a_failed_solve_becomes_the_current_version(
 
     # Assert
     assert (
-        "A solve that fails or finds no solution also saves a version, which becomes the "
-        "current version and holds no results."
+        "A solve that fails or finds no solution also saves a version with no results. "
+        "It becomes current only if its parent is still current."
     ) in instructions

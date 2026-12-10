@@ -114,6 +114,24 @@ def test_local_casefold_pages_through_the_matching_names(
     asyncio.run(check())
 
 
+def test_a_large_page_binds_its_network_ids_as_one_array(
+    postgresql_networks: Warehouse, postgresql_url: str
+) -> None:
+    async def check() -> None:
+        engine = create_async_engine(postgresql_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                query = build_summary_page_query(
+                    NetworkOrder.NAME, search="", limit=32768, offset=0, network_ids=range(1, 32769)
+                )
+                rows = (await connection.execute(query)).all()
+                assert [row.name for row in rows] == ["first", "second"]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(check())
+
+
 def test_a_page_selects_no_values(
     postgresql_networks: Warehouse, answered_numbers: list[str]
 ) -> None:

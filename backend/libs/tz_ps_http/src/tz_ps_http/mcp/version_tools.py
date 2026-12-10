@@ -104,6 +104,7 @@ class VersionChange(TypedDict):
 
 
 class VersionDifference(TypedDict):
+    series_values_note: NotRequired[str]
     from_version: ListedVersion
     to_version: ListedVersion
     description_changed: bool
@@ -174,7 +175,9 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``attribute``, and the ``components`` to keep if not all. Each of those series
         whose values differ is then in ``series`` as ``changed_values``, with its
         ``difference``: how many timesteps changed, the first and the last of them, and
-        the largest and the mean of the second version's value less the first's. It
+        the largest absolute difference and the mean of the second value less the first.
+        Both use every timestep with two finite values, including unchanged values.
+        If no series matches in both versions, ``series_values_note`` explains why. It
         answers no value: read_input_series does. Two versions with different timesteps
         are refused.
 
@@ -188,10 +191,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
             comparison = owner.compare_versions(
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
-            changes = _list_changes(
-                comparison, _read_value_differences(owner, network, comparison, series_values)
-            )
+            differences, note = _read_value_differences(owner, network, comparison, series_values)
+            changes = _list_changes(comparison, differences)
             facts = _build_difference_facts(comparison, changes, owner.list_versions(network))
+            if note is not None:
+                facts["series_values_note"] = note
             if group is not None:
                 kept = _get_group_name(comparison, group)
                 changes = [change for change in changes if change["group"] == kept]
@@ -275,9 +279,9 @@ def _read_value_differences(
     network: str,
     comparison: VersionComparison,
     compared: SeriesToCompare | None,
-) -> tuple[SeriesValueDifference, ...]:
+) -> tuple[tuple[SeriesValueDifference, ...], str | None]:
     if compared is None:
-        return ()
+        return (), None
     if comparison.has_changed_timesteps:
         raise UncomparedSeriesValuesError
     before, after = (
@@ -289,15 +293,24 @@ def _read_value_differences(
     if before is None and after is None:
         raise UnknownComponentTypeError(f"no component type {compared['type']!r}")
     if before is None or after is None or before.url_token != after.url_token:
-        return ()
-    return owner.read_series_value_differences(
+        return (), "The selected component type has no common URL token across the two versions."
+    names = set(compared.get("components", ()))
+    if not any(
+        item.url_token == after.url_token
+        and item.attribute == compared["attribute"]
+        and (not names or item.component_name in names)
+        for item in comparison.series.shared
+    ):
+        return (), "No series matches the selected type, attribute and components in both versions."
+    differences = owner.read_series_value_differences(
         network,
         comparison.from_record.version.version_id,
         comparison.to_record.version.version_id,
         url_tokens=(after.url_token,),
         attributes=(compared["attribute"],),
-        component_names=compared.get("components", ()),
+        component_names=names,
     )
+    return differences, None
 
 
 def _list_changes(

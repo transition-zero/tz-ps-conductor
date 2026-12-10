@@ -6,10 +6,10 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import VersionId
+from tz_ps_models.series_table import SeriesItem
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import ENV_VAR, get_warehouse
-from tz_ps_conductor.series_patch import SeriesItem
 
 _TIMESTEP_COUNTS = (4, 600)
 """600 is past the 512 values a stored version keeps in its document, so those series sit

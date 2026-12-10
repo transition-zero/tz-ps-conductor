@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from pathlib import Path
 
@@ -442,7 +442,12 @@ def _validate_no_decimal_column(body: Sequence[tuple[int, str]], *, semicolon: b
     if not all(_is_number(cell, semicolon=semicolon) for _, cell in body):
         return
     for number, cell in body:
-        value = Decimal(cell.replace(",", "."))
+        try:
+            value = Decimal(cell.replace(",", "."))
+        except InvalidOperation as failure:
+            raise TimeAxisError(
+                f"Row {number} holds {cell}, whose exponent is out of range."
+            ) from failure
         if value != value.to_integral_value():
             raise TimeAxisError(
                 f"Row {number} holds {cell}, and each cell of the column is a number, so "

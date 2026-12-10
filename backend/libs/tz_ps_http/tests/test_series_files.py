@@ -72,7 +72,9 @@ def test_csv_patch_preserves_labels_and_streams_each_column_across_batches(
 ) -> None:
     monkeypatch.setattr(series_files, "_BATCH_BYTES", 2)
     path = tmp_path / "values.csv"
-    path.write_text('time,gas,wind,empty\n" t1 ",+.5,NaN,\nt2,０００１.,-Infinity,\n')
+    path.write_text(
+        'time,gas,wind,empty\n" t1 ",+.5,NaN,\nt2,０００１.,-Infinity,\n', encoding="utf-8"
+    )
     chunks = series_files.read_series_csv(path, [" t1 ", "t2"], None, "generators", "p", None, set)
     assert json.loads(b"".join(chunks)) == {
         "generators": {"p": {"gas": [0.5, 1], "wind": ["NaN", "-Infinity"]}}

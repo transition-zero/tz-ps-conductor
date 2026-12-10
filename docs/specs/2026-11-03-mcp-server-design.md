@@ -221,9 +221,9 @@ A tool that answers a network's version names it as the History tab does (#3164)
 The instructions tell the agent to name a version by its number and title, and not by
 its id.
 
-A version number is not unique in a network (owner, 2026-12-08). A version takes its
-parent's number plus 1, so two versions saved on one parent hold the same number, as a
-solve of a version that is no longer current does. The numbers stay as they are, and the
+A version number is not unique in a network (owner, 2026-12-08). In Git a version takes its
+parent's number plus 1, so two children of the same parent share a number. PostgreSQL
+assigns the next number for the network, including when two versions share a parent. The numbers stay as they are, and the
 storage does not change. Each answer that gives a `version_number` also gives
 `version_number_is_shared`, which is true when another version of the network holds
 that number, and the instructions tell the agent to then name the time the version was
@@ -378,8 +378,8 @@ The owner chose each shape on 2026-12-08.
   count. A weighting that is not equal also answers its values over the window.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
-  named for the network, its version number, the type and the attribute, and a later
-  call for the same four replaces it.
+  specific to the project, network version, type, attribute and ordered component selection.
+  The same selection replaces the file, and a different selection writes another file.
 - `write_series` takes `csv` in place of `series`: one attribute's series in such a file
   in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
   network's timestep labels in order, so a file made for another time axis writes
@@ -390,7 +390,9 @@ The owner chose each shape on 2026-12-08.
   both versions and one DuckDB query joins them by timestep index, so only the five
   numbers of each series that differs become Python floats. The answer names each such
   series as `changed_values` with how many timesteps changed, the first and the last of
-  them, and the largest and the mean difference; it answers no value. One call compares
+  them, the largest absolute difference and the mean signed difference across all timesteps
+  with two finite values. If no series matches in both versions, the answer gives a
+  `series_values_note`. One call compares
   one attribute, so no call reads every series of the network. Two versions with
   different timesteps are refused, because the join is by index.
 - `compare_versions` also lists a derived value by name in `derived_values`, and a
@@ -423,7 +425,7 @@ discards and to confirm with the user first (#3187): `remove_components`,
 `restore_version` replaces the current inputs. Each carries `destructiveHint`.
 
 A solve that fails, or that finds no solution, saves a version too, and that version
-becomes the current version (owner, 2026-12-08). It holds no results. The instructions
+becomes current only if its parent is still current when the solve publishes it (owner, 2026-12-08). It holds no results. The instructions
 say so, and `get_results_summary` with no `version_id` answers the newest version that
 holds results and names it, so an agent does not report the results of an earlier solve
 as those of the failed one.
