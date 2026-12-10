@@ -1337,8 +1337,6 @@ class Project:
             raise VersionConflictError(key, base_version_id, current)
         staging = self._build_staging(record.framework_name, staging_id)
         try:
-            if item is not None:
-                staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
             if prepare_change is not None:
                 change = prepare_change(change)

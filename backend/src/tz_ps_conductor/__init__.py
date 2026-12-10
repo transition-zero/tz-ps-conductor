@@ -78,6 +78,7 @@ from tz_ps_conductor.seed import (
 )
 from tz_ps_conductor.series_patch import (
     InlineSeriesPatch,
+    SeriesChangeTable,
     SeriesItem,
     SeriesSource,
     SeriesStagingSpace,
@@ -96,6 +97,7 @@ __all__ = [
     "ProjectFactory",
     "SeriesItem",
     "SeriesSource",
+    "SeriesChangeTable",
     "InlineSeriesPatch",
     "SeriesWriteSummary",
     "TimestepsSliceSummary",
