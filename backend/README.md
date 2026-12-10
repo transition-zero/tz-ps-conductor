@@ -46,28 +46,27 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Running a release
 
 Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
-from one process. A release is a wheel attached to a GitHub release of this repository; the
+from one process. Each release is on [PyPI](https://pypi.org/project/tz-ps-conductor/),
+and its wheel is also attached to the GitHub release; the
 [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
-versions. Download one, install it with
-[uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+versions. Install it with [uv](https://docs.astral.sh/uv/getting-started/installation/),
+then serve it:
 
 ```bash
-curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
-uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install tz-ps-conductor
 tz-ps-conductor serve
 ```
 
 `uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
-fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl`
-into a virtualenv works too.
+fetches a supported Python when the machine has none. `uv tool upgrade tz-ps-conductor`
+moves it to the latest release. `pip install tz-ps-conductor` into a virtualenv works too.
 
 The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
 `postgresql` extra, which adds the driver, and follow
 [A PostgreSQL warehouse](#a-postgresql-warehouse):
 
 ```bash
-uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
+uv tool install 'tz-ps-conductor[postgresql]'
 ```
 
 `tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
