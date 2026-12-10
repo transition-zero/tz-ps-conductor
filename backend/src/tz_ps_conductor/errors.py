@@ -139,6 +139,31 @@ class MalformedSeriesChangeError(ConductorError):
         self.key = key
 
 
+class SeriesFileRefusedError(ConductorError):
+    """A series file that a change cannot take. The message names the file by its name
+    alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the series file {path.name!r} cannot be written: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableSeriesFileError(SeriesFileRefusedError): ...
+
+
+class SeriesFileTimestepsMismatchError(SeriesFileRefusedError): ...
+
+
+class SeriesFileNotANumberError(SeriesFileRefusedError): ...
+
+
+class SeriesFileComponentNotFoundError(SeriesFileRefusedError): ...
+
+
+class SeriesFileRepeatedComponentError(SeriesFileRefusedError): ...
+
+
 class NetworkNotSolvedError(ConductorError):
     """No version of this network holds the results that were asked for.
 

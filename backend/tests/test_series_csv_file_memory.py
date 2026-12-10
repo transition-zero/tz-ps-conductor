@@ -1,0 +1,199 @@
+"""A wide series file is written without its values becoming Python objects, and within a
+DuckDB memory limit far below what gathering every column at once would hold.
+
+``tracemalloc`` counts what Python's own allocator holds, which is where a Python float for
+each value would sit; it does not see what DuckDB holds. The two files hold as many series
+and differ only in the length of the axis, so the series' own Python objects cancel out.
+"""
+
+from __future__ import annotations
+
+import tracemalloc
+from pathlib import Path
+from typing import Any
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel, ProjectModel
+
+from tz_ps_conductor import Project, SeriesStagingSpace
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor.series_csv_file import (
+    BYTES_PER_STAGED_COLUMN,
+    BYTES_PER_STAGED_VALUE,
+    SeriesCsvFile,
+)
+
+pytestmark = pytest.mark.slow
+
+SERIES_COUNT = 1_142
+
+SHORT_TIMESTEP_COUNT = 24
+
+LONG_TIMESTEP_COUNT = 8_760
+"""With ``SERIES_COUNT``, 10,003,920 values."""
+
+_GROWTH_ALLOWANCE = 2_000_000
+"""What the peak may grow by between the two files, measured at about 1.0 MB.
+
+One Python float for each of the values the longer file adds costs about 320 MB, so this
+allowance is two orders of magnitude below the failure it exists to catch. Raise it only
+with a new measurement beside it."""
+
+_BYTES_PER_PYTHON_FLOAT = 32
+"""24 for the float object and 8 for the reference to it."""
+
+STAGING_LIMIT_BYTES = 128 * 1024 * 1024
+
+LIMITED_SERIES_COUNT = 240
+"""2,102,400 values, whose one ordered aggregate needs several times the staging limit."""
+
+_VALUE = "0.25"
+
+_PROJECT = "acme"
+
+_BUS = "zone_1"
+
+_ATTRIBUTE = "p_max_pu"
+
+
+def _build_names(count: int) -> tuple[str, ...]:
+    return tuple(f"gen_{index}" for index in range(count))
+
+
+def _build_timesteps(count: int) -> tuple[str, ...]:
+    return tuple(f"t{index}" for index in range(count))
+
+
+def _create_network(name: str, series: int, timesteps: int) -> None:
+    network = NetworkModel(
+        project_name=_PROJECT,
+        name=name,
+        framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
+        timesteps=_build_timesteps(timesteps),
+    )
+    network.add_or_replace(ComponentModel(component_type="Bus", name=_BUS))
+    for component_name in _build_names(series):
+        # Splatted: ComponentModel carries its attributes as extras.
+        attributes: dict[str, Any] = {
+            "component_type": "Generator",
+            "name": component_name,
+            "bus": _BUS,
+        }
+        network.add_or_replace(ComponentModel(**attributes))
+    get_warehouse().networks.add(network, "create network")
+
+
+def _write_file(path: Path, series: int, timesteps: int) -> SeriesCsvFile:
+    """Written a row at a time, before any measurement starts."""
+    names = _build_names(series)
+    labels = _build_timesteps(timesteps)
+    cells = "," + ",".join([_VALUE] * series)
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        stream.write(",".join(("timestep", *names)))
+        for label in labels:
+            stream.write("\r\n" + label + cells)
+    return SeriesCsvFile(path, "generators", _ATTRIBUTE, labels, frozenset(names))
+
+
+def _measure_the_write(project: Project, name: str, source: SeriesCsvFile) -> int:
+    tracemalloc.start()
+    try:
+        project.write_series(name, [source], title="from a file")
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def _read_last_series(name: str, series: int) -> list[float]:
+    held = get_warehouse().networks.get_version(NetworkKey(project=_PROJECT, name=name))
+    key = ComponentKey(name=f"gen_{series - 1}", component_type="Generator")
+    component = held.network.find_component(key)
+    assert component is not None
+    parameter = component.find_parameter(_ATTRIBUTE)
+    assert parameter is not None
+    return list(parameter.values)
+
+
+@pytest.fixture
+def stored_networks() -> None:
+    get_warehouse().projects.create(ProjectModel(name=_PROJECT))
+    _create_network("warm", SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+    _create_network("short", SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+    _create_network("long", SERIES_COUNT, LONG_TIMESTEP_COUNT)
+
+
+@pytest.mark.memory
+def test_the_peak_does_not_grow_with_the_count_of_values(
+    tmp_path: Path, stored_networks: None
+) -> None:
+    # Arrange
+    project = Project.get(_PROJECT)
+    warm = _write_file(tmp_path / "warm.csv", SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+    project.write_series("warm", [warm], title="from a file")
+    short = _write_file(tmp_path / "short.csv", SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+    long = _write_file(tmp_path / "long.csv", SERIES_COUNT, LONG_TIMESTEP_COUNT)
+
+    # Act
+    short_peak = _measure_the_write(project, "short", short)
+    long_peak = _measure_the_write(project, "long", long)
+
+    # Assert
+    assert long_peak - short_peak < _GROWTH_ALLOWANCE, (
+        f"{SHORT_TIMESTEP_COUNT} timesteps peaked at {short_peak} bytes and "
+        f"{LONG_TIMESTEP_COUNT} at {long_peak}, a growth of {long_peak - short_peak} over "
+        f"{SERIES_COUNT * (LONG_TIMESTEP_COUNT - SHORT_TIMESTEP_COUNT)} further values"
+    )
+    assert _read_last_series("long", SERIES_COUNT) == [0.25] * LONG_TIMESTEP_COUNT
+
+
+def test_the_allowance_is_below_one_python_object_per_added_value() -> None:
+    added = SERIES_COUNT * (LONG_TIMESTEP_COUNT - SHORT_TIMESTEP_COUNT)
+    assert added * _BYTES_PER_PYTHON_FLOAT > _GROWTH_ALLOWANCE
+
+
+@pytest.fixture
+def bounded_project(tmp_path: Path) -> Project:
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name=_PROJECT))
+    _create_network("year", LIMITED_SERIES_COUNT, LONG_TIMESTEP_COUNT)
+    _create_network("day", LIMITED_SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+    staging_space = SeriesStagingSpace(
+        get_object_store(), DuckdbLimits(STAGING_LIMIT_BYTES, tmp_path / "duckdb-temp")
+    )
+    return Project.build_factory(warehouse, staging_space).get(_PROJECT)
+
+
+def test_a_file_holding_many_times_the_staging_limit_is_written(
+    tmp_path: Path, bounded_project: Project
+) -> None:
+    # Arrange
+    source = _write_file(tmp_path / "year.csv", LIMITED_SERIES_COUNT, LONG_TIMESTEP_COUNT)
+
+    # Act
+    written = bounded_project.write_series("year", [source], title="from a file")
+
+    # Assert
+    assert len(written.changed) == LIMITED_SERIES_COUNT
+    assert _read_last_series("year", LIMITED_SERIES_COUNT) == [0.25] * LONG_TIMESTEP_COUNT
+
+
+def test_a_file_of_many_short_columns_is_written_within_the_staging_limit(
+    tmp_path: Path, bounded_project: Project
+) -> None:
+    # Arrange
+    source = _write_file(tmp_path / "day.csv", LIMITED_SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+
+    # Act
+    written = bounded_project.write_series("day", [source], title="from a file")
+
+    # Assert
+    assert len(written.changed) == LIMITED_SERIES_COUNT
+    assert _read_last_series("day", LIMITED_SERIES_COUNT) == [0.25] * SHORT_TIMESTEP_COUNT
+
+
+def test_each_limited_file_needs_more_than_one_batch() -> None:
+    long_values = LIMITED_SERIES_COUNT * LONG_TIMESTEP_COUNT
+    assert long_values * BYTES_PER_STAGED_VALUE > 2 * STAGING_LIMIT_BYTES
+    assert LIMITED_SERIES_COUNT * BYTES_PER_STAGED_COLUMN > 2 * STAGING_LIMIT_BYTES
