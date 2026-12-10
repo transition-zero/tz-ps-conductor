@@ -77,7 +77,7 @@ from tz_ps_conductor.seed import (
     write_demo_project_at_first_start,
 )
 from tz_ps_conductor.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
-from tz_ps_conductor.timestep_slices import TimestepGaps, TimestepGapsWarning
+from tz_ps_conductor.timestep_slices import TimestepGapsWarning
 
 __version__ = get_release().version
 
@@ -91,7 +91,6 @@ __all__ = [
     "ProjectFactory",
     "SeriesItem",
     "SeriesWriteSummary",
-    "TimestepGaps",
     "TimestepGapsWarning",
     "TimestepsSliceSummary",
     "SeriesStagingSpace",

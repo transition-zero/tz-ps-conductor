@@ -15,6 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
+    ComponentKey,
     ComponentSelection,
     ExtendedFloat,
     Framework,
@@ -539,8 +540,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             record = owner.rename_network(network, new_name, expected_version_id=before)
-            history = owner.list_versions(new_name)
         return _build_network_facts(record, history)
 
     if settings.allows_deletes:
@@ -588,6 +589,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 raise McpError("Pass one time axis: timesteps, a span, or a csv.")
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             saved = owner.update_timesteps(
                 network,
                 labels,
@@ -595,7 +597,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
     @server.tool(annotations=REPLACES)
     def write_series(
@@ -624,18 +626,19 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 raise McpError("Pass one of series or csv.")
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             summary = owner.write_series(
                 network,
                 _build_series_patch(spellings, series)
                 if series is not None
-                else _read_csv_patch(spellings, csv, record.timesteps, settings.import_folder),
+                else _read_csv_patch(owner, record, spellings, csv, settings.import_folder),
                 title=title or "write series",
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, summary.version, before)
+        return build_saved_version(owner, network, summary.version, before, history)
 
     @server.tool(annotations=CREATES)
     @takes_framework
@@ -954,17 +957,37 @@ def _build_series_patch(
 
 
 def _read_csv_patch(
+    owner: Project,
+    record: NetworkRecord,
     spellings: ComponentTypeSpellings,
     csv: SeriesCsv | None,
-    labels: Sequence[str],
     import_folder: Path,
 ) -> Iterator[bytes]:
     assert csv is not None
     declared = get_declared_type(spellings, csv.type)
-    if declared.find_parameter_type(csv.attribute) is None:
+    parameter = declared.find_parameter_type(csv.attribute)
+    if parameter is None:
         raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
     file = validate_path_in_folder(csv.path, import_folder)
-    return read_series_csv(file, labels, csv.component_names, declared.url_token, csv.attribute)
+
+    def list_held_names(names: set[str]) -> set[str]:
+        keys = [ComponentKey(name, declared.name) for name in names]
+        return {
+            key.name
+            for key in owner.list_held_component_keys(
+                record.key.name, keys, version_id=record.version.version_id
+            )
+        }
+
+    return read_series_csv(
+        file,
+        record.timesteps,
+        csv.component_names,
+        declared.url_token,
+        csv.attribute,
+        parameter.unit,
+        list_held_names,
+    )
 
 
 def _build_network_imports() -> NetworkImports:

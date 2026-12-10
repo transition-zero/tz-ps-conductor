@@ -123,8 +123,18 @@ class PyPSAFramework(Framework):
     def unscaled_cost_attribute(self) -> str | None:
         return "capital_cost"
 
+    @property
+    def supports_chart_filters(self) -> bool:
+        return True
+
     def is_extendable(self, component: ComponentModel) -> bool:
-        return any(getattr(component, switch, None) is True for switch in _EXTENDABLE_SWITCHES)
+        for switch in _EXTENDABLE_SWITCHES:
+            value = component.find_value(switch)
+            if isinstance(value, float) and value != 0.0:
+                return True
+            if value is None and getattr(component, switch, None) is True:
+                return True
+        return False
 
     @property
     def has_curve_start_rule(self) -> bool:

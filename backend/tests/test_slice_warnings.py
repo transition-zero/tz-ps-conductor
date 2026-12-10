@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import UnscaledInvestment
+from tz_ps_models import TimestepGaps, UnscaledInvestment
 from tz_ps_models.errors import UnscaledInvestmentWarning
+from tz_ps_models.parameter import Parameter, ValueKind
 
-from tz_ps_conductor import Network, Project, TimestepGaps, TimestepGapsWarning
+from tz_ps_conductor import Network, Project, TimestepGapsWarning
 
 _HOURS_IN_A_WEEK = 168
 _YEAR = [(datetime(2030, 1, 1) + timedelta(hours=hour)).isoformat() for hour in range(8760)]
@@ -77,6 +78,43 @@ def test_a_year_cut_to_a_week_does_not_warn_where_the_solve_charges_no_capital_c
 
     # Assert
     assert sliced.unscaled_investment is None
+
+
+def test_a_constant_extendable_switch_enables_the_investment_warning() -> None:
+    network = _build_network(capital_cost=90_000.0)
+    plant = network.find_component("Generator", "plant")
+    assert plant is not None
+    network.set_parameter(
+        plant, Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
+    )
+    with pytest.warns(UnscaledInvestmentWarning, match=_CHARGED_IN_FULL):
+        network.slice_timesteps(_WEEK)
+
+
+def test_a_capital_cost_curve_warns_when_one_of_its_costs_is_not_zero() -> None:
+    network = _build_network(p_nom_extendable=True)
+    network.get_component_handle("Generator", "plant").set_curve(
+        capital_cost={0.0: 0.0, 100.0: 90_000.0}
+    )
+
+    with pytest.warns(UnscaledInvestmentWarning, match=_CHARGED_IN_FULL):
+        network.slice_timesteps(_WEEK)
+
+
+def test_a_capital_cost_curve_of_zeros_does_not_warn() -> None:
+    # Arrange
+    network = _build_network(p_nom_extendable=True)
+    network.get_component_handle("Generator", "plant").set_curve(
+        capital_cost={0.0: 0.0, 100.0: 0.0}
+    )
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UnscaledInvestmentWarning)
+        network.slice_timesteps(_WEEK)
+
+    # Assert
+    assert network.timesteps == tuple(_WEEK)
 
 
 def test_a_slice_that_drops_only_hours_of_no_weight_does_not_warn() -> None:

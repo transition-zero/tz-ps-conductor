@@ -116,6 +116,7 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             edits = [_build_create(spellings, component) for component in components]
@@ -126,7 +127,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version, before, history)
 
     @server.tool(annotations=REPLACES)
     def update_components(
@@ -152,6 +153,7 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             spellings = _build_spellings(owner, network, before)
             saved = owner.update_components_from_edits(
                 network,
@@ -160,7 +162,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version, before, history)
 
     @server.tool(annotations=REMOVES)
     def remove_components(
@@ -186,6 +188,7 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             spellings = _build_spellings(owner, network, before)
             edits = [
                 ComponentEdit(
@@ -206,7 +209,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 expected_version_id=before,
             )
         return {
-            **build_saved_version(owner, network, outcome.version_id, before),
+            **build_saved_version(owner, network, outcome.version, before, history),
             "removed": [
                 {
                     "type": spellings.get_declared_type(gone.component_type).url_token,
@@ -236,6 +239,7 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             sliced = owner.slice_timesteps(
                 network,
                 keep,
@@ -245,7 +249,7 @@ def add_edit_tools(server: MCPServer) -> None:
             )
         found = (sliced.part_year_investment, sliced.unscaled_investment, sliced.gaps)
         return {
-            **build_saved_version(owner, network, sliced.version, before),
+            **build_saved_version(owner, network, sliced.version, before, history),
             "warnings": [warning.message for warning in found if warning is not None],
         }
 
@@ -273,6 +277,7 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             held = owner.get_network_record(network, version_id=before).constraints
             saved = owner.update_constraints(
                 network,
@@ -281,7 +286,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
     @server.tool(annotations=REPLACES)
     def copy_component_values(
@@ -306,6 +311,7 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             held = owner.get_network_without_series_values(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
             copied = get_held_component(
@@ -327,7 +333,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 for target in targets
             ]
             title = title or f"copy {len(attributes)} value(s) from {copied.name}"
-            saved: VersionInfo | VersionId
+            saved: VersionInfo
             if not patch:
                 saved = owner.update_components_from_edits(
                     network,
@@ -335,7 +341,7 @@ def add_edit_tools(server: MCPServer) -> None:
                     title=title,
                     description=build_version_description(ctx, description),
                     expected_version_id=before,
-                ).version_id
+                ).version
             else:
                 applied = owner.build_components_change_from_edits(
                     network, edits, defers_held_series=True
@@ -350,7 +356,7 @@ def add_edit_tools(server: MCPServer) -> None:
                     components_change=applied.change,
                     prepare_change=applied.prepare_series_change,
                 ).version
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
 
 def _validate_each_component_is_named_once(edits: Sequence[ComponentEdit]) -> None:

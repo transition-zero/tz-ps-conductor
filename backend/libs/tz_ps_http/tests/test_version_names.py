@@ -11,7 +11,7 @@ import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server
-from tz_ps_models import NetworkKey
+from tz_ps_models import NetworkKey, VersionInfo
 
 from tz_ps_conductor import Network, NetworkNotFoundError, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -195,46 +195,20 @@ def test_an_edit_that_writes_nothing_answers_the_version_it_read(
     assert _name(unchanged) == (1, "Build the zones", False)
 
 
-def _lose_each_version_from_the_listing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As a warehouse that keeps one version lists only the newer version once another
-    write lands between an edit's write and its answer."""
-    monkeypatch.setattr(Project, "list_versions", lambda self, network, **filters: [])
-
-
-@pytest.mark.parametrize(
-    "tool", ["set_timesteps", "slice_timesteps", "update_constraints", "write_series"]
-)
-def test_an_edit_answers_the_version_its_write_returned_when_the_listing_lost_it(
+@pytest.mark.parametrize("tool", list(_EDITS))
+def test_an_edit_answers_without_reading_history_after_the_write(
     call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
-    # Arrange
-    _lose_each_version_from_the_listing(monkeypatch)
+    original = Project.list_versions
+    before = held_network.get_network_record("zonal").version.version_id
 
-    # Act
-    saved = _content(
-        _edit(call_tool, tool, {**_NETWORK, **_EDITS[tool], "title": "Try a smaller system"})
-    )
+    def read_history(project: Project, network: str) -> list[VersionInfo]:
+        assert project.get_network_record(network).version.version_id == before
+        return original(project, network)
 
-    # Assert
-    assert _name(saved) == (2, "Try a smaller system", False)
-
-
-@pytest.mark.parametrize(
-    "tool", ["add_components", "update_components", "remove_components", "copy_component_values"]
-)
-def test_an_edit_whose_version_the_listing_lost_says_it_saved_that_version(
-    call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch, tool: str
-) -> None:
-    # Arrange
-    _lose_each_version_from_the_listing(monkeypatch)
-
-    # Act
-    answer = _edit(call_tool, tool, {**_NETWORK, **_EDITS[tool]})
-
-    # Assert
-    assert answer.is_error
-    saved = Project.get("iberia").get_network_record("zonal").version.version_id
-    assert f"The edit saved version {saved}" in _text(answer)
+    monkeypatch.setattr(Project, "list_versions", read_history)
+    saved = _content(_edit(call_tool, tool, {**_NETWORK, **_EDITS[tool], "title": "Review edit"}))
+    assert _name(saved) == (2, "Review edit", False)
 
 
 def test_each_read_marks_a_version_number_that_two_versions_hold(

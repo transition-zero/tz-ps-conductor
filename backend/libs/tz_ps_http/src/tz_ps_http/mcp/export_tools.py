@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import shutil
 import time
@@ -114,9 +116,18 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             if not names:
                 raise NoSeriesToExportError(network, declared.name, attribute)
+            identity = [
+                owner.name,
+                network,
+                record.version.version_id,
+                declared.url_token,
+                attribute,
+                names,
+            ]
+            digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:16]
             name = (
                 f"{_build_safe_name(network)}-v{record.version.version_number}-"
-                f"{declared.url_token}-{_build_safe_name(attribute)}.csv"
+                f"{declared.url_token}-{_build_safe_name(attribute)}-{digest}.csv"
             )
             file = export_folder / _build_safe_name(owner.name) / name
             file.parent.mkdir(exist_ok=True)

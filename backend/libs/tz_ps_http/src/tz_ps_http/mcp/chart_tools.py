@@ -217,6 +217,11 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 )
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
+            if (
+                filter is not None
+                and not Framework.get(record.framework_name).supports_chart_filters
+            ):
+                raise McpError(f"{record.framework_name} does not support chart filters.")
             query = ValueQuery(
                 expression=expression,
                 group_by=tuple(group_by),

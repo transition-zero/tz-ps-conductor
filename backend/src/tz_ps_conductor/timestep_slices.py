@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from itertools import pairwise
 
-from tz_ps_models.snapshot_weightings import TimestepGaps as TimestepGaps
+from tz_ps_models import TimestepGaps
 
 from tz_ps_conductor.errors import RefusedTimestep, TimestepsSliceRefusedError
 

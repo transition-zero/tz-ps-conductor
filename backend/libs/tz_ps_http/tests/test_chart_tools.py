@@ -457,6 +457,25 @@ def test_the_looks_are_read_by_each_key_the_framework_declares(
     assert "unused" not in {look["name"] for look in chart["looks"]}
 
 
+def test_a_framework_without_chart_filters_refuses_a_filtered_chart(
+    register_stub_framework: Callable[..., Framework], call_tool: CallTool
+) -> None:
+    framework = register_stub_framework("acme-fw")
+    Project.create("aus").save_network(Network("grid", framework.name), title="create")
+    result = call_tool(
+        "show_chart",
+        {
+            **_NETWORK,
+            "chart_type": "column",
+            "group_by": ["component"],
+            "expression": "Panel.output",
+            "filter": _GAS_AT_SA,
+        },
+    )
+    assert result.is_error
+    assert "acme-fw does not support chart filters" in _text(result)
+
+
 def test_the_expression_s_description_holds_each_framework_s_own_measures_and_charts(
     register_stub_framework: Callable[..., Framework],
     monkeypatch: pytest.MonkeyPatch,

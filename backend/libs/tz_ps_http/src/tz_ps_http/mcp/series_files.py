@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,8 +13,6 @@ from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_http.mcp.errors import SeriesCsvError
 from tz_ps_http.mcp.time_axis import normalise_cell, open_csv_rows
 
-_UNIT_SUFFIX = re.compile(r"^(.*?)\s*\[[^\]]*\]$")
-"""As ``UNIT_SUFFIX`` in ``frontend/src/features/series/csv.ts``."""
 _JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
 _NAMED_COLUMNS = 10
@@ -92,13 +90,15 @@ def read_series_csv(
     component_names: Sequence[str] | None,
     url_token: str,
     attribute: str,
+    unit: str | None,
+    held_names: Callable[[set[str]], set[str]],
 ) -> Iterator[bytes]:
     """Transpose bounded batches to disk and stream the validated series patch."""
     with TemporaryDirectory() as folder, open_csv_rows(file) as (_, rows):
         header = next(rows, None)
         if header is None:
             raise SeriesCsvError("The file holds no values.")
-        indices = _build_columns_by_name(header[1])
+        indices = _build_columns_by_name(header[1], unit, held_names)
         columns = []
         for name in dict.fromkeys(component_names or indices):
             if name not in indices:
@@ -160,12 +160,23 @@ def read_series_csv(
         yield b"}}}"
 
 
-def _build_columns_by_name(header: Sequence[str]) -> dict[str, int]:
+def _build_columns_by_name(
+    header: Sequence[str], unit: str | None, held_names: Callable[[set[str]], set[str]]
+) -> dict[str, int]:
+    names = [normalise_cell(cell.strip()) for cell in header[1:]]
+    suffix = f" [{unit}]"
+    alternatives = {
+        name: name.removesuffix(suffix) for name in names if unit and name.endswith(suffix)
+    }
+    held = held_names(set(alternatives) | set(alternatives.values())) if alternatives else set()
     columns: dict[str, int] = {}
-    for index, cell in enumerate(header[1:], start=1):
-        text = normalise_cell(cell.strip())
-        named = _UNIT_SUFFIX.match(text)
-        name = text if named is None else named.group(1)
+    for index, name in enumerate(names, start=1):
+        if name in alternatives:
+            bare = alternatives[name]
+            if name in held and bare in held:
+                raise SeriesCsvError(f"The column {name!r} could name either {name!r} or {bare!r}.")
+            if name not in held:
+                name = bare
         if name in columns:
             raise SeriesCsvError(f"The file holds more than one column for {name!r}.")
         if name:

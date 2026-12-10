@@ -553,7 +553,9 @@ class Project:
         """
         applied = self._run_component_edits(name, edits, constraints)
         if not applied.is_changed:
-            return self._build_edit_outcome(applied, applied.read_version_id)
+            info = applied.network.version_info
+            assert info is not None
+            return self._build_edit_outcome(applied, info)
         with locate_the_edits(applied.read_version_id, applied.written_by):
             self._validate_the_read_version_is_current(
                 name, applied, constraints, expected_version_id
@@ -566,7 +568,7 @@ class Project:
                     applied, constraints, expected_version_id
                 ),
             )
-        return self._build_edit_outcome(applied, VersionId(info.version_id))
+        return self._build_edit_outcome(applied, info)
 
     def _build_edits_guard(
         self,
@@ -750,10 +752,10 @@ class Project:
         return network
 
     def _build_edit_outcome(
-        self, applied: EditedNetwork, version_id: VersionId
+        self, applied: EditedNetwork, version: VersionInfo
     ) -> ComponentEditOutcome:
         return ComponentEditOutcome(
-            version_id=version_id,
+            version=version,
             components=applied.components,
             removed=applied.removed,
             warnings=applied.warnings,

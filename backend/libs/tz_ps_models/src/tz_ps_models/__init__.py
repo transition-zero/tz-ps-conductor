@@ -285,7 +285,7 @@ from tz_ps_models.series_table import (
     SolvedSeriesFile,
     TimestepWindow,
 )
-from tz_ps_models.snapshot_weightings import PartYearInvestment, UnscaledInvestment
+from tz_ps_models.snapshot_weightings import PartYearInvestment, TimestepGaps, UnscaledInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionChoice,
@@ -637,5 +637,6 @@ __all__ = [
     "list_unresolved_references",
     "NegativeCapacity",
     "PartYearInvestment",
+    "TimestepGaps",
     "UnscaledInvestment",
 ]

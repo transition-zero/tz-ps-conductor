@@ -213,6 +213,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             saved = owner.restore_version(
                 network,
                 VersionId(version_id),
@@ -220,7 +221,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
 
 def _build_listed_version(info: VersionInfo, counts: Counter[int]) -> ListedVersion:
@@ -279,12 +280,21 @@ def _read_value_differences(
         return ()
     if comparison.has_changed_timesteps:
         raise UncomparedSeriesValuesError
-    spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
+    before, after = (
+        ComponentTypeSpellings.build_for_framework(
+            record.framework_name
+        ).find_component_type_by_any_spelling(compared["type"])
+        for record in (comparison.from_record, comparison.to_record)
+    )
+    if before is None and after is None:
+        raise UnknownComponentTypeError(f"no component type {compared['type']!r}")
+    if before is None or after is None or before.url_token != after.url_token:
+        return ()
     return owner.read_series_value_differences(
         network,
         comparison.from_record.version.version_id,
         comparison.to_record.version.version_id,
-        url_tokens=(get_declared_type(spellings, compared["type"]).url_token,),
+        url_tokens=(after.url_token,),
         attributes=(compared["attribute"],),
         component_names=compared.get("components", ()),
     )

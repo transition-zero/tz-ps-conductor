@@ -10,6 +10,7 @@ import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import series_files
+from tz_ps_http.mcp.errors import SeriesCsvError
 
 from tz_ps_conductor import Network, Project
 
@@ -72,10 +73,45 @@ def test_csv_patch_preserves_labels_and_streams_each_column_across_batches(
     monkeypatch.setattr(series_files, "_BATCH_BYTES", 2)
     path = tmp_path / "values.csv"
     path.write_text('time,gas,wind,empty\n" t1 ",+.5,NaN,\nt2,０００１.,-Infinity,\n')
-    chunks = series_files.read_series_csv(path, [" t1 ", "t2"], None, "generators", "p")
+    chunks = series_files.read_series_csv(path, [" t1 ", "t2"], None, "generators", "p", None, set)
     assert json.loads(b"".join(chunks)) == {
         "generators": {"p": {"gas": [0.5, 1], "wind": ["NaN", "-Infinity"]}}
     }
+
+
+def test_a_bracketed_component_name_can_only_name_one_component(tmp_path: Path) -> None:
+    file = tmp_path / "series.csv"
+    file.write_text("timestep,solar [roof]\nt1,3\n")
+    names = {"solar", "solar [roof]"}
+
+    def read(unit: str) -> bytes:
+        return b"".join(
+            series_files.read_series_csv(
+                file, ["t1"], None, "generators", "p", unit, names.intersection
+            )
+        )
+
+    assert json.loads(read("MW"))["generators"]["p"] == {"solar [roof]": [3]}
+    with pytest.raises(SeriesCsvError, match="could name either"):
+        read("roof")
+
+
+def test_two_selections_keep_separate_export_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    def export(name: str) -> Path:
+        return Path(
+            _content(
+                call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": [name]})
+            )["path"]
+        )
+
+    first = export("solar")
+    content = first.read_bytes()
+    second = export("wind")
+    assert first != second
+    assert first.read_bytes() == content
+    assert export("solar") == first
 
 
 def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
@@ -87,7 +123,7 @@ def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
     # Assert
     file = Path(written["path"])
     assert file.is_relative_to(export_folder)
-    assert file.name == "zonal-v1-generators-p_max_pu.csv"
+    assert file.match("zonal-v1-generators-p_max_pu-*.csv")
     header, *rows = _read_rows(written["path"])
     assert [cell.split(" [")[0] for cell in header] == ["timestep", "solar", "wind"]
     assert rows == [["t1", "0.1", "0.5"], ["t2", "0.2", "0.6"], ["t3", "0.3", "0.7"]]
