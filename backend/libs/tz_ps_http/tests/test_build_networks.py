@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import shutil
 import sys
@@ -49,12 +50,30 @@ def _edit(call_tool: CallTool, name: str, arguments: dict[str, Any]) -> CallTool
     return call_tool(name, {"expected_version_id": str(current.version.version_id), **arguments})
 
 
-def _create_network(call_tool: CallTool) -> None:
+def _create_network(call_tool: CallTool, hours: int = 3) -> None:
     _content(call_tool("create_project", {"name": "iberia"}))
+    span = {**_DAY, "length": hours}
     _content(
         call_tool(
             "create_network",
-            {"project": "iberia", "name": "zonal", "framework": "PyPSA", "span": _DAY},
+            {"project": "iberia", "name": "zonal", "framework": "PyPSA", "span": span},
+        )
+    )
+
+
+def _add_demand(call_tool: CallTool) -> None:
+    _content(
+        _edit(
+            call_tool,
+            "add_components",
+            {
+                "project": "iberia",
+                "network": "zonal",
+                "components": [
+                    {"type": "Bus", "name": "madrid", "attributes": {}},
+                    {"type": "Load", "name": "demand", "attributes": {"bus": "madrid"}},
+                ],
+            },
         )
     )
 
@@ -378,20 +397,7 @@ def test_write_series_refuses_an_empty_series_and_a_series_named_twice(
 ) -> None:
     # Arrange
     _create_network(call_tool)
-    _content(
-        _edit(
-            call_tool,
-            "add_components",
-            {
-                "project": "iberia",
-                "network": "zonal",
-                "components": [
-                    {"type": "Bus", "name": "madrid", "attributes": {}},
-                    {"type": "Load", "name": "demand", "attributes": {"bus": "madrid"}},
-                ],
-            },
-        )
-    )
+    _add_demand(call_tool)
     before = Project.get("iberia").get_network_record("zonal").version.version_id
 
     # Act
@@ -599,31 +605,6 @@ def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folde
     assert "more than one investment period" in problem["message"]
 
 
-def _create_demand_network(call_tool: CallTool, hours: int) -> None:
-    _content(call_tool("create_project", {"name": "iberia"}))
-    span = {**_DAY, "length": hours}
-    _content(
-        call_tool(
-            "create_network",
-            {"project": "iberia", "name": "zonal", "framework": "PyPSA", "span": span},
-        )
-    )
-    _content(
-        _edit(
-            call_tool,
-            "add_components",
-            {
-                "project": "iberia",
-                "network": "zonal",
-                "components": [
-                    {"type": "Bus", "name": "madrid", "attributes": {}},
-                    {"type": "Load", "name": "demand", "attributes": {"bus": "madrid"}},
-                ],
-            },
-        )
-    )
-
-
 def _write_demand(call_tool: CallTool, entry: dict[str, Any]) -> CallToolResult:
     series = [{"type": "Load", "attribute": "p_set", "component": "demand", **entry}]
     return _edit(
@@ -644,7 +625,8 @@ def _read_demand() -> list[float] | None:
 
 def test_write_series_repeats_a_scaled_pattern_across_the_axis(call_tool: CallTool) -> None:
     # Arrange
-    _create_demand_network(call_tool, hours=336)
+    _create_network(call_tool, hours=336)
+    _add_demand(call_tool)
     day = [float(hour) for hour in range(24)]
 
     # Act
@@ -657,7 +639,8 @@ def test_write_series_repeats_a_scaled_pattern_across_the_axis(call_tool: CallTo
 
 def test_write_series_cuts_a_pattern_off_at_the_end_of_the_axis(call_tool: CallTool) -> None:
     # Arrange
-    _create_demand_network(call_tool, hours=5)
+    _create_network(call_tool, hours=5)
+    _add_demand(call_tool)
 
     # Act
     result = _write_demand(call_tool, {"pattern": [1.0, 2.0, 3.0]})
@@ -669,7 +652,8 @@ def test_write_series_cuts_a_pattern_off_at_the_end_of_the_axis(call_tool: CallT
 
 def test_write_series_takes_a_pattern_as_long_as_the_axis(call_tool: CallTool) -> None:
     # Arrange
-    _create_demand_network(call_tool, hours=3)
+    _create_network(call_tool, hours=3)
+    _add_demand(call_tool)
 
     # Act
     result = _write_demand(call_tool, {"pattern": [4.0, 5.0, 6.0]})
@@ -681,7 +665,8 @@ def test_write_series_takes_a_pattern_as_long_as_the_axis(call_tool: CallTool) -
 
 def test_write_series_keeps_a_non_finite_pattern_value_non_finite(call_tool: CallTool) -> None:
     # Arrange
-    _create_demand_network(call_tool, hours=4)
+    _create_network(call_tool, hours=4)
+    _add_demand(call_tool)
 
     # Act
     result = _write_demand(call_tool, {"pattern": ["NaN", "Infinity"], "scale": 3.0})
@@ -694,12 +679,41 @@ def test_write_series_keeps_a_non_finite_pattern_value_non_finite(call_tool: Cal
     assert held[1] == held[3] == math.inf
 
 
+def test_write_series_hands_a_non_finite_scaled_value_on_as_its_spelling(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _create_network(call_tool, hours=5)
+    _add_demand(call_tool)
+    handed_on: list[Any] = []
+    write_series = Project.write_series
+
+    def record_the_patch(self: Project, network: str, content: Any, **kwargs: Any) -> Any:
+        handed_on.append(content)
+        return write_series(self, network, content, **kwargs)
+
+    monkeypatch.setattr(Project, "write_series", record_the_patch)
+
+    # Act
+    result = _write_demand(call_tool, {"pattern": [1.0, 2.0, 3.0, 4.0, "NaN"], "scale": 2.0})
+
+    # Assert
+    _content(result)
+    [patch] = handed_on
+    assert '"NaN"' in json.dumps(patch, allow_nan=False)
+    held = _read_demand()
+    assert held is not None
+    assert held[:4] == [2.0, 4.0, 6.0, 8.0]
+    assert math.isnan(held[4])
+
+
 @pytest.mark.parametrize(
     ("entry", "refusal"),
     [
         ({"pattern": [1.0] * 4}, "longer than the 3 timesteps"),
         ({"pattern": []}, "no values"),
         ({"values": [1.0] * 3, "pattern": [1.0]}, "both values and pattern"),
+        ({"values": None, "pattern": [1.0]}, "both values and pattern"),
         ({"scale": 2.0}, "scale needs a pattern"),
         ({"values": [1.0] * 3, "scale": 2.0}, "scale needs a pattern"),
         ({}, "needs values or a pattern"),
@@ -711,7 +725,8 @@ def test_write_series_refuses_a_pattern_it_cannot_expand(
     call_tool: CallTool, entry: dict[str, Any], refusal: str
 ) -> None:
     # Arrange
-    _create_demand_network(call_tool, hours=3)
+    _create_network(call_tool, hours=3)
+    _add_demand(call_tool)
     before = Project.get("iberia").get_network_record("zonal").version.version_id
 
     # Act
@@ -725,7 +740,8 @@ def test_write_series_refuses_a_pattern_it_cannot_expand(
 
 def test_write_series_still_removes_a_series_with_null_values(call_tool: CallTool) -> None:
     # Arrange
-    _create_demand_network(call_tool, hours=3)
+    _create_network(call_tool, hours=3)
+    _add_demand(call_tool)
     _content(_write_demand(call_tool, {"pattern": [5.0]}))
 
     # Act

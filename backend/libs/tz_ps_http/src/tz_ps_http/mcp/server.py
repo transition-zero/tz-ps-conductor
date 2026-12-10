@@ -28,6 +28,7 @@ from tz_ps_models import (
     TypeVisibility,
     VersionId,
 )
+from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_conductor import (
     Network,
@@ -551,9 +552,10 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         and either ``values`` or ``pattern``, never both. ``values`` is one value for each
         timestep, in the network's timestep order; null removes the series, and an empty
         list is refused. ``pattern`` is repeated across the timesteps and cut off at the
-        end, so a daily pattern fits any axis; ``scale`` multiplies it, and a constant is a
-        one-value pattern. A pattern longer than the axis is refused, and so is a series
-        named twice. A write that changes nothing writes no version.
+        end, so a daily pattern fits any axis; ``scale`` multiplies it, is optional,
+        defaults to 1 and must be finite, and a constant is a one-value pattern. A pattern
+        longer than the axis is refused, and so is a series named twice. A write that
+        changes nothing writes no version.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -813,7 +815,7 @@ def _build_series_patch(
     for entry in series:
         declared = get_declared_type(spellings, entry["type"])
         attribute, component = entry["attribute"], entry["component"]
-        values = _build_series_values(entry, declared.name, timestep_count)
+        values = _build_series_values(entry, (declared.name, attribute, component), timestep_count)
         by_component = patch.setdefault(declared.url_token, {}).setdefault(attribute, {})
         if component in by_component:
             raise DuplicateSeriesError(declared.name, attribute, component)
@@ -822,9 +824,8 @@ def _build_series_patch(
 
 
 def _build_series_values(
-    entry: SeriesToWrite, type_name: str, timestep_count: int
+    entry: SeriesToWrite, where: tuple[str, str, str], timestep_count: int
 ) -> list[ExtendedFloat] | None:
-    where = (type_name, entry["attribute"], entry["component"])
     pattern, scale = entry.get("pattern"), entry.get("scale")
     if pattern is None:
         if scale is not None:
@@ -846,7 +847,10 @@ def _build_series_values(
     if not math.isfinite(factor):
         raise NonFiniteScaleError(*where)
     scaled = [float(value) * factor for value in pattern]
-    return [scaled[position % len(scaled)] for position in range(timestep_count)]
+    return [
+        normalise_extended_float(scaled[position % len(scaled)])
+        for position in range(timestep_count)
+    ]
 
 
 def _build_network_imports() -> NetworkImports:
