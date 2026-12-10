@@ -54,7 +54,7 @@ class LatestRunQuery(NamedTuple):
     networks: tuple[NetworkKey, ...]
 
 
-def _build_batches(
+def _iterate_batches(
     spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]],
 ) -> Iterator[Mapping[NetworkKey, Sequence[RunNameSpan]]]:
     """A network with more spans than one batch holds is split across batches, so
@@ -214,11 +214,8 @@ class RunStatements:
         rather than on the name the run was submitted under, because a rename frees a name
         for a new network, so one name's runs can belong to two of them.
 
-        The spans are written three times, twice to place each run and once to narrow the
-        runs, so a batch's size is what keeps the bound values under the fewest a driver
-        takes.
         """
-        batches = _build_batches(spans_by_network)
+        batches = _iterate_batches(spans_by_network)
         return [self._build_latest_run_query(batch) for batch in batches]
 
     def _build_latest_run_query(

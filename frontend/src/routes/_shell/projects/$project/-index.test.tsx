@@ -403,6 +403,60 @@ test("the page reads the networks listing narrowed to its own project", async ()
 	expect(asked?.searchParams.get("project")).toBe("Aurelia");
 });
 
+test("a project of more than one listing page holds every network, and the last page's rows are reachable", async () => {
+	// Arrange
+	const held = Array.from({ length: 201 }, (_, place) =>
+		network(`n${String(place).padStart(3, "0")}`, place),
+	);
+	const offsets: (string | null)[] = [];
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			offsets.push(asked.get("offset"));
+			const from = Number(asked.get("offset") ?? 0);
+			const items = held
+				.slice(from, from + Number(asked.get("limit") ?? 50))
+				.map(summary);
+			return { ...empty, items, total: held.length, offset: from };
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(201));
+	expect(rowNames()).toContain("n200");
+	expect(offsets).toEqual(["0", "50", "100", "150", "200"]);
+});
+
+test("a listing that changes between two page reads is read again, so no network is missing", async () => {
+	// Arrange
+	const held = Array.from({ length: 60 }, (_, place) =>
+		network(`n${String(place).padStart(3, "0")}`, place),
+	);
+	const starts: (string | null)[] = [];
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const from = Number(asked.get("offset") ?? 0);
+			starts.push(asked.get("offset"));
+			// The first pass reads a project that another client adds to between its
+			// two pages, so its joined pages could miss a row.
+			const total = starts.length === 2 ? held.length + 1 : held.length;
+			const items = held.slice(from, from + 50).map(summary);
+			return { ...empty, items, total, offset: from };
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(60));
+	expect(starts).toEqual(["0", "50", "0", "50"]);
+});
+
 test("Last solve reads the latest run, and says so where results have no run", async () => {
 	// Arrange
 	server.use(

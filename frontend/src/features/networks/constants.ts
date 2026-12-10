@@ -111,9 +111,9 @@ export const NETWORKS_SORTS = [
 
 export const NETWORKS_PAGE_SIZE = 50;
 
-// The most networks one listing answers, which is `PageLimit`'s maximum in
-// contracts/openapi/core-api.yaml.
-export const NETWORKS_LISTING_LIMIT = 200;
+// Reads of a whole project's networks before the page shows what the last one gave,
+// each read started again because the listing changed while it was read.
+export const WHOLE_PROJECT_READS = 3;
 
 // Failed reads in a row before the activity tray says it cannot check.
 export const CANT_CHECK_AFTER = 3;

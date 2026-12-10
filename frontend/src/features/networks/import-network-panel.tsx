@@ -526,6 +526,11 @@ export function ImportNetworkPanel({
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworksQueryKey(imported.project),
 					});
+					// The network that holds the name is on the project page too, which
+					// reads the listing rather than the project's own route.
+					void queryClient.invalidateQueries({
+						queryKey: getListAllNetworksQueryKey(),
+					});
 					if (
 						!fields.refuseName({
 							project: imported.project,

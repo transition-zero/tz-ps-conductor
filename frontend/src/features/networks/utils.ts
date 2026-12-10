@@ -642,10 +642,14 @@ export const readLastSolve = (network: NetworkSummary): LastSolve => {
  * than from a run, so the version's `updated_at` is the time of what the word names.
  * A run carries its own time, which a summary does not hold.
  */
-export const isLastSolveOnTheVersion = (network: NetworkSummary): boolean =>
-	network.latest_run_status === null ||
-	network.latest_run_status === undefined ||
-	readLastSolve(network) === network.status;
+export const isLastSolveOnTheVersion = (network: NetworkSummary): boolean => {
+	const run = network.latest_run_status;
+	if (run === null || run === undefined) return true;
+	return (
+		run === "failed" &&
+		(network.status === "infeasible" || network.status === "invalid")
+	);
+};
 
 /** Keeps the rows whose name contains `search` anywhere, in any case. */
 export function filterByName<T extends { name: string }>(
