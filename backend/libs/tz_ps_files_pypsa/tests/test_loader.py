@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_models import NetworkModel
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 
@@ -645,7 +646,7 @@ def test_an_objective_the_file_holds_at_another_width_is_still_read(
     assert read.objective_constant == 7.0
 
 
-class TestALinkWithMoreThanTwoPorts:
+class TestAComponentWithMoreThanTwoPorts:
     def _file(self, tmp_path: Path) -> Path:
         import pypsa
 
@@ -658,39 +659,74 @@ class TestALinkWithMoreThanTwoPorts:
             "Link", "chp", bus0="gas", bus1="power", bus2="heat", bus3="co2",
             efficiency=0.3, efficiency2=[0.3, 0.4], efficiency3=0.2,
         )  # fmt: skip
+        network.add("Process", "burner", bus0="gas", bus1="heat")
+        network.add("Process", "engine", bus0="gas", bus1="power", bus2="heat", rate2=[0.3, 0.4])
         path = tmp_path / "multi-port.nc"
         network.export_to_netcdf(path)
         return path
 
-    def test_no_port_is_left_in_unmapped(self, tmp_path: Path) -> None:
-        from tz_ps_files_pypsa.loader import load_pypsa_network
-        from tz_ps_pypsa.statics import import_pypsa_network
-
-        model = import_pypsa_network(load_pypsa_network(self._file(tmp_path)))
-
-        links = {c.name: c for c in model.components if c.component_type == "Link"}
-        assert links["chp"].unmapped == {}
-        assert links["boiler"].unmapped == {}
-
-    def test_each_port_reads_the_same_as_the_framework_reads_it(self, tmp_path: Path) -> None:
+    def _read_both_ways(self, path: Path) -> tuple[NetworkModel, NetworkModel]:
         import pypsa
         from tz_ps_files_pypsa.loader import load_pypsa_network
-        from tz_ps_models import ComponentKey
         from tz_ps_pypsa.statics import import_pypsa_network
 
-        path = self._file(tmp_path)
-        ours = import_pypsa_network(load_pypsa_network(path))
-        theirs = import_pypsa_network(pypsa.Network(str(path)))
-
-        chp = ComponentKey(name="chp", component_type="Link")
-        ours_chp, theirs_chp = (
-            next(c for c in model.components if c.name == "chp" and c.component_type == "Link")
-            for model in (ours, theirs)
+        return (
+            import_pypsa_network(load_pypsa_network(path)),
+            import_pypsa_network(pypsa.Network(str(path))),
         )
-        for attribute in ("bus2", "bus3", "efficiency3"):
-            assert getattr(ours_chp, attribute) == getattr(theirs_chp, attribute), attribute
-        ports = ours_chp.model_dump()
+
+    def _dump_ported(self, model: NetworkModel) -> dict[tuple[str, str], str]:
+        # `repr`, because an attribute nobody set can dump as NaN, which is not equal to itself.
+        return {
+            (each.component_type, each.name): repr(each.model_dump())
+            for each in model.components
+            if each.component_type in ("Link", "Process")
+        }
+
+    def test_no_port_is_left_in_unmapped(self, tmp_path: Path) -> None:
+        ours, _ = self._read_both_ways(self._file(tmp_path))
+
+        ported = {
+            (each.component_type, each.name): each
+            for each in ours.components
+            if each.component_type in ("Link", "Process")
+        }
+        assert {key: each.unmapped for key, each in ported.items()} == dict.fromkeys(ported, {})
+        ports = ported["Link", "chp"].model_dump()
         assert (ports["bus2"], ports["bus3"]) == ("heat", "co2")
-        varying = ours.find_value(chp, "efficiency2")
-        assert varying is not None and not isinstance(varying, float)
-        assert varying.tolist() == [0.3, 0.4]
+        assert ported["Process", "engine"].model_dump()["bus2"] == "heat"
+
+    def test_each_component_reads_the_same_as_the_framework_reads_it(self, tmp_path: Path) -> None:
+        from tz_ps_models import ComponentKey
+
+        ours, theirs = self._read_both_ways(self._file(tmp_path))
+
+        assert len(self._dump_ported(ours)) == 4
+        assert self._dump_ported(ours) == self._dump_ported(theirs)
+        for component_type, name, attribute in (
+            ("Link", "chp", "efficiency2"),
+            ("Process", "engine", "rate2"),
+        ):
+            key = ComponentKey(name=name, component_type=component_type)
+            for model in (ours, theirs):
+                varying = model.find_value(key, attribute)
+                assert varying is not None and not isinstance(varying, float)
+                assert varying.tolist() == [0.3, 0.4]
+
+    def test_a_port_with_no_bus_in_the_file_reads_as_the_framework_reads_it(
+        self, tmp_path: Path
+    ) -> None:
+        import xarray as xr
+
+        # PyPSA leaves out a column whose every value is the default, so a file can hold
+        # `efficiency2` and no `bus2`.
+        with xr.open_dataset(self._file(tmp_path)) as dataset:
+            without_buses = dataset.drop_vars(["links_bus2", "links_bus3"]).load()
+        path = tmp_path / "no-further-bus.nc"
+        without_buses.to_netcdf(path)
+
+        ours, theirs = self._read_both_ways(path)
+
+        chp = next(each for each in ours.components if each.name == "chp")
+        assert chp.unmapped != {}
+        assert self._dump_ported(ours) == self._dump_ported(theirs)
