@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import csv
 import io
-import re
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -10,6 +9,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import IO, override
 
+from tz_ps_conductor.csv_reading import (
+    DECIMAL_COMMA,
+    NUMBER,
+    find_delimiter,
+    normalise_guarded,
+    read_sample_records,
+)
 from tz_ps_conductor.errors import UnreadableSeriesFileError
 from tz_ps_conductor.series_file_columns import (
     Column,
@@ -21,28 +27,12 @@ from tz_ps_conductor.series_file_columns import (
 )
 from tz_ps_conductor.series_patch import SeriesChangeTable, SeriesSource
 
-_SNIFFED_CHARACTERS = 4096
-
-_MOST_SNIFFED_CHARACTERS = 16 * 1024 * 1024
-"""Where the sniff stops reading one record, so a quote that is never closed does not read
-the whole file into memory. DuckDB's read refuses such a file."""
-
-_PREFERRED_DELIMITERS = ",\t|;"
-
 _COPY = "series.csv"
 
 _COPY_CHUNK_BYTES = 1024 * 1024
 
 _DUCKDB_MAX_LINE_SIZE = 2_000_000
 """DuckDB's own ``max_line_size``, kept as the floor."""
-
-_NUMBER = r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?"
-"""As ``NUMBER`` in ``frontend/src/lib/csv.ts``, which ``readValue`` reads a cell by."""
-
-_DECIMAL_COMMA = r"[+-]?(\d+,?\d*|,\d+)([eE][+-]?\d+)?"
-
-_GUARDED = re.compile(r"^'+[=+\-@\t\r\n]")
-"""As ``GUARDED`` in ``frontend/src/lib/formula-guard.ts``."""
 
 _WHITESPACE = "' ' || chr(9) || chr(10) || chr(13)"
 
@@ -72,15 +62,15 @@ class SeriesCsvFile(SeriesSource):
             copy = Path(folder) / _COPY
             longest_record = _copy_file(self.path, copy)
             with _open_text(self.path, copy) as stream:
-                records = _read_sample_records(stream)
-            delimiter = _find_delimiter(records)
+                records = read_sample_records(stream)
+            delimiter = find_delimiter(records)
             headers = _parse_headers(self.path, records, delimiter)
             file = _CsvFile(
                 self.path, copy, delimiter, len(headers), longest_record, "" in self.timesteps
             )
             columns = list_named_columns(
                 self.path,
-                [_normalise_guarded(header) for header in headers],
+                [normalise_guarded(header) for header in headers],
                 frozenset(self.component_names),
             )
             write_columns(table, self, file, columns)
@@ -184,73 +174,6 @@ def _open_text(path: Path, copy: Path) -> Iterator[IO[str]]:
         ) from unopened
 
 
-def _find_delimiter(records: Sequence[str]) -> str:
-    """Sniffed from the first complete records: a delimiter fits when it splits each into
-    the same number of cells, two or more. As ``set_timesteps`` reads a timestep file, a
-    semicolon wins over a comma that also fits only when a cell reads as a number on it.
-    Cells are counted outside quotes, so no delimiter's probe reads a long record as one
-    cell."""
-    filled = [record for record in records if record.strip()]
-    fitting = [delimiter for delimiter in _PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
-    if "," in fitting and ";" in fitting and _holds_a_semicolon_number(filled):
-        return ";"
-    return fitting[0] if fitting else ","
-
-
-def _read_sample_records(stream: IO[str]) -> list[str]:
-    """The header record, then records that are not blank, until there are two and they
-    hold ``_SNIFFED_CHARACTERS``. A record runs on while it holds an odd number of quotes,
-    and is read a piece at a time: one that reaches ``_MOST_SNIFFED_CHARACTERS`` ends the
-    sample unread, or refuses the file when it is the header."""
-    records: list[str] = []
-    filled = 0
-    held = 0
-    pieces: list[str] = []
-    record_length = 0
-    quotes = 0
-    while piece := stream.readline(_MOST_SNIFFED_CHARACTERS - record_length):
-        pieces.append(piece)
-        record_length += len(piece)
-        quotes += piece.count('"')
-        if record_length >= _MOST_SNIFFED_CHARACTERS:
-            if not records:
-                raise csv.Error(f"its header row runs past {_MOST_SNIFFED_CHARACTERS} characters")
-            pieces = []
-            break
-        if quotes % 2 and piece.endswith("\n"):
-            continue
-        record = "".join(pieces).rstrip("\r\n")
-        pieces, record_length, quotes = [], 0, 0
-        if records and not record.strip():
-            continue
-        records.append(record)
-        filled += 1
-        held += len(record)
-        if filled >= 2 and held >= _SNIFFED_CHARACTERS:
-            break
-    if pieces:
-        records.append("".join(pieces))
-    return records
-
-
-def _is_even_on(records: Sequence[str], delimiter: str) -> bool:
-    widths = {_calculate_cell_count(record, delimiter) for record in records}
-    return len(widths) == 1 and widths.pop() >= 2
-
-
-def _calculate_cell_count(record: str, delimiter: str) -> int:
-    """Every other piece between quotes lies outside them, a doubled quote included."""
-    return 1 + sum(piece.count(delimiter) for piece in record.split('"')[::2])
-
-
-def _holds_a_semicolon_number(records: Sequence[str]) -> bool:
-    return any(
-        re.fullmatch(_NUMBER, cell.strip()) or re.fullmatch(_DECIMAL_COMMA, cell.strip())
-        for record in records
-        for cell in record.split(";")
-    )
-
-
 def _parse_headers(path: Path, records: Sequence[str], delimiter: str) -> list[str]:
     if not records or not records[0]:
         raise UnreadableSeriesFileError(path, "it holds no header row")
@@ -262,10 +185,6 @@ def _parse_headers(path: Path, records: Sequence[str], delimiter: str) -> list[s
         raise UnreadableSeriesFileError(
             path, f"its header row cannot be read as CSV: {malformed}"
         ) from None
-
-
-def _normalise_guarded(text: str) -> str:
-    return text[1:] if _GUARDED.match(text) else text
 
 
 def _build_unguarded(column: str) -> str:
@@ -285,14 +204,14 @@ def _build_number(text: str, *, decimal_comma: bool) -> str:
     """The number a cell's trimmed ``text`` stands for, as the UI's ``readValue`` reads it,
     or NULL. Not ``TRY_CAST``, which takes ``1_000`` and ``1e400``."""
     comma_branch = (
-        f"WHEN regexp_full_match({text}, '{_DECIMAL_COMMA}') "
+        f"WHEN regexp_full_match({text}, '{DECIMAL_COMMA}') "
         f"THEN {_build_finite(f"CAST(replace({text}, ',', '.') AS DOUBLE)")} "
         if decimal_comma
         else ""
     )
     return (
         "CASE "
-        f"WHEN regexp_full_match({text}, '{_NUMBER}') "
+        f"WHEN regexp_full_match({text}, '{NUMBER}') "
         f"THEN {_build_finite(f'CAST({text} AS DOUBLE)')} "
         f"{comma_branch}"
         f"WHEN lower({text}) = 'nan' THEN CAST('nan' AS DOUBLE) "

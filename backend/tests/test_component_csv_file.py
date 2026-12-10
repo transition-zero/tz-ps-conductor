@@ -1,0 +1,468 @@
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    Framework,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+)
+
+from tz_ps_conductor import Project
+from tz_ps_conductor.component_csv_file import read_component_csv
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.errors import (
+    ComponentFileInvalidCellError,
+    ComponentFileNameMissingError,
+    ComponentFileRefusedError,
+    ComponentFileRepeatedColumnError,
+    ComponentFileUnknownAttributeError,
+    UnreadableComponentFileError,
+)
+
+_PROJECT = "acme"
+
+_NETWORK = "baseline"
+
+
+def _get_type(name: str = "Generator") -> ComponentType:
+    return Framework.get(tz_ps_pypsa.FRAMEWORK_NAME).get_component_type(name)
+
+
+def _write_file(tmp_path: Path, text: str, name: str = "generators.csv") -> Path:
+    path = tmp_path / name
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+def _read_attributes(tmp_path: Path, text: str, name: str = "Generator") -> list[dict[str, Any]]:
+    return [
+        dict(edit.attributes)
+        for edit in read_component_csv(_write_file(tmp_path, text), _get_type(name))
+    ]
+
+
+def _read_one(tmp_path: Path, header: str, cell: str, name: str = "Generator") -> Any:
+    [attributes] = _read_attributes(tmp_path, f"name,{header}\ngas,{cell}\n", name)
+    return attributes[header]
+
+
+def _refuse(tmp_path: Path, text: str, name: str = "Generator") -> ComponentFileRefusedError:
+    with pytest.raises(ComponentFileRefusedError) as refused:
+        read_component_csv(_write_file(tmp_path, text), _get_type(name))
+    return refused.value
+
+
+def test_each_row_is_an_edit_creating_its_named_component(tmp_path: Path) -> None:
+    # Arrange
+    path = _write_file(tmp_path, "name,bus,p_nom\r\ngas,zone_1,100\r\nwind,zone_2,50\r\n")
+
+    # Act
+    edits = read_component_csv(path, _get_type())
+
+    # Assert
+    assert edits == [
+        ComponentEdit(
+            ComponentEditKind.CREATE, "Generator", "gas", {"bus": "zone_1", "p_nom": 100.0}
+        ),
+        ComponentEdit(
+            ComponentEditKind.CREATE, "Generator", "wind", {"bus": "zone_2", "p_nom": 50.0}
+        ),
+    ]
+
+
+def test_an_empty_cell_leaves_its_attribute_unset(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name,bus,p_nom,carrier\ngas,zone_1, ,\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1"}]
+
+
+def test_the_name_is_trimmed_and_unguarded(tmp_path: Path) -> None:
+    # Arrange
+    path = _write_file(tmp_path, "name,bus\n '=peak ,zone_1\n")
+
+    # Act
+    [edit] = read_component_csv(path, _get_type())
+
+    # Assert
+    assert edit.name == "=peak"
+
+
+def test_a_file_without_a_name_column_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "Name,bus\ngas,zone_1\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileNameMissingError)
+    assert str(refused) == (
+        "the component file 'generators.csv' cannot be read: it holds no 'name' column"
+    )
+
+
+def test_a_row_with_a_blank_name_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "bus,name\nzone_1,gas\nzone_1, \n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileNameMissingError)
+    assert refused.reason == "row 3 names no component in column 2 ('name')"
+
+
+def test_a_header_naming_no_attribute_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,bus,P_nom\ngas,zone_1,1\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileUnknownAttributeError)
+    assert refused.reason == "column 3 ('P_nom') names no input attribute of Generator"
+
+
+def test_a_header_naming_an_output_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,p_nom_opt\ngas,1\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileUnknownAttributeError)
+    assert refused.reason == "column 2 ('p_nom_opt') names no input attribute of Generator"
+
+
+def test_a_port_family_member_is_read_by_its_base_attributes_type(tmp_path: Path) -> None:
+    # Act
+    value = _read_one(tmp_path, "efficiency2", "0.5", name="Link")
+
+    # Assert
+    assert value == 0.5
+
+
+def test_two_headers_naming_one_attribute_are_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,p_nom,bus,p_nom\ngas,1,zone_1,2\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileRepeatedColumnError)
+    assert refused.reason == "columns 2 and 4 both name 'p_nom'"
+
+
+def test_two_name_columns_are_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,bus,name\ngas,zone_1,gas\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileRepeatedColumnError)
+    assert refused.reason == "columns 1 and 3 both name 'name'"
+
+
+def test_a_column_with_no_header_is_passed_over_while_it_is_blank(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name,bus,\ngas,zone_1,\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1"}]
+
+
+def test_a_column_with_no_header_is_refused_where_it_holds_a_value(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,bus,\ngas,zone_1,\nwind,zone_1,7\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileUnknownAttributeError)
+    assert refused.reason == "row 3 holds a value in column 3, which has no header"
+
+
+def test_a_blank_row_is_passed_over_and_still_counted(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,bus\ngas,zone_1\n\n,\nwind,zone_1,x\n")
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == "row 5 holds 3 cells where the header holds 2"
+
+
+def test_a_semicolon_file_reads_a_decimal_comma(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name;bus;p_nom\ngas;zone_1;1,5\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1", "p_nom": 1.5}]
+
+
+def test_a_tab_delimited_file_is_read(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name\tbus\tp_nom\ngas\tzone_1\t2\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1", "p_nom": 2.0}]
+
+
+def test_a_file_opening_with_a_byte_order_mark_names_its_first_column(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "﻿name,bus\ngas,zone_1\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1"}]
+
+
+@pytest.mark.parametrize("cell", ["true", "TRUE", "True", " tRuE "])
+def test_a_bool_takes_true_in_any_case(tmp_path: Path, cell: str) -> None:
+    # Act
+    value = _read_one(tmp_path, "p_nom_extendable", cell)
+
+    # Assert
+    assert value is True
+
+
+@pytest.mark.parametrize("cell", ["false", "FALSE", "False"])
+def test_a_bool_takes_false_in_any_case(tmp_path: Path, cell: str) -> None:
+    # Act
+    value = _read_one(tmp_path, "p_nom_extendable", cell)
+
+    # Assert
+    assert value is False
+
+
+@pytest.mark.parametrize("cell", ["yes", "1", "0", "t"])
+def test_a_bool_refuses_any_other_text(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,p_nom_extendable\ngas,{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom_extendable') holds neither true nor false"
+
+
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [
+        ("2030", 2030),
+        ("+7", 7),
+        ("-12", -12),
+        ('"1,234,567"', 1234567),
+        ("9007199254740991", 2**53 - 1),
+    ],
+)
+def test_an_int_takes_a_whole_number_with_its_grouping_removed(
+    tmp_path: Path, cell: str, expected: int
+) -> None:
+    # Act
+    value = _read_one(tmp_path, "build_year", cell)
+
+    # Assert
+    assert value == expected
+    assert type(value) is int
+
+
+@pytest.mark.parametrize("cell", ["1.5", "1e3", '"12,34"', "abc", "inf", "١٢"])
+def test_an_int_refuses_what_is_not_a_whole_number(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,build_year\ngas,{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('build_year') holds no whole number"
+
+
+@pytest.mark.parametrize("cell", ["9007199254740992", "-9007199254740992"])
+def test_an_int_refuses_a_whole_number_past_a_safe_integer(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,build_year\ngas,{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == (
+        "row 2, column 2 ('build_year') holds a whole number too large to keep exactly"
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [("100", 100.0), ("-.5", -0.5), ("1e3", 1000.0), ("2.5E-1", 0.25), ('"1,234.5"', 1234.5)],
+)
+def test_a_float_takes_a_number(tmp_path: Path, cell: str, expected: float) -> None:
+    # Act
+    value = _read_one(tmp_path, "p_nom", cell)
+
+    # Assert
+    assert value == expected
+    assert type(value) is float
+
+
+@pytest.mark.parametrize(
+    ("header", "cell", "expected"),
+    [
+        ("p_nom_max", "inf", math.inf),
+        ("p_nom_max", "+Infinity", math.inf),
+        ("e_sum_min", "-INF", -math.inf),
+        ("lifetime", "Infinity", math.inf),
+    ],
+)
+def test_a_float_takes_an_infinity_where_its_default_is_not_finite(
+    tmp_path: Path, header: str, cell: str, expected: float
+) -> None:
+    # Act
+    value = _read_one(tmp_path, header, cell)
+
+    # Assert
+    assert value == expected
+
+
+def test_a_float_takes_nan_where_its_default_is_not_finite(tmp_path: Path) -> None:
+    # Act
+    value = _read_one(tmp_path, "overnight_cost", "NAN")
+
+    # Assert
+    assert math.isnan(value)
+
+
+@pytest.mark.parametrize("cell", ["inf", "-Infinity", "NaN"])
+def test_a_float_refuses_nan_and_the_infinities_where_its_default_is_finite(
+    tmp_path: Path, cell: str
+) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,p_nom\ngas,{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"
+
+
+@pytest.mark.parametrize("cell", ["abc", "0x10", "1_000", "1e400", '"1,5"', "١", "1.2.3"])
+def test_a_float_refuses_what_is_not_a_finite_number(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,p_nom\ngas,{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"
+
+
+def test_a_string_keeps_its_text_with_one_formula_guard_stripped(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name,carrier,bus\ngas,'=solar,''@zone\n")
+
+    # Assert
+    assert attributes == [{"carrier": "=solar", "bus": "'@zone"}]
+
+
+def test_a_stray_quote_inside_a_cell_is_read_as_part_of_it(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, 'name,carrier,p_nom\ngas,a"b,1\nwind,c,2\n')
+
+    # Assert
+    assert attributes == [{"carrier": 'a"b', "p_nom": 1.0}, {"carrier": "c", "p_nom": 2.0}]
+
+
+def test_a_quote_never_closed_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, 'name,carrier\ngas,"abc\nwind,c\n')
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == "it cannot be read as CSV at line 3: unexpected end of data"
+
+
+@pytest.mark.parametrize("cell", ["series · 8760", "SERIES · ?", "[1, 2]"])
+def test_a_series_placeholder_is_refused(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f'name,p_max_pu\ngas,"{cell}"\n')
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == (
+        "row 2, column 2 ('p_max_pu') holds a series, which is written apart from its component"
+    )
+
+
+@pytest.mark.parametrize("cell", ["curve · 3 points", "Curve · 1 point", '{""0"": 1}'])
+def test_a_curve_placeholder_is_refused(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f'name,capital_cost\ngas,"{cell}"\n')
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert (
+        refused.reason == "row 2, column 2 ('capital_cost') holds a curve, which a cell cannot hold"
+    )
+
+
+def test_a_file_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "generators.csv"
+    path.write_bytes("name,carrier\ngas,café\n".encode("latin-1"))
+
+    # Act
+    with pytest.raises(UnreadableComponentFileError) as refused:
+        read_component_csv(path, _get_type())
+
+    # Assert
+    assert refused.value.reason == "it is not UTF-8 text"
+
+
+def test_a_missing_file_is_refused_without_naming_its_folder(tmp_path: Path) -> None:
+    # Act
+    with pytest.raises(UnreadableComponentFileError) as refused:
+        read_component_csv(tmp_path / "absent.csv", _get_type())
+
+    # Assert
+    assert str(tmp_path) not in str(refused.value)
+    assert str(refused.value).startswith("the component file 'absent.csv' cannot be read:")
+
+
+def test_a_file_with_no_header_row_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "")
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == "it holds no header row"
+
+
+def test_a_file_past_the_uis_row_cap_is_read_whole(tmp_path: Path) -> None:
+    # Arrange
+    rows = "".join(f"g{index},zone_1\n" for index in range(6000))
+
+    # Act
+    attributes = _read_attributes(tmp_path, f"name,bus\n{rows}")
+
+    # Assert
+    assert len(attributes) == 6000
+
+
+def test_the_edits_add_their_components_with_their_converted_values(tmp_path: Path) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name=_PROJECT))
+    network = NetworkModel(
+        project_name=_PROJECT, name=_NETWORK, framework_name=tz_ps_pypsa.FRAMEWORK_NAME
+    )
+    network.add_or_replace(ComponentModel(component_type="Bus", name="zone_1"))
+    warehouse.networks.add(network, "create network")
+    path = _write_file(
+        tmp_path,
+        "name;bus;p_nom;p_nom_max;p_nom_extendable;build_year\ngas;zone_1;1,5;inf;TRUE;2030\n",
+    )
+    edits = read_component_csv(path, _get_type())
+
+    # Act
+    Project.get(_PROJECT).update_components_from_edits(_NETWORK, edits)
+
+    # Assert
+    held = warehouse.networks.get_version(NetworkKey(project=_PROJECT, name=_NETWORK)).network
+    gas = held.find_component(ComponentKey(name="gas", component_type="Generator"))
+    assert gas is not None
+    assert gas.model_dump(include={"p_nom", "p_nom_max", "p_nom_extendable", "build_year"}) == {
+        "p_nom": 1.5,
+        "p_nom_max": math.inf,
+        "p_nom_extendable": True,
+        "build_year": 2030,
+    }
