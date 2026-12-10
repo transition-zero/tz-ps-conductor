@@ -253,7 +253,6 @@ export function CustomisePanel(props: CustomiseProps) {
 	);
 }
 
-/** The card header's Customise, which opens the card's editor. */
 export function CustomiseButton({
 	settings,
 	catalogue,

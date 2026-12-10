@@ -16,7 +16,7 @@ export const ZOOM_PAUSE = 350;
  */
 export const HEADER_TOGGLE = cn(
 	buttonVariants({ variant: "link", size: "sm" }),
-	"relative gap-1.5 rounded-sm px-1 @max-2xl:w-7 text-inherit text-sm aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5",
+	"relative gap-1.5 rounded-sm px-1 @max-2xl:w-7 text-inherit text-sm aria-expanded:underline data-popup-open:underline active:not-aria-[haspopup]:translate-y-0 [&_svg]:size-3.5",
 );
 export const HEADER_LABEL = "@max-2xl:sr-only";
 // The container queries' widths in rem, `@md` and `@2xl`, for what CSS cannot reach:
