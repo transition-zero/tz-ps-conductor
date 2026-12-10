@@ -159,6 +159,20 @@ def test_measures_that_use_more_than_the_measures_limit_are_out_of_memory(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_measures_process_that_sends_no_response_names_the_measures_job(
+    tmp_path: Path,
+) -> None:
+    build_prepared_measures = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, build_prepared_measures).write_measures(_request())
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        "the measures job process exited with code 7 and sent no response",
+    )
+
+
 def test_a_solve_is_not_held_to_the_measures_limit(tmp_path: Path) -> None:
     request = _build_solve_request()
     build_prepared_solve = functools.partial(

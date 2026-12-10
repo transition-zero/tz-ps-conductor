@@ -617,7 +617,10 @@ for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 ] as const) {
 	test(`gives a solve the backend's default limits on a ${machine}`, () => {
 		// Act
-		const memory = calculateSolveMemory(memoryBytes, 0.8, SOLVES_AT_ONCE);
+		const memory = calculateSolveMemory(
+			{ memoryBytes, solves: SOLVES_AT_ONCE },
+			0.8,
+		);
 
 		// Assert
 		expect([memory.solveBytes, memory.queryBytes]).toEqual([
@@ -629,7 +632,10 @@ for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 
 test("leaves room for the measures backfill beside the solves", () => {
 	// Act
-	const memory = calculateSolveMemory(32 * GIB, 0.8, 1);
+	const memory = calculateSolveMemory(
+		{ memoryBytes: 32 * GIB, solves: 1 },
+		0.8,
+	);
 
 	// Assert
 	expect(memory.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
@@ -638,8 +644,10 @@ test("leaves room for the measures backfill beside the solves", () => {
 test("warns when the solves together may use more than 80% of the memory", () => {
 	// Act
 	const warned = [
-		calculateSolveMemory(8 * GIB, 0.8, 4).overcommitted,
-		calculateSolveMemory(32 * GIB, 0.8, SOLVES_AT_ONCE).overcommitted,
+		calculateSolveMemory({ memoryBytes: 8 * GIB, solves: 4 }, 0.8)
+			.overcommitted,
+		calculateSolveMemory({ memoryBytes: 32 * GIB, solves: SOLVES_AT_ONCE }, 0.8)
+			.overcommitted,
 	];
 
 	// Assert
@@ -648,7 +656,18 @@ test("warns when the solves together may use more than 80% of the memory", () =>
 
 test("warns when a small hand-set solve limit leaves the measures job no room", () => {
 	// Act
-	const warned = isOvercommitted(4 * GIB, 2, GIB);
+	const warned = isOvercommitted({ memoryBytes: 4 * GIB, solves: 2 }, GIB);
+
+	// Assert
+	expect(warned).toBe(true);
+});
+
+test("warns when the measures limit the document sets passes 80% of the memory", () => {
+	// Act
+	const warned = isOvercommitted(
+		{ memoryBytes: 8 * GIB, solves: 1, measuresBytes: 7 * GIB },
+		2 * GIB,
+	);
 
 	// Assert
 	expect(warned).toBe(true);

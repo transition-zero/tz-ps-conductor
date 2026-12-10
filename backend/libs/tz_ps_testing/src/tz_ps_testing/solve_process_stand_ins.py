@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import override
+from typing import NoReturn, override
 
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import (
@@ -37,6 +37,7 @@ from tz_ps_runner import (
     PreparedMeasures,
     PreparedSolve,
     PreparedSolveFactory,
+    ProcessRecord,
     SolveProcessLog,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -254,8 +255,8 @@ def build_a_solve_that_forks_then_goes_over_its_limit(
 
 
 def exit_without_a_response(
-    exit_code: int, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> PreparedSolve:
+    exit_code: int, request: ProcessRecord, directory: Path, log: SolverLog
+) -> NoReturn:
     os._exit(exit_code)
 
 

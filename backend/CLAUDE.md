@@ -335,8 +335,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `compute.measures_memory_limit_bytes`:** an export takes the solve limit and a measures
   part takes the measures limit. A derived solve limit is never below the default measures
   limit, so a deployment that sets neither limit budgets the slot at the solve limit. **A
-  solve limit set below 2 GiB is below the default measures limit, so a deployment that
-  sets a small solve limit sets the measures limit too.** **Every solve-sized process
+  solve limit below the default measures limit, which is the lower of 2 GiB and 80% of the
+  visible memory, does not hold it, so a deployment that sets such a solve limit sets the
+  measures limit too.** **Every solve-sized process
   outside a solve runs on the scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which
   `EXPORT_QUEUE_NAME` names too), and that queue runs one part at a time across every
   process, so a measures part and an export never run at once. Work that spawns such a

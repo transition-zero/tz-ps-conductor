@@ -770,10 +770,10 @@ more than 1 GiB, and `compute.memory_limit_bytes` does not change that. The limi
 set: `compute.solve_memory_unlimited` leaves it as it is.
 
 The two limits are worked out apart, so a `solve_memory_limit_bytes` that you set below
-2 GiB leaves the job a limit above the slot the solves reserve for it. On a 4 GiB container
-with two workers and a 1 GiB solve limit, each solve takes 1 GiB and the measures job takes
-2 GiB, which is the whole container before the API's own memory. Set
-`measures_memory_limit_bytes` as well wherever you set a small solve limit.
+the default measures limit leaves the job a limit above the slot the solves reserve for it.
+On a 4 GiB container with two workers and a 1 GiB solve limit, each solve takes 1 GiB and
+the measures job takes 2 GiB, which is the whole container before the API's own memory. Set
+`measures_memory_limit_bytes` as well wherever you set a solve limit below the default.
 
 | Memory the process can see | Each solve (2 at once) | Its queries | The measures job | Its queries |
 | --- | --- | --- | --- | --- |

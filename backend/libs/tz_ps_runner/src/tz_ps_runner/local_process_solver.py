@@ -160,8 +160,8 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._run_in_a_process(request, self._build_measures_settings())
 
     def _build_measures_settings(self) -> SolveProcessSettings:
-        """The measures limit replaces the process limit, which the parent's watch, the
-        child's own limit and the failure's detail all read."""
+        """The measures limit replaces the process limit, which the child applies and the
+        failure's detail names."""
         return replace(
             self._settings, memory_limit_bytes=self._settings.measures_memory_limit_bytes
         )
@@ -433,16 +433,18 @@ def _validate_response(
     if limit.limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
         out_of_memory = _build_out_of_memory(limit)
         raise SolveError(out_of_memory.reason, out_of_memory.detail)
-    raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
+    raise SolveError(
+        FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code, limit.work_name)
+    )
 
 
-def _build_no_response_detail(exit_code: int | None) -> str:
+def _build_no_response_detail(exit_code: int | None, work_name: str) -> str:
     if exit_code == _KILLED_EXIT_CODE:
         return (
-            "the solve process was killed with SIGKILL and sent no response; the operating "
-            "system sends SIGKILL when the machine runs out of memory"
+            f"the {work_name} process was killed with SIGKILL and sent no response; the "
+            "operating system sends SIGKILL when the machine runs out of memory"
         )
-    detail = f"the solve process exited with code {exit_code} and sent no response"
+    detail = f"the {work_name} process exited with code {exit_code} and sent no response"
     if exit_code in _ILLEGAL_INSTRUCTION_EXIT_CODES:
         return f"{detail}: it ran a processor instruction this machine does not support"
     return detail

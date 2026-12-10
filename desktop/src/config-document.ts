@@ -329,20 +329,29 @@ export function writeConfigDocument(
 	writeFileAtomically(file, `${JSON.stringify(document, null, 2)}\n`);
 }
 
+/** What a memory check reads: the machine, and the settings that decide how many
+ * processes share it. */
+export interface MemoryPlan {
+	readonly memoryBytes: number;
+	readonly solves: number;
+	/** The measures job's own limit, from the document. Left out, the job takes the
+	 * backend's default. */
+	readonly measuresBytes?: number;
+}
+
 /** The backend's rule for a solve's default limits, which a test on each side pins to
  * the same machines. */
 export function calculateSolveMemory(
-	memoryBytes: number,
+	plan: MemoryPlan,
 	fraction: number,
-	solves: number,
 ): SolveMemory {
-	const budget = Math.floor(fraction * memoryBytes);
+	const budget = Math.floor(fraction * plan.memoryBytes);
 	const floor = Math.min(
 		SOLVE_LIMIT_FLOOR_BYTES,
-		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes),
+		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * plan.memoryBytes),
 	);
 	const solveBytes = Math.max(
-		Math.floor(budget / (solves + MEASURES_BACKFILL_PROCESSES)),
+		Math.floor(budget / (plan.solves + MEASURES_BACKFILL_PROCESSES)),
 		floor,
 	);
 	return {
@@ -351,22 +360,23 @@ export function calculateSolveMemory(
 			MAXIMUM_QUERY_LIMIT_BYTES,
 			Math.floor(solveBytes / QUERY_LIMITS_PER_SOLVE_LIMIT),
 		),
-		overcommitted: isOvercommitted(memoryBytes, solves, solveBytes),
+		overcommitted: isOvercommitted(plan, solveBytes),
 	};
 }
 
-/** The solves and the measures backfill together may use more than 80% of the memory. */
-export function isOvercommitted(
-	memoryBytes: number,
-	solves: number,
-	solveBytes: number,
-): boolean {
+/** The solves and the measures backfill together may use more than 80% of the memory.
+ * The backfill's one process takes the larger of the two limits, because it takes the
+ * measures limit and an export in the same slot takes the solve limit. */
+export function isOvercommitted(plan: MemoryPlan, solveBytes: number): boolean {
 	const backfillBytes =
 		MEASURES_BACKFILL_PROCESSES *
-		Math.max(solveBytes, calculateMeasuresMemory(memoryBytes));
+		Math.max(
+			solveBytes,
+			plan.measuresBytes ?? calculateMeasuresMemory(plan.memoryBytes),
+		);
 	return (
-		solves * solveBytes + backfillBytes >
-		SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes
+		plan.solves * solveBytes + backfillBytes >
+		SHARE_OF_MEMORY_FOR_SOLVES * plan.memoryBytes
 	);
 }
 
@@ -377,6 +387,15 @@ export function calculateMeasuresMemory(memoryBytes: number): number {
 		DEFAULT_MEASURES_LIMIT_BYTES,
 		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes),
 	);
+}
+
+/** The measures job's limit as the document sets it, which no setting of the window
+ * owns. */
+export function findMeasuresLimit(
+	document: ConfigDocument,
+): number | undefined {
+	const value = readAt(document, ["compute", "measures_memory_limit_bytes"]);
+	return typeof value === "number" ? value : undefined;
 }
 
 /** The range "Solves at once" takes (decision 19). The backend takes any count from 1, so
@@ -423,8 +442,8 @@ export function validateSettings(
 		limit === undefined &&
 		!unlimited &&
 		errors["compute.solve_memory_fraction"] === undefined &&
-		calculateSolveMemory(machine.memoryBytes, fraction, solves).solveBytes <
-			SMALLEST_SOLVE_LIMIT_BYTES
+		calculateSolveMemory({ memoryBytes: machine.memoryBytes, solves }, fraction)
+			.solveBytes < SMALLEST_SOLVE_LIMIT_BYTES
 	) {
 		errors["durable.worker_concurrency"] =
 			"Each solve would get less than 256 MB. Use fewer solves or more memory.";
