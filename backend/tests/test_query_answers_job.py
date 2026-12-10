@@ -729,10 +729,15 @@ def test_the_part_s_thread_does_not_hold_a_stop_back(projects: ProjectFactory) -
     _save_a_view("Overview", [_panel("p1", DEMAND)])
     made: list[threading.Thread] = []
     build_thread = threading.Thread
+    caller = threading.current_thread()
 
     def record(*arguments: object, **given: object) -> threading.Thread:
-        made.append(build_thread(*arguments, **given))  # type: ignore[arg-type]
-        return made[-1]
+        built = build_thread(*arguments, **given)  # type: ignore[arg-type]
+        # The patch is process-wide, and an earlier test's runner, still stopping, starts
+        # threads of its own, some of them parts of this same job.
+        if threading.current_thread() is caller:
+            made.append(built)
+        return built
 
     # Act
     with pytest.MonkeyPatch.context() as patching:
@@ -740,10 +745,7 @@ def test_the_part_s_thread_does_not_hold_a_stop_back(projects: ProjectFactory) -
         _build_job(projects).run_scheduled_job(QUERY_ANSWERS_JOB)
 
     # Assert
-    # The patch is process-wide, so it also records threads that an earlier test's runner
-    # starts while this one runs.
-    parts = [thread for thread in made if thread.name == job_parts._THREAD_NAME]
-    assert [thread.daemon for thread in parts] == [True]
+    assert [thread.daemon for thread in made] == [True]
 
 
 def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
