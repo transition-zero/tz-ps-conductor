@@ -7,6 +7,7 @@ import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
+import { useAppliedFixes } from "@/features/runs/use-applied-fixes";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useRunMethod } from "@/features/runs/use-run-method";
 import type { useRunNextStep } from "@/features/runs/use-run-next-step";
@@ -18,6 +19,7 @@ import {
 	shortId,
 	valueLabelOf,
 } from "@/features/runs/utils";
+import { andList } from "@/features/series/list";
 import { tabLinks } from "@/features/shell/tab-links";
 import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
@@ -84,13 +86,32 @@ function RunCardOptions({
 }) {
 	const { t, i18n } = useLingui();
 	const method = useRunMethod(run, project, name);
+	const { fixed, unapplied, pending } = useAppliedFixes(
+		run,
+		method,
+		project,
+		name,
+	);
 	const solver = findSolverOption(method?.options ?? []);
 	const solverValue =
 		solver && (run.solve_params[solver.name] ?? solver.default);
 	const namesSolver = solver !== undefined && solverValue != null;
-	const chosen = Object.entries(run.solve_params).filter(
-		([key]) => !namesSolver || key !== solver?.name,
-	);
+	const named = fixed.map(({ option }) => option);
+	const isUnapplied = (key: string) =>
+		unapplied.some((option) => option.name === key);
+	const chosen = [
+		...Object.entries(run.solve_params)
+			.filter(
+				([key]) =>
+					(!namesSolver || key !== solver?.name) &&
+					!named.some((option) => option.name === key),
+			)
+			.map(([key, value]) => [key, isUnapplied(key) ? true : value] as const),
+		...unapplied
+			.filter((option) => !(option.name in run.solve_params))
+			.map((option) => [option.name, true] as const),
+	];
+	const kinds = andList(fixed.map(({ noun }) => noun));
 	return (
 		<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
 			<span>{method?.label ?? run.method}</span>
@@ -100,22 +121,44 @@ function RunCardOptions({
 					<span>{valueLabelOf(solver, String(solverValue))}</span>
 				</>
 			)}
-			<span aria-hidden>·</span>
-			<span>
-				{chosen.length === 0 ? t`Solve options: Defaults` : t`Solve options:`}
-			</span>
-			{chosen.length > 0 && (
-				<ul aria-label={t`Solve options`} className="contents">
-					{chosen.map(([key, value]) => (
-						<li
-							key={key}
-							className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
-						>
-							<span className="text-muted-foreground">{key}</span>{" "}
-							{solveParamText(value, i18n)}
-						</li>
-					))}
-				</ul>
+			{pending ? (
+				<>
+					<span aria-hidden>·</span>
+					<Skeleton className="h-4 w-48" />
+				</>
+			) : (
+				<>
+					{kinds !== "" && (
+						<>
+							<span aria-hidden>·</span>
+							<span>
+								{t({
+									message: `Fix optimal ${kinds}`,
+									context: "the kinds of input a run's fixes changed",
+								})}
+							</span>
+						</>
+					)}
+					<span aria-hidden>·</span>
+					<span>
+						{chosen.length === 0
+							? t`Solve options: Defaults`
+							: t`Solve options:`}
+					</span>
+					{chosen.length > 0 && (
+						<ul aria-label={t`Solve options`} className="contents">
+							{chosen.map(([key, value]) => (
+								<li
+									key={key}
+									className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+								>
+									<span className="text-muted-foreground">{key}</span>{" "}
+									{solveParamText(value, i18n)}
+								</li>
+							))}
+						</ul>
+					)}
+				</>
 			)}
 		</div>
 	);
@@ -179,7 +222,7 @@ function RunCardBody({
 					) : next?.kind === "open" ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).overview}
-							className={buttonVariants()}
+							className={buttonVariants({ variant: "outline" })}
 						>
 							{next.number === undefined
 								? t`Open the version it wrote`
@@ -189,7 +232,7 @@ function RunCardBody({
 					) : next !== undefined ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).components}
-							className={buttonVariants()}
+							className={buttonVariants({ variant: "outline" })}
 						>
 							<CustomResults />
 							{t`View results`}

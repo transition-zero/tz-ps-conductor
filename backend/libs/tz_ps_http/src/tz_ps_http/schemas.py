@@ -33,6 +33,7 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
+    MethodWarning,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
@@ -47,6 +48,7 @@ from tz_ps_models import (
     RunLogLine,
     RunWarning,
     SeriesSupport,
+    SolveOptionChoice,
     SolveOptionGroup,
     StepStatus,
     StorableText,
@@ -55,6 +57,7 @@ from tz_ps_models import (
     TypeVisibility,
     ValueType,
     View,
+    ViewContent,
     ViewPreset,
     WorkflowRunStatus,
     WorkflowVersionInfo,
@@ -66,7 +69,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.query_body import FilterCondition, QueryBody
+from tz_ps_models.query_body import FilterCondition, WindowedQueryBody
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -903,6 +906,10 @@ class ViewPresetPage(BaseModel):
     items: list[ViewPreset]
 
 
+class StartingViewPage(BaseModel):
+    items: list[ViewContent]
+
+
 class ViewPage(BaseModel):
     items: list[View]
     total: int
@@ -990,6 +997,7 @@ class StandardTypePage(BaseModel):
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
     group: SolveOptionGroup
+    writes_inputs: bool
 
 
 class SolveOptionPage(BaseModel):
@@ -1003,6 +1011,7 @@ class RunMethod(BaseModel):
     preconditions: list[str]
     writes: MethodWrites
     has_objective: bool
+    is_offered: bool
     options: list[SolveOption]
 
 
@@ -1015,6 +1024,7 @@ class NetworkMethod(BaseModel):
     is_available: bool
     reason: str | None
     detail: str
+    warnings: list[MethodWarning]
 
 
 class NetworkMethodPage(BaseModel):
@@ -1053,6 +1063,7 @@ class FieldDescription(BaseModel):
     default_rank: int | None
     group: ParameterGroup | None
     paired_input: str | None
+    allowed_values: list[SolveOptionChoice] | None
 
 
 class PortFamily(BaseModel):
@@ -1608,9 +1619,12 @@ class DerivedValueResults(BaseModel):
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
     measures_computing: list[str]
-    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    """The measures the version's framework declares that the version does not hold yet.
+    The measures job adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
-    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    """The measures the version does not hold that the measures job could not work out,
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
     is_live: bool
     """Whether the version's components times its timesteps is within
     ``http_server.live_evaluation_max_values`` and its components within
@@ -1627,25 +1641,7 @@ class ExpressionPreviewRequest(BaseModel):
     draft: ComponentDraft | None = None
 
 
-class TimeWindow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] | None = None
-    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
-
-
-class GroupLimit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    count: Annotated[int, Field(ge=1)]
-    other: bool = False
-
-
-class ValueQuery(QueryBody):
-    time: TimeWindow | None = None
-    limits: dict[str, GroupLimit] = {}
-    split_by_sign: bool = False
+class ValueQuery(WindowedQueryBody):
     page_conditions: list[FilterCondition] = []
 
 
@@ -1748,6 +1744,20 @@ class UnavailableMeasure(BaseModel):
     detail: str
 
 
+class NetworkMeasures(BaseModel):
+    version_id: str
+    timesteps: list[str]
+    group_by: list[str]
+    measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the version's framework declares that the version does not hold yet.
+    The measures job adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the version does not hold that the measures job could not work out,
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
+
+
 class RunMeasures(BaseModel):
     run_id: str
     timesteps: list[str]
@@ -1758,58 +1768,8 @@ class RunMeasures(BaseModel):
     measures backfill adds them; until then each answers no rows."""
     measures_unavailable: list[UnavailableMeasure]
     """The measures the run's version does not hold that the backfill could not work out,
-    and will not try again until the application changes how measures are worked out."""
-
-
-class RunComparisonQuery(MeasureQuery):
-    runs: Annotated[list[str], Field(min_length=2, max_length=10)]
-
-    @field_validator("runs")
-    @classmethod
-    def _validate_distinct_runs(cls, runs: list[str]) -> list[str]:
-        repeated = [run for run, count in Counter(runs).items() if count > 1]
-        if repeated:
-            raise ValueError(f"each run is compared once: {', '.join(map(repr, repeated))}")
-        return runs
-
-
-class ComparedRun(BaseModel):
-    run: Run
-    framework: str
-    version_id: str
-    measures_computing: list[str]
-    measures_unavailable: list[UnavailableMeasure]
-
-
-class ComparedMeasureCell(BaseModel):
-    total: float
-    values: list[float] | None
-
-
-class ComparedMeasureRow(BaseModel):
-    group: dict[str, str | None]
-    cells: list[ComparedMeasureCell | None]
-
-
-class ComparedMeasure(BaseModel):
-    name: str
-    units: list[str]
-    dimensions: list[str]
-    absent_from: list[str]
-    rows: list[ComparedMeasureRow]
-
-
-class ComparedDerivedValue(BaseModel):
-    name: str
-    results: list[DerivedValueResult | None]
-
-
-class RunComparison(BaseModel):
-    runs: list[ComparedRun]
-    timesteps: list[str] | None
-    group_by: list[str]
-    measures: list[ComparedMeasure]
-    derived_values: list[ComparedDerivedValue]
+    and will not try again until the server restarts, or the application changes how
+    measures are worked out."""
 
 
 class PreviewTable(BaseModel):

@@ -31,9 +31,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
 from tz_ps_ports import (
-    FiguresSteps,
     ImportSteps,
-    MeasuresSteps,
     Published,
     ScheduledJobs,
     SolveAttempt,
@@ -158,10 +156,9 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         *,
         url: str | None = None,
         config: DurableConfig | None = None,
-        measures: MeasuresSteps | None = None,
-        scheduled_jobs: ScheduledJobs | None = None,
+        scheduled_jobs: tuple[ScheduledJobs, ...] = (),
         imports: ImportSteps | None = None,
-        figures: FiguresSteps | None = None,
+        submits_the_jobs_due_at_start: bool = True,
         executor_mark: ExecutorMark | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
@@ -170,10 +167,9 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
             config=config or DurableConfig(),
             heartbeats=SqliteExecutorHeartbeatStore(jobs_url),
             workflow_run_store=SqliteWorkflowRunStore(jobs_url),
-            measures=measures,
             scheduled_jobs=scheduled_jobs,
             imports=imports,
-            figures=figures,
+            submits_the_jobs_due_at_start=submits_the_jobs_due_at_start,
             executor_mark=executor_mark,
         )
 

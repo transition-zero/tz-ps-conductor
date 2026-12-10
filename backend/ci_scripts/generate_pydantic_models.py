@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +50,7 @@ from tz_ps_models import (
     ReferenceStrength,
     build_group_order,
 )
-from tz_ps_pypsa.registry import attribute_groups, field_names
+from tz_ps_pypsa.registry import allowed_values, attribute_groups, field_names
 from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
 from tz_ps_pypsa.registry.vocabulary import (
     SERIES_CAPABLE_TYPES,
@@ -367,6 +368,7 @@ def _parameter_type_literal(
     default_rank: int | None = None,
     group: ParameterGroup | None = None,
     paired_input: str | None = None,
+    allowed: tuple[str, ...] | None = None,
 ) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
@@ -412,6 +414,9 @@ def _parameter_type_literal(
         lines.append(f"    group=ParameterGroup.{group.name},")
     if paired_input is not None:
         lines.append(f"    paired_input={_literal(paired_input)},")
+    if allowed is not None:
+        choices = "".join(f"SolveOptionChoice(value={_literal(value)})," for value in allowed)
+        lines.append(f"    allowed_values=({choices}),")
     lines.append(")")
     return "\n".join(lines)
 
@@ -902,6 +907,11 @@ def _init_module(
         + ", TypeGlyph, TypeSection, TypeVisibility",
         "from tz_ps_models.expressions import AttributeKind",
         _parameter_import_line(emitted),
+        *(
+            ["from tz_ps_models.solve_options import SolveOptionChoice"]
+            if "SolveOptionChoice(" in emitted
+            else []
+        ),
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]
@@ -938,8 +948,13 @@ def _init_module(
     return "\n".join(lines)
 
 
-def build(registry: dict[str, Any]) -> dict[str, str]:
-    """Return {relative filename: content} for every generated module."""
+def build(
+    registry: dict[str, Any], *, allowed: Mapping[tuple[str, str], tuple[str, ...]]
+) -> dict[str, str]:
+    """Return {relative filename: content} for every generated module.
+
+    ``allowed`` holds each input's allowed values, keyed by component type and attribute.
+    """
     header = _header(registry["source"], registry["content_hash"])
     files: dict[str, str] = {}
     stems: dict[str, str] = {}
@@ -947,6 +962,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     parameter_types_by_stem: dict[str, list[str]] = {}
     expansions: dict[str, dict[str, Any] | None] = {}
     parameter_specs: dict[str, str] = {}
+    inputs: set[tuple[str, str]] = set()
     for stem, component in registry["components"].items():
         if stem in stems:
             raise ValueError(
@@ -1004,9 +1020,17 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                 find_default_rank(stem, a),
                 group,
                 paired_input,
+                allowed.get((stem, a.name)),
             )
             for a, group, paired_input in _group_attributes(stem, parameter_attributes)
         ]
+        inputs |= {(stem, a.name) for a in parameter_attributes if a.is_input}
+    unused = sorted(set(allowed) - inputs)
+    if unused:
+        raise ValueError(
+            f"allowed values name inputs the registry does not declare: {unused}; "
+            "PyPSA may have renamed them."
+        )
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions
     )
@@ -1064,7 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     registry = json.loads(args.registry.read_text(encoding="utf-8"))
-    files = build(registry)
+    files = build(registry, allowed=allowed_values.ALLOWED_VALUES)
 
     if args.check:
         drift = _drift(files, args.out)

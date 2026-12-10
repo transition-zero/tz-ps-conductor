@@ -30,9 +30,10 @@ from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
-from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_method import MethodPrecondition, MethodWarning, RunMethod
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
+from tz_ps_models.starting_views import NO_STARTING_VIEWS, StartingViews
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import MetadataValue, is_series_value
 from tz_ps_models.view import ViewPreset
@@ -182,8 +183,8 @@ class Framework(Protocol):
 
     @property
     def methods(self) -> tuple[RunMethod, ...]:
-        """The methods a run of this framework's networks may take. The first is the
-        default method, which a run naming none takes, and its options are
+        """The methods a run of this framework's networks may take. The first offered is
+        the default method, which a run naming none takes, and its options are
         ``solve_options``."""
         return (
             RunMethod(
@@ -196,7 +197,9 @@ class Framework(Protocol):
 
     @property
     def default_method(self) -> str:
-        return self.methods[0].name
+        """Falls back to the first method when none is offered."""
+        methods = self.methods
+        return next((method for method in methods if method.is_offered), methods[0]).name
 
     def find_method(self, name: str) -> RunMethod | None:
         return next((method for method in self.methods if method.name == name), None)
@@ -216,6 +219,12 @@ class Framework(Protocol):
         without its series values, so an implementer must read none. A kind the
         framework does not check is not met, so a method declaring it is refused."""
         return False
+
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
+        """What a run of ``method`` on ``model`` may not do as a user expects, though it can
+        run. ``model`` is loaded without its series values, so an implementer must read
+        none."""
+        return []
 
     def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
         """What a run that succeeded reports about its results, read from the metadata its
@@ -241,6 +250,7 @@ class Framework(Protocol):
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
             "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
+            "starting_views": [view.model_dump(mode="json") for view in self.starting_views.views],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -375,6 +385,13 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def starting_views(self) -> StartingViews:
+        """The views a network of this framework shows before anybody saves one, in the
+        order the tabs open, so the first is the view a page opens on. Empty for a
+        framework that offers none."""
+        return NO_STARTING_VIEWS
 
     @property
     def group_looks(self) -> Mapping[str, GroupLook]:

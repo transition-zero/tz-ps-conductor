@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
+from dbos import DBOS, DBOSConfig, Queue, ScheduleInput, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     ExportOutcome,
@@ -30,13 +30,12 @@ from tz_ps_models import (
     RunTarget,
 )
 from tz_ps_ports import (
+    MAX_PARTS_PER_FIRING,
     ExportSteps,
-    FiguresSteps,
-    FiguresWritten,
     ImportSteps,
-    MeasuresSteps,
-    MeasuresWritten,
+    JobSize,
     Published,
+    ScheduledJob,
     ScheduledJobs,
     SolveAttempt,
     SolveSteps,
@@ -51,9 +50,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ExportStepsNotBoundError,
-    FiguresStepsNotBoundError,
     ImportStepsNotBoundError,
-    MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
     WorkflowRunsNotBoundError,
@@ -71,15 +68,16 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # Each process takes workflow runs from a run queue of its own, so a run reaches only the
 # process that started it or a process that took it over with its step packages.
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
-# One worker: the backfill works out one run's measures at a time, beside the solves.
-MEASURES_QUEUE_NAME = "tz-ps-measures"
-# On the backfill's queue, so the one solve-sized process the memory limits leave beside the
-# solves is never two.
-EXPORT_QUEUE_NAME = MEASURES_QUEUE_NAME
 SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
-# About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
-# cannot hold the queue's only slot.
-MAX_PARTS_PER_SCHEDULED_RUN = 100
+# On the scheduled jobs' queue, which runs one part at a time across every process, so the
+# one solve-sized process the memory limits leave beside the solves is never two.
+EXPORT_QUEUE_NAME = SCHEDULED_JOB_QUEUE_NAME
+# The queue for a job that does its work on a thread of this process, so such a job never
+# waits behind a solve-sized job for the one solve-sized slot.
+IN_PROCESS_JOB_QUEUE_NAME = "tz-ps-in-process-job"
+# Each part is a workflow of its own, so the queue frees between parts. A job that paces
+# itself reads the same count from tz_ps_ports.
+MAX_PARTS_PER_SCHEDULED_RUN = MAX_PARTS_PER_FIRING
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -112,13 +110,28 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
 # 28: run_workflow_durably records the output of each pass and each loop, as a step
 #     of its own.
-APPLICATION_VERSION = "28"
+# 29: write_missing_measures_durably walks networks rather than runs, so its steps take and
+#     answer other types.
+# 30: write_missing_measures_durably and write_missing_figures_durably go, so a process on
+#     30 is never offered one of them that a process on 29 left behind.
+# 31: run_next_part_of_scheduled_job joins, which a process on 30 has not registered.
+# 32: run_scheduled_job records a step before its first part, which a process on 31 matches to
+#     another step. The job re-finds its own work, so a stranded firing costs nothing.
+APPLICATION_VERSION = "32"
 
 _SUFFIX_LENGTH = 8
 
 _IMPORT_OUTCOME_ATTEMPTS: Final = 4
 
 _RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
+
+_SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
+
+_SCHEDULE_PREFIX: Final = "sched-"
+
+_TRIGGER_MARK: Final = "trigger-"
+
+_FIRST_PART: Final = 1
 
 # How long the stop waits for a step that it cannot end, such as one that runs in a thread.
 # A step that ends inside this limit lets the stop remove the beat, so the next process
@@ -175,18 +188,15 @@ class DurableRuntime:
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
     workflow_runs: WorkflowRuns | None = None
     """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
-    figures: FiguresSteps | None = None
-    """``None`` for a runtime that fills no figure; a job recovered into it fails rather
-    than filling none."""
-
-    measures: MeasuresSteps | None = None
-    """``None`` for a runtime that backfills no measures; a backfill recovered into it
-    fails."""
     exports: ExportSteps | None = None
     """``None`` for a runtime that runs no exports; one recovered into it fails."""
-    scheduled_jobs: ScheduledJobs | None = None
-    """``None`` for a runtime that runs no scheduled job, which then takes none from their
-    queue. Read at launch only: a later start that rebinds the runtime changes neither."""
+    scheduled_jobs: tuple[ScheduledJobs, ...] = ()
+    """The providers whose jobs run on a schedule. An empty tuple means a runtime that runs
+    no scheduled job, which then takes none from their queue. Read at launch only: a later
+    start that rebinds the runtime changes neither."""
+    submits_the_jobs_due_at_start: bool = True
+    """False saves each schedule and submits none of its firings, so a caller that waits on
+    one firing submits its own and gets the work rather than a firing that found it done."""
     executor_mark: ExecutorMark | None = None
     """``None`` for a process that owns no storage root, such as a notebook. The work of a
     process that ended without its stop then waits the take-over limit."""
@@ -203,6 +213,10 @@ _runtime: DurableRuntime | None = None
 _take_over_loop: TakeOverLoop | None = None
 # Held because DBOS.destroy() drops the instance, and the stop asks it what still runs here.
 _dbos: DBOS | None = None
+
+# The queue of each job this process holds, by name, because a part after the first reaches
+# the runner with the name alone.
+_queue_of_job: dict[str, str] = {}
 
 _ENDED_STATUSES: Final = frozenset(
     {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
@@ -286,7 +300,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         pool.submit(_register_queues, runtime.config, executor_id).result()
-        pool.submit(_save_schedules, runtime.scheduled_jobs).result()
+        pool.submit(
+            _save_schedules, runtime.scheduled_jobs, runtime.submits_the_jobs_due_at_start
+        ).result()
     _take_over_loop = TakeOverLoop(
         _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
     )
@@ -315,9 +331,11 @@ def _write_the_executor_to_the_mark(runtime: DurableRuntime, executor_id: str) -
 
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
     # A new queue goes here too, or no process takes its work.
-    queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
-    if runtime.scheduled_jobs is not None:
+    queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, build_run_queue_name(executor_id)]
+    if runtime.scheduled_jobs or runtime.exports is not None:
         queues.append(SCHEDULED_JOB_QUEUE_NAME)
+    if runtime.scheduled_jobs:
+        queues.append(IN_PROCESS_JOB_QUEUE_NAME)
     return queues
 
 
@@ -455,26 +473,44 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
     DBOS.register_queue(
         build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
     )
-    DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
     # One run at a time across every process, so a long run never overlaps the next.
     DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
+    DBOS.register_queue(IN_PROCESS_JOB_QUEUE_NAME, global_concurrency=1)
 
 
-def _save_schedules(scheduled_jobs: ScheduledJobs | None) -> None:
-    if scheduled_jobs is None:
+def _save_schedules(providers: tuple[ScheduledJobs, ...], submits_due_at_start: bool) -> None:
+    global _queue_of_job
+    jobs = [job for provider in providers for job in provider.list_scheduled_jobs()]
+    _queue_of_job = {job.name: _build_queue_name_of(job.size) for job in jobs}
+    if not providers:
         return
-    DBOS.apply_schedules(
-        [
-            {
-                "schedule_name": job.name,
-                "workflow_fn": run_scheduled_job,
-                "schedule": job.cron,
-                "context": job.name,
-                "queue_name": SCHEDULED_JOB_QUEUE_NAME,
-            }
-            for job in scheduled_jobs.list_scheduled_jobs()
-        ]
-    )
+    DBOS.apply_schedules([_build_schedule_of(job) for job in jobs])
+    if submits_due_at_start:
+        _submit_the_jobs_due_at_start(jobs)
+
+
+def _build_schedule_of(job: ScheduledJob) -> ScheduleInput:
+    return {
+        "schedule_name": job.name,
+        "workflow_fn": run_scheduled_job,
+        "schedule": job.cron,
+        "context": job.name,
+        "queue_name": _build_queue_name_of(job.size),
+    }
+
+
+def _build_queue_name_of(size: JobSize) -> str:
+    if size is JobSize.IN_PROCESS:
+        return IN_PROCESS_JOB_QUEUE_NAME
+    return SCHEDULED_JOB_QUEUE_NAME
+
+
+def _submit_the_jobs_due_at_start(jobs: list[ScheduledJob]) -> None:
+    """After apply_schedules, because trigger_schedule raises for a schedule the system
+    database does not hold yet."""
+    for job in jobs:
+        if job.is_due_at_start:
+            DBOS.trigger_schedule(job.name)
 
 
 def build_run_queue_name(executor_id: str) -> str:
@@ -563,13 +599,6 @@ def _get_workflow_runs() -> WorkflowRuns:
     if workflow_runs is None:
         raise WorkflowRunsNotBoundError
     return workflow_runs
-
-
-def _get_measures_steps() -> MeasuresSteps:
-    measures = _get_runtime().measures
-    if measures is None:
-        raise MeasuresStepsNotBoundError
-    return measures
 
 
 def _get_export_steps() -> ExportSteps:
@@ -782,54 +811,88 @@ def run_workflow_durably(run_id: str) -> None:
 
 
 @DBOS.workflow()
-def write_missing_figures_durably() -> list[FiguresWritten]:
-    """Lists the networks once, then a step per network, so a replay after a restart reads
-    each finished network's result and fills only the networks still to do."""
+def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
+    """DBOS passes the time the schedule fired first and the schedule's context second."""
+    if _is_a_newer_firing_waiting(job_name, scheduled_at):
+        return
+    _run_part_and_submit_the_next(job_name, scheduled_at, _FIRST_PART)
+
+
+@DBOS.workflow()
+def run_next_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: int) -> None:
+    """Every part after the first, each its own workflow, so the queue's one slot frees
+    between parts and an export waits for one part rather than a whole firing."""
+    _run_part_and_submit_the_next(job_name, scheduled_at, part)
+
+
+def _run_part_and_submit_the_next(job_name: str, scheduled_at: datetime, part: int) -> None:
+    if _holds_scheduled_jobs() and not _run_part_of_scheduled_job(job_name):
+        return
+    if part < MAX_PARTS_PER_SCHEDULED_RUN:
+        _submit_part_of_scheduled_job(job_name, scheduled_at, part + 1)
+
+
+def _holds_scheduled_jobs() -> bool:
+    """A process that listens to this queue for its exports alone holds no provider, so it
+    hands the part on instead of answering for a job another process owns."""
+    return bool(_get_runtime().scheduled_jobs)
+
+
+def _submit_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: int) -> None:
+    submit_root_workflow(
+        _build_scheduled_part_workflow_id(job_name, scheduled_at, part),
+        _queue_of_job.get(job_name, SCHEDULED_JOB_QUEUE_NAME),
+        run_next_part_of_scheduled_job,
+        job_name,
+        scheduled_at,
+        part,
+    )
+
+
+def _build_scheduled_part_workflow_id(job_name: str, scheduled_at: datetime, part: int) -> str:
+    """The firing and the part, so a part submitted again after a recovery is the workflow
+    DBOS already holds and runs once."""
+    return f"{_SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
+
+
+@DBOS.step()
+def _is_a_newer_firing_waiting(job_name: str, scheduled_at: datetime) -> bool:
+    """A step, not a bare read, because a workflow must replay the same answer."""
+    return any(
+        _is_a_later_firing(workflow_id, job_name, scheduled_at)
+        for workflow_id in _list_waiting_firings(job_name)
+    )
+
+
+def _list_waiting_firings(job_name: str) -> list[str]:
+    """The id of every firing of this schedule that waits on the queue."""
     return [
-        _write_missing_figures(project, name) for project, name in _list_networks_missing_figures()
+        found.workflow_id
+        for found in DBOS.list_workflows(
+            schedule_name=job_name,
+            status=WorkflowStatusString.ENQUEUED.value,
+            load_input=False,
+            load_output=False,
+        )
     ]
 
 
-@DBOS.step()
-def _list_networks_missing_figures() -> list[tuple[str, str]]:
-    return _get_figures_steps().list_networks_missing_figures()
+def _is_a_later_firing(workflow_id: str, job_name: str, scheduled_at: datetime) -> bool:
+    fired_at = _read_firing_time(workflow_id, job_name)
+    return fired_at is not None and fired_at > scheduled_at
 
 
-@DBOS.step()
-def _write_missing_figures(project: str, name: str) -> FiguresWritten:
-    return _get_figures_steps().write_missing_figures(project, name)
-
-
-def _get_figures_steps() -> FiguresSteps:
-    figures = _get_runtime().figures
-    if figures is None:
-        raise FiguresStepsNotBoundError
-    return figures
-
-
-@DBOS.workflow()
-def write_missing_measures_durably() -> list[MeasuresWritten]:
-    """Lists the runs once, then a step per run, so a replay after a restart reads each
-    finished run's result and works out only the runs still to do."""
-    return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]
-
-
-@DBOS.step()
-def _list_runs_missing_measures() -> list[str]:
-    return _get_measures_steps().list_runs_missing_measures()
-
-
-@DBOS.step()
-def _write_missing_measures(run_id: str) -> MeasuresWritten:
-    return _get_measures_steps().write_missing_measures(run_id)
-
-
-@DBOS.workflow()
-def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
-    """DBOS passes the time the schedule fired first and the schedule's context second."""
-    for _ in range(MAX_PARTS_PER_SCHEDULED_RUN):
-        if not _run_part_of_scheduled_job(job_name):
-            return
+def _read_firing_time(workflow_id: str, job_name: str) -> datetime | None:
+    """DBOS names a cron firing ``sched-<job>-<time>`` and a start-up firing
+    ``sched-<job>-trigger-<time>``, and an id of another shape names no firing time."""
+    prefix = f"{_SCHEDULE_PREFIX}{job_name}-"
+    if not workflow_id.startswith(prefix):
+        return None
+    stamp = workflow_id.removeprefix(prefix).removeprefix(_TRIGGER_MARK)
+    try:
+        return datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
 
 
 @DBOS.step()
@@ -843,7 +906,18 @@ def _run_part_of_scheduled_job(job_name: str) -> bool:
 
 
 def _get_scheduled_jobs(job_name: str) -> ScheduledJobs:
-    scheduled_jobs = _get_runtime().scheduled_jobs
-    if scheduled_jobs is None:
+    claimants = [
+        provider
+        for provider in _get_runtime().scheduled_jobs
+        if any(job.name == job_name for job in provider.list_scheduled_jobs())
+    ]
+    if not claimants:
         raise UnknownScheduledJobError(job_name)
-    return scheduled_jobs
+    if len(claimants) > 1:
+        logger.warning(
+            "%d scheduled job providers claim the job %r, so it runs the first one's work "
+            "on the timing of whichever schedule DBOS kept",
+            len(claimants),
+            job_name,
+        )
+    return claimants[0]

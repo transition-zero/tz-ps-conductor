@@ -1,4 +1,4 @@
-"""A run's measures as ``POST /runs/{id}/measures:query`` answers them."""
+"""The measures of one stored version, as the two measure queries answer them."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from tz_ps_http.schemas import (
     MeasureQuery,
     MeasureRow,
     MeasureValues,
+    NetworkMeasures,
     RunMeasures,
     UnavailableMeasure,
 )
@@ -39,7 +40,7 @@ def build_unavailable_measures(failures: Sequence[MeasureFailure]) -> list[Unava
         UnavailableMeasure(
             name=failure.measure,
             reason=UnavailableMeasureReason.BACKFILL_FAILED,
-            detail=f"Working it out from the run's results failed: {failure.reason}",
+            detail=f"Working it out from the stored results failed: {failure.reason}",
         )
         for failure in failures
     ]
@@ -74,19 +75,46 @@ def build_run_measures(
 ) -> RunMeasures:
     """Each measure asked for that the run's framework declares, or every one it declares
     where none is asked for, each with its unit, whether or not the run holds any of it."""
+    return RunMeasures(
+        run_id=run_id,
+        timesteps=list(table.timesteps),
+        group_by=list(body.group_by),
+        measures=_build_asked_measures(body, table, framework),
+        measures_computing=list(measures_computing),
+        measures_unavailable=list(measures_unavailable),
+    )
+
+
+def build_network_measures(
+    version_id: str,
+    body: MeasureQuery,
+    table: RunValueTable,
+    framework: Framework,
+    measures_computing: Sequence[str],
+    measures_unavailable: Sequence[UnavailableMeasure],
+) -> NetworkMeasures:
+    """Each measure asked for that the version's framework declares, or every one it
+    declares where none is asked for, each with its unit, whether or not the version holds
+    any of it."""
+    return NetworkMeasures(
+        version_id=version_id,
+        timesteps=list(table.timesteps),
+        group_by=list(body.group_by),
+        measures=_build_asked_measures(body, table, framework),
+        measures_computing=list(measures_computing),
+        measures_unavailable=list(measures_unavailable),
+    )
+
+
+def _build_asked_measures(
+    body: MeasureQuery, table: RunValueTable, framework: Framework
+) -> list[MeasureValues]:
     measures = (
         [measure for name in body.measures if (measure := framework.find_measure(name))]
         if body.measures
         else list(framework.measures)
     )
-    return RunMeasures(
-        run_id=run_id,
-        timesteps=list(table.timesteps),
-        group_by=list(body.group_by),
-        measures=[_build_measure_values(measure, body, table) for measure in measures],
-        measures_computing=list(measures_computing),
-        measures_unavailable=list(measures_unavailable),
-    )
+    return [_build_measure_values(measure, body, table) for measure in measures]
 
 
 def _build_measure_values(

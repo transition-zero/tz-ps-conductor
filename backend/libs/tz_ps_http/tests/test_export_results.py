@@ -7,12 +7,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pypsa
 import pytest
 from mcp.types import CallToolResult, TextContent
 from tz_ps_files_pypsa import PyPSANetCDF
 from tz_ps_http.mcp import export_tools
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Network, Project
 from tz_ps_conductor.network_exports import NetworkExports
 
 CallTool = Callable[..., CallToolResult]
@@ -64,6 +65,43 @@ def test_an_export_is_written_into_the_export_folder_under_the_server_s_name_for
     assert ended["size_bytes"] == file.stat().st_size > 0
     assert again["path"] == ended["path"]
     assert list(export_folder.rglob("*.*")) == [file]
+
+
+def test_an_export_holds_the_outputs_of_a_bus_named_as_another_but_for_its_letter_case(
+    solve_network: Callable[..., str], letter_case_network: Network, export: Callable[..., Any]
+) -> None:
+    # Arrange
+    solved = solve_network(letter_case_network)
+
+    # Act
+    ended = export(solved)
+
+    # Assert
+    prices = pypsa.Network(ended["path"]).buses_t.marginal_price
+    assert {name: list(prices[name]) for name in prices.columns} == {
+        "bus A": [10.0, 10.0, 10.0],
+        "bus B": [30.0, 30.0, 30.0],
+        "bus a": [50.0, 50.0, 50.0],
+    }
+
+
+def test_an_export_of_a_solve_with_integer_variables_holds_no_dual(
+    solve_network: Callable[..., str], letter_case_network: Network, export: Callable[..., Any]
+) -> None:
+    # Arrange
+    letter_case_network.update_component(
+        "Generator", "gas at bus B", set={"committable": True, "p_min_pu": 0.1}
+    )
+    solved = solve_network(letter_case_network)
+
+    # Act
+    ended = export(solved)
+
+    # Assert
+    exported = pypsa.Network(ended["path"])
+    assert exported.buses_t.marginal_price.empty
+    assert exported.generators_t.mu_upper.empty
+    assert list(exported.generators_t.p["gas at bus A"]) == [10.0, 20.0, 30.0]
 
 
 def test_names_no_path_can_hold_are_still_written_inside_the_folder(

@@ -25,6 +25,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
     SOLVE_TIME,
@@ -317,6 +318,46 @@ def test_solve_stores_an_objective_constant_of_nothing_by_default() -> None:
     metadata = _topology_of(_written_by(_expandable_from_existing_capacity()))["metadata"]
 
     assert metadata[OBJECTIVE_CONSTANT] == 0.0
+
+
+def _committable_network() -> NetworkModel:
+    model = _single_bus_network(generator_capacity=2000)
+    generator = model.find_component(_GENERATOR)
+    assert generator is not None
+    generator.committable = True
+    generator.p_min_pu = 0.1
+    return model
+
+
+def _list_series_attributes(handover: NetworkHandover) -> set[tuple[str, str]]:
+    with open_connection(handover, None) as connection:
+        found = connection.execute(
+            "SELECT DISTINCT component_type, attribute FROM read_parquet('handover://series')"
+        ).fetchall()
+    return {(str(component_type), str(attribute)) for component_type, attribute in found}
+
+
+@requires_pypsa
+def test_a_solve_with_integer_variables_writes_no_dual_and_says_why() -> None:
+    # Act
+    written = _written_by(_committable_network())
+
+    # Assert
+    attributes = _list_series_attributes(written)
+    assert ("Generator", "p") in attributes
+    assert [pair for pair in attributes if pair[1] == "marginal_price" or "mu" in pair[1]] == []
+    assert "integer variables" in _topology_of(written)["metadata"][DUALS_NOT_REPORTED]
+
+
+@requires_pypsa
+def test_a_linear_solve_writes_its_duals_and_no_reason_for_their_absence() -> None:
+    # Act
+    written = _written_by(_single_bus_network(generator_capacity=2000))
+
+    # Assert
+    assert _series_of(written, "Bus", "marginal_price", "zone_1") == pytest.approx([10.0])
+    assert ("Generator", "mu_upper") in _list_series_attributes(written)
+    assert DUALS_NOT_REPORTED not in _topology_of(written)["metadata"]
 
 
 @requires_pypsa
@@ -935,6 +976,17 @@ def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
 ) -> None:
     # Act
     _solve_with({"colour": "blue", "multi_investment_periods": True}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
+
+
+@requires_pypsa
+def test_a_fix_tick_never_reaches_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({"fix_optimal_capacities": True, "fix_optimal_dispatch": True}, tmp_path)
 
     # Assert
     assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]

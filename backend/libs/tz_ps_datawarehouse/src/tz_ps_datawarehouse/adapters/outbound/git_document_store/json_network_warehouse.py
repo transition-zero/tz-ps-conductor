@@ -77,7 +77,11 @@ from tz_ps_models import (
     list_parameters_without_results,
 )
 from tz_ps_models.parameter import ReferenceStrength
-from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    build_document_with_snapshot_weightings,
+    normalise_snapshot_weightings,
+)
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -101,6 +105,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._query_answers import build_kept_answers
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
     read_computed_measures,
@@ -128,6 +133,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
     build_solved_document,
+    build_solved_document_with_changed_inputs,
 )
 from tz_ps_datawarehouse.adapters.outbound._stored_project import (
     ProjectTally,
@@ -195,17 +201,20 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     AUTHORING_STEP_KEY,
+    QUERY_ANSWERS_KEY,
     RUN_VALUES_KEY,
     SERIES_KEY,
     VERSION_KEY,
     SplitRecord,
     StoredNetwork,
+    build_query_answers_entry,
     build_record,
     build_split_record,
     build_unsplit_record,
     find_run_values_name,
     parse_authoring_step,
     read_network_document,
+    read_query_answers,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -912,6 +921,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         parent = self._build_document(payload, path)
         content = new.content
         if isinstance(content, SolveResult) and content.handover is not None:
+            if content.takes_changed_inputs:
+                return build_solved_document_with_changed_inputs(
+                    parent, read_topology(content.handover)
+                )
             return build_solved_document(parent, read_topology(content.handover))
         if isinstance(content, InputsChange):
             return build_document_with_changed_inputs(parent, read_topology(content.handover))
@@ -1428,6 +1441,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 self._validate_version(path, key, version_id)
             return self._build_document(StoredNetwork.payload_in(path), path)
 
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            document = self._build_document(payload, path)
+        return normalise_snapshot_weightings(document.get("snapshot_weightings"))
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1460,11 +1483,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
+        # The values first, then the answers: between the two the values already read as
+        # moved, so a write that comes in there is refused rather than stored stale.
         self._write_run_values_successor(
             key,
             version_id,
             lambda held, fresh: write_merged_run_values(held, run_values, fresh, self._limits),
         )
+        self._discard_the_query_answers_of(key, version_id)
         logger.info(
             "added run values to version %s of network %r (project %r)",
             version_id,
@@ -1482,18 +1508,57 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             document = self._build_document(payload, path)
             metadata = {**(document.get("metadata") or {}), **figures}
-            # Written out: a record from before version tokens reads its id off the mtime
-            # this write moves.
-            version = _read_version_id_in(payload, path)
-            updated = {
-                **payload,
-                VERSION_KEY: str(version),
-                "network": {**document, "metadata": metadata},
-            }
-            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+            _write_payload_keeping_version(
+                path, payload, {"network": {**document, "metadata": metadata}}
+            )
         logger.info(
             "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project
         )
+
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            return find_run_values_name(StoredNetwork.payload_in(path)) or ""
+
+    def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            if expected_run_values is not None and (
+                (find_run_values_name(payload) or "") != expected_run_values
+            ):
+                return
+            version = _read_version_id_in(payload, path)
+            # Answers that carry an earlier version id are dropped here.
+            held = read_query_answers(payload, version, path)
+            entry = build_query_answers_entry(version, build_kept_answers(held, answers))
+            _write_payload_keeping_version(path, payload, {QUERY_ANSWERS_KEY: entry})
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            return read_query_answers(payload, _read_version_id_in(payload, path), path).get(digest)
+
+    def _discard_the_query_answers_of(self, key: NetworkKey, version_id: VersionId) -> None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            if payload.get(QUERY_ANSWERS_KEY) is None:
+                return
+            _write_payload_keeping_version(path, payload, {QUERY_ANSWERS_KEY: None})
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
@@ -1534,11 +1599,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 None if held is None else build_run_values_path(path, held),
                 build_run_values_path(path, fresh),
             )
-            # Written out: a record from before version tokens reads its id off the mtime
-            # this write moves.
-            version = _read_version_id_in(payload, path)
-            updated = {**payload, VERSION_KEY: str(version), RUN_VALUES_KEY: fresh}
-            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+            _write_payload_keeping_version(path, payload, {RUN_VALUES_KEY: fresh})
             discard_run_values_except(path, keep=fresh)
 
     def list_versions(
@@ -1636,6 +1697,16 @@ def _build_version_info_in(
         authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
         authoring_step=parse_authoring_step(payload, path),
     )
+
+
+def _write_payload_keeping_version(
+    path: Path, payload: dict[str, Any], changes: Mapping[str, Any]
+) -> None:
+    # Written out: a record from before version tokens reads its id off the mtime this
+    # write moves.
+    version = _read_version_id_in(payload, path)
+    updated = {**payload, VERSION_KEY: str(version), **changes}
+    write_atomically(path, json.dumps(updated, indent=2) + "\n")
 
 
 def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:

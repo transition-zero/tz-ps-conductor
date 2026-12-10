@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { useEffect, useState } from "react";
+import { TrayRowAction } from "@/components/tray-row";
 import {
 	CANT_CHECK_AFTER,
 	KEEP_FINISHED_MS,
@@ -21,14 +22,10 @@ import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useEndingNotices } from "@/features/runs/use-ending-notices";
 import { activityRunsQueryOptions, isInFlight } from "@/features/runs/utils";
 import { Button } from "@/ui/button";
-import {
-	CircleCheckIcon,
-	InfoIcon,
-	ListChecksIcon,
-	TriangleAlertIcon,
-} from "@/ui/icons";
+import { InfoIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const RANK = { running: 0, queued: 1, failed: 2, succeeded: 3, cancelled: 3 };
 
@@ -144,6 +141,9 @@ export function ActivityTray() {
 		failed > 0 ? t`${failedCount} failed` : undefined,
 	].filter((part) => part !== undefined);
 
+	const finished = rows.some((row) => row.finished_at !== undefined);
+	const footnote = t`Imports and solves carry on if you close this window. Finished ones clear after 24 hours.`;
+
 	const clearFinished = () => {
 		clearImports();
 		clearExports();
@@ -166,54 +166,48 @@ export function ActivityTray() {
 			>
 				<ListChecksIcon strokeWidth={1.75} />
 				{running > 0 ? (
-					<span className="absolute -end-1.25 -top-0.75 h-4 min-w-4 rounded-full bg-primary px-1 text-center text-2xs leading-4 font-semibold text-primary-foreground tabular-nums ring-2 ring-card">
+					<span className="absolute -end-1 -top-1 h-4 min-w-4 rounded-full bg-brand px-1 text-center text-2xs leading-4 font-semibold text-brand-foreground tabular-nums ring-2 ring-card">
 						{running > 99 ? t`99+` : runningCount}
 					</span>
 				) : (
 					failed > 0 && (
 						<span
 							data-testid="activity-failed-dot"
-							className="absolute end-1.25 top-1.25 size-2 rounded-full bg-destructive ring-2 ring-card"
+							className="absolute end-0.75 top-0.75 size-2 rounded-full bg-destructive ring-2 ring-card"
 						/>
 					)
 				)}
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
+				sideOffset={6}
 				// A long list scrolls under the button; it does not slide up over the top bar.
 				collisionAvoidance={{ side: "none" }}
 				aria-label={t`Activity`}
-				className="w-105 gap-0 p-0"
+				// The search palette's surface. 560px is the design's tallest tray.
+				className="w-95 gap-0 rounded-2xl border-0 bg-card p-0 text-card-foreground shadow-menu"
+				style={{ maxHeight: "min(560px, var(--available-height))" }}
 			>
-				<div className="flex items-center gap-2 border-b px-4 py-3">
-					<span className="font-semibold">{t`Activity`}</span>
-					{(rows.length > 0 || sending) && (
-						<>
-							<span className="text-xs text-muted-foreground">
-								{counts.length > 0 && `· ${counts.join(" · ")}`}
+				<div className="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2">
+					<div className="flex min-w-0 items-baseline gap-2">
+						<span className="text-base font-semibold">{t`Activity`}</span>
+						{counts.length > 0 && (
+							<span className="truncate text-xs text-muted-foreground">
+								{`· ${counts.join(" · ")}`}
 							</span>
-							<Button
-								variant="ghost"
-								size="xs"
-								className="ms-auto"
-								onClick={clearFinished}
-							>
-								{t`Clear finished`}
-							</Button>
-						</>
-					)}
+						)}
+					</div>
 				</div>
 				{cantCheck && (
-					<p className="flex items-center gap-2 border-b bg-warning/10 px-4 py-2 text-xs text-warning-text">
-						<TriangleAlertIcon className="size-3.5 shrink-0" />
+					<p className="mx-1.5 flex items-center gap-3 px-3 py-2 text-xs text-foreground-secondary">
+						<TriangleAlertIcon className="size-4 shrink-0 text-warning-text" />
 						{t`Can't check on solves. Trying again.`}
 					</p>
 				)}
 				{rows.length === 0 && !sending ? (
-					<div className="flex flex-col items-center gap-1 px-8 pt-9 pb-10 text-center">
-						<CircleCheckIcon className="mb-2 size-6 text-foreground-faint" />
-						<span className="font-medium">{t`Nothing running`}</span>
-						<span className="max-w-65 text-xs text-muted-foreground">
+					<div className="flex flex-col px-4 pt-1 pb-5 text-xs text-muted-foreground">
+						<span>{t`Nothing running`}</span>
+						<span>
 							{t`Imports, exports and solves show here while they run, whichever network you are in.`}
 						</span>
 					</div>
@@ -221,23 +215,41 @@ export function ActivityTray() {
 					<>
 						<ScrollArea className="flex min-h-0 flex-col">
 							{/* ScrollArea's content is min-width fit-content; containment keeps a long name from widening it. */}
-							<ul className="contain-inline-size">
+							<ul className="flex flex-col gap-0.5 px-1.5 pb-1.5 contain-inline-size">
 								{sending && (
-									<li className="border-b last:border-b-0">
+									<li>
 										<UploadingRow />
 									</li>
 								)}
 								{rows.map(({ id, row }) => (
-									<li key={id} className="border-b last:border-b-0">
-										{row}
-									</li>
+									<li key={id}>{row}</li>
 								))}
 							</ul>
 						</ScrollArea>
-						<p className="flex items-start gap-2 rounded-b-lg border-t bg-muted/50 px-4 py-2.5 text-xs text-muted-foreground">
-							<InfoIcon className="mt-0.5 size-3.5 shrink-0" />
-							{t`Imports and solves carry on if you close this window. Finished ones clear after 24 hours.`}
-						</p>
+						<div className="flex h-11 shrink-0 items-center border-t px-2">
+							{finished && (
+								<TrayRowAction className="px-2.5" onClick={clearFinished}>
+									{t`Clear finished`}
+								</TrayRowAction>
+							)}
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											className="ms-auto text-muted-foreground hover:text-foreground"
+										/>
+									}
+									aria-label={footnote}
+								>
+									<InfoIcon className="size-3.75" />
+								</TooltipTrigger>
+								<TooltipContent side="top" align="end" className="max-w-65">
+									{footnote}
+								</TooltipContent>
+							</Tooltip>
+						</div>
 					</>
 				)}
 			</PopoverContent>

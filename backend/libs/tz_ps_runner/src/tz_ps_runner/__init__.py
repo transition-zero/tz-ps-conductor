@@ -27,7 +27,11 @@ from tz_ps_runner.errors import (
     RunWroteNoResultsError,
     UnknownSolverError,
 )
-from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
+from tz_ps_runner.handover import (
+    HandoverSpace,
+    build_measures_work_id,
+    discard_orphan_handovers,
+)
 from tz_ps_runner.local_process_solver import (
     LocalProcessExporter,
     LocalProcessSolver,
@@ -80,6 +84,7 @@ __all__ = [
     "Solver",
     "Executor",
     "HandoverSpace",
+    "build_measures_work_id",
     "discard_orphan_handovers",
     "discard_left_solve_directories",
     "ExportFileRecord",

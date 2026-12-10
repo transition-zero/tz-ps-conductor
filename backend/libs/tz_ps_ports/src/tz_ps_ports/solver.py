@@ -167,7 +167,8 @@ class MeasuresRequest:
     """Work out measures of a network that was solved before, without solving it again."""
 
     solve_id: str
-    """Names the work as ``SolveRequest.solve_id`` does; ``tz_ps_runner`` passes the run id."""
+    """Names the work as ``SolveRequest.solve_id`` does; ``tz_ps_runner`` passes the measures
+    work id ``build_measures_work_id`` makes from the network key and the version."""
 
     measures: frozenset[str]
     """The names to compute, each one the framework declares."""

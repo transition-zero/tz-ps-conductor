@@ -12,7 +12,7 @@ import pytest
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_conductor.errors import QueryTooLargeError
+from tz_ps_conductor.errors import QueryTooLargeError, ReadBudgetFullError
 from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadBudget, ReadLimits
 
 
@@ -389,3 +389,52 @@ def test_a_read_of_one_number_more_than_the_budget_holds_is_refused() -> None:
     # Act / Assert
     with pytest.raises(QueryTooLargeError, match="11 numbers, more than the 10"):
         limits.validate_read_size(11)
+
+
+def test_a_read_on_the_calling_thread_runs_and_frees_its_bytes() -> None:
+    # Arrange
+    budget = ReadBudget(100)
+
+    # Act
+    answers = [budget.run_read_in_this_thread(100, lambda: "first")]
+    answers.append(budget.run_read_in_this_thread(100, lambda: "second"))
+
+    # Assert
+    assert answers == ["first", "second"]
+
+
+def test_a_read_on_the_calling_thread_is_refused_while_another_read_holds_the_bytes() -> None:
+    """The caller holds the scheduled jobs' one queue slot, so it is refused rather than
+    left to wait."""
+    # Arrange
+    budget = ReadBudget(100)
+
+    # Act
+    with start_blocking_portal() as portal:
+        held, first = _start_held_read(portal, budget, 60)
+        with pytest.raises(ReadBudgetFullError):
+            budget.run_read_in_this_thread(60, lambda: "refused")
+        held.release.set()
+        first.result(TIMEOUT_SECONDS)
+
+
+def test_a_read_that_waits_starts_once_a_read_on_another_thread_frees_its_bytes() -> None:
+    """The waiting read is woken through its own event loop, because the bytes are freed on
+    a thread of the job's own."""
+    # Arrange
+    budget = ReadBudget(100)
+    held = _HeldRead()
+
+    # Act
+    with start_blocking_portal() as portal:
+        reading = threading.Thread(target=budget.run_read_in_this_thread, args=(60, held))
+        reading.start()
+        wait_until(lambda: held.is_running, "the read on the other thread")
+        waiting = _start_read(portal, budget, 60, "waiting")
+        wait_until(lambda: budget.waiting_reads == 1, "the waiting read")
+        held.release.set()
+        answer = waiting.result(TIMEOUT_SECONDS)
+        reading.join(TIMEOUT_SECONDS)
+
+    # Assert
+    assert answer == "waiting"

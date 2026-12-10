@@ -1,4 +1,4 @@
-"""A run's inputs change, against each adapter.
+"""A run's inputs change, alone or beside its results, against each adapter.
 
 600 timesteps is past the 512 values a stored version keeps in its document, so the long
 network's series sit in parquet and the short network's in the document.
@@ -11,7 +11,7 @@ from typing import Any
 
 import duckdb
 import pytest
-from tz_ps_datawarehouse import InputsChange, NetworkWarehouse, ProjectWarehouse
+from tz_ps_datawarehouse import InputsChange, NetworkWarehouse, ProjectWarehouse, SolveResult
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -334,6 +334,109 @@ class TestAnInputsChange:
             if parameter["attribute"] in {"p", "p_nom_opt"}
         } == set()
         assert ("gas", "p") not in _read_series_names(target)
+
+
+def _solve(
+    warehouse: NetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+    count: int,
+    *,
+    takes_changed_inputs: bool,
+    framework_name: str = FRAMEWORK,
+) -> VersionId:
+    """What a solve that fixed its optima writes: two changed inputs of ``gas`` beside its
+    results, an output series and an output constant."""
+    solved = build_solved_handover(
+        {"p_max_pu": _ramp(count, 0.5), "p": _ramp(count, 9.0)},
+        framework_name=framework_name,
+        status=NetworkStatus.SUCCEEDED,
+        metadata={"objective": 1.0},
+        statics=[_constant("gas", "p_nom", 80.0), _constant("gas", "p_nom_opt", 99.0)],
+        prefix=f"handover/{ATTEMPT}/output",
+    )
+    parent = warehouse.get_record(KEY).version.version_id
+    info = warehouse.update(
+        KEY,
+        SolveResult(
+            RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            solved.handover,
+            takes_changed_inputs=takes_changed_inputs,
+        ),
+        "results and fixed inputs",
+        parent_version_id=parent,
+    )
+    return info.version_id
+
+
+@pytest.mark.usefixtures("needs_series")
+class TestASolveTakingItsChangedInputs:
+    def test_the_version_holds_the_changed_inputs_beside_the_results(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(warehouse, build_solved_handover, count, takes_changed_inputs=True)
+
+        # Assert
+        network = warehouse.get_version(KEY, version_id=version_id).network
+        assert _values_of(network, "gas") == {
+            "p_max_pu": _ramp(count, 0.5),
+            "p_nom": (80.0,),
+            "p_nom_opt": (99.0,),
+            "p": _ramp(count, 9.0),
+        }
+
+    def test_the_version_holds_the_solve_s_status_and_metadata(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(warehouse, build_solved_handover, count, takes_changed_inputs=True)
+
+        # Assert
+        network = warehouse.get_version(KEY, version_id=version_id).network
+        assert (network.status, network.metadata) == (NetworkStatus.SUCCEEDED, {"objective": 1.0})
+
+    def test_a_changed_constant_is_a_field_of_its_component(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(warehouse, build_solved_handover, count, takes_changed_inputs=True)
+
+        # Assert
+        gas = _find_generator(warehouse.get_version(KEY, version_id=version_id).network, "gas")
+        assert gas.metadata["p_nom"] == 80.0
+        assert "p_nom" not in {parameter.attribute for parameter in gas.parameters}
+
+    def test_an_input_the_solve_did_not_write_is_the_parents(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(warehouse, build_solved_handover, count, takes_changed_inputs=True)
+
+        # Assert
+        kept = _values_of(warehouse.get_version(KEY, version_id=version_id).network, "wind")
+        assert kept == {"p_max_pu": _ramp(count, 1.0), "p_nom": (50.0,)}
+
+    def test_a_solve_naming_no_framework_keeps_its_output_constant_beside_its_inputs(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(
+            warehouse, build_solved_handover, count, takes_changed_inputs=True, framework_name=""
+        )
+
+        # Assert
+        gas = _values_of(warehouse.get_version(KEY, version_id=version_id).network, "gas")
+        assert (gas["p_nom"], gas["p_nom_opt"]) == ((80.0,), (99.0,))
+
+    def test_without_the_flag_a_changed_constant_input_is_not_taken(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(warehouse, build_solved_handover, count, takes_changed_inputs=False)
+
+        # Assert
+        gas = _values_of(warehouse.get_version(KEY, version_id=version_id).network, "gas")
+        assert (gas["p_nom"], gas["p_nom_opt"]) == ((50.0,), (99.0,))
 
 
 def _read_series_names(handover: NetworkHandover) -> set[tuple[str, str]]:

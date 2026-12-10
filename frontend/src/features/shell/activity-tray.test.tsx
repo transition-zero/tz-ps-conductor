@@ -143,8 +143,7 @@ test("a running solve shows its status and project, and View goes to its run and
 	// Assert
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
-	expect(tray.getByText(/^Running · 4m \d+s$/)).toBeVisible();
-	expect(tray.getByText("in North Sea")).toBeVisible();
+	expect(tray.getByText(/^Running · 4m \d+s · in North Sea$/)).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Dismiss" })).toBeNull();
 	expect(tray.queryByRole("button", { name: "Cancel" })).toBeNull();
 	const view = tray.getByRole("link", { name: "View" });
@@ -174,10 +173,10 @@ test("a queued solve counts its wait from when it was submitted", async () => {
 	const tray = await openTray("Activity: 1 running");
 
 	// Assert
-	expect(tray.getByText(/^Queued · 5m \d+s$/)).toBeVisible();
+	expect(tray.getByText(/^Queued · 5m \d+s · in North Sea$/)).toBeVisible();
 });
 
-test("a solved run shows how long it took, and View dismisses it", async () => {
+test("a solved run shows how long it took, and View keeps it listed", async () => {
 	// Arrange
 	await showTray(
 		aRun({
@@ -198,7 +197,28 @@ test("a solved run shows how long it took, and View dismisses it", async () => {
 	await userEvent.click(tray.getByRole("link", { name: "View" }));
 
 	// Assert
-	expect(useDismissedRuns.getState().ids).toEqual(["run-1"]);
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Activity" })).toBeNull(),
+	);
+	expect(useDismissedRuns.getState().ids).toEqual([]);
+	const again = await openTray("Activity");
+	expect(again.getByText("Solved base-2030")).toBeVisible();
+});
+
+test("the footer holds Clear finished, and its note sits behind an info button", async () => {
+	// Arrange
+	await showTray(aRun({ status: "succeeded", finished_at: minutesAgo(1) }));
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByRole("button", { name: "Clear finished" })).toBeVisible();
+	expect(
+		tray.getByRole("button", {
+			name: "Imports and solves carry on if you close this window. Finished ones clear after 24 hours.",
+		}),
+	).toBeVisible();
 });
 
 test("a modified click on View opens the run elsewhere and leaves it listed", async () => {

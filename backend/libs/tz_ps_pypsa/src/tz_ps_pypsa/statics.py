@@ -784,11 +784,14 @@ def _import_series(
     # Attach per-timestep series after the statics exist (a parameter is
     # rejected unless its component is already present). Imported lazily to
     # keep dynamics.py's import of this module one-directional.
-    from tz_ps_pypsa.dynamics import import_dynamics
+    from tz_ps_pypsa.dynamics import find_timesteps, import_dynamics
+    from tz_ps_pypsa.results import import_results
 
     series = import_dynamics(base_model, pypsa_network, network_components)
     if series.stopped_by is None:
         import_snapshot_weightings(base_model, pypsa_network)
+        # After the weightings: a change to one drops the results the file carried.
+        import_results(base_model, pypsa_network, network_components, find_timesteps(pypsa_network))
     return series
 
 
