@@ -66,7 +66,7 @@ export interface NetworkSummary {
   created_at: string;
   updated_at: string;
   version_id: string;
-  /** Whether the current version holds results, and what the solve that produced them made of it, as `Network.status`. An import of a file that holds results reads `succeeded` with no run, and a network saved after a solve reads `not_run`. */
+  /** Whether the current version holds results, and what the solve that produced them made of it, as `Network.status`. An import of a file that holds results reads `succeeded` with no run, and a save that changes the inputs reads `not_run`. */
   status: NetworkSummaryStatus;
   /**
      * The status of the network's latest run, the run `list_runs` with `project`, `network` and `limit=1` answers; null when the network has no run. A run submitted before the network was created, or under its name before a rename moved it there, belongs to a deleted network that had the name, and is left out. A client polls that query only while this reads `queued` or `running`.
