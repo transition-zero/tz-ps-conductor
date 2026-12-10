@@ -20,7 +20,7 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Project, series_parquet_file
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.errors import (
     SeriesFileComponentNotFoundError,
@@ -612,3 +612,43 @@ def test_a_nested_column_is_named_as_not_numeric_beside_names_that_differ_by_cas
 
     # Assert
     assert "column 4 ('wind')" in str(refused.value)
+
+
+def test_a_schema_that_does_not_match_the_columns_is_refused(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    path = _write_parquet(tmp_path, "timestep, 1.0 AS gas")
+    monkeypatch.setattr(series_parquet_file, "_list_top_level", lambda schema: [])
+
+    # Act
+    with pytest.raises(UnreadableSeriesFileError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "its schema cannot be read" in str(refused.value)
+
+
+def test_the_fields_of_a_wide_file_are_read_in_the_files_order(tmp_path: Path) -> None:
+    # Arrange
+    count = 5_000
+    names = ["timestep", *(f"gen_{index}" for index in range(count))]
+    path = _write_query(
+        tmp_path / "wide.parquet",
+        "SELECT 't' || position AS timestep, "
+        + ", ".join(f"0.25 AS gen_{index}" for index in range(count))
+        + " FROM range(3) AS rows(position)",
+    )
+    # The settings a solve-sized connection opens with, which let DuckDB return rows of a
+    # wide result in any order.
+    connection = duckdb.connect()
+    connection.execute("SET preserve_insertion_order = false")
+    connection.execute("SET threads = 8")
+    file = series_parquet_file._ParquetFile(path, path)
+
+    # Act
+    fields = [series_parquet_file._read_fields(connection, file) for _ in range(150)]
+
+    # Assert
+    expected = [(name, "VARCHAR" if name == "timestep" else "DECIMAL(3,2)") for name in names]
+    assert all([(field.name, field.type) for field in read] == expected for read in fields)
