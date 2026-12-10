@@ -16,6 +16,7 @@ import {
 	checkStorageFolder,
 	DEFAULT_SETTINGS,
 	expandHome,
+	isOvercommitted,
 	moveRetiredKeys,
 	type OwnedSettings,
 	readConfigSource,
@@ -643,6 +644,14 @@ test("warns when the solves together may use more than 80% of the memory", () =>
 
 	// Assert
 	expect(warned).toEqual([true, false]);
+});
+
+test("warns when a small hand-set solve limit leaves the measures job no room", () => {
+	// Act
+	const warned = isOvercommitted(4 * GIB, 2, GIB);
+
+	// Assert
+	expect(warned).toBe(true);
 });
 
 test("accepts the defaults", () => {

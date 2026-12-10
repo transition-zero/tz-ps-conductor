@@ -35,7 +35,7 @@ memory."""
 DEFAULT_MEASURES_LIMIT_BYTES = 2_147_483_648
 """2 GiB: what the measures job's process gets by default, unless that is more than 80% of
 the visible memory. A fixed figure and not a share of the machine, so a large machine does
-not give the job more (owner, 2026-12-10)."""
+not give the job more."""
 
 MEASURES_BACKFILL_PROCESSES = 1
 """The one solve-sized process the scheduled jobs' queue runs beside the solves, which

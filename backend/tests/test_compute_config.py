@@ -319,7 +319,9 @@ def test_the_measures_queries_get_no_more_than_1_gib() -> None:
 
 
 @pytest.mark.parametrize("visible_memory", [2 * GIB, 8 * GIB, _A_32_GIB_MACHINE])
-def test_a_derived_solve_limit_is_never_below_the_measures_limit(visible_memory: int) -> None:
+def test_a_derived_solve_limit_is_never_below_the_default_measures_limit(
+    visible_memory: int,
+) -> None:
     """The two defaults are worked out apart, so the slot the solve limit reserves must
     still hold what the measures job may use. On a small machine the two are equal."""
     limits = ComputeConfig().calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, visible_memory)

@@ -17,13 +17,15 @@ const DEFAULT_CONFIG_FILE = "config.json";
 const MAPPING_SECTIONS = ["storage", "http_server", "mcp"];
 const GIB = 1024 ** 3;
 // The backend's SOLVE_LIMIT_FLOOR_BYTES, SMALLEST_DERIVED_SOLVE_LIMIT_BYTES,
-// MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT and
-// MEASURES_BACKFILL_PROCESSES, in compute_config.py.
+// MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT,
+// MEASURES_BACKFILL_PROCESSES, DEFAULT_MEASURES_LIMIT_BYTES and
+// MOST_OF_THE_VISIBLE_MEMORY, in compute_config.py.
 const SOLVE_LIMIT_FLOOR_BYTES = 4 * GIB;
 const SMALLEST_SOLVE_LIMIT_BYTES = 256 * 1024 ** 2;
 const MAXIMUM_QUERY_LIMIT_BYTES = GIB;
 const QUERY_LIMITS_PER_SOLVE_LIMIT = 4;
 const MEASURES_BACKFILL_PROCESSES = 1;
+const DEFAULT_MEASURES_LIMIT_BYTES = 2 * GIB;
 // Fixed, whatever the fraction is: the floor's cap and the line past which solves warn.
 const SHARE_OF_MEMORY_FOR_SOLVES = 0.8;
 const LOG_LEVELS = new Set(["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
@@ -359,9 +361,21 @@ export function isOvercommitted(
 	solves: number,
 	solveBytes: number,
 ): boolean {
+	const backfillBytes =
+		MEASURES_BACKFILL_PROCESSES *
+		Math.max(solveBytes, calculateMeasuresMemory(memoryBytes));
 	return (
-		(solves + MEASURES_BACKFILL_PROCESSES) * solveBytes >
+		solves * solveBytes + backfillBytes >
 		SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes
+	);
+}
+
+/** The backend's default measures limit, which the backfill's process takes in place of
+ * the solve limit. */
+export function calculateMeasuresMemory(memoryBytes: number): number {
+	return Math.min(
+		DEFAULT_MEASURES_LIMIT_BYTES,
+		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes),
 	);
 }
 

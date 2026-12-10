@@ -160,8 +160,8 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._run_in_a_process(request, self._build_measures_settings())
 
     def _build_measures_settings(self) -> SolveProcessSettings:
-        """The measures limit stands as the process limit, so the parent's watch, the
-        child's own limit and the failure's detail all read the one field."""
+        """The measures limit replaces the process limit, which the parent's watch, the
+        child's own limit and the failure's detail all read."""
         return replace(
             self._settings, memory_limit_bytes=self._settings.measures_memory_limit_bytes
         )
@@ -218,7 +218,7 @@ class _ProcessRun:
             exit_code, response = self._run_process(directory, request, record)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        _validate_response(response, exit_code, self._build_ceiling(request))
+        _validate_response(response, exit_code, self._build_named_limit(request))
 
     def _run_process(
         self, directory: Path, request: _ProcessRequest, record: ProcessRecord
@@ -295,15 +295,12 @@ class _ProcessRun:
         answered = _read_the_rest_of_the_log(receiver, request.log)
         if answered is not None:
             return answered
-        ceiling = self._build_ceiling(request)
-        logger.warning("%s %r ran out of memory", ceiling.work_name, request.solve_id)
-        return _build_out_of_memory(ceiling)
+        limit = self._build_named_limit(request)
+        logger.warning("%s %r ran out of memory", limit.work_name, request.solve_id)
+        return _build_out_of_memory(limit)
 
-    def _build_ceiling(self, request: _ProcessRequest) -> _MemoryCeiling:
-        work_name = (
-            _MEASURES_WORK_NAME if isinstance(request, MeasuresRequest) else _SOLVE_WORK_NAME
-        )
-        return _MemoryCeiling(work_name, self._settings.memory_limit_bytes)
+    def _build_named_limit(self, request: _ProcessRequest) -> _NamedLimit:
+        return _NamedLimit(_build_work_name(request), self._settings.memory_limit_bytes)
 
 
 @dataclass(frozen=True)
@@ -423,7 +420,7 @@ def _stop(process: multiprocessing.process.BaseProcess) -> None:
 
 
 def _validate_response(
-    response: ProcessResponse | None, exit_code: int | None, ceiling: _MemoryCeiling
+    response: ProcessResponse | None, exit_code: int | None, limit: _NamedLimit
 ) -> None:
     if isinstance(response, SolvedResponse):
         return
@@ -433,8 +430,8 @@ def _validate_response(
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
-    if ceiling.limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
-        out_of_memory = _build_out_of_memory(ceiling)
+    if limit.limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
+        out_of_memory = _build_out_of_memory(limit)
         raise SolveError(out_of_memory.reason, out_of_memory.detail)
     raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
 
@@ -544,7 +541,7 @@ def _solve_under_the_limit(
         logger.warning(
             "%s %r ran out of memory", work_name, prepared.request.solve_id, exc_info=True
         )
-        return _build_out_of_memory(_MemoryCeiling(work_name, limit_bytes))
+        return _build_out_of_memory(_NamedLimit(work_name, limit_bytes))
     return SolvedResponse()
 
 
@@ -568,30 +565,31 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     return is_near_the_memory_limit()
 
 
-def _build_work_name(prepared: PreparedWork) -> str:
-    return _MEASURES_WORK_NAME if isinstance(prepared, PreparedMeasures) else _SOLVE_WORK_NAME
+def _build_work_name(work: _ProcessRequest | PreparedWork) -> str:
+    return (
+        _MEASURES_WORK_NAME
+        if isinstance(work, MeasuresRequest | PreparedMeasures)
+        else _SOLVE_WORK_NAME
+    )
 
 
 @dataclass(frozen=True)
-class _MemoryCeiling:
-    """The measures job and a solve take separate limits, so a failure's detail names
-    which of them went over."""
-
+class _NamedLimit:
     work_name: str
     limit_bytes: int | None
 
 
-def _build_out_of_memory(ceiling: _MemoryCeiling) -> SolveErrorResponse:
-    if ceiling.limit_bytes is None:
+def _build_out_of_memory(limit: _NamedLimit) -> SolveErrorResponse:
+    if limit.limit_bytes is None:
         return SolveErrorResponse(
             reason=FailureReason.OUT_OF_MEMORY,
-            detail=f"the {ceiling.work_name} ran out of memory, with no memory limit set",
+            detail=f"the {limit.work_name} ran out of memory, with no memory limit set",
         )
     return SolveErrorResponse(
         reason=FailureReason.OUT_OF_MEMORY,
         detail=(
-            f"the {ceiling.work_name} went over its memory limit of "
-            f"{_describe_bytes(ceiling.limit_bytes)}"
+            f"the {limit.work_name} went over its memory limit of "
+            f"{_describe_bytes(limit.limit_bytes)}"
         ),
     )
 

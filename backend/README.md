@@ -794,9 +794,10 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` plus one, for the measures backfill or an export, times
-`solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
-container's limit.
+container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus one slot for
+the measures backfill or an export, plus the memory the API uses, must be less than the
+container's limit. That slot takes the larger of `solve_memory_limit_bytes` and
+`compute.measures_memory_limit_bytes`, so a small solve limit does not make it smaller.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
 and `solve_memory_fraction` is then ignored; the measures job keeps its own limit. A solve
