@@ -1,0 +1,168 @@
+import type {
+	ComponentBody,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { beforeEach, expect, test } from "vitest";
+import { arrange, field, NETWORK } from "@/test/components";
+import { mapHandlers, networkMap } from "@/test/network-map";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const FIELDS: FieldDescription[] = [
+	field("bus", { value_type: "string", required: true, rank: 1 }),
+	field("carrier", { value_type: "string", rank: 2 }),
+	field("p_nom", { group: "capacity", default: 0, rank: 3 }),
+];
+
+const generator = (name: string, carrier: string) =>
+	({
+		component_type: "Generator",
+		name,
+		bus: "Z1",
+		carrier,
+		p_nom: 100,
+	}) as ComponentBody;
+
+beforeEach(() => {
+	localStorage.clear();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [generator("G1", "gas"), generator("G2", "wind")],
+		},
+	});
+	server.use(
+		...mapHandlers(() =>
+			networkMap({
+				buses: [{ name: "Z1", x: 10, y: 54 }],
+				generators: [
+					{ name: "G1", bus: "Z1", carrier: "gas", p_nom: 100 },
+					{ name: "G2", bus: "Z1", carrier: "wind", p_nom: 100 },
+				],
+			}),
+		),
+	);
+});
+
+const table = () => screen.getByRole("region", { name: "Component table" });
+
+function shownNames() {
+	const at = (cell: HTMLElement) =>
+		Number(cell.closest("[role=row]")?.getAttribute("aria-rowindex"));
+	return within(table())
+		.queryAllByRole("gridcell")
+		.filter((cell) => cell.getAttribute("col-id") === "name")
+		.sort((a, b) => at(a) - at(b))
+		.map((cell) => cell.textContent);
+}
+
+const shows = (...names: string[]) =>
+	waitFor(() => expect(shownNames()).toEqual(names));
+
+async function openTable() {
+	const rendered = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+	await userEvent.click(
+		within(screen.getByRole("group", { name: "Component types" })).getByRole(
+			"button",
+			{ name: /^Generators/ },
+		),
+	);
+	await shows("G1", "G2");
+	return rendered;
+}
+
+async function hideWind() {
+	await userEvent.click(
+		await within(table()).findByRole("button", {
+			name: /^Filter carrier\b/,
+		}),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter carrier" }),
+	);
+	await userEvent.click(popover.getByRole("checkbox", { name: /^wind/ }));
+	await userEvent.keyboard("{Escape}");
+}
+
+test("unticking a value in a Map table header hides its rows behind a chip, and removing the chip shows them", async () => {
+	// Arrange
+	await openTable();
+
+	// Act
+	await hideWind();
+
+	// Assert
+	await shows("G1");
+	const chips = within(table()).getByRole("list", { name: "Column filters" });
+	expect(chips).toHaveTextContent("carrier");
+
+	// Act
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Remove the carrier filter" }),
+	);
+
+	// Assert
+	await shows("G1", "G2");
+});
+
+test("selecting a component the Map table's filters hide clears them and shows its row", async () => {
+	// Arrange
+	const { router } = await openTable();
+	await hideWind();
+	await shows("G1");
+
+	// Act
+	act(() => router.history.push(`${NETWORK}/map?selected=generators/G2`));
+
+	// Assert
+	await shows("G1", "G2");
+	expect(
+		within(table()).queryByRole("list", { name: "Column filters" }),
+	).toBeNull();
+});
+
+test("Open in Components carries the Map table's column filters", async () => {
+	// Arrange
+	await openTable();
+
+	// Act
+	await hideWind();
+
+	// Assert
+	await waitFor(() => {
+		const href =
+			within(table())
+				.getByRole("link", { name: "Open in Components" })
+				.getAttribute("href") ?? "";
+		const filter = new URL(href, "http://x").searchParams.get("filter");
+		expect(JSON.parse(filter ?? "null")).toEqual({
+			carrier: { not: ["wind"] },
+		});
+	});
+});
+
+test("switching the Map table's type drops its column filters", async () => {
+	// Arrange
+	await openTable();
+	await hideWind();
+	await shows("G1");
+	const types = within(screen.getByRole("group", { name: "Component types" }));
+
+	// Act
+	await userEvent.click(types.getByRole("button", { name: /^Buses/ }));
+	await userEvent.click(types.getByRole("button", { name: /^Generators/ }));
+
+	// Assert
+	await shows("G1", "G2");
+});
