@@ -15,12 +15,13 @@ from __future__ import annotations
 import itertools
 import json
 import re
+from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast, override
 
 from tz_ps_datawarehouse import (
     RefusedSeries,
@@ -116,6 +117,57 @@ class SeriesItem:
 
 
 @dataclass(frozen=True)
+class SeriesChangeTable:
+    """The table of one series change, which every source of the change writes into
+    before one check reads them all."""
+
+    key: NetworkKey
+    connection: DuckDBPyConnection
+    scratch: Path
+
+    def write_rows(self, query: str) -> None:
+        """A row for each series the SQL ``query`` answers, in the columns
+        ``_build_insert_statement`` names."""
+        self.connection.execute(_build_insert_statement(query))
+
+
+class SeriesSource(ABC):
+    @abstractmethod
+    def write_into(self, table: SeriesChangeTable) -> None:
+        """Write a row into ``table`` for each series this source names, without making a
+        Python float of a value it reads, and refuse a source it cannot read with an error
+        of its own. A url token no type answers, a series named twice, and a null or a
+        value that is not a number are ``table``'s to refuse, once every source is in.
+        """
+
+
+@dataclass(frozen=True)
+class InlineSeriesPatch(SeriesSource):
+    content: Iterable[bytes] | SeriesPatch
+
+    @override
+    def write_into(self, table: SeriesChangeTable) -> None:
+        lines = iterate_series_lines(table.key, _encode_as_json_chunks(self.content))
+        _write_series_lines(table, lines)
+
+
+@dataclass(frozen=True)
+class _ItemValues(SeriesSource):
+    """One series' ``{"values": [...]}``, as the item route sends it."""
+
+    item: SeriesItem
+    chunks: Iterable[bytes]
+
+    @override
+    def write_into(self, table: SeriesChangeTable) -> None:
+        item = self.item
+        lines = iterate_item_lines(
+            table.key, item.url_token, item.attribute, item.component_name, self.chunks
+        )
+        _write_series_lines(table, lines)
+
+
+@dataclass(frozen=True)
 class SeriesWriteSummary:
     """A series write as its caller addressed it: each series by url token, attribute
     and component name. ``version`` is the current one when ``created`` is False."""
@@ -180,10 +232,14 @@ class SeriesStagingSpace:
 def build_series_change(
     key: NetworkKey,
     staging: SeriesChangeStaging,
-    content: Iterable[bytes] | SeriesPatch,
+    content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource],
     item: SeriesItem | None = None,
 ) -> SeriesChange:
     """Stage the numbers of ``content`` to parquet.
+
+    ``content`` is a list of sources, or the one inline patch an ``InlineSeriesPatch``
+    holds. Every source writes into one table, and one check reads them all, so a series
+    two sources name is refused as a body naming it twice is.
 
     A patch is read a series at a time and inserted in batches of about
     ``_BATCH_BYTES``, so DuckDB never holds the whole body. Given ``item``, ``content``
@@ -196,6 +252,7 @@ def build_series_change(
     token the framework does not declare, names one series twice, or holds a null or a
     value that is not a number inside a series.
     """
+    sources = _list_sources(content, item)
     # The scratch folder is removed after the connection closes, because Windows cannot
     # remove a file that is open.
     staging.limits.temp_directory.mkdir(parents=True, exist_ok=True)
@@ -205,37 +262,45 @@ def build_series_change(
     ):
         _create_type_lookup_table(connection, staging.spellings)
         connection.execute(_CREATE_CHANGE_SERIES)
-        chunks = _encode_as_json_chunks(content)
-        lines = (
-            iterate_series_lines(key, chunks)
-            if item is None
-            else iterate_item_lines(
-                key, item.url_token, item.attribute, item.component_name, chunks
-            )
-        )
-        _write_series_lines(connection, key, Path(scratch) / _BATCH_FILE, lines)
+        table = SeriesChangeTable(key, connection, Path(scratch))
+        for source in sources:
+            source.write_into(table)
         _validate_the_change(key, connection, item is not None)
         _write_the_parquet(connection, staging.staged_parquet)
         return SeriesChange(staging.staged_parquet, _read_removed_series(connection))
 
 
-def _write_series_lines(
-    connection: DuckDBPyConnection,
-    key: NetworkKey,
-    batch_file: Path,
-    lines: Iterator[SeriesLine],
-) -> None:
-    """Each batch overwrites ``batch_file``, which the insert then reads."""
+def _list_sources(
+    content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource], item: SeriesItem | None
+) -> Sequence[SeriesSource]:
+    """An empty list is a body of no chunks, as it always was."""
+    if (
+        isinstance(content, Sequence)
+        and content
+        and all(isinstance(source, SeriesSource) for source in content)
+    ):
+        if item is not None:
+            raise TypeError("an item's content is the bytes of its values, not a list of sources")
+        return content
+    chunks = cast("Iterable[bytes] | SeriesPatch", content)
+    if item is None:
+        return [InlineSeriesPatch(chunks)]
+    return [_ItemValues(item, _encode_as_json_chunks(chunks))]
+
+
+def _write_series_lines(table: SeriesChangeTable, lines: Iterator[SeriesLine]) -> None:
+    """Each batch overwrites the one batch file, which the insert then reads."""
     import duckdb
 
+    batch_file = table.scratch / _BATCH_FILE
     while longest_line := _write_the_batch(batch_file, lines):
         try:
-            connection.execute(
-                _build_insert_statement(_build_patch_source(batch_file, longest_line))
-            )
+            table.write_rows(_build_patch_source(batch_file, longest_line))
         except (duckdb.ConversionException, duckdb.InvalidInputException) as malformed:
-            reason = _find_unreadable_series_reason(connection, batch_file)
-            raise MalformedSeriesChangeError(key, reason or _build_reason(malformed)) from malformed
+            reason = _find_unreadable_series_reason(table.connection, batch_file)
+            raise MalformedSeriesChangeError(
+                table.key, reason or _build_reason(malformed)
+            ) from malformed
 
 
 def _find_unreadable_series_reason(connection: DuckDBPyConnection, batch_file: Path) -> str | None:
