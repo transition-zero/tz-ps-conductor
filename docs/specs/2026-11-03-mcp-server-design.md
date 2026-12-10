@@ -556,10 +556,9 @@ investment period.
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
-- An import says what it left out and what it kept (#3253). The PyPSA reader gives one
-  warning, located at `results`, for a file that holds the results of a solve, which the
-  import leaves out. It gives one warning for each type and attribute that holds a value
-  that is not finite, with the count, and keeps each value. Both reach the UI's import
+- An import says what it left out and what it kept (#3253). The PyPSA reader keeps the results
+  of a solve that it can read. It gives one warning for each type and attribute that holds a value
+  that is not finite, with the count, and keeps each value. These warnings reach the UI's import
   too. A value the framework's models accept, such as an unknown `control`, is kept and
   not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
   import leaves out only what the framework's models refuse.
