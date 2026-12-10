@@ -96,8 +96,7 @@ class _ParquetFile:
     direct cast writes ``0.1`` held as a FLOAT as ``0.10000000149011612``."""
 
     def build_read(self, columns: Sequence[Column]) -> str:
-        """The label, then ``columns`` as DOUBLE, each selected by its position because
-        DuckDB renames a column whose name repeats another's but for case."""
+        """The label, then ``columns`` as DOUBLE, each selected by its position."""
         kept = "".join(
             f", CAST({self._build_cell(column)} AS DOUBLE) AS {column.sql_name}"
             for column in columns
@@ -136,21 +135,25 @@ def _build_read_parquet(copy: Path) -> str:
 
 
 def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Field]:
-    """The names are the file's own, which DuckDB's ``DESCRIBE`` is not for a repeat
-    apart from case, and a nested column is one field, as it is in ``DESCRIBE``."""
+    """The names are the file's own, which DuckDB's are not for a repeat apart from case,
+    and a nested column is one field, as it is to DuckDB.
+
+    The types are the columns of an empty read, not the rows of ``DESCRIBE``: a connection
+    that does not preserve insertion order returns those in any order."""
     with file.locate_unreadable():
         described = connection.execute(
-            f"DESCRIBE SELECT * FROM {_build_read_parquet(file.copy)}"
-        ).fetchall()
+            f"SELECT * FROM {_build_read_parquet(file.copy)} LIMIT 0"
+        ).description
         schema = connection.execute(
             "SELECT name, num_children, precision, scale FROM "
-            f"parquet_schema({encode_literal(file.copy.as_posix())}) OFFSET 1"
+            f"parquet_schema({encode_literal(file.copy.as_posix())}) "
+            "ORDER BY column_id OFFSET 1"
         ).fetchall()
     if not described:
         raise UnreadableSeriesFileError(file.path, "it holds no columns")
     top_level = _list_top_level(schema)
     if len(top_level) != len(described):
-        return [_Field(str(row[0]), str(row[1])) for row in described]
+        raise UnreadableSeriesFileError(file.path, "its schema cannot be read")
     return [
         _Field(str(name), str(row[1]), _parse_optional_int(precision), _parse_optional_int(scale))
         for (name, _, precision, scale), row in zip(top_level, described, strict=True)
@@ -158,7 +161,7 @@ def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Fi
 
 
 def _list_top_level(schema: Sequence[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
-    """The schema's rows less the root, and less each nested field's descendants."""
+    """The schema's rows less each nested field's descendants."""
     fields: list[tuple[Any, ...]] = []
     index = 0
     while index < len(schema):

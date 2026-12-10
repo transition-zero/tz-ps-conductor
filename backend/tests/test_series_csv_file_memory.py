@@ -12,6 +12,7 @@ import tracemalloc
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -21,6 +22,7 @@ from tz_ps_conductor import Project, SeriesStagingSpace
 from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_conductor.errors import UnreadableSeriesFileError
 from tz_ps_conductor.series_csv_file import SeriesCsvFile
+from tz_ps_conductor.series_parquet_file import SeriesParquetFile
 
 pytestmark = pytest.mark.slow
 
@@ -43,6 +45,10 @@ STAGING_LIMIT_BYTES = 128 * 1024 * 1024
 LIMITED_SERIES_COUNT = 240
 """On the long axis, 2,102,400 values, whose one ordered aggregate needs several times the
 staging limit; on the short one, more than twice the columns one aggregate fits in it."""
+
+WIDE_PARQUET_SERIES_COUNT = 5_000
+"""More columns than one aggregate fits in under ``STAGING_LIMIT_BYTES``. A Parquet cell is a
+DOUBLE, so 2,400 columns still fit whole, and a file of 240 needs no batches."""
 
 _VALUE = "0.25"
 
@@ -96,6 +102,22 @@ def _write_file(path: Path, series: int, timesteps: int) -> SeriesCsvFile:
         for label in labels:
             stream.write("\r\n" + label + cells)
     return SeriesCsvFile(path, "generators", _ATTRIBUTE, labels, frozenset(names))
+
+
+def _write_parquet_file(path: Path, series: int, timesteps: int) -> SeriesParquetFile:
+    names = _build_names(series)
+    columns = ", ".join(f"{_VALUE} AS {name}" for name in names)
+    connection = duckdb.connect()
+    try:
+        connection.execute(
+            f"COPY (SELECT 't' || position AS timestep, {columns} FROM range({timesteps}) "
+            f"AS rows(position)) TO '{path.as_posix()}' (FORMAT parquet)"
+        )
+    finally:
+        connection.close()
+    return SeriesParquetFile(
+        path, "generators", _ATTRIBUTE, _build_timesteps(timesteps), frozenset(names)
+    )
 
 
 def _measure_the_write(project: Project, name: str, source: SeriesCsvFile) -> int:
@@ -187,6 +209,23 @@ def test_a_file_of_many_short_columns_is_written_within_the_staging_limit(
     # Assert
     assert len(written.changed) == LIMITED_SERIES_COUNT
     assert _read_last_series("day", LIMITED_SERIES_COUNT) == [0.25] * SHORT_TIMESTEP_COUNT
+
+
+def test_a_parquet_file_of_many_short_columns_is_written_within_the_staging_limit(
+    tmp_path: Path, bounded_project: Project
+) -> None:
+    # Arrange
+    _create_network("wide", WIDE_PARQUET_SERIES_COUNT, SHORT_TIMESTEP_COUNT)
+    source = _write_parquet_file(
+        tmp_path / "wide.parquet", WIDE_PARQUET_SERIES_COUNT, SHORT_TIMESTEP_COUNT
+    )
+
+    # Act
+    written = bounded_project.write_series("wide", [source], title="from a file")
+
+    # Assert
+    assert len(written.changed) == WIDE_PARQUET_SERIES_COUNT
+    assert _read_last_series("wide", WIDE_PARQUET_SERIES_COUNT) == [0.25] * SHORT_TIMESTEP_COUNT
 
 
 @pytest.mark.memory
