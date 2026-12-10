@@ -289,9 +289,11 @@ function directorySize(directory: string): number {
 		);
 }
 
-// Their tests, which nothing outside them imports. Not every package's: bottleneck
-// imports its own when it loads.
-const PACKAGES_WITHOUT_TESTS = [
+// Only these lose their tests and their C, Cython and stub sources, which nothing
+// outside them loads. A package left off keeps every file: bottleneck imports its own
+// tests when it loads, and the third-party notices tell users the LGPL ones (psycopg)
+// ship unmodified.
+const TRIMMED_PACKAGES = [
 	"dask",
 	"geopandas",
 	"matplotlib",
@@ -304,7 +306,6 @@ const PACKAGES_WITHOUT_TESTS = [
 	"xarray",
 ];
 const UNUSED_STDLIB = ["ensurepip", "idlelib", "test", "tkinter", "turtledemo"];
-// C and Cython sources and headers, and type stubs.
 const UNLOADED_SUFFIXES = new Set([
 	".c",
 	".cc",
@@ -323,39 +324,38 @@ function foldersIn(directory: string): string[] {
 		.map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-/** Removes what the backend never loads. The Windows installer spends milliseconds on
- * each file, so a file's count matters more than its size. */
+/** The Windows installer spends milliseconds on each file, so a file's count matters
+ * more than its size. */
 export function trimPayload(root: string, library: string): void {
-	const sitePackages = path.join(library, "site-packages");
-	const tests = PACKAGES_WITHOUT_TESTS.map((name) =>
-		path.join(sitePackages, name),
-	)
-		.filter((folder) => existsSync(folder))
-		.flatMap((folder) =>
-			foldersIn(folder).filter((found) => path.basename(found) === "tests"),
-		);
 	for (const folder of [
 		path.join(root, "include"),
 		path.join(root, "tcl"),
 		...UNUSED_STDLIB.map((name) => path.join(library, name)),
-		...tests,
 	]) {
 		rmSync(folder, { recursive: true, force: true });
 	}
-	for (const entry of readdirSync(sitePackages, {
-		recursive: true,
-		withFileTypes: true,
-	})) {
-		if (entry.isFile() && UNLOADED_SUFFIXES.has(path.extname(entry.name))) {
-			rmSync(path.join(entry.parentPath, entry.name));
+	const packages = TRIMMED_PACKAGES.map((name) =>
+		path.join(library, "site-packages", name),
+	).filter((folder) => existsSync(folder));
+	for (const folder of packages) {
+		for (const tests of foldersIn(folder).filter(
+			(found) => path.basename(found) === "tests",
+		)) {
+			rmSync(tests, { recursive: true, force: true });
 		}
-	}
-	const deepestFirst = foldersIn(sitePackages).sort(
-		(a, b) => b.length - a.length,
-	);
-	for (const folder of deepestFirst) {
-		if (readdirSync(folder).length === 0) {
-			rmSync(folder, { recursive: true });
+		for (const entry of readdirSync(folder, {
+			recursive: true,
+			withFileTypes: true,
+		})) {
+			if (entry.isFile() && UNLOADED_SUFFIXES.has(path.extname(entry.name))) {
+				rmSync(path.join(entry.parentPath, entry.name));
+			}
+		}
+		const deepestFirst = foldersIn(folder).sort((a, b) => b.length - a.length);
+		for (const empty of deepestFirst) {
+			if (readdirSync(empty).length === 0) {
+				rmSync(empty, { recursive: true });
+			}
 		}
 	}
 }
@@ -447,7 +447,6 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	run(python, ["-I", "-c", IS_TZ_HIGHS]);
 
 	// 3c. Without what the backend never loads
-	run("uv", ["pip", "uninstall", "--python", python, "pip"]);
 	trimPayload(path.join(output, "python"), libraryIn(output));
 	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
 

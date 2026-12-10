@@ -173,7 +173,7 @@ test.describe("fetchReleaseAsset", () => {
 	});
 });
 
-test("trims what the backend never loads, and keeps what it may", () => {
+test("removes the stdlib extras, and only named packages' tests and sources", () => {
 	// Arrange
 	const root = path.join(cache, "python");
 	const library = path.join(root, "Lib");
@@ -194,13 +194,16 @@ test("trims what the backend never loads, and keeps what it may", () => {
 			"ndarrayobject.h",
 		),
 		path.join(sitePackages, "shapely", "lib.pyx"),
-		path.join(sitePackages, "polars", "dataframe.pyi"),
+		path.join(sitePackages, "xarray", "core", "dataarray.pyi"),
 	];
 	const kept = [
 		path.join(library, "json", "__init__.py"),
 		path.join(sitePackages, "pandas", "core", "frame.py"),
 		path.join(sitePackages, "bottleneck", "tests", "util.py"),
-		path.join(sitePackages, "jinja2", "tests.py"),
+		path.join(sitePackages, "pandas", "tests.py"),
+		path.join(sitePackages, "psycopg_binary", "_psycopg.c"),
+		path.join(sitePackages, "psycopg", "pq", "_pq_ctypes.pyi"),
+		path.join(sitePackages, "pip", "__init__.py"),
 		path.join(sitePackages, "shapely", "lib.cp313-win_amd64.pyd"),
 	];
 	for (const file of [...removed, ...kept]) {

@@ -35,7 +35,8 @@ repos:
       # Generated trees are excluded from the whitespace fixers: rewriting them
       # makes the committed output differ from what the generator emits, and each
       # drift check (the SDK's `make drift`, the backend's `make grammar-check`)
-      # compares the two byte for byte.
+      # compares the two byte for byte. A pnpm patch's blank context line is a lone
+      # space, and stripping it changes the patch hash the lockfile pins.
       - id: trailing-whitespace
         exclude: ^(desktop/patches/|frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
