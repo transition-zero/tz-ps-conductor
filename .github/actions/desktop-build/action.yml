@@ -300,6 +300,12 @@ runs:
             exit 1
           fi
         done
+        for file in THIRD_PARTY_NOTICES.txt payload/THIRD_PARTY_NOTICES.txt; do
+          if [[ ! -s "$resources/$file" ]]; then
+            echo "::error::$resources/$file is missing or empty."
+            exit 1
+          fi
+        done
 
     # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
     # damaged.
