@@ -141,6 +141,11 @@ export interface MeritCard extends Placed {
 	kind: "merit";
 	/** The id of the map card it follows; null follows the first map on the dashboard. */
 	map: string | null;
+	/** How many buses it shows while it follows the map's view. */
+	count: number;
+	/** Buses picked by search, shown in place of the map's; null follows the map. */
+	buses: string[] | null;
+	hidden: string[];
 }
 
 /** A panel this build cannot read, kept as it came so a save writes it back unchanged. */

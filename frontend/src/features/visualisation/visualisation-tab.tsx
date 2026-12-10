@@ -1614,6 +1614,7 @@ function VisualisationTabCharts({
 															mapId={firstMap}
 															handle={grip}
 															menu={menu}
+															onChange={(change) => size(id, () => change)}
 														/>,
 													);
 												if (card.kind === "unreadable")

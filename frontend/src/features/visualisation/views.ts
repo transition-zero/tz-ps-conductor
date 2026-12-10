@@ -278,12 +278,24 @@ function readMap(display: Fields, query: PanelQuery | null) {
 	} satisfies Omit<MapCard, "id" | "cols" | "rows">;
 }
 
-function readMerit({ map }: Fields, query: PanelQuery | null) {
+const isTexts = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every(isText);
+
+function readMerit(
+	{ map, count, buses, hidden }: Fields,
+	query: PanelQuery | null,
+) {
 	if (query !== null || !isTextOrNull(map)) return undefined;
-	return { kind: "merit", map } satisfies Omit<
-		MeritCard,
-		"id" | "cols" | "rows"
-	>;
+	return {
+		kind: "merit",
+		map,
+		count:
+			typeof count === "number" && Number.isInteger(count) && count > 0
+				? count
+				: 4,
+		buses: isTexts(buses) ? buses : null,
+		hidden: isTexts(hidden) ? hidden : [],
+	} satisfies Omit<MeritCard, "id" | "cols" | "rows">;
 }
 
 const labelOf = (display: Fields) =>

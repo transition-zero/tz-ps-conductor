@@ -61,6 +61,14 @@ test("picks the buses with generators in view, the most loaded first", () => {
 	]);
 });
 
+test("leaves out the buses the card hides", () => {
+	// Act
+	const picked = pickMeritBuses(network, data, null, 2, ["south"]);
+
+	// Assert
+	expect(picked.map(({ bus }) => bus)).toEqual(["east", "north"]);
+});
+
 test("leaves out the buses outside the map's view", () => {
 	// Act
 	const picked = pickMeritBuses(network, data, [
@@ -80,6 +88,9 @@ test("a merit order card is stored with the map it follows and reads back", () =
 		cols: 12,
 		rows: 12,
 		map: "flow",
+		count: 6,
+		buses: ["south"],
+		hidden: ["idle"],
 	};
 
 	// Act
@@ -89,7 +100,16 @@ test("a merit order card is stored with the map it follows and reads back", () =
 	expect(panel).toEqual({
 		id: "merit",
 		query: null,
-		display: { v: 1, kind: "merit", cols: 12, rows: 12, map: "flow" },
+		display: {
+			v: 1,
+			kind: "merit",
+			cols: 12,
+			rows: 12,
+			map: "flow",
+			count: 6,
+			buses: ["south"],
+			hidden: ["idle"],
+		},
 	});
 	expect(readPanel(panel)).toEqual(card);
 });

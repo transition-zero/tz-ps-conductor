@@ -128,7 +128,13 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 			return {
 				id,
 				query: null,
-				display: { ...placed, map: card.map },
+				display: {
+					...placed,
+					map: card.map,
+					count: card.count,
+					buses: card.buses,
+					hidden: card.hidden,
+				},
 			};
 		case "map":
 			return {

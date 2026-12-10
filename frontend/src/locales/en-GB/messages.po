@@ -107,6 +107,26 @@ msgstr "{0, plural, one {# {one} in the table isn't in the file and stays as it 
 msgid "{0, plural, one {# {one}} other {# {many}}}"
 msgstr "{0, plural, one {# {one}} other {# {many}}}"
 
+#. placeholder {0}: card.hidden.length
+#: src/features/visualisation/merit-card.tsx
+msgid "{0, plural, one {# bus hidden} other {# buses hidden}}"
+msgstr "{0, plural, one {# bus hidden} other {# buses hidden}}"
+
+#. placeholder {0}: matches.length
+#: src/features/visualisation/merit-card.tsx
+msgid "{0, plural, one {# bus matches} other {# buses match}}"
+msgstr "{0, plural, one {# bus matches} other {# buses match}}"
+
+#. placeholder {0}: matches.length
+#: src/features/visualisation/merit-card.tsx
+msgid "{0, plural, one {# bus matches} other {# buses match}}; the first {MAX_PINNED} are shown or added"
+msgstr "{0, plural, one {# bus matches} other {# buses match}}; the first {MAX_PINNED} are shown or added"
+
+#. placeholder {0}: picked.length
+#: src/features/visualisation/merit-card.tsx
+msgid "{0, plural, one {# bus you picked} other {# buses you picked}}"
+msgstr "{0, plural, one {# bus you picked} other {# buses you picked}}"
+
 #. placeholder {0}: counts.buses
 #. placeholder {0}: hover.names.length
 #: src/features/networks/use-imported-summary.ts
@@ -522,6 +542,12 @@ msgstr "{0} MVA"
 msgid "{0} MW"
 msgstr "{0} MW"
 
+#. placeholder {0}: number(technologySupply)
+#. placeholder {1}: technology.length
+#: src/features/visualisation/merit-card.tsx
+msgid "{0} MW from {1} units"
+msgstr "{0} MW from {1} units"
+
 #. placeholder {0}: number(mwh)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} MWh"
@@ -550,6 +576,12 @@ msgstr "{0} no longer exists."
 #: src/features/visualisation/table-settings.tsx
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
+
+#. placeholder {0}: number(block.dispatch)
+#. placeholder {1}: number(block.available)
+#: src/features/visualisation/merit-card.tsx
+msgid "{0} of {1} MW available"
+msgstr "{0} of {1} MW available"
 
 #. placeholder {0}: series.label
 #. placeholder {1}: series.name
@@ -614,6 +646,14 @@ msgstr "{0} unchanged"
 #: src/features/visualisation/card-frame.tsx
 msgid "{0} wide · {1, plural, one {# row} other {# rows}}"
 msgstr "{0} wide · {1, plural, one {# row} other {# rows}}"
+
+#. placeholder {0}: block.name
+#. placeholder {1}: block.carrier
+#. placeholder {2}: number(block.dispatch)
+#. placeholder {3}: number(block.cost)
+#: src/features/visualisation/merit-card.tsx
+msgid "{0}, {1}: {2} MW at {3} {costUnit}"
+msgstr "{0}, {1}: {2} MW at {3} {costUnit}"
 
 #. placeholder {0}: measureLabel(i18n, name)
 #: src/features/statistics/use-built-in-statistics.ts
@@ -2586,6 +2626,7 @@ msgstr "Add a map to this dashboard to follow"
 
 #: src/features/components/add-menu.tsx
 #: src/features/components/add-row.tsx
+#: src/features/visualisation/merit-card.tsx
 msgid "Add a row"
 msgstr "Add a row"
 
@@ -2657,6 +2698,10 @@ msgstr "Add series"
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Add these charts"
+msgstr "Add these charts"
 
 #: src/features/visualisation/card-editor.tsx
 msgid "Add to {dashboardName}"
@@ -2747,6 +2792,10 @@ msgstr "All {0}"
 #: src/features/visualisation/map-card.tsx
 msgid "All {0}: the solve added no capacity"
 msgstr "All {0}: the solve added no capacity"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "All {technologyName} here"
+msgstr "All {technologyName} here"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "All {total} {noun}, by {by}"
@@ -3079,6 +3128,10 @@ msgstr "Between the file's values"
 #: src/features/series/fit-section.tsx
 msgid "Between the source's values"
 msgstr "Between the source's values"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Bid (marginal cost)"
+msgstr "Bid (marginal cost)"
 
 #: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/use-global-constraint-results.ts
@@ -5346,6 +5399,11 @@ msgstr "Exporting"
 msgid "Exporting {title}"
 msgstr "Exporting {title}"
 
+#. placeholder {0}: number(facet.exports)
+#: src/features/visualisation/merit-card.tsx
+msgid "exports {0} MW"
+msgstr "exports {0} MW"
+
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "expression"
 msgstr "expression"
@@ -5548,6 +5606,10 @@ msgstr "Flow"
 #: src/features/networks/use-network-file-drop.ts
 msgid "Folders can't be imported. Open it and drop the .nc files inside."
 msgstr "Folders can't be imported. Open it and drop the .nc files inside."
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Follow the map"
+msgstr "Follow the map"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -5810,6 +5872,11 @@ msgstr "Headings, lists, tables and links"
 msgid "Help us improve Conductor, and see the occasional tip or survey."
 msgstr "Help us improve Conductor, and see the occasional tip or survey."
 
+#. placeholder {0}: facet.bus
+#: src/features/visualisation/merit-card.tsx
+msgid "Hide {0}"
+msgstr "Hide {0}"
+
 #: src/features/components/type-list.tsx
 #: src/features/components/type-switcher.tsx
 msgid "Hide advanced types"
@@ -5830,6 +5897,14 @@ msgstr "Hide the solver log"
 #: src/components/chart/legend.tsx
 msgid "Hide these"
 msgstr "Hide these"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Hide these charts"
+msgstr "Hide these charts"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Hide this chart"
+msgstr "Hide this chart"
 
 #: src/features/visualisation/map-card.tsx
 msgid "Highest"
@@ -5957,6 +6032,7 @@ msgstr "Importing {name}"
 msgid "Importing asks first: discard them, or save the draft."
 msgstr "Importing asks first: discard them, or save the draft."
 
+#: src/features/visualisation/merit-card.tsx
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Imports"
 msgstr "Imports"
@@ -5964,6 +6040,16 @@ msgstr "Imports"
 #: src/features/shell/activity-tray.tsx
 msgid "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
 msgstr "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
+
+#. placeholder {0}: facet.bus
+#: src/features/visualisation/merit-card.tsx
+msgid "Imports into {0}"
+msgstr "Imports into {0}"
+
+#. placeholder {0}: number(block.dispatch)
+#: src/features/visualisation/merit-card.tsx
+msgid "Imports, {0} MW"
+msgstr "Imports, {0} MW"
 
 #: src/features/shell/activity-tray.tsx
 msgid "Imports, exports and solves show here while they run, whichever network you are in."
@@ -6692,11 +6778,6 @@ msgstr "Mention the page you're on"
 msgid "Merit order"
 msgstr "Merit order"
 
-#. placeholder {0}: facet.bus
-#: src/features/visualisation/merit-card.tsx
-msgid "Merit order at {0}"
-msgstr "Merit order at {0}"
-
 #: src/features/runs/solve-form.tsx
 msgid "Method"
 msgstr "Method"
@@ -7146,6 +7227,10 @@ msgstr "No built-in statistics here"
 #: src/features/statistics/statistics-tab.tsx
 msgid "No built-in statistics yet"
 msgstr "No built-in statistics yet"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "No bus to show: search for buses to show them"
+msgstr "No bus to show: search for buses to show them"
 
 #: src/features/visualisation/merit-card.tsx
 msgid "No bus with a generator is in the map's view"
@@ -8084,6 +8169,14 @@ msgstr "Previous step"
 msgid "Price"
 msgstr "Price"
 
+#: src/features/visualisation/merit-card.tsx
+msgid "Price at the bus"
+msgstr "Price at the bus"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Price received"
+msgstr "Price received"
+
 #: src/features/components/import-dialog.tsx
 msgid "Problems"
 msgstr "Problems"
@@ -8310,6 +8403,10 @@ msgstr "Remove"
 #: src/features/networks/import-queue.tsx
 msgid "Remove {fileName}"
 msgstr "Remove {fileName}"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Remove a row"
+msgstr "Remove a row"
 
 #: src/features/component-panel/names-field.tsx
 msgid "Remove name {number}"
@@ -8848,6 +8945,10 @@ msgstr "Search {total} {plural}"
 msgid "Search attributes"
 msgstr "Search attributes"
 
+#: src/features/visualisation/merit-card.tsx
+msgid "Search buses"
+msgstr "Search buses"
+
 #: src/features/map/map-legend.tsx
 msgid "Search carriers"
 msgstr "Search carriers"
@@ -9208,6 +9309,14 @@ msgstr "Show the solver log"
 #: src/features/visualisation/chart-card.tsx
 msgid "Show the top {top}"
 msgstr "Show the top {top}"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Show them"
+msgstr "Show them"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Show these charts"
+msgstr "Show these charts"
 
 #: src/features/visualisation/metric-settings.tsx
 msgid "Show trend over time"
@@ -9742,6 +9851,10 @@ msgstr "Supply and demand"
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Supply stacks at the map's buses, in step with it"
 msgstr "Supply stacks at the map's buses, in step with it"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Supplying"
+msgstr "Supplying"
 
 #: src/components/theme-toggle.tsx
 msgid "System"
