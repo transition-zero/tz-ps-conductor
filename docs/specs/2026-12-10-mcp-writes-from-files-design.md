@@ -1,5 +1,7 @@
 # MCP writes series and components from files and patterns
 
+The decisions this spec cites by number are in the `## Decisions` section of epic #3414.
+
 ## Goal and scope
 
 Building a network through the MCP server is slow because the client writes every value
