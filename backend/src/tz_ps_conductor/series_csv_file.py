@@ -29,6 +29,10 @@ the whole file into memory. DuckDB's read refuses such a file."""
 
 _PREFERRED_DELIMITERS = ",\t|;"
 
+_QUOTE_OR_LINE_END = re.compile('["\r\n]')
+
+_LINE_ENDS = "\r\n"
+
 _COPY = "series.csv"
 
 _COPY_CHUNK_BYTES = 1024 * 1024
@@ -44,7 +48,23 @@ _DECIMAL_COMMA = r"[+-]?(\d+,?\d*|,\d+)([eE][+-]?\d+)?"
 _GUARDED = re.compile(r"^'+[=+\-@\t\r\n]")
 """As ``GUARDED`` in ``frontend/src/lib/formula-guard.ts``."""
 
-_WHITESPACE = "' ' || chr(9) || chr(10) || chr(13)"
+_UI_WHITESPACE = "".join(
+    chr(code_point)
+    for code_point in (
+        *range(0x09, 0x0E),
+        0x20,
+        0xA0,
+        0x1680,
+        *range(0x2000, 0x200B),
+        0x2028,
+        0x2029,
+        0x202F,
+        0x205F,
+        0x3000,
+        0xFEFF,
+    )
+)
+"""What JavaScript's ``String.prototype.trim`` removes, which the UI reads a cell after."""
 
 
 @dataclass(frozen=True)
@@ -89,14 +109,12 @@ class SeriesCsvFile(SeriesSource):
 @dataclass(frozen=True)
 class _CsvFile:
     path: Path
-    """The caller's file, which a refusal names."""
-
     copy: Path
     delimiter: str
     width: int
     longest_record: int
-    """In bytes. DuckDB refuses a row longer than its ``max_line_size``, and holds a buffer
-    of sixteen times that for each thread."""
+    """In bytes. DuckDB refuses a row as long as its ``max_line_size`` or longer, and holds
+    a buffer of sixteen times that for each thread."""
 
     has_empty_label: bool
     """Whether the axis holds ``""``, which a row with a blank label and a value is then."""
@@ -105,8 +123,11 @@ class _CsvFile:
     def has_decimal_comma(self) -> bool:
         return self.delimiter == ";"
 
+    def build_blank_label(self, label: str) -> str:
+        return build_blank(label)
+
     def build_cell(self, cell: str) -> str:
-        return f"nullif(trim({cell}, {_WHITESPACE}), '')"
+        return f"nullif(trim({cell}, {encode_literal(_UI_WHITESPACE)}), '')"
 
     def build_number(self, text: str) -> str:
         return _build_number(text, decimal_comma=self.has_decimal_comma)
@@ -128,7 +149,9 @@ class _CsvFile:
             f"columns = {{{types}}}, delim = {encode_literal(self.delimiter)}, "
             "quote = '\"', escape = '\"', "
             "auto_detect = false, strict_mode = true, null_padding = false, "
-            f"max_line_size = {max(_DUCKDB_MAX_LINE_SIZE, self.longest_record)})"
+            "hive_partitioning = false, "
+            f"max_line_size = {max(_DUCKDB_MAX_LINE_SIZE, self.longest_record + 1)}, "
+            "new_line = '\\n')"
         )
         kept = "".join(f", {column.sql_name}" for column in columns)
         return f"(SELECT {self._build_label(columns)} AS label{kept} FROM {read})"
@@ -142,26 +165,67 @@ class _CsvFile:
         )
 
 
+@dataclass
+class _QuoteScan:
+    """Where a record ends, read a piece of text at a time. A quote opens a field only at
+    the start of a record or straight after a delimiter the file may use. Inside one, a
+    doubled quote is a quote, and a quote before a delimiter, a line end or the end of the
+    text closes it; any other quote is text. A piece ends in a quote or a carriage return
+    only where the text ends."""
+
+    quoted: bool = False
+    previous: str = "\n"
+
+    def iterate_record_ends(self, text: str) -> Iterator[tuple[int, int]]:
+        """The start and end of each line end outside quotes, ``\r\n`` as one."""
+        position = 0
+        while (found := _QUOTE_OR_LINE_END.search(text, position)) is not None:
+            index = found.start()
+            if text[index] == '"':
+                position = self._read_quote(text, index)
+            elif self.quoted:
+                position = index + 1
+            else:
+                position = index + 2 if text.startswith("\r\n", index) else index + 1
+                yield index, position
+        if text:
+            self.previous = text[-1]
+
+    def _read_quote(self, text: str, index: int) -> int:
+        before = text[index - 1] if index else self.previous
+        after = text[index + 1 : index + 2]
+        if not self.quoted:
+            self.quoted = before in _LINE_ENDS or before in _PREFERRED_DELIMITERS
+            return index + 1
+        if after == '"':
+            return index + 2
+        if not after or after in _LINE_ENDS or after in _PREFERRED_DELIMITERS:
+            self.quoted = False
+        return index + 1
+
+
 def _copy_file(path: Path, copy: Path) -> int:
-    """Answers the length of the longest record in bytes, a record running on past a
-    newline while it holds an odd number of quotes."""
+    """Writes each record's end as ``\n``, which DuckDB is told to read, because it cannot
+    read a quoted carriage return in a file whose records end ``\r\n``. Answers the length
+    of the longest record in bytes. Read as Latin-1, each byte is one character, and no
+    byte of a UTF-8 character is a quote, a delimiter or a line end."""
+    scan = _QuoteScan()
     longest = 0
     length = 0
-    quoted = False
     try:
         with path.open("rb") as source, copy.open("wb") as target:
             while chunk := source.read(_COPY_CHUNK_BYTES):
-                target.write(chunk)
+                while chunk.endswith((b'"', b"\r")) and (following := source.read(1)):
+                    chunk += following
+                text = chunk.decode("latin-1")
                 start = 0
-                while (end := chunk.find(b"\n", start)) >= 0:
-                    length += end - start
-                    quoted ^= chunk.count(b'"', start, end) % 2 == 1
-                    if not quoted:
-                        longest = max(longest, length)
-                        length = 0
-                    start = end + 1
-                length += len(chunk) - start
-                quoted ^= chunk.count(b'"', start) % 2 == 1
+                for index, end in scan.iterate_record_ends(text):
+                    target.write(text[start:index].encode("latin-1") + b"\n")
+                    longest = max(longest, length + index - start)
+                    length = 0
+                    start = end
+                target.write(text[start:].encode("latin-1"))
+                length += len(text) - start
     except OSError as unopened:
         raise UnreadableSeriesFileError(
             path, f"it cannot be opened: {unopened.strerror}"
@@ -172,7 +236,7 @@ def _copy_file(path: Path, copy: Path) -> int:
 @contextmanager
 def _open_text(path: Path, copy: Path) -> Iterator[IO[str]]:
     try:
-        with copy.open(encoding="utf-8-sig", newline="") as stream:
+        with copy.open(encoding="utf-8-sig", newline="\n") as stream:
             yield stream
     except UnicodeDecodeError as undecodable:
         raise UnreadableSeriesFileError(path, "it is not UTF-8 text") from undecodable
@@ -188,8 +252,8 @@ def _find_delimiter(records: Sequence[str]) -> str:
     """Sniffed from the first complete records: a delimiter fits when it splits each into
     the same number of cells, two or more. As ``set_timesteps`` reads a timestep file, a
     semicolon wins over a comma that also fits only when a cell reads as a number on it.
-    Cells are counted outside quotes, so no delimiter's probe reads a long record as one
-    cell."""
+    Cells are split by ``_parse_fields``, so no delimiter's probe reads a long record as
+    one cell."""
     filled = [record for record in records if record.strip()]
     fitting = [delimiter for delimiter in _PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
     if "," in fitting and ";" in fitting and _holds_a_semicolon_number(filled):
@@ -199,7 +263,7 @@ def _find_delimiter(records: Sequence[str]) -> str:
 
 def _read_sample_records(stream: IO[str]) -> list[str]:
     """The header record, then records that are not blank, until there are two and they
-    hold ``_SNIFFED_CHARACTERS``. A record runs on while it holds an odd number of quotes,
+    hold ``_SNIFFED_CHARACTERS``. A record runs on while ``_QuoteScan`` finds it quoted,
     and is read a piece at a time: one that reaches ``_MOST_SNIFFED_CHARACTERS`` ends the
     sample unread, or refuses the file when it is the header."""
     records: list[str] = []
@@ -207,20 +271,21 @@ def _read_sample_records(stream: IO[str]) -> list[str]:
     held = 0
     pieces: list[str] = []
     record_length = 0
-    quotes = 0
+    scan = _QuoteScan()
     while piece := stream.readline(_MOST_SNIFFED_CHARACTERS - record_length):
         pieces.append(piece)
         record_length += len(piece)
-        quotes += piece.count('"')
         if record_length >= _MOST_SNIFFED_CHARACTERS:
             if not records:
                 raise csv.Error(f"its header row runs past {_MOST_SNIFFED_CHARACTERS} characters")
             pieces = []
             break
-        if quotes % 2 and piece.endswith("\n"):
+        for _ in scan.iterate_record_ends(piece):
+            pass
+        if scan.quoted:
             continue
-        record = "".join(pieces).rstrip("\r\n")
-        pieces, record_length, quotes = [], 0, 0
+        record = "".join(pieces).removesuffix("\n")
+        pieces, record_length = [], 0
         if records and not record.strip():
             continue
         records.append(record)
@@ -239,15 +304,48 @@ def _is_even_on(records: Sequence[str], delimiter: str) -> bool:
 
 
 def _calculate_cell_count(record: str, delimiter: str) -> int:
-    """Every other piece between quotes lies outside them, a doubled quote included."""
-    return 1 + sum(piece.count(delimiter) for piece in record.split('"')[::2])
+    return len(_parse_fields(record, delimiter))
+
+
+def _parse_fields(record: str, delimiter: str) -> list[str]:
+    """``record``'s fields on ``delimiter``, their quotes taken off, as ``_QuoteScan`` reads
+    them: a quote opens a field only as its first character."""
+    pattern = re.compile(f'["{re.escape(delimiter)}]')
+    fields: list[str] = []
+    pieces: list[str] = []
+    quoted = False
+    field_start = 0
+    position = 0
+    while (found := pattern.search(record, position)) is not None:
+        index = found.start()
+        pieces.append(record[position:index])
+        position = index + 1
+        if record[index] == delimiter:
+            if quoted:
+                pieces.append(delimiter)
+            else:
+                fields.append("".join(pieces))
+                pieces = []
+                field_start = position
+        elif not quoted and index == field_start:
+            quoted = True
+        elif quoted and record[position : position + 1] == '"':
+            pieces.append('"')
+            position += 1
+        elif quoted and record[position : position + 1] in ("", delimiter, "\r", "\n"):
+            quoted = False
+        else:
+            pieces.append('"')
+    pieces.append(record[position:])
+    fields.append("".join(pieces))
+    return fields
 
 
 def _holds_a_semicolon_number(records: Sequence[str]) -> bool:
     return any(
         re.fullmatch(_NUMBER, cell.strip()) or re.fullmatch(_DECIMAL_COMMA, cell.strip())
         for record in records
-        for cell in record.split(";")
+        for cell in _parse_fields(record, ";")
     )
 
 
@@ -277,7 +375,8 @@ def _build_unguarded(column: str) -> str:
 
 def _build_blank_row(columns: Sequence[Column]) -> str:
     return " AND ".join(
-        build_blank(f"trim({column.sql_name}, {_WHITESPACE})") for column in columns
+        build_blank(f"trim({column.sql_name}, {encode_literal(_UI_WHITESPACE)})")
+        for column in columns
     )
 
 

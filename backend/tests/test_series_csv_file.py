@@ -612,16 +612,24 @@ def test_an_empty_label_reads_as_the_empty_timestep_and_a_blank_row_as_padding(
 
 
 @pytest.mark.parametrize(
-    ("text", "reason"),
+    ("text", "refusal", "reason"),
     [
-        ("timestep,gas\nt1,2\n", "no row holds the timestep ''"),
-        ("timestep,gas,wind\n,1,\n,,2\nt1,2,3\n", "'' is on 2 rows"),
-        ("timestep,gas,wind\n,1,\nt1,2,3\n", "the cell at timestep '' in column 3 ('wind')"),
+        ("timestep,gas\nt1,2\n", SeriesFileTimestepsMismatchError, "no row holds the timestep ''"),
+        (
+            "timestep,gas,wind\n,1,\n,,2\nt1,2,3\n",
+            SeriesFileTimestepsMismatchError,
+            "'' is on 2 rows",
+        ),
+        (
+            "timestep,gas,wind\n,1,\nt1,2,3\n",
+            SeriesFileNotANumberError,
+            "the cell at timestep '' in column 3 ('wind')",
+        ),
     ],
     ids=["missing", "repeated", "blank-cell"],
 )
 def test_an_empty_label_that_does_not_fit_the_axis_is_refused(
-    project: Project, tmp_path: Path, text: str, reason: str
+    project: Project, tmp_path: Path, text: str, refusal: type[Exception], reason: str
 ) -> None:
     # Arrange
     timesteps = ("", "t1")
@@ -631,7 +639,7 @@ def test_an_empty_label_that_does_not_fit_the_axis_is_refused(
     before = _read_current_version_id("unnamed")
 
     # Act
-    with pytest.raises((SeriesFileTimestepsMismatchError, SeriesFileNotANumberError)) as refused:
+    with pytest.raises(refusal) as refused:
         project.write_series("unnamed", [source], title="from a file")
 
     # Assert
@@ -775,3 +783,144 @@ def test_a_header_with_a_quote_that_is_never_closed_is_refused(
 
     # Assert
     assert "p_max_pu.csv" in str(refused.value)
+
+
+def _build_bounded_project(tmp_path: Path) -> Project:
+    staging_space = SeriesStagingSpace(
+        get_object_store(), DuckdbLimits(_SMALL_STAGING_LIMIT_BYTES, tmp_path / "duckdb-temp")
+    )
+    return Project.build_factory(get_warehouse(), staging_space).get(_PROJECT)
+
+
+def test_a_quote_inside_a_header_is_part_of_the_name(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    names = ('Pipe 5"', "gas")
+    get_warehouse().networks.add(_build_network("pipes", _TIMESTEPS, names), "create network")
+    long_cell = "0." + "3" * 1_700_000
+    path = _write_file(
+        tmp_path,
+        'timestep,Pipe 5",gas'
+        + "".join(f"\n{label},{long_cell},{long_cell}" for label in _TIMESTEPS),
+    )
+    assert path.stat().st_size > 10_000_000
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    _build_bounded_project(tmp_path).write_series("pipes", [source], title="from a file")
+
+    # Assert
+    assert _find_held('Pipe 5"', "pipes") == [1 / 3] * 3
+
+
+def test_a_row_the_memory_limit_cannot_read_is_refused_without_the_folder(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    folder = tmp_path / "import-folder"
+    folder.mkdir()
+    long_cell = "0." + "3" * 10_000_000
+    path = _write_file(folder, f"timestep,gas\nt0,{long_cell}\nt1,1\nt2,2\n")
+    before = _read_current_version_id()
+
+    # Act
+    with pytest.raises(UnreadableSeriesFileError) as refused:
+        _build_bounded_project(tmp_path).write_series(
+            _NETWORK, [_build_source(path)], title="from a file"
+        )
+
+    # Assert
+    assert "memory" in str(refused.value)
+    assert "import-folder" not in str(refused.value)
+    assert _read_current_version_id() == before
+
+
+def test_a_name_holding_a_carriage_return_reads_back_as_unchanged(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    names = ("north\rsouth", "gas")
+    get_warehouse().networks.add(_build_network("split", _TIMESTEPS, names), "create network")
+    held: dict[str, list[ExtendedFloat]] = {"north\rsouth": [1.0, 2.0, 3.0], "gas": [4.0, 5.0, 6.0]}
+    project.write_series("split", {"generators": {"p_max_pu": held}}, title="set")
+    before = _read_current_version_id("split")
+    exported = project.read_series_csv(
+        "split",
+        url_token="generators",
+        attribute="p_max_pu",
+        component_names=names,
+        version_id=before,
+    )
+    path = tmp_path / "p_max_pu.csv"
+    path.write_bytes(b"".join(exported.iterate_csv()))
+    assert b'"north\rsouth' in path.read_bytes()
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    summary = project.write_series("split", [source], title="read back")
+
+    # Assert
+    assert not summary.created
+    assert {item.component_name for item in summary.unchanged} == set(names)
+
+
+def test_a_quoted_decimal_comma_makes_a_semicolon_file(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    timesteps = ("Jan 1 2026", "Jan 2 2026")
+    get_warehouse().networks.add(_build_network("dated", timesteps), "create network")
+    path = _write_file(tmp_path, 'Time, UTC;gas\nJan 1 2026;"1,5"\nJan 2 2026;"2,5"\n')
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    project.write_series("dated", [source], title="from a file")
+
+    # Assert
+    assert _find_held("gas", "dated") == [1.5, 2.5]
+
+
+def test_a_cell_is_trimmed_of_the_whitespace_the_ui_trims(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    path = _write_file(
+        tmp_path,
+        "timestep,gas,wind\nt0,1 , \nt1, 2　, \nt2,3﻿, \n",
+    )
+
+    # Act
+    summary = project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert [item.component_name for item in summary.changed] == ["gas"]
+    assert _find_held("gas") == [1.0, 2.0, 3.0]
+    assert _find_held("wind") is None
+
+
+def test_the_first_blank_cell_of_a_column_is_named_in_axis_order(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = _write_file(tmp_path, "timestep,gas,wind\nt2,1,\nt0,1,\nt1,1,3\n")
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "the cell at timestep 't0' in column 3 ('wind')" in str(refused.value)
+
+
+def test_a_quote_inside_a_header_of_a_semicolon_file_is_part_of_the_name(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    names = ('Pipe 5"', "gas")
+    get_warehouse().networks.add(_build_network("pipes", _TIMESTEPS, names), "create network")
+    path = _write_file(
+        tmp_path,
+        'timestep;Pipe 5";gas' + "".join(f"\n{label};1,5;2,5" for label in _TIMESTEPS),
+    )
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    project.write_series("pipes", [source], title="from a file")
+
+    # Assert
+    assert _find_held('Pipe 5"', "pipes") == [1.5, 1.5, 1.5]
