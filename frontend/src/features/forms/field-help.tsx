@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useContext } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { hasFieldHelp } from "@/features/forms/utils";
+import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/ui/button";
 import { ExternalLinkIcon, InfoIcon } from "@/ui/icons";
 import {
@@ -120,11 +121,13 @@ export function FieldHelp({
 								target="_blank"
 								rel="noopener noreferrer"
 								aria-label={t`${linkText} (opens in a new tab)`}
-								className={buttonVariants({
-									variant: "link",
-									size: "xs",
-									className: "h-auto self-start p-0",
-								})}
+								className={cn(
+									buttonVariants({
+										variant: "link",
+										size: "xs",
+										className: "h-auto self-start p-0",
+									}),
+								)}
 							>
 								{link.text}
 								<ExternalLinkIcon aria-hidden />
