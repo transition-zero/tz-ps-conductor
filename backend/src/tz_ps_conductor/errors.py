@@ -140,8 +140,7 @@ class MalformedSeriesChangeError(ConductorError):
 
 
 class SeriesFileRefusedError(ConductorError):
-    """A series file that a change cannot take. The message names the file by its name
-    alone, never the folder it was read from."""
+    """The message names the file by its name alone, never the folder it was read from."""
 
     def __init__(self, path: Path, reason: str) -> None:
         super().__init__(f"the series file {path.name!r} cannot be written: {reason}")
