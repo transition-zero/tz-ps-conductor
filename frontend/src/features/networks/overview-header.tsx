@@ -194,9 +194,7 @@ export function OverviewHeader({
 				getListNetworksQueryKey(project),
 			])
 				void queryClient.invalidateQueries({ queryKey });
-			// Every run names its network, so every runs listing reads the old name until
-			// it is read again: Home's recent runs and the activity tray as well as this
-			// network's own.
+			// Every run names its network, so a listing of one network is not enough.
 			void invalidatePath(queryClient, getListRunsQueryKey()[0]);
 		} finally {
 			// After the navigation, so the crumb reads the name being saved until the URL

@@ -573,6 +573,43 @@ class TestTheNetworkARunNames:
         assert named is not None
         assert (named.project, named.name) == ("acme", "baseline")
 
+    def test_a_name_an_older_network_was_renamed_into_is_not_followed(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        # Older than the run, so the creation time of the name's holder says nothing.
+        backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="spare", framework_name="faux"),
+            "create network",
+        )
+        run_id = _solve_and_publish(runner, network)
+        backend.warehouse.networks.delete(OLD_KEY)
+        backend.warehouse.networks.rename(NetworkKey(project="acme", name="spare"), "baseline")
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "baseline")
+
+    def test_a_network_renamed_and_then_deleted_answers_the_last_name_it_held(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.networks.delete(NETWORK_RENAMED)
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "central")
+
     def test_a_run_of_a_handover_names_no_network(self, runner: Runner) -> None:
         # Arrange
         keys = HandoverKeys(

@@ -20,7 +20,6 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.renames import (
-    build_rename_timeline,
     find_current_key,
     list_name_spans,
 )
@@ -66,7 +65,11 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.run_names import RunNetworkNames
+from tz_ps_runner.run_names import (
+    RunNetworkNames,
+    build_run_network_names,
+    build_spans_since_creation,
+)
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -206,9 +209,8 @@ class Runner:
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_network_names(self) -> RunNetworkNames:
-        return RunNetworkNames(
-            build_rename_timeline(self.projects.list_aliases(), self.networks.list_aliases()),
-            self.networks,
+        return build_run_network_names(
+            self.projects.list_aliases(), self.networks.list_aliases(), self.networks
         )
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
@@ -232,16 +234,7 @@ class Runner:
     def _build_spans_since_creation(
         self, spans: list[RunNameSpan], key: NetworkKey
     ) -> list[RunNameSpan]:
-        try:
-            created_at = self.networks.get_record(key).created_at
-        except NetworkNotFoundError:
-            return spans
-        return [
-            span
-            if span.created_from is not None and span.created_from >= created_at
-            else span.model_copy(update={"created_from": created_at})
-            for span in spans
-        ]
+        return build_spans_since_creation(spans, key, self.networks)
 
     def read_unfinished_run_statuses(
         self, networks: Iterable[NetworkSummary]
