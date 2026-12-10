@@ -51,6 +51,7 @@ from tz_ps_runner.process_work import (
     SolveProcessLog,
 )
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.run_names import RunNetworkNames
 from tz_ps_runner.runner import AttemptCompletion, Runner
 from tz_ps_runner.solve_run import SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
@@ -98,6 +99,7 @@ __all__ = [
     "SolveProcessSettings",
     "LocalSolveWorker",
     "Runner",
+    "RunNetworkNames",
     "SolveRun",
     "SolverRegistry",
 ]

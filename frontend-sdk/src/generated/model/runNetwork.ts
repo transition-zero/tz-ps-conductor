@@ -54,7 +54,7 @@
  */
 
 /**
- * The stored network, at the version, a run was submitted for.
+ * The stored network, at the version, a run was submitted for. `project` and `name` are the names that network holds now, so a rename since the run was submitted answers the new names. `version_id` stays the version the run read.
  */
 export interface RunNetwork {
   project: string;

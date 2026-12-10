@@ -63,6 +63,29 @@ Feature: Listing runs, by network and a page at a time
     And the run listing reads "renamed network's"
     And the run listing reports 1 runs in total, at limit 50 and offset 0
 
+  Scenario: A renamed network's runs name it by its new name
+    Given a run of "acme"/"baseline" is submitted as "first"
+    And network "baseline" of "acme" is renamed to "central"
+    When the runs are listed with "project=acme&network=central"
+    Then the API answers 200
+    And the run listing reads "first"
+    And every listed run names "acme"/"central"
+
+  Scenario: A renamed project's runs name it by its new name
+    Given a run of "acme"/"baseline" is submitted as "first"
+    And project "acme" is renamed to "zenith"
+    When the runs are listed with "project=zenith"
+    Then the API answers 200
+    And the run listing reads "first"
+    And every listed run names "zenith"/"baseline"
+
+  Scenario: One run read after a rename names the network's new name
+    Given a run of "acme"/"baseline" is submitted as "first"
+    And network "baseline" of "acme" is renamed to "central"
+    When run "first" is read
+    Then the API answers 200
+    And the run names "acme"/"central"
+
   Scenario: A project's runs are listed across its networks
     Given a run of "acme"/"baseline" is submitted as "first"
     And a run of "beta"/"baseline" is submitted as "elsewhere"

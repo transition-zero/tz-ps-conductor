@@ -399,7 +399,11 @@ def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
     )
 
 
-@when(parsers.parse('project "{name}" is renamed to "{new}"'))
+_PROJECT_RENAMED = parsers.parse('project "{name}" is renamed to "{new}"')
+
+
+@given(_PROJECT_RENAMED)
+@when(_PROJECT_RENAMED)
 def _(lifecycle_context: LifecycleContext, name: str, new: str) -> None:
     lifecycle_context.response = patch(
         _client(lifecycle_context), f"/api/projects/{name}", {"name": new}

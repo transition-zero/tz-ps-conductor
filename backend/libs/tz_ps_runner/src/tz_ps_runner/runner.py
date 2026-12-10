@@ -19,7 +19,11 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
+from tz_ps_datawarehouse.renames import (
+    build_rename_timeline,
+    find_current_key,
+    list_name_spans,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
     FailureReason,
@@ -62,6 +66,7 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.run_names import RunNetworkNames
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -199,6 +204,13 @@ class Runner:
         it there, which belongs to a deleted network that had the name. ``created_at``
         bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
+
+    def read_run_network_names(self) -> RunNetworkNames:
+        """The renames read once, for a caller that maps the network of each run of a
+        listing onto the name that network holds now."""
+        return RunNetworkNames(
+            build_rename_timeline(self.projects.list_aliases(), self.networks.list_aliases())
+        )
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
         return self.runs.read_count(self._build_filter_across_renames(filter))
