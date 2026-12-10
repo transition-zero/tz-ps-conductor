@@ -25,6 +25,7 @@ from tz_ps_models import (
     NetworkStatus,
     UnknownAttributeError,
     VersionId,
+    VersionInfo,
 )
 
 from tz_ps_conductor import Project
@@ -140,9 +141,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             if not names:
                 raise NoSeriesToExportError(network, declared.name, attribute)
-            digest = _build_export_digest(
-                owner.name, network, record.version.version_id, component_names
-            )
+            digest = _build_export_digest(owner.name, network, record.version, component_names)
             name = (
                 f"{_build_safe_name(network)}-v{record.version.version_number}-"
                 f"{declared.url_token}-{_build_safe_name(attribute)}-{digest}.csv"
@@ -217,7 +216,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             name = (
                 f"{_build_safe_name(network)}-v{record.version.version_number}-"
                 f"{declared.url_token}-"
-                f"{_build_export_digest(owner.name, network, version, None)}.csv"
+                f"{_build_export_digest(owner.name, network, record.version, None)}.csv"
             )
             file = export_folder / _build_safe_name(owner.name) / name
             _write_file(file, _iterate_csv_lines([header, *rows]))
@@ -401,13 +400,16 @@ def _build_export_file_name(record: NetworkRecord, extension: str, given: str | 
 
 
 def _build_export_digest(
-    project: str, network: str, version_id: str, component_names: Sequence[str] | None
+    project: str, network: str, version: VersionInfo, component_names: Sequence[str] | None
 ) -> str:
     """Two exports of different values never share a file: ``_build_safe_name`` gives
     ``a:b`` and ``a_b`` one name, a disk that ignores case gives ``Coast`` and ``coast``
-    one file, and two versions saved on one parent hold one number."""
+    one file, two versions saved on one parent hold one number, and a PostgreSQL warehouse
+    gives a network created again under its name the version ids of the one before it."""
     names = None if component_names is None else list(component_names)
-    identity = json.dumps([project, network, version_id, names]).encode("utf-8")
+    identity = json.dumps(
+        [project, network, version.version_id, version.created_at.isoformat(), names]
+    ).encode("utf-8")
     return hashlib.sha256(identity).hexdigest()[:8]
 
 

@@ -4,6 +4,7 @@ import re
 import shutil
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -327,6 +328,40 @@ def test_export_series_gives_two_networks_two_files(
     assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
 
 
+@pytest.mark.parametrize(
+    "tool",
+    [("export_series", _P_MAX_PU), ("export_components", {"component_type": "Generator"})],
+    ids=["export_series", "export_components"],
+)
+def test_an_export_gives_a_network_created_again_under_its_name_a_file_of_its_own(
+    call_tool: CallTool,
+    held_network: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: tuple[str, dict[str, str]],
+) -> None:
+    # Arrange
+    name, arguments = tool
+    first = _content(call_tool(name, {**_NETWORK, **arguments}))["path"]
+    read = Project.get_network_record
+
+    def read_as_created_again(self: Project, network: str, **options: Any) -> Any:
+        record = read(self, network, **options)
+        later = record.version.created_at + timedelta(days=1)
+        return record.model_copy(
+            update={"version": record.version.model_copy(update={"created_at": later})}
+        )
+
+    monkeypatch.setattr(Project, "get_network_record", read_as_created_again)
+
+    # Act
+    again = _content(call_tool(name, {**_NETWORK, **arguments}))["path"]
+    repeated = _content(call_tool(name, {**_NETWORK, **arguments}))["path"]
+
+    # Assert
+    assert again != first
+    assert repeated == again
+
+
 def test_export_series_gives_two_versions_of_one_number_two_files(
     call_tool: CallTool, held_network: Project
 ) -> None:
@@ -461,6 +496,32 @@ def test_read_series_csv_reads_a_component_whose_name_ends_in_the_unit(
 
     # Assert
     assert series == {"solar [MW]": [1.0, 2.0]}
+
+
+def test_read_series_csv_refuses_two_requested_names_that_find_one_column(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "p_set.csv"
+    file.write_text("timestep,solar [MW]\nt1,1\n", encoding="utf-8")
+
+    # Act, Assert
+    with pytest.raises(SeriesCsvError, match="the one column for 'solar' and 'solar \\[MW\\]'"):
+        read_series_csv(
+            file, ["t1"], ["solar", "solar [MW]"], "MW", list_held_names=lambda names: ()
+        )
+
+
+def test_read_series_csv_reads_two_requested_names_from_a_column_each(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "p_set.csv"
+    file.write_text("timestep,solar [MW],solar [MW] [MW]\nt1,1,2\n", encoding="utf-8")
+
+    # Act
+    series = read_series_csv(
+        file, ["t1"], ["solar", "solar [MW]"], "MW", list_held_names=lambda names: ()
+    )
+
+    # Assert
+    assert series == {"solar": [1.0], "solar [MW]": [2.0]}
 
 
 def test_read_series_csv_keeps_a_newline_in_a_component_name(tmp_path: Path) -> None:

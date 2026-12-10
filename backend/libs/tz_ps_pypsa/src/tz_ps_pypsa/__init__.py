@@ -51,6 +51,14 @@ from tz_ps_pypsa.starting_views import read_starting_views
 _EXTENDABLE_SWITCHES = ("p_nom_extendable", "s_nom_extendable", "e_nom_extendable")
 
 
+def _is_switched_on(component: ComponentModel, switch: str) -> bool:
+    # set_parameter keeps a constant in the parameter slot and empties the field beside it.
+    parameter = component.find_parameter(switch)
+    if parameter is None:
+        return getattr(component, switch, None) is True
+    return bool(parameter.values[0])
+
+
 class PyPSAFramework(Framework):
     @property
     def name(self) -> str:
@@ -124,7 +132,7 @@ class PyPSAFramework(Framework):
         return "capital_cost"
 
     def is_extendable(self, component: ComponentModel) -> bool:
-        return any(getattr(component, switch, None) is True for switch in _EXTENDABLE_SWITCHES)
+        return any(_is_switched_on(component, switch) for switch in _EXTENDABLE_SWITCHES)
 
     @property
     def has_curve_start_rule(self) -> bool:

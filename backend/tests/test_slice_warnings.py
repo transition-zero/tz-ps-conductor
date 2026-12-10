@@ -6,7 +6,13 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import TimestepGaps, TimestepGapsWarning, UnscaledInvestment
+from tz_ps_models import (
+    Parameter,
+    TimestepGaps,
+    TimestepGapsWarning,
+    UnscaledInvestment,
+    ValueKind,
+)
 from tz_ps_models.errors import UnscaledInvestmentWarning
 
 from tz_ps_conductor import Network, Project
@@ -46,6 +52,33 @@ def test_a_year_cut_to_a_week_warns_that_the_capital_cost_is_charged_in_full(
 
     # Assert
     assert sliced.unscaled_investment == UnscaledInvestment(168.0, 8760.0, "objective")
+
+
+def test_a_switch_held_as_a_constant_parameter_warns_that_the_capital_cost_is_charged_in_full() -> (
+    None
+):
+    # Arrange
+    network = _build_network(capital_cost=90_000.0)
+    network.list_components("Generator")[-1].set_parameter(
+        Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=[1.0])
+    )
+
+    # Act, Assert
+    with pytest.warns(UnscaledInvestmentWarning, match=_CHARGED_IN_FULL):
+        network.slice_timesteps(_WEEK)
+
+
+def test_a_switch_held_as_a_constant_parameter_of_zero_does_not_warn() -> None:
+    # Arrange
+    network = _build_network(p_nom_extendable=True, capital_cost=90_000.0)
+    network.list_components("Generator")[-1].set_parameter(
+        Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=[0.0])
+    )
+
+    # Act, Assert
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UnscaledInvestmentWarning)
+        network.slice_timesteps(_WEEK)
 
 
 def test_a_network_object_cut_to_a_week_warns_that_the_capital_cost_is_charged_in_full() -> None:

@@ -768,6 +768,14 @@ says a deleted network cannot be brought back.
 - A write of series from a CSV that decodes no value. `write_series` reads the file's
   values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB
   reads, which a CSV could be turned into.
+- A limit on the CSV records a series file holds, not on its lines. A component name that
+  holds a newline adds a line to the header, so `write_series` refuses a file of 100,000
+  timesteps that holds such a name.
+- A check in the warehouse writes (`build_document_with_snapshot_weightings`,
+  `build_snapshot_weightings_change`) that each snapshot weighting is finite.
+  `Project.update_snapshot_weightings` refuses a weighting that is not finite, so only a
+  direct call to the warehouse stores one, and `read_timesteps` then answers `Infinity`,
+  which is not JSON.
 - A comparison of series values between two versions with different timesteps, by label.
 - An export of an output series to a CSV in the export folder.
 - The empty project name over the REST API, which was not tested for it.

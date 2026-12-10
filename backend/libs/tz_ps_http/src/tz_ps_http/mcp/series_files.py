@@ -129,12 +129,18 @@ def _get_requested_columns(
     """Prefer the exported column for each requested name, then try its bare header."""
     written = {normalise_cell(cell.strip()): index for index, cell in enumerate(header[1:], 1)}
     selected: dict[str, int] = {}
+    owners: dict[int, str] = {}
     for name in component_names:
         index = columns.get(name, written.get(name))
         if index is None:
             raise SeriesCsvError(
                 f"The file holds no column for {name!r}; its first columns are "
                 f"{', '.join(list(columns)[:_NAMED_COLUMNS]) or 'none'}."
+            )
+        if (owner := owners.setdefault(index, name)) != name:
+            raise SeriesCsvError(
+                f"The column {header[index].strip()!r} is the one column for {owner!r} and "
+                f"{name!r}. Give each component a column of its own."
             )
         selected[name] = index
     return selected

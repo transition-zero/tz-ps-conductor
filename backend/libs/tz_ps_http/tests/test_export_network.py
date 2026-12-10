@@ -228,6 +228,14 @@ def _call_until_written(call_tool: CallTool, export_id: str, *, status: str) -> 
         time.sleep(0.1)
 
 
+def _wait_until_the_store_ends(export_id: str) -> None:
+    """Reads the store, not get_export, which would write the file of an ended export."""
+    deadline = time.monotonic() + _HANG_SECONDS
+    while export_tools._build_network_exports().get(export_id).outcome is None:
+        assert time.monotonic() < deadline, "the export never ended"
+        time.sleep(0.1)
+
+
 def test_a_call_made_while_another_writes_the_file_answers_writing_and_writes_nothing(
     call_tool: CallTool,
     save_solved_network: Callable[..., str],
@@ -363,7 +371,7 @@ def test_a_file_another_call_wrote_meanwhile_is_answered_and_not_copied_again(
         copied.append(Path(target.name))
 
     # Act
-    _call_until_written(call_tool, started["export_id"], status="running")
+    _wait_until_the_store_ends(started["export_id"])
     monkeypatch.setattr(Path, "open", write_the_file_as_the_part_file_opens)
     monkeypatch.setattr(shutil, "copyfileobj", copy_and_note)
     ended = _content(call_until_ended("get_export", {"export_id": started["export_id"]}))
