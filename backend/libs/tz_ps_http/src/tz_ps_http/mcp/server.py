@@ -576,18 +576,23 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         constant is a one-value pattern.
 
         A file keeps the values out of the conversation, so prefer one for more than a few
-        series: write it with a script when you can run one, and use a pattern when you
-        cannot. Each ``files`` entry names a ``path`` in the import folder, the ``type`` and
-        the ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
+        series: write it with a script when you can run one, or pass the user's own file as it
+        stands when it already has this shape; otherwise send values inline. Use a pattern
+        only where the values truly repeat, such as a daily profile or a constant.
+
+        Each ``files`` entry names a ``path`` in the import folder, the ``type`` and the
+        ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
         extension (``.csv`` or ``.parquet``), of the shape the UI imports: a first column of
         timestep labels, then one column for each component, headed by its exact name. Each
         label must equal one of the network's timesteps, once each, in any order. A column
         that is blank from top to bottom writes nothing. A blank cell in any other column is
         refused. A CSV is split by a comma, semicolon, tab or pipe, which the first lines
         show, and a semicolon file takes a decimal comma. A Parquet file's labels are text
-        and its other columns numbers: from pandas, ``reset_index()`` and make the network's
-        exact timestep labels the first column, as text, since ``to_parquet()`` writes the
-        index as the last column. A gap in a frame is a null in the file, and refused.
+        and its other columns numbers, a null being a blank cell. A Parquet null is refused
+        in a column that also holds values, and a column that is null throughout writes
+        nothing. From pandas, ``reset_index()`` and make the network's exact timestep labels
+        the first column, as text, since ``to_parquet()`` writes the index as the last
+        column. A gap in a frame is a null in the file.
 
         A series named twice, in one entry list or across ``series`` and ``files``, is
         refused. A write that changes nothing writes no version.
@@ -712,9 +717,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "To build a network: create_project, "
         "create_network, set_timesteps, add_components in batches, then write_series. "
         "write_series reads series from files, a CSV or Parquet file for each type and "
-        "attribute, with a timestep column and a column for each component: write them "
-        "with a script when you can run one, so the values never pass through you, "
-        "otherwise a pattern, repeated across the timesteps, in place of every value. "
+        "attribute, with a timestep column and a column for each component: write one "
+        "with a script when you can run one, or pass the user's own file as it stands when "
+        "it already has that shape; otherwise send values inline. Use a pattern only where "
+        "the values truly repeat, such as a daily profile or a constant. "
         "A file to import, a timestep CSV or a series file must be inside "
         f"{settings.import_folder}; "
         "import a network file with import_network_file, then wait for it with get_import. "

@@ -23,8 +23,10 @@ The feature takes the values out of the conversation:
 - **`add_components` reads components from files.** Each file is a CSV of one type, with
   one row per component and one column per attribute.
 - **The tool descriptions, the server instructions and the `build_network_from_csvs`
-  prompt say how to use them:** write the files with a script when the client can,
-  otherwise use a pattern.
+  prompt say how to use them:** write the files with a script when the client can, or
+  pass the user's own file as it stands when it already has the wide shape, and otherwise
+  send the values inline. A pattern is for values that truly repeat, such as a daily
+  profile or a constant.
 
 Each call still saves one version and still takes `expected_version_id`. Decision 15
 settles how the files are named in a call, and how a call that mixes files and inline
