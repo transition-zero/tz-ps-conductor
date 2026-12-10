@@ -128,7 +128,7 @@ test.each(["-2", "200000000000000000"])(
 	},
 );
 
-test("a failed read shows the server's detail, and Retry shows the cards once it answers", async () => {
+test("a failed read shows the server's detail, and Try again shows the cards once it answers", async () => {
 	// Arrange
 	const answered = projects;
 	projects = [];
@@ -150,7 +150,7 @@ test("a failed read shows the server's detail, and Retry shows the cards once it
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 	// Assert
 	await waitFor(() => expect(cardNames()).toEqual(["p1", "p2"]));

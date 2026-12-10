@@ -14,7 +14,13 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
+import {
+	cellOf,
+	findBoolEditor,
+	findCellOf,
+	queryBoolEditor,
+	queryCellOf,
+} from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	holdIndexedDbWrites,
@@ -36,7 +42,7 @@ import { anotherTab, holdElsewhere } from "@/test/web-locks";
 const KEY = draftKey("gb", "zonal");
 const LOCK = "conductor.draft/gb/zonal";
 
-const SWITCH = "P nom extendable of Z1 gas";
+const EXTENDABLE = "P nom extendable of Z1 gas";
 
 const FIELDS: FieldDescription[] = [
 	{
@@ -198,6 +204,9 @@ function cell(row: string, column: string) {
 	return cellOf(row, column);
 }
 
+const box = (row: string) =>
+	within(cell(row, "p_nom_extendable")).getByRole("checkbox");
+
 // What a cell shows, without the text only a screen reader gets.
 function shown(row: string, column: string) {
 	const copy = cell(row, column).cloneNode(true) as HTMLElement;
@@ -269,10 +278,15 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 	const list = within(
 		screen.getByRole("navigation", { name: "Component types" }),
 	);
-	expect(list.getByTitle("1 edited in your draft")).toHaveTextContent("1");
 	expect(
 		list.getByRole("link", { name: /1 edited in your draft/ }),
 	).toBeVisible();
+	await userEvent.hover(list.getByText("1 edited in your draft"));
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("1 edited in your draft"),
+	);
 });
 
 test("Changed shows only the rows the draft changes, and pressed again shows every row", async () => {
@@ -707,27 +721,95 @@ test("Undo takes back a cell edit", async () => {
 	);
 });
 
-test("a true/false cell reads True or False, its default muted", async () => {
+test("a true/false cell is a tick box, its default faded", async () => {
 	// Arrange
 	await open();
 
 	// Act
-	const unset = cell("Z1 gas", "p_nom_extendable");
-	const own = cell("Z2 wind", "p_nom_extendable");
+	const unset = box("Z1 gas");
+	const own = box("Z2 wind");
 
 	// Assert
-	expect(unset).toHaveTextContent("False");
-	expect(within(unset).getByText("False")).toHaveClass("italic");
-	expect(own).toHaveTextContent("True");
-	expect(within(own).getByText("True")).not.toHaveClass("italic");
-	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+	expect(unset).not.toBeChecked();
+	expect(unset).toHaveClass("opacity-60");
+	expect(own).toBeChecked();
+	expect(own).not.toHaveClass("opacity-60");
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+});
+
+test("a click on a true/false cell's box flips it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(box("Z1 gas"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		],
+	});
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+});
+
+test("a click on an untouched true/false cell's box leaves focus in the grid, so Space flips it back", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(box("Z1 gas"));
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await waitFor(() => expect(box("Z1 gas")).not.toBeChecked());
+	expect(cell("Z1 gas", "p_nom_extendable")).toHaveFocus();
+});
+
+test("a second click of a double-click on a true/false cell's box flips nothing more", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.click(box("Z1 gas"), { detail: 1 });
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+	fireEvent.click(box("Z1 gas"), { detail: 2 });
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		],
+	});
+});
+
+test("a double-click on a true/false cell's box flips once and opens no editor", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.click(box("Z1 gas"), { detail: 1 });
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+	fireEvent.click(box("Z1 gas"), { detail: 2 });
+	fireEvent.dblClick(box("Z1 gas"), { detail: 2 });
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		],
+	});
 });
 
 test.each([
 	["Enter", "{Enter}"],
 	["F2", "{F2}"],
 ])(
-	"%s opens a true/false cell's switch, which edits the draft",
+	"%s opens a true/false cell's editor, which edits the draft",
 	async (_, key) => {
 		// Arrange
 		await open();
@@ -735,7 +817,7 @@ test.each([
 
 		// Act
 		await userEvent.keyboard(key);
-		await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+		await userEvent.click(await findBoolEditor(EXTENDABLE));
 
 		// Assert
 		expect(await stored()).toMatchObject({
@@ -747,12 +829,12 @@ test.each([
 				),
 			],
 		});
-		expect(screen.getByRole("switch", { name: SWITCH })).toBeChecked();
+		expect(queryBoolEditor(EXTENDABLE)).toBeChecked();
 		expect(marked("Z1 gas", "p_nom_extendable")).toBe(true);
 	},
 );
 
-test("a double-click opens a true/false cell's switch", async () => {
+test("a double-click opens a true/false cell's editor", async () => {
 	// Arrange
 	await open();
 
@@ -760,7 +842,7 @@ test("a double-click opens a true/false cell's switch", async () => {
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 
 	// Assert
-	expect(await screen.findByRole("switch", { name: SWITCH })).not.toBeChecked();
+	expect(await findBoolEditor(EXTENDABLE)).not.toBeChecked();
 });
 
 test("Space on a true/false cell flips it", async () => {
@@ -777,10 +859,8 @@ test("Space on a true/false cell flips it", async () => {
 			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
 		],
 	});
-	await waitFor(() =>
-		expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("True"),
-	);
-	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+	await waitFor(() => expect(box("Z1 gas")).toBeChecked());
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
 });
 
 test("a set true/false cell resets to its default", async () => {
@@ -799,10 +879,8 @@ test("a set true/false cell resets to its default", async () => {
 			update("Z2 wind", { p_nom_extendable: null }, { p_nom_extendable: true }),
 		],
 	});
-	await waitFor(() =>
-		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False"),
-	);
-	expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus();
+	await waitFor(() => expect(box("Z2 wind")).not.toBeChecked());
+	expect(queryBoolEditor(WIND_EXTENDABLE)).toHaveFocus();
 });
 
 test("an unset true/false cell offers no reset", async () => {
@@ -813,7 +891,7 @@ test("an unset true/false cell offers no reset", async () => {
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 
 	// Assert
-	await screen.findByRole("switch", { name: SWITCH });
+	await findBoolEditor(EXTENDABLE);
 	expect(
 		screen.queryByRole("button", { name: /^Reset to default/ }),
 	).toBeNull();
@@ -999,13 +1077,11 @@ test("a click on a reference's name keeps the focus on its row", async () => {
 	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveFocus());
 });
 
-test("Enter on a switch moves down one row", async () => {
+test("Enter on a true/false editor moves down one row", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
-	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: SWITCH })).toHaveFocus(),
-	);
+	await waitFor(() => expect(queryBoolEditor(EXTENDABLE)).toHaveFocus());
 
 	// Act
 	await userEvent.keyboard("{Enter}");
@@ -1289,12 +1365,15 @@ test("an earlier version opens no editor", async () => {
 	// Act
 	await open(`${NETWORK}/versions/v3/components/generators`);
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await userEvent.click(box("Z1 gas"));
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 
 	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
-	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
-	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
-	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+	expect(box("Z1 gas")).toHaveAttribute("aria-readonly", "true");
+	expect(box("Z1 gas")).not.toBeChecked();
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+	expect(await stored()).toBeUndefined();
 });
 
 test("a reader shows the writer's draft, but opens no editor and offers no add", async () => {
@@ -1310,12 +1389,18 @@ test("a reader shows the writer's draft, but opens no editor and offers no add",
 	await open();
 	await screen.findByText("Editing in another tab");
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await userEvent.click(box("Z1 gas"));
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 
 	// Assert
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000");
 	expect(screen.queryByRole("textbox")).toBeNull();
-	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
-	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+	expect(box("Z1 gas")).toHaveAttribute("aria-readonly", "true");
+	expect(box("Z1 gas")).not.toBeChecked();
+	expect(queryBoolEditor(EXTENDABLE)).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 });
@@ -1361,7 +1446,7 @@ test("an earlier version shows none of the draft", async () => {
 		screen.getByRole("navigation", { name: "Component types" }),
 	);
 	expect(list.getByRole("link", { name: /^Generators/ })).toBeVisible();
-	expect(list.queryByTitle(/edited in your draft/)).toBeNull();
+	expect(list.queryByText(/edited in your draft/)).toBeNull();
 });
 
 test("Enter on a drafted cell opens its editor holding the draft value", async () => {
@@ -1990,11 +2075,11 @@ test("a true/false editor on a solved row stays open as it flips", async () => {
 	setUp({ ...SOLVED, series: { "Z1 gas": { p: 24 } } });
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
-	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await userEvent.click(await findBoolEditor(EXTENDABLE));
 	await stored();
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: SWITCH }));
+	await userEvent.click(await findBoolEditor(EXTENDABLE));
 
 	// Assert
 	expect(await stored()).toMatchObject({
@@ -2002,7 +2087,7 @@ test("a true/false editor on a solved row stays open as it flips", async () => {
 			update("Z1 gas", { p_nom_extendable: false }, { p_nom_extendable: null }),
 		],
 	});
-	expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked();
+	expect(queryBoolEditor(EXTENDABLE)).not.toBeChecked();
 });
 
 test("a reference whose type another field names is typed in", async () => {
@@ -2052,11 +2137,11 @@ test.each(["Delete", "Backspace"])(
 			],
 		});
 		await waitFor(() => expect(shown("Z1 gas", "p_nom")).toBe("0"));
-		expect(shown("Z2 wind", "p_nom_extendable")).toBe("False");
+		expect(box("Z2 wind")).not.toBeChecked();
 		expect(
 			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
 		).toBeNull();
-		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull();
+		expect(queryBoolEditor(WIND_EXTENDABLE)).toBeNull();
 	},
 );
 
@@ -2349,11 +2434,11 @@ test("a drafted cell whose saved value is empty text says so", async () => {
 	).toBeVisible();
 });
 
-test("the open switch shows the value Undo takes it back to", async () => {
+test("the open true/false editor shows the value Undo takes it back to", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
-	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await userEvent.click(await findBoolEditor(EXTENDABLE));
 	await stored();
 
 	// Act
@@ -2361,20 +2446,16 @@ test("the open switch shows the value Undo takes it back to", async () => {
 
 	// Assert
 	expect(await stored()).toBeUndefined();
-	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked(),
-	);
+	await waitFor(() => expect(queryBoolEditor(EXTENDABLE)).not.toBeChecked());
 });
 
-const WIND_SWITCH = "P nom extendable of Z2 wind";
+const WIND_EXTENDABLE = "P nom extendable of Z2 wind";
 
-test("Tab moves from the switch to Reset to default, where Enter resets", async () => {
+test("Tab moves from the true/false editor to Reset to default, where Enter resets", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
-	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus(),
-	);
+	await waitFor(() => expect(queryBoolEditor(WIND_EXTENDABLE)).toHaveFocus());
 
 	// Act
 	await userEvent.keyboard("{Tab}");
@@ -2389,26 +2470,22 @@ test("Tab moves from the switch to Reset to default, where Enter resets", async 
 			update("Z2 wind", { p_nom_extendable: null }, { p_nom_extendable: true }),
 		],
 	});
-	const control = screen.getByRole("switch", { name: WIND_SWITCH });
+	const control = await findBoolEditor(WIND_EXTENDABLE);
 	await waitFor(() => expect(control).not.toBeChecked());
 	expect(control).toHaveFocus();
 });
 
-test("Enter on the switch closes the editor without a flip", async () => {
+test("Enter on the true/false editor closes the editor without a flip", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
-	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus(),
-	);
+	await waitFor(() => expect(queryBoolEditor(WIND_EXTENDABLE)).toHaveFocus());
 
 	// Act
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull(),
-	);
+	await waitFor(() => expect(queryBoolEditor(WIND_EXTENDABLE)).toBeNull());
 	expect(await stored()).toBeUndefined();
 });
 

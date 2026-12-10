@@ -7,7 +7,7 @@ import json
 import sys
 from importlib.metadata import version
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -145,6 +145,39 @@ def test_the_installer_sbom_lists_what_is_installed_with_python_and_electron(
     assert "pkg:npm/react@19.2.0" in purls
     assert any(purl.startswith("pkg:generic/cpython@3.") for purl in purls)
     assert not [purl for purl in purls if purl.startswith("pkg:pypi/tz-ps-")]
+
+
+def _distribution(name: str, version: str) -> SimpleNamespace:
+    return SimpleNamespace(metadata={"Name": name}, version=version)
+
+
+def test_tz_highs_is_named_for_its_github_release_with_upstream_highs_nested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        sbom, "distributions", lambda: [_distribution("tz_highspy_extras", "1.0.0+highs1.16.0")]
+    )
+
+    # Act
+    [found] = sbom.installed()
+
+    # Assert
+    upstream = "pkg:pypi/highspy-extras@1.16.0"
+    assert found["purl"] == "pkg:generic/transition-zero/tz-highspy-extras@1.0.0%2Bhighs1.16.0"
+    assert [nested["purl"] for nested in found["components"]] == [upstream]
+    assert [ancestor["purl"] for ancestor in found["pedigree"]["ancestors"]] == [upstream]
+
+
+def test_tz_highs_fails_when_its_version_names_no_highs_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(sbom, "distributions", lambda: [_distribution("tz-highspy", "1.0.0")])
+
+    # Act / Assert
+    with pytest.raises(sbom.SbomError, match="tz-highspy 1.0.0 does not name the HiGHS release"):
+        sbom.installed()
 
 
 def _write(directory: Path, *names: str) -> list[Path]:

@@ -275,19 +275,133 @@ describe("the checklist", () => {
 		await shows("Z1 coal", "Z2 solar", "Z3 none");
 	});
 
-	test("a search puts what its box does in place of Only selected and Clear filter", async () => {
+	test("Enter in the search keeps only the values it matches, in one step, and writes the shorter list", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ name: { not: ["Z3 none"] } }));
+		const popover = await openFilter("name");
+		const search = popover.getByRole("searchbox", {
+			name: "Search name values",
+		});
+
+		// Act
+		await userEvent.type(search, "wind{Enter}");
+
+		// Assert
+		await shows("Z1 wind", "Z2 wind");
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({
+				name: { keep: ["Z1 wind", "Z2 wind"] },
+			}),
+		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+	});
+
+	test.each([
+		["a composition", { isComposing: true }],
+		["a composition Safari reports", { keyCode: 229 }],
+	])("Enter that ends %s changes nothing", async (_, composing) => {
+		// Arrange
+		const { router } = await open(withFilter({ name: { not: ["Z3 none"] } }));
+		const popover = await openFilter("name");
+		const search = popover.getByRole("searchbox", {
+			name: "Search name values",
+		});
+		await userEvent.type(search, "wind");
+
+		// Act
+		fireEvent.keyDown(search, { key: "Enter", ...composing });
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+	});
+
+	test("Enter in an empty search, or one nothing matches, changes nothing", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ name: { not: ["Z3 none"] } }));
+		const popover = await openFilter("name");
+		const search = popover.getByRole("searchbox", {
+			name: "Search name values",
+		});
+
+		// Act
+		await userEvent.type(search, "{Enter}");
+
+		// Assert
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+
+		// Act
+		await userEvent.type(search, "zzz{Enter}");
+
+		// Assert
+		expect(filterIn(router)).toEqual({ name: { not: ["Z3 none"] } });
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z2 solar");
+	});
+
+	test("Only on a value keeps just that value, leaves its box ticked, and takes one step of Back", async () => {
+		// Arrange
+		const { router } = await open(withFilter({ carrier: { not: ["solar"] } }));
+		const popover = await openFilter("carrier");
+
+		// Act
+		await userEvent.click(popover.getByRole("button", { name: "Only wind" }));
+
+		// Assert
+		await shows("Z1 wind", "Z2 wind");
+		expect(popover.getByRole("checkbox", { name: /^wind/ })).toBeChecked();
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { keep: ["wind"] } }),
+		);
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z1 coal", "Z1 wind", "Z2 wind", "Z3 none");
+		expect(filterIn(router)).toEqual({ carrier: { not: ["solar"] } });
+	});
+
+	test("Only on a kind keeps the kind's rows, not those of a value that reads the same", async () => {
+		// Arrange
+		arrangeGenerators({
+			rows: {
+				generators: [
+					generator("Z1 coal", { note: "Series" }),
+					generator("Z2 coal", { note: { 0: 1, 1: 2 } }),
+					generator("Z3 coal"),
+				],
+			},
+			series: { generators: { note: { "Z3 coal": 24 } } },
+		});
+		await open();
+		const popover = await openFilter("note");
+
+		// Act
+		await userEvent.click(
+			popover.getByRole("button", { name: "Only Series: 1 cell" }),
+		);
+
+		// Assert
+		await shows("Z3 coal");
+	});
+
+	test("a search hides Only selected and Clear filter", async () => {
 		// Arrange
 		await open();
 		const popover = await openFilter("carrier");
-		const hint =
-			"Searching ticks or unticks every value that matches, in one step.";
-		expect(popover.queryByText(hint)).toBeNull();
+		expect(popover.getByRole("button", { name: "Clear filter" })).toBeVisible();
 
 		// Act
 		await userEvent.type(popover.getByRole("searchbox"), "wind");
 
 		// Assert
-		expect(popover.getByText(hint)).toBeVisible();
+		expect(popover.queryByRole("button", { name: "Only selected" })).toBeNull();
 		expect(popover.queryByRole("button", { name: "Clear filter" })).toBeNull();
 	});
 

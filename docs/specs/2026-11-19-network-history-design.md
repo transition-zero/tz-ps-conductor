@@ -8,17 +8,17 @@ In `frontend-next/`, a network's **History** tab (`/projects/$project/networks/$
 
 - a **Version history** panel on the left: one row per version, with its run status, number, title and date; click two rows to pick Base (A) and Compare (B);
 - a **Compare versions** table on the right: every difference between the two, grouped by component type, then by attribute, then by component, with Base, Compare and a Delta;
-- **Swap**, and a **stepper** that moves Base to a newer or older version, and Base and Compare together when Base would land on Compare (owner, 2026-12-08);
+- A static arrow from Base to Compare, with no Swap (owner, 2026-12-09), and a **stepper** that moves Base to a newer or older version, and Base and Compare together when Base would land on Compare (owner, 2026-12-08);
 - the **ways in** that the Overview epic (#2236) held back until a compare page existed: the Overview card's Changes button, Compare versions in the ⋯ menu, and Changes on a version switcher row.
 
-The design is the default History tab of the design: a version panel on the left (its This network / All networks toggle, footer, rows, rail and A/B tokens), a compare table on the right (its header, stepper, swap, groups, Delta and empty states), two columns, and the stepper moving Base (owner, 2026-12-08). The epic cites the files and decisions behind each part.
+The design is the default History tab of the design: a version panel on the left (its This network / All networks toggle, footer, rows, rail and A/B tokens), a compare table on the right (its header, stepper, the arrow between Base and Compare, groups, Delta and empty states), two columns, and the stepper moving Base (owner, 2026-12-08). The epic cites the files and decisions behind each part.
 
 **Not the design** (parked, archived or "Was:"): the history list and its restore dialog, the canvas and train-tracks map, the stress test, the older table and two-column compare views, the side picker (the table is read-only here), the under-column saved lines, and the Highlight and Plain change styles.
 
 Read it for behaviour; nothing is ported from it. `frontend/src/features/versions/` is the reference implementation:
 
 - `versions-page.tsx`: the list, its status pills, current badge, branch lines and per-row actions;
-- `compare-page.tsx` and `compare-sections.tsx`: the compare, its sections, units, swap, Restore and Save as;
+- `compare-page.tsx` and `compare-sections.tsx`: the compare, its sections, units, Restore and Save as;
 - `history.ts` and `history-gutter.tsx`: branch lanes and overtaken runs;
 - `restore-dialog.tsx`, `version-summary.tsx`, and `frontend/src/features/capabilities/history-note.tsx`.
 
@@ -61,7 +61,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 | `from` = `to` | that version | – (treated as one pick) |
 
 - **Precedence:** `from`/`to` over `version`, `version` over the default. When `from` or `to` is given and neither names a version in the list, the default pair applies, not `version`. On arrival the route turns `version` and the default into `from`/`to` with a replace navigation, so a reload keeps the pair.
-- **Clicking:** two picks put the older version, by the panel's order, in Base and the newer in Compare, whichever is clicked first (owner, 2026-12-08); a reversed comparison makes no sense. A third pick replaces the one picked longest ago, then the pair is put in that order again. Clicking a pick removes it, and its side stays empty. Swap still reverses the pair on purpose, and a URL's own `from` and `to` are kept as written.
+- **Clicking:** two picks put the older version, by the panel's order, in Base and the newer in Compare, whichever is clicked first (owner, 2026-12-08); a reversed comparison makes no sense. A third pick replaces the one picked longest ago, then the pair is put in that order again. Clicking a pick removes it, and its side stays empty. A URL's own `from` and `to` are kept as written.
 - **Stepping:** Newer and Older move Base one row. When that would land Base on Compare, both move one row. A version the step kept counts as picked before the one it stepped onto. The label beside the arrows reads "Compare v5 with v4" (owner, 2026-12-08).
 - **Cleared is not fresh:** once a pick changes, the URL always carries `from` and `to`, empty when unpicked, so a cleared page stays cleared on reload; only a URL with none of the three gets the default.
 - **The accent line** joins A and B along a lane only when both sit on the same lane with nothing between them on another lane; otherwise only the two tokens show.
@@ -72,7 +72,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
   - It has no actions beyond picking. A reader sees the row too, and can pick it.
 - **Picking the draft** (epic #2769, decisions 9, 13, 14, 16, 19): only a draft whose components and series rest on Current, with Current in the list, can be picked, and only as Compare.
   - The URL holds it as `?to=~draft`. The token always means the draft, so a saved version with that id is never Base or Compare, nor a default pick, a step or a server compare; its row opens its own page. On Base the token is an unknown id.
-  - Picking it, by its row or by Newer from its base and the row before it, sets the whole pair: Base its base, Compare the draft. Newer reaches it that way only when its base is the newest saved row: under a run newer than Current, Newer walks onto the run as the panel orders it, and the draft is picked by its row (owner, 2026-12-08). Clicking another saved row while it is picked puts that row in the pair, the older of the two in Base, and clicking Base leaves Compare empty; clicking the draft again takes it out of Compare. Older from it moves both, so its base becomes Compare (owner, 2026-12-08); Newer is off. Swap is off while it is picked.
+  - Picking it, by its row or by Newer from its base and the row before it, sets the whole pair: Base its base, Compare the draft. Newer reaches it that way only when its base is the newest saved row: under a run newer than Current, Newer walks onto the run as the panel orders it, and the draft is picked by its row (owner, 2026-12-08). Clicking another saved row while it is picked puts that row in the pair, the older of the two in Base, and clicking Base leaves Compare empty; clicking the draft again takes it out of Compare. Older from it moves both, so its base becomes Compare (owner, 2026-12-08); Newer is off.
   - Its row is a button named by its parts ("Draft, 2 unsaved changes, on v7"), described as Compare while picked. Picked, it draws the B token in place of its bar, and the accent line runs down its own line to Base.
   - On arrival, the route waits for the stored draft to be read before it judges the token. A URL pairing it with another Base is rewritten to its base; with no draft that can be picked, the token is dropped as an unknown id is.
   - A Save that writes a version moves Compare onto that version, even while part of the draft is left. A Save that writes nothing clears Compare, even while part of the draft is left, as do a Discard, an Undo to no changes and another tab taking the draft away. A failed Save keeps it.
@@ -160,7 +160,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | Every row of the pair table resolves as written, including the first version, an unknown id, `from` = `to` and precedence | route tests on the History route |
-| Two picks put their ids in the URL; a third replaces the one picked longest ago, after a Swap too; a click removes a pick; a cleared page stays cleared on reload | page test on the History route |
+| Two picks put their ids in the URL; a third replaces the one picked longest ago; a click removes a pick; a cleared page stays cleared on reload | page test on the History route |
 | Two versions with the same number sit on their own lanes and are picked by id | page test with sibling v6s |
 | A run off the current line is "overtaken"; an overtaken run newer than Current is reachable by the stepper (decision 15) | page test against a recorded version list |
 | A solve that authors a version adds the row and keeps explicit picks | page test: settle a run, assert the new row and unchanged `from`/`to` |

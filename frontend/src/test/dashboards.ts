@@ -1,9 +1,13 @@
 import type {
+	StartingView,
 	View,
 	ViewPreset,
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkViewPresetsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getListFrameworkStartingViewsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCreateNetworkViewMockHandler,
 	getDeleteNetworkViewMockHandler,
@@ -23,7 +27,8 @@ import type {
 	Formula,
 	MetricCard,
 } from "@/features/visualisation/model";
-import { readView, writeView } from "@/features/visualisation/views";
+import { writeView } from "@/features/visualisation/saved-views";
+import { readView } from "@/features/visualisation/views";
 
 const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
@@ -703,6 +708,28 @@ export const RESULTS_CARDS: Card[] = [
 	placed("link-energy-flow", {}),
 ];
 
+/** The starting views the API answers for a PyPSA network. */
+export const STARTING_VIEWS: StartingView[] = [
+	writeView(
+		{
+			name: "Overview",
+			needs_results: false,
+			layout: "default",
+			cards: OVERVIEW_CARDS,
+		},
+		[],
+	),
+	writeView(
+		{
+			name: "Results",
+			needs_results: true,
+			layout: "results",
+			cards: RESULTS_CARDS,
+		},
+		[],
+	),
+];
+
 /** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
 export const ALL_ON_ONE = [
 	{ id: "default", name: "Overview", cards: [...DEFAULT_CARDS] },
@@ -746,7 +773,7 @@ type Stored = Pick<Dashboard, "id" | "name" | "cards"> &
 const viewOf = (dashboard: Dashboard): View => ({
 	id: dashboard.id,
 	revision: dashboard.revision,
-	...writeView(dashboard),
+	...writeView(dashboard, []),
 });
 
 /** What a view body asks for, as the tests compare it: its layout only where it has one. */
@@ -858,6 +885,12 @@ export function dashboardsServer(
 		getListFrameworkViewPresetsMockHandler(({ params }) => ({
 			items:
 				String(params.framework).toLowerCase() === "pypsa" ? [...PRESETS] : [],
+		})),
+		getListFrameworkStartingViewsMockHandler(({ params }) => ({
+			items:
+				String(params.framework).toLowerCase() === "pypsa"
+					? [...STARTING_VIEWS]
+					: [],
 		})),
 		getListNetworkViewsMockHandler(() => ({
 			items: state.dashboards.map(viewOf),

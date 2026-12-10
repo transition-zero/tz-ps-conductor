@@ -123,6 +123,7 @@ const text = (
 	default_rank: rank,
 	group: "constraint",
 	paired_input: null,
+	allowed_values: null,
 });
 
 /**

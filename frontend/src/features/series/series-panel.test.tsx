@@ -399,7 +399,7 @@ test("a statistic's hover shows every digit, even when the tile shows them all",
 	);
 });
 
-test("a failed read shows the server's detail, and Retry reads it again", async () => {
+test("a failed read shows the server's detail, and Try again reads it again", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let failing = true;
@@ -427,7 +427,7 @@ test("a failed read shows the server's detail, and Retry reads it again", async 
 	await user.click(chip("Z2 wind"));
 	const alert = await within(await panel()).findByRole("alert");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent("Could not read the series.");
@@ -558,6 +558,33 @@ test("moving over the chart shows the step's date and value alone, and highlight
 	const readout = shown.querySelector('[data-slot="chart-readout"]');
 	expect(readout).toHaveTextContent(/^7 Jan 2019, 02:00\s*0\.8$/);
 	expect(readout).not.toHaveTextContent("p_max_pu");
+});
+
+test("the grid's selected steps shade the chart, and a selection of every step shades nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	stubPlotRect(600, 200);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	const value = (step: string) =>
+		within(shown).getByTestId(gridTestId.cell(step, "value"));
+	const shade = () => shown.querySelector("[data-slot=chart-shade]");
+
+	// Act
+	await user.click(value("0"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(shade()).not.toBeNull());
+
+	// Act
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
 });
 
 test("over a bucket of many hours the chart highlights one row, its first", async () => {
@@ -1099,7 +1126,7 @@ test("a series only the draft holds runs along the time axis of the version the 
 	).toHaveTextContent("2019-01-07 00:00");
 });
 
-test("a series only the draft holds says so when its version's time axis cannot be read, and Retry reads it", async () => {
+test("a series only the draft holds says so when its version's time axis cannot be read, and Try again reads it", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -1112,7 +1139,7 @@ test("a series only the draft holds says so when its version's time axis cannot 
 	const shown = await screen.findByRole("region", { name: "Z1 gas" });
 	const alert = await within(shown).findByRole("alert");
 	failing.recover();
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent("The network did not answer in time.");
@@ -2573,7 +2600,7 @@ test("a save whose new version cannot be read leaves the panel showing that fail
 	await screen.findByText("Generators could not be read");
 	const shown = await panel();
 	expect(
-		await within(shown).findByRole("button", { name: "Retry" }),
+		await within(shown).findByRole("button", { name: "Try again" }),
 	).toBeVisible();
 	expect(
 		within(shown).queryByRole("button", { name: "Download CSV" }),

@@ -6,7 +6,8 @@
 
 `installer` lists what the running interpreter has installed, so run it with the
 desktop payload's own Python. `check` fails when a wheel or an installer among FILE has
-no `<name>.cdx.json` beside it, or when that SBOM names a component without a version.
+no `<name>.cdx.json` beside it, or when that SBOM breaks the rules `wheel` and `installer`
+apply.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import distributions
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -36,6 +38,15 @@ SPEC_VERSION = "1.5"
 OWN_PREFIX = "tz-ps-"
 # How pnpm names a workspace package it did not fetch from the registry.
 LOCAL_VERSION = re.compile(r"^(file|link|workspace):")
+
+# The TZ-HiGHS wheels come from its GitHub release, not from PyPI, and replace the
+# upstream package named here. Their local version label names the HiGHS release they
+# are built from, as in 1.0.0+highs1.16.0.
+TZ_HIGHS = {"tz-highspy": "highspy", "tz-highspy-extras": "highspy-extras"}
+TZ_HIGHS_VERSION = re.compile(r"^[^+]+\+highs(\d+(?:\.\d+)*)$")
+TZ_HIGHS_SOURCE = "https://github.com/transition-zero/TZ-HiGHS"
+
+Component = dict[str, Any]
 
 
 class SbomError(Exception):
@@ -68,11 +79,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-def wheel_components() -> list[dict[str, str]]:
+def wheel_components() -> list[Component]:
     return [*components_of("uv export", uv_export()), *components_of("pnpm sbom", npm("frontend"))]
 
 
-def installer_components() -> list[dict[str, str]]:
+def installer_components() -> list[Component]:
     return [
         *installed(),
         *components_of("pnpm sbom", npm("frontend")),
@@ -148,7 +159,7 @@ def run(*command: str, cwd: Path | None = None) -> str:
     return completed.stdout
 
 
-def components_of(source: str, text: str) -> list[dict[str, str]]:
+def components_of(source: str, text: str) -> list[Component]:
     try:
         bom = json.loads(text)
     except ValueError as error:
@@ -165,16 +176,34 @@ def components_of(source: str, text: str) -> list[dict[str, str]]:
     return found
 
 
-def installed() -> list[dict[str, str]]:
+def installed() -> list[Component]:
     found = []
     for distribution in distributions():
         name = re.sub(r"[-_.]+", "-", distribution.metadata["Name"]).lower()
-        if not name.startswith(OWN_PREFIX):
+        if name in TZ_HIGHS:
+            found.append(tz_highs(name, distribution.version))
+        elif not name.startswith(OWN_PREFIX):
             found.append(component("pkg:pypi", name, distribution.version))
     return found
 
 
-def component(purl_type: str, name: str, version: str) -> dict[str, str]:
+def tz_highs(name: str, version: str) -> Component:
+    match = TZ_HIGHS_VERSION.match(version)
+    if match is None:
+        raise SbomError(f"{name} {version} does not name the HiGHS release it is built from")
+    upstream = component("pkg:pypi", TZ_HIGHS[name], match.group(1))
+    return {
+        **component("pkg:generic/transition-zero", name, version),
+        "supplier": {"name": "TransitionZero"},
+        "externalReferences": [{"type": "vcs", "url": TZ_HIGHS_SOURCE}],
+        # Dependency-Track matches HiGHS advisories against the nested component. It does
+        # not read pedigree, which records the same release as what TZ-HiGHS derives from.
+        "components": [{**upstream, "bom-ref": f"{upstream['purl']}#{name}"}],
+        "pedigree": {"ancestors": [upstream]},
+    }
+
+
+def component(purl_type: str, name: str, version: str) -> Component:
     return {
         "type": "library",
         "name": name,
@@ -183,7 +212,7 @@ def component(purl_type: str, name: str, version: str) -> dict[str, str]:
     }
 
 
-def sbom(name: str, version: str, components: Iterable[dict[str, str]]) -> dict[str, object]:
+def sbom(name: str, version: str, components: Iterable[Component]) -> dict[str, object]:
     listed = sorted({entry.get("purl", ""): entry for entry in components}.items())
     unnamed = [entry["name"] for ref, entry in listed if not ref or not entry.get("version")]
     if unnamed:

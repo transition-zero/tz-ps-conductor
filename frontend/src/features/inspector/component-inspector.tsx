@@ -15,6 +15,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
+import {
 	ComponentPanel,
 	type PanelMode,
 } from "@/features/component-panel/component-panel";
@@ -61,6 +65,7 @@ import {
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
+import { Button } from "@/ui/button";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { Skeleton } from "@/ui/skeleton";
@@ -79,6 +84,7 @@ const focusPanel = (popup: HTMLElement | null) =>
 	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
 export function ComponentInspector() {
+	const { t } = useLingui();
 	const target = useInspector((state) => state.target);
 	const shown = useInspector((state) => state.shown);
 	const closed = useInspector((state) => state.closed);
@@ -104,10 +110,23 @@ export function ComponentInspector() {
 				finalFocus={false}
 				className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
 			>
-				<ComponentInspectorPanel
+				<ErrorBoundary
 					key={`${shown.type}/${shown.component}`}
-					target={shown}
-				/>
+					fallback={(error, reset) => (
+						<ErrorBoundaryFallback
+							title={t`This component could not be shown`}
+							hint={t`Try again, or close it.`}
+							error={error}
+							onRetry={reset}
+						>
+							<Button variant="outline" size="sm" onClick={shown.onClose}>
+								{t`Close`}
+							</Button>
+						</ErrorBoundaryFallback>
+					)}
+				>
+					<ComponentInspectorPanel target={shown} />
+				</ErrorBoundary>
 			</DrawerContent>
 		</Drawer>,
 		shown.container,
@@ -516,6 +535,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					series={held}
 					colours={colours}
 					headingId={title}
+					typeName={typeName}
 					onClose={target.onClose}
 					closeContainer={target.container}
 					bodyKey={state}

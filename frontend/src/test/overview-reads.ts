@@ -1,9 +1,11 @@
-import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getQueryNetworkMeasuresMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunMockHandler,
 	getGetRunResponseMock,
-	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { server } from "@/test/server";
 
@@ -21,8 +23,8 @@ export function overviewReads() {
 				finished_at: "2026-12-06T14:05:00Z",
 			}),
 		),
-		getQueryRunMeasuresMockHandler(({ params }) => ({
-			run_id: String(params.id),
+		getQueryNetworkMeasuresMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? "v1",
 			timesteps: [],
 			group_by: [],
 			measures: [],

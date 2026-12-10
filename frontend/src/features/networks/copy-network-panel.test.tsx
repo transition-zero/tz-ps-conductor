@@ -145,6 +145,15 @@ async function openPicker() {
 	return { ...rendered, dialog };
 }
 
+async function makeCopyOf(row: RegExp) {
+	const opened = await openPicker();
+	await userEvent.click(
+		await opened.dialog.findByRole("button", { name: row }),
+	);
+	await userEvent.click(opened.dialog.getByRole("button", { name: "Next" }));
+	return opened;
+}
+
 const rowNames = (dialog: ReturnType<typeof within>) =>
 	within(dialog.getByRole("group", { name: "Network to copy" }))
 		.queryAllByRole("button")
@@ -230,38 +239,87 @@ test("a network on a later page is found", async () => {
 	).toBeVisible();
 });
 
-test("Copy network waits for a row, and a chosen row shows a tick", async () => {
+test("the list shows no form, and Next waits for a row, which shows a tick", async () => {
 	// Arrange
 	const { dialog } = await openPicker();
-	const copy = dialog.getByRole("button", { name: "Copy network" });
-	expect(copy).toBeDisabled();
+	const next = dialog.getByRole("button", { name: "Next" });
+	expect(next).toBeDisabled();
+	expect(dialog.queryByRole("textbox", { name: "Name" })).toBeNull();
 
 	// Act
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
 
 	// Assert
-	await waitFor(() => expect(copy).toBeEnabled());
+	expect(next).toBeEnabled();
 	expect(dialog.getByRole("button", { name: /Zonal/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
 });
 
-test("choosing a network names the copy for it, and Copy network copies the version shown in one step", async () => {
+test("Next shows Make a copy for the chosen network, in place of the title and tabs", async () => {
 	// Arrange
-	const { dialog, router } = await openPicker();
+	const { dialog } = await openPicker();
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+
+	// Assert
+	const sheet = await screen.findByRole("dialog", { name: "Make a copy" });
+	expect(sheet).toHaveAccessibleDescription("Zonal 2030");
+	expect(dialog.queryByRole("tab")).toBeNull();
+	expect(dialog.queryByRole("textbox", { name: "Search networks" })).toBeNull();
+	expect(dialog.getByRole("combobox", { name: "Project" })).toBeVisible();
+	expect(
+		await dialog.findByRole("combobox", { name: "From version" }),
+	).toHaveAccessibleDescription(
+		"Copies that version's inputs. Drafts, results and History stay with the original.",
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveFocus(),
+	);
+});
+
+test("Back returns to the list with the search and the row kept, and the tabs back", async () => {
+	// Arrange
+	const { dialog } = await openPicker();
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"zon",
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+
+	// Act
+	await userEvent.click(await dialog.findByRole("button", { name: "Back" }));
+
+	// Assert
+	const search = dialog.getByRole("textbox", { name: "Search networks" });
+	expect(search).toHaveValue("zon");
+	await waitFor(() => expect(search).toHaveFocus());
+	expect(dialog.getByRole("button", { name: /Zonal/ })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(dialog.getByRole("tab", { name: "Copy existing" })).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Next" })).toBeEnabled();
+});
+
+test("choosing a network names the copy for it, and Make a copy copies the version shown", async () => {
+	// Arrange
+	const { dialog, router } = await makeCopyOf(/Zonal/);
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
 			"Copy of Zonal 2030",
 		),
 	);
 	expect(
-		await dialog.findByRole("combobox", { name: "Version to copy" }),
+		await dialog.findByRole("combobox", { name: "From version" }),
 	).toHaveTextContent("Current");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Assert
 	await waitFor(() =>
@@ -278,7 +336,7 @@ test("choosing a network names the copy for it, and Copy network copies the vers
 	);
 });
 
-test("Copy network waits for the version to copy to show", async () => {
+test("Make a copy waits for the version to copy to show", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
@@ -295,9 +353,10 @@ test("Copy network waits for the version to copy to show", async () => {
 		}),
 	);
 	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
 
 	// Act
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
 			"Copy of Zonal 2030",
@@ -305,14 +364,14 @@ test("Copy network waits for the version to copy to show", async () => {
 	);
 
 	// Assert
-	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Make a copy" })).toBeDisabled();
 	answer();
 	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+		expect(dialog.getByRole("button", { name: "Make a copy" })).toBeEnabled(),
 	);
 });
 
-test("Copy network stays off when the versions cannot be read", async () => {
+test("Make a copy stays off when the versions cannot be read", async () => {
 	// Arrange
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -320,21 +379,21 @@ test("Copy network stays off when the versions cannot be read", async () => {
 		}),
 	);
 	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
 
 	// Act
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
 
 	// Assert
 	expect(await dialog.findByText("The store is down.")).toBeVisible();
-	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Make a copy" })).toBeDisabled();
 });
 
 test("a failed refetch of the versions keeps the version shown", async () => {
 	// Arrange
-	const { dialog, queryClient } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const { dialog, queryClient } = await makeCopyOf(/Zonal/);
 	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+		expect(dialog.getByRole("button", { name: "Make a copy" })).toBeEnabled(),
 	);
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -347,9 +406,9 @@ test("a failed refetch of the versions keeps the version shown", async () => {
 
 	// Assert
 	expect(
-		dialog.getByRole("combobox", { name: "Version to copy" }),
+		dialog.getByRole("combobox", { name: "From version" }),
 	).toHaveTextContent("Current");
-	expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: "Make a copy" })).toBeEnabled();
 });
 
 test("a description and an earlier version are sent with the copy", async () => {
@@ -370,12 +429,11 @@ test("a description and an earlier version are sent with the copy", async () => 
 			],
 		}),
 	);
-	const { dialog } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const { dialog } = await makeCopyOf(/Zonal/);
 
 	// Act
 	await userEvent.click(
-		await dialog.findByRole("combobox", { name: "Version to copy" }),
+		await dialog.findByRole("combobox", { name: "From version" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("option", { name: "v1 · First" }),
@@ -387,7 +445,7 @@ test("a description and an earlier version are sent with the copy", async () => 
 		dialog.getByRole("textbox", { name: "Description (optional)" }),
 		"  For the review  ",
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Assert
 	await waitFor(() =>
@@ -403,7 +461,7 @@ test("a description and an earlier version are sent with the copy", async () => 
 	);
 });
 
-test("choosing the chosen row again keeps the version picked", async () => {
+test("going Back and choosing the same row again keeps the version picked", async () => {
 	// Arrange
 	server.use(
 		getListNetworkVersionsMockHandler({
@@ -421,18 +479,21 @@ test("choosing the chosen row again keeps the version picked", async () => {
 			],
 		}),
 	);
-	const { dialog } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const { dialog } = await makeCopyOf(/Zonal/);
 	await userEvent.click(
-		await dialog.findByRole("combobox", { name: "Version to copy" }),
+		await dialog.findByRole("combobox", { name: "From version" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("option", { name: "v1 · First" }),
 	);
+	await userEvent.click(dialog.getByRole("button", { name: "Back" }));
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: /Zonal/ }));
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Make a copy" }),
+	);
 
 	// Assert
 	await waitFor(() => expect(sent?.data.version_id).toBe("id1"));
@@ -454,11 +515,12 @@ test("Copy shows no Framework, since the copy keeps the source's", async () => {
 
 	// Act
 	await userEvent.click(dialog.getByRole("tab", { name: "Copy existing" }));
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
 
 	// Assert
-	await waitFor(() =>
-		expect(dialog.queryByRole("combobox", { name: "Framework" })).toBeNull(),
-	);
+	await dialog.findByRole("combobox", { name: "From version" });
+	expect(dialog.queryByRole("combobox", { name: "Framework" })).toBeNull();
 });
 
 test("the menu leaves out Copy a network when there are no networks", async () => {
@@ -555,13 +617,10 @@ test("the chosen network stays chosen once the search hides it", async () => {
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Base case"]);
-	expect(dialog.getByText("Zonal 2030 · gb")).toBeVisible();
-	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
-		"Copy of Zonal 2030",
-	);
-	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+	expect(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	).toHaveAccessibleDescription("Zonal 2030");
 });
 
 test("a network that two pages both return is listed once", async () => {
@@ -613,13 +672,10 @@ test("with no networks the list says there is nothing to copy, not that nothing 
 	expect(dialog.getByText("No networks to copy yet.")).toBeVisible();
 });
 
-test("Enter in the search filters and does not make the copy", async () => {
+test("Enter in the search filters and stays on the list", async () => {
 	// Arrange
 	const { dialog } = await openPicker();
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
-	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
-	);
 
 	// Act
 	await userEvent.type(
@@ -629,7 +685,7 @@ test("Enter in the search filters and does not make the copy", async () => {
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Base case"]);
-	expect(sent).toBeUndefined();
+	expect(dialog.getByRole("button", { name: "Next" })).toBeVisible();
 	expect(screen.getByRole("dialog", { name: "New network" })).toBeVisible();
 });
 
@@ -657,14 +713,13 @@ test("a name edited while Copy waits is kept when the 409 arrives, with the refu
 			throw problem(409, "network-exists", "That name is taken.");
 		}),
 	);
-	const { dialog } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const { dialog } = await makeCopyOf(/Zonal/);
 	const name = dialog.getByRole("textbox", { name: "Name" });
 	await waitFor(() => expect(name).toHaveValue("Copy of Zonal 2030"));
 	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+		expect(dialog.getByRole("button", { name: "Make a copy" })).toBeEnabled(),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Act
 	await userEvent.type(name, "{Control>}a{/Control}Mine");
@@ -675,7 +730,7 @@ test("a name edited while Copy waits is kept when the 409 arrives, with the refu
 		"That name is taken.",
 	);
 	expect(name).toHaveValue("Mine");
-	expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: "Make a copy" })).toBeEnabled();
 });
 
 test("a name refused with a 409 stays, with the message under Name", async () => {
@@ -688,13 +743,12 @@ test("a name refused with a 409 stays, with the message under Name", async () =>
 			throw problem(409, "network-exists", "That name is taken.");
 		}),
 	);
-	const { dialog } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const { dialog } = await makeCopyOf(/Zonal/);
 	const name = dialog.getByRole("textbox", { name: "Name" });
 	await waitFor(() => expect(name).toHaveValue("Copy of Zonal 2030"));
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Assert
 	await waitFor(() =>
@@ -703,7 +757,7 @@ test("a name refused with a 409 stays, with the message under Name", async () =>
 		),
 	);
 	expect(name).toHaveValue("Copy of Zonal 2030");
-	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Make a copy" })).toBeDisabled();
 });
 
 test("a copy can go into a new project", async () => {
@@ -715,15 +769,14 @@ test("a copy can go into a new project", async () => {
 			return getGetProjectResponseMock({ name: made });
 		}),
 	);
-	const { dialog } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const { dialog } = await makeCopyOf(/Zonal/);
 	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
 	await userEvent.click(
 		await screen.findByRole("option", { name: "New project" }),
 	);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Assert
 	await waitFor(() =>
@@ -752,12 +805,11 @@ test("copying a network sends network_created as a copy, with the source's frame
 			});
 		}),
 	);
-	const { dialog } = await openPicker();
-	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
-	await dialog.findByRole("combobox", { name: "Version to copy" });
+	const { dialog } = await makeCopyOf(/Zonal/);
+	await dialog.findByRole("combobox", { name: "From version" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
 	// Assert
 	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));

@@ -1,0 +1,47 @@
+{
+ "views": [
+  {
+   "name": "Overview",
+   "display": {
+    "v": 1,
+    "needs_results": false,
+    "layout": "default"
+   },
+   "panels": []
+  },
+  {
+   "name": "Results",
+   "display": {
+    "v": 1,
+    "needs_results": true,
+    "layout": "results"
+   },
+   "panels": [
+    {
+     "id": "objective",
+     "display": {
+      "v": 1,
+      "kind": "metric",
+      "cols": 3,
+      "rows": 2,
+      "label": "Objective",
+      "trend": false,
+      "fact": "objective"
+     }
+    },
+    {
+     "id": "solve-time",
+     "display": {
+      "v": 1,
+      "kind": "metric",
+      "cols": 3,
+      "rows": 2,
+      "label": "Solve time",
+      "trend": false,
+      "fact": "solve_seconds"
+     }
+    }
+   ]
+  }
+ ]
+}

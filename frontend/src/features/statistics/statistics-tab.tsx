@@ -38,6 +38,7 @@ import {
 	groupKeys,
 	keyLabel,
 	type MeasureSeries,
+	type MeasuresTarget,
 	measureColumnId,
 	measureLabel,
 	measuresQueryOptions,
@@ -92,14 +93,15 @@ export function StatisticsTab({
 			{network.data !== undefined ? (
 				<>
 					<StatisticsTabBuiltIn
-						key={`${project}/${name}/${version ?? ""}/${network.data.results_run_id}`}
+						key={`${project}/${name}/${version ?? ""}/${network.data.version_id}`}
 						network={network.data}
+						version={version}
 						earlier={version !== undefined}
 						search={search}
 						onSearchChange={onSearchChange}
 					/>
 					<CustomStatistics
-						key={`${project}/${name}/${network.data.version_id}/${network.data.results_run_id}/custom`}
+						key={`${project}/${name}/${network.data.version_id}/custom`}
 						network={network.data}
 						earlier={version !== undefined}
 					/>
@@ -158,11 +160,14 @@ function StatisticsTabState({
 
 function StatisticsTabBuiltIn({
 	network,
+	version,
 	earlier,
 	search: { group, series, filter },
 	onSearchChange,
 }: {
 	network: Network;
+	// An earlier version read from its own page; the current one when undefined.
+	version: string | undefined;
 	earlier: boolean;
 	search: StatisticsSearch;
 	onSearchChange: (change: StatisticsSearch, replace?: boolean) => void;
@@ -175,19 +180,19 @@ function StatisticsTabBuiltIn({
 			filter: Object.keys(value).length === 0 ? undefined : value,
 		});
 	};
-	const built = useBuiltInStatistics(network, { group, filters });
+	const built = useBuiltInStatistics(network, { group, filters, version });
 	const ready = built.stage === "ready" ? built : undefined;
 	const grid = useRef<DataGridHandle>(null);
 	const groupBy = useRef<HTMLDivElement>(null);
 	const readOnly = useReadOnlyVersion();
-	const version =
+	const fileSuffix =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 	let content: ReactNode;
 	if (built.stage === "unsolved")
 		content = (
 			<StatisticsTabState title={t`No built-in statistics yet`}>
 				{earlier
-					? t`No solve wrote this version's results.`
+					? t`This version holds no results.`
 					: t`Solve the network to see its statistics.`}
 			</StatisticsTabState>
 		);
@@ -241,7 +246,6 @@ function StatisticsTabBuiltIn({
 							</span>
 							<ToggleGroup
 								ref={groupBy}
-								size="xs"
 								className="max-w-full flex-wrap"
 								aria-label={t`Group by`}
 								value={[ready.shown]}
@@ -264,7 +268,7 @@ function StatisticsTabBuiltIn({
 							disabled={!ready.exportable}
 							onClick={() =>
 								grid.current?.exportCsv({
-									fileName: `${network.name}${version}-statistics-by-${ready.shown}`,
+									fileName: `${network.name}${fileSuffix}-statistics-by-${ready.shown}`,
 									allColumns: true,
 								})
 							}
@@ -288,7 +292,7 @@ function StatisticsTabBuiltIn({
 function StatisticsTabTable({
 	network,
 	earlier,
-	built: { runId, measureKeys, shown, view, updating, notes },
+	built: { target, measureKeys, shown, view, updating, notes },
 	filters,
 	onFiltersChange,
 	grid,
@@ -326,7 +330,7 @@ function StatisticsTabTable({
 		series === undefined || unit === undefined
 			? undefined
 			: {
-					runId,
+					target,
 					measure: series.measure,
 					label: measureLabel(i18n, series.measure),
 					unit,
@@ -441,7 +445,7 @@ function StatisticsTabTable({
 							<BuiltInTable
 								ref={grid}
 								measures={view.measures}
-								runId={runId}
+								target={target}
 								filters={updating ? null : filters}
 								framework={network.framework}
 								onSeriesOpen={openSeries}
@@ -503,7 +507,7 @@ function StatisticsTabTable({
 								remove: () => change([]),
 								chip: (controls) => (
 									<StatisticsTabFilter
-										runId={runId}
+										target={target}
 										filterKey={key}
 										chosen={chosen}
 										onChange={change}
@@ -537,13 +541,13 @@ function StatisticsTabTable({
 }
 
 function StatisticsTabFilter({
-	runId,
+	target,
 	filterKey,
 	chosen,
 	onChange,
 	...controls
 }: FilterBarChipControls & {
-	runId: string;
+	target: MeasuresTarget;
 	filterKey: string;
 	chosen: readonly string[];
 	onChange: (values: string[]) => void;
@@ -552,7 +556,7 @@ function StatisticsTabFilter({
 	const asked = controls.open || chosen.length > 0;
 	// Shares its key with the table grouped by this key, whose failure is the table's.
 	const taken = useQuery({
-		...measuresQueryOptions(runId, { group_by: [filterKey], filters: {} }),
+		...measuresQueryOptions(target, { group_by: [filterKey], filters: {} }),
 		enabled: asked,
 	});
 	const failed = asked && taken.error !== null;
@@ -592,7 +596,7 @@ function StatisticsTabFilter({
 		note = (
 			<p className="px-3 py-1.5 text-muted-foreground">
 				{taken.data?.measures_computing.length
-					? t`Still being worked out from the solve…`
+					? t`Still being worked out…`
 					: t`No values`}
 			</p>
 		);

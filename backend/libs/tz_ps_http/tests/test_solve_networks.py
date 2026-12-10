@@ -27,6 +27,10 @@ from tz_ps_conductor import Network, Project
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "aus", "network": "grid"}
+_CAP_SECONDS = 1.0
+"""The cap a test lowers `MAX_WAIT_SECONDS` to where its read must answer. The cap also
+bounds the first read, which runs in a worker thread, so a smaller value refuses that read
+on a loaded machine."""
 
 
 def _text(result: CallToolResult) -> str:
@@ -95,7 +99,7 @@ def test_get_run_answers_at_once_when_asked_to_wait_0_seconds(
 
 def test_a_wait_longer_than_the_cap_ends_at_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
-    monkeypatch.setattr(tool_support, "MAX_WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(tool_support, "MAX_WAIT_SECONDS", _CAP_SECONDS)
 
     class _NoProgress:
         async def report_progress(self, *_: object) -> None: ...

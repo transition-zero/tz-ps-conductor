@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model";
+import { BOXED } from "@/features/component-panel/constants";
+import { PanelRow } from "@/features/component-panel/panel-row";
 import { FieldHelp } from "@/features/forms/field-help";
-import { FloatingField } from "@/features/forms/floating-field";
 import { OptionControl } from "@/features/runs/option-control";
 import { OptionRows } from "@/features/runs/option-rows";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
@@ -84,13 +85,10 @@ export function SolveOptionField({
 						aria-invalid={isInvalid}
 						aria-describedby={describedBy}
 					/>
-					<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
-						{label}
-					</FieldLabel>
-					<span className="ms-auto flex min-w-0 items-center gap-1">
-						<span className="break-all font-mono text-foreground-faint text-xs">
-							{option.name}
-						</span>
+					<span className="flex min-w-0 flex-1 items-center gap-1">
+						<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
+							{label}
+						</FieldLabel>
 						{help}
 					</span>
 				</Field>
@@ -99,7 +97,7 @@ export function SolveOptionField({
 			</div>
 		);
 	}
-	const control = (
+	const control = (className: string, described = describedBy) => (
 		<OptionControl
 			id={id}
 			option={option}
@@ -108,36 +106,36 @@ export function SolveOptionField({
 			onBlur={onBlur}
 			disabled={disabled}
 			aria-invalid={isInvalid}
-			aria-describedby={describedBy}
-			className={
-				top ? "w-full rounded-lg px-3 data-[size=default]:h-11.5" : "w-30"
-			}
+			aria-describedby={described}
+			className={className}
 		/>
 	);
 	if (top) {
+		const messages = [
+			...new Set(
+				errors.flatMap((each) => (each?.message ? [each.message] : [])),
+			),
+		];
 		return (
-			<FloatingField
-				htmlFor={id}
+			<PanelRow
+				id={id}
 				label={label}
-				end={
-					<>
-						<span className="truncate font-mono text-foreground-faint text-xs">
-							{option.name}
-						</span>
-						{help}
-					</>
-				}
-				invalid={isInvalid}
+				attribute={option.name}
+				labelled
+				description={option.description}
 				disabled={disabled}
-				below={
-					<>
-						{error}
-						{note}
-					</>
-				}
+				error={isInvalid ? messages.join("\n") : undefined}
+				hint={blocked}
 			>
-				{control}
-			</FloatingField>
+				{control(
+					cn(BOXED, "w-full px-3 data-[size=default]:h-11.5"),
+					isInvalid
+						? errorId
+						: blocked === undefined
+							? undefined
+							: `${id}-hint`,
+				)}
+			</PanelRow>
 		);
 	}
 	if (controlOf(option) !== "rows") {
@@ -156,7 +154,7 @@ export function SolveOptionField({
 						</div>
 						{error}
 					</FieldContent>
-					{control}
+					{control("w-30")}
 				</Field>
 				{note}
 			</div>

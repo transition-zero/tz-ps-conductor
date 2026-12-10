@@ -27,6 +27,10 @@ import {
 } from "react";
 import { ColumnFilterChips } from "@/components/column-filter";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import {
@@ -145,6 +149,7 @@ import { track } from "@/features/product-tips/track";
 import { addSeries } from "@/features/series/add-series";
 import type { SeriesHoverCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
+import { FullViewBar } from "@/features/shell/full-view-bar";
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
@@ -402,7 +407,14 @@ export function ComponentsPageCard({
 	const counts = network.data?.component_counts ?? {};
 	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
-	const { full, setFull, ref: fullView, region } = useFullView(label);
+	const {
+		full,
+		enter: enterFull,
+		exit: exitFull,
+		ref: fullView,
+		trigger: fullViewTrigger,
+		region,
+	} = useFullView(label);
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
@@ -1852,6 +1864,7 @@ export function ComponentsPageCard({
 			shown: shownRows,
 			total: liveRows,
 			onTick: columnFilters.tick,
+			onOnly: columnFilters.only,
 			onClear: columnFilters.remove,
 			onSet: columnFilters.set,
 		}),
@@ -1865,6 +1878,7 @@ export function ComponentsPageCard({
 			columnFilters.entriesOf,
 			columnFilters.cellsOf,
 			columnFilters.tick,
+			columnFilters.only,
 			columnFilters.remove,
 			columnFilters.set,
 			countsRow,
@@ -1889,535 +1903,270 @@ export function ComponentsPageCard({
 
 	return (
 		<div {...region}>
+			{full && (
+				<FullViewBar
+					project={project}
+					name={name}
+					tab={t`Components`}
+					container={fullView}
+					onExit={exitFull}
+				/>
+			)}
 			{/* Always drawn, as a status that arrives with its text may go unread. */}
 			<span role="status" className="sr-only">
 				{noneMatch && t`No ${lower} match these filters`}
 			</span>
-			<PopupContainer value={full ? fullView : undefined}>
-				<GridBesidePanel
-					panelKey={
-						panel?.series !== undefined
-							? "series"
-							: panel?.cells !== undefined
-								? "cells"
-								: "component"
-					}
-					initial={
-						panel?.series !== undefined
-							? 400
-							: panel?.cells !== undefined
-								? 520
-								: 360
-					}
-					grid={
-						<TypeCard
-							ref={setGridCard}
-							aria-labelledby={title}
-							aria-busy={!error && !loaded}
-							onKeyDownCapture={deleteTicked}
-						>
-							<TypeCardHeader
-								ref={toolbar}
-								titleId={title}
-								project={project}
-								name={name}
-								version={version}
-								type={type}
-								declared={typeItems ?? []}
-								counts={shownCounts}
-								{...(hidesRows && { shown: shownRows })}
-								quickFilter={quickFilter}
-								onQuickFilterChange={setQuickFilter}
-								listCovered={full}
-								filterEnd={
-									<>
-										{version === undefined &&
-											(changedKeys.size > 0 || changedOnly) && (
-												<ChangedFilter
-													count={changedKeys.size}
-													pressed={changedOnly}
-												/>
-											)}
-										{only.size > 0 && (
-											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
-												<ListFilterIcon
-													aria-hidden
-													className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
-												/>
-												<span className="truncate @max-5xl/toolbar:sr-only">
-													{t`Only ${onlyCount} ${lower}`}
-												</span>
-												<span
-													aria-hidden
-													className="hidden tabular-nums @max-5xl/toolbar:inline"
-												>
-													{onlyCount}
-												</span>
-												<button
-													type="button"
-													aria-label={t`Show every row`}
-													onClick={() =>
-														void navigate({
-															to: ".",
-															search: ({
-																only: _,
-																...rest
-															}: Record<string, unknown>) => rest,
-														})
-													}
-													className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-												>
-													<XIcon className="size-3" />
-												</button>
-											</span>
-										)}
-										<ColumnFilterChips
-											chips={columnFilters.chips}
-											onRemove={columnFilters.remove}
-											onClear={columnFilters.clear}
-											onEmptied={focusPastChips}
-										/>
-									</>
-								}
+			<div
+				className={cn("flex min-h-0 flex-1 flex-col", full && "border-t p-3")}
+			>
+				<PopupContainer value={full ? fullView : undefined}>
+					<GridBesidePanel
+						panelKey={
+							panel?.series !== undefined
+								? "series"
+								: panel?.cells !== undefined
+									? "cells"
+									: "component"
+						}
+						initial={
+							panel?.series !== undefined
+								? 400
+								: panel?.cells !== undefined
+									? 520
+									: 360
+						}
+						grid={
+							<TypeCard
+								ref={setGridCard}
+								fill={full}
+								aria-labelledby={title}
+								aria-busy={!error && !loaded}
+								onKeyDownCapture={deleteTicked}
 							>
-								{behind && !error && (
-									<span className="text-sm text-muted-foreground">
-										{t`Updating…`}
-									</span>
-								)}
-								{!constraints && (
-									<ColumnChooser
-										views={{ ...picker, disabled: !showsGrid }}
-										container={full ? fullView : undefined}
-										fields={listed}
-										visible={visible}
-										disabled={!showsGrid}
-										onChange={choose}
-										onResetWidths={() => grid.current?.resetColumnWidths()}
-									/>
-								)}
-								<FullViewButton full={full} onToggle={() => setFull(!full)} />
-								<span
-									aria-hidden
-									className="h-5 w-px bg-border @max-sm/toolbar:hidden"
-								/>
-								{constraints ? (
-									// No column is hidden, so the shown columns are all of them.
-									<Button
-										variant="ghost"
-										disabled={!showsGrid || allColumnsWait}
-										onClick={() => exportCsv(true)}
-										title={t`Export`}
-										className="@max-sm/toolbar:px-1.5"
-									>
-										<DownloadIcon />
-										<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
-									</Button>
-								) : (
-									<ExportMenu
-										shown={shownRows}
-										total={liveRows}
-										filtered={narrowed}
-										shownColumns={shownColumnCount}
-										allColumns={allColumnCount}
-										disabled={!showsGrid || shownColumnsWait}
-										allColumnsDisabled={allColumnsWait}
-										onExport={exportCsv}
-									/>
-								)}
-								{writes && (
-									<AddMenu
-										ref={addTrigger}
-										noun={noun}
-										disabled={!showsGrid || editing === undefined}
-										onRepeat={
-											way === "panel"
-												? () => requestPanel({})
-												: () => addRow(true)
-										}
-										onAddRow={() => addRow(true)}
-										onAddInPanel={() => requestPanel({})}
-										onImport={() => {
-											setDropped(undefined);
-											setImporting(true);
-										}}
-									/>
-								)}
-							</TypeCardHeader>
-							{(version === undefined ||
-								type === GLOBAL_CONSTRAINTS ||
-								constraints) &&
-								loaded && (
-									<ResultsBanner
-										project={project}
-										name={name}
-										type={type}
-										current={current?.version}
-										status={
-											constraints
-												? network.data?.status
-												: current?.outputs?.status
-										}
-									/>
-								)}
-							{solved && results?.failure !== undefined && (
-								<p
-									role="alert"
-									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
-								>
-									{results.failure.detail === undefined
-										? t`Results could not be read.`
-										: t`Results could not be read. ${results.failure.detail}`}
-								</p>
-							)}
-							{error ? (
-								<ReadFailed
-									title={t`${label} could not be read`}
-									error={error}
-									onRetry={retryRead}
-									className="items-center p-10 text-center"
-								/>
-							) : !loaded ? (
-								<TypeCardSkeleton />
-							) : (
-								<ComponentGrid
-									ref={grid}
+								<TypeCardHeader
+									ref={toolbar}
+									titleId={title}
+									project={project}
+									name={name}
+									version={version}
 									type={type}
-									timesteps={axis}
-									timestepsFailed={axisError !== undefined}
-									label={label}
-									seriesLink={seriesLink}
-									fields={shownFields}
-									visible={visible}
-									rows={draftRows}
-									series={shownSeries}
-									draftSeries={draftSeries}
-									editing={editing}
-									refusals={refusals}
-									ticked={ticked}
-									onTickedChange={version === undefined ? setTicked : undefined}
-									shownTicked={shownTicked}
-									onShownTickedChange={
-										version === undefined ? setShownTicked : undefined
-									}
-									noun={noun}
-									onEditRow={openRow("edit")}
-									onDuplicateRow={openRow("duplicate")}
-									onDeleteRows={deleteRows}
-									onRestoreRow={restoreRow}
-									{...(constraints && {
-										onOpenInForm: (row: DraftRow, field: string) =>
-											requestPanel({
-												source: {
-													mode:
-														editing === undefined || row.status === "deleted"
-															? "view"
-															: "edit",
-													row,
-													field,
-												},
-											}),
-									})}
-									deletedReference={deletedReferenceOf}
-									expressionMarks={expressionMarks}
-									onOpenSeries={(row, field) =>
-										requestPanel({ series: { row, field } })
-									}
-									seriesCard={hoverCard}
-									onAddSeries={
-										editing === undefined ||
-										current === undefined ||
-										!axis?.length
-											? undefined
-											: (row, field) =>
-													requestPanel({ series: { row, field }, add: true })
-									}
-									opensSeries={opensSeries}
-									openedSeries={openedSeries}
-									focusCell={focusCell}
-									onFocusCellUsed={onFocusCellUsed}
-									onFocusCellHidden={(rowId) => {
-										const row = draftRows.find(
-											(each) => tickId(each) === rowId,
-										);
-										if (row === undefined || !hidden.has(tickId(row))) return;
-										clearedFilters.current = true;
-										columnFilters.clear();
-									}}
-									checklists={checklists}
-									onQuickFiltered={onQuickFiltered}
-									outputs={outputValues}
-									{...(results && {
-										beside: results.beside,
-										besideFields: results.besideFields,
-									})}
-									{...(globals && { nameNote: globals.nameNote })}
+									declared={typeItems ?? []}
+									counts={shownCounts}
+									{...(hidesRows && { shown: shownRows })}
 									quickFilter={quickFilter}
-									rowFilter={filtersRows ? rowFilter : null}
-									onShownChange={(count, filtered) => {
-										onShownChange(count, filtered);
-										focusAwaitingGrid();
-									}}
-									noMatch={
-										<NoMatchingRows
-											lower={lower}
-											columns={columnFilters.chips
-												.filter(
-													({ key }) => !columnFilters.columns.get(key)?.unread,
-												)
-												.map((chip) => chip.label)}
-											others={[
-												...(quickFilter === "" ? [] : [t`the search`]),
-												...(changedOnly ? [t`Changed`] : []),
-												...(only.size > 0 ? [t`Only`] : []),
-											]}
-											// Every row may be struck, and a filter hides those too.
-											total={liveRows || draftRows.length}
-											onClear={clearFilters}
-										/>
-									}
-									noRows={
-										addsRows ? undefined : !summary?.description ? null : (
-											<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
-												{summary.description}
-											</p>
-										)
-									}
-									foot={
-										addsRows ? (
-											<AddRow onAdd={() => addRow(false)} />
-										) : undefined
-									}
-									clearOf={barUp ? bar : undefined}
-								/>
-							)}
-							{showsGrid && version === undefined && (
-								<SelectionBar
-									ref={setBar}
-									// Above the grid's foot and scrollbar, which stay put while it is up.
-									className="bottom-18"
-									style={
-										barPlace === undefined
-											? undefined
-											: {
-													left: barPlace.centre,
-													right: "auto",
-													translate: "-50% 0",
-													maxWidth: barPlace.max,
-												}
-									}
-									count={liveTicked.length}
-									onClear={() => {
-										setTicked(NO_TICKS);
-										awaited.current.clear();
-										grid.current?.focus();
-									}}
-								>
-									{writes && (
+									onQuickFilterChange={setQuickFilter}
+									listCovered={full}
+									filterEnd={
 										<>
-											<SelectionBarAction
-												disabled={
-													onlyTicked === undefined || editing === undefined
-												}
-												onClick={() => {
-													if (onlyTicked !== undefined)
-														openRow("edit")(onlyTicked);
-												}}
-											>
-												<PencilIcon />
-												{t`Edit`}
-											</SelectionBarAction>
-											<SelectionBarAction
-												disabled={
-													onlyTicked === undefined || editing === undefined
-												}
-												onClick={() => {
-													if (onlyTicked !== undefined)
-														openRow("duplicate")(onlyTicked);
-												}}
-											>
-												<CopyIcon />
-												{t`Duplicate`}
-											</SelectionBarAction>
-										</>
-									)}
-									<SelectionBarAction
-										disabled={shownColumnsWait}
-										onClick={exportTicked}
-									>
-										<DownloadIcon />
-										{t`Export`}
-									</SelectionBarAction>
-									{writes && (
-										<SelectionBarAction
-											variant="destructive"
-											disabled={
-												liveTicked.length === 0 ||
-												deleteRows === undefined ||
-												editing === undefined
-											}
-											aria-busy={deleting.reading}
-											onClick={() => deleteRows?.(liveTicked)}
-										>
-											{deleting.reading ? (
-												<Loader2Icon className="animate-spin" />
-											) : (
-												<Trash2Icon />
+											{version === undefined &&
+												(changedKeys.size > 0 || changedOnly) && (
+													<ChangedFilter
+														count={changedKeys.size}
+														pressed={changedOnly}
+													/>
+												)}
+											{only.size > 0 && (
+												<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
+													<ListFilterIcon
+														aria-hidden
+														className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
+													/>
+													<span className="truncate @max-5xl/toolbar:sr-only">
+														{t`Only ${onlyCount} ${lower}`}
+													</span>
+													<span
+														aria-hidden
+														className="hidden tabular-nums @max-5xl/toolbar:inline"
+													>
+														{onlyCount}
+													</span>
+													<button
+														type="button"
+														aria-label={t`Show every row`}
+														onClick={() =>
+															void navigate({
+																to: ".",
+																search: ({
+																	only: _,
+																	...rest
+																}: Record<string, unknown>) => rest,
+															})
+														}
+														className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+													>
+														<XIcon className="size-3" />
+													</button>
+												</span>
 											)}
-											{t`Delete`}
-										</SelectionBarAction>
-									)}
-								</SelectionBar>
-							)}
-						</TypeCard>
-					}
-					panel={
-						(panel?.series !== undefined &&
-							loaded &&
-							description.data !== undefined &&
-							current !== undefined && (
-								<Card
-									ref={seriesCard}
-									tabIndex={-1}
-									aria-labelledby={panelHeading}
-									onKeyDown={(event) => {
-										if (
-											event.key !== "Escape" ||
-											event.defaultPrevented ||
-											inGridPopup(event.target)
-										)
-											return;
-										event.preventDefault();
-										closeSeries();
-									}}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "max-md:pb-28",
-									)}
-								>
-									<SeriesPanel
-										key={panel.opened}
-										project={project}
-										network={name}
-										version={current.version}
-										earlier={version !== undefined}
-										description={description.data}
-										field={panel.series.field}
-										row={seriesRow ?? panel.series.row}
-										savedSteps={stepsOf(
-											panel.series.field.is_output ? outputSeries : savedSeries,
-											panel.series.field.name,
-											(seriesRow ?? panel.series.row).key,
-										)}
-										timesteps={
-											rowsNetwork === undefined
-												? undefined
-												: (rowsNetwork.timesteps ?? NO_TIMESTEPS)
-										}
-										axisError={
-											rowsNetwork === undefined && atRows.isError
-												? atRows.error
-												: undefined
-										}
-										onAxisRetry={() => void atRows.refetch()}
-										landing={landing !== undefined || seriesPending}
-										pageError={error ?? undefined}
-										onPageRetry={retryRead}
-										runId={outputRun}
-										headingId={panelHeading}
-										onClose={closeSeries}
-										onBack={
-											back === undefined
-												? undefined
-												: () =>
-														requestPanel({
-															source: { ...back, row: seriesRow ?? back.row },
-														})
-										}
-									/>
-								</Card>
-							)) ||
-						(cellsShown !== undefined &&
-							cellsLive !== undefined &&
-							panel !== undefined && (
-								<Card
-									ref={cellsCard}
-									tabIndex={-1}
-									aria-labelledby={panelHeading}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "max-md:pb-28",
-									)}
-									onKeyDown={(event) => {
-										if (
-											event.key !== "Escape" ||
-											event.defaultPrevented ||
-											inGridPopup(event.target)
-										)
-											return;
-										event.preventDefault();
-										closeCells();
-									}}
-								>
-									<ConstraintCellsPanel
-										key={panel.opened}
-										network={name}
-										row={cellsLive}
-										result={cellsShown}
-										headingId={panelHeading}
-										onClose={closeCells}
-									/>
-								</Card>
-							)) ||
-						(panel !== undefined &&
-							panel.series === undefined &&
-							panel.cells === undefined &&
-							(panelMode.kind === "view" || panelScope !== undefined) &&
-							(!constraints || checkSource !== undefined) &&
-							loaded && (
-								<Card
-									ref={formCard}
-									tabIndex={-1}
-									aria-labelledby={
-										panelMode.kind === "view" ? panelHeading : undefined
+											<ColumnFilterChips
+												chips={columnFilters.chips}
+												onRemove={columnFilters.remove}
+												onClear={columnFilters.clear}
+												onEmptied={focusPastChips}
+											/>
+										</>
 									}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "max-md:pb-28",
-									)}
-									onKeyDown={(event) => {
-										if (
-											panelMode.kind !== "view" ||
-											event.key !== "Escape" ||
-											event.defaultPrevented
-										)
-											return;
-										event.preventDefault();
-										closeConstraint();
-									}}
 								>
-									<ConstraintCheckContext value={checkSource}>
-										<ComponentPanel
-											key={panel.opened}
-											mode={panelMode}
-											onClose={closeConstraint}
-											description={description.data}
-											fields={fields}
-											series={series}
-											shownColumns={visible}
-											colours={colours}
-											headingId={panelHeading}
-											editing={panelScope}
-											seriesAxis={axis?.length ? axis : undefined}
-											axisReading={rowsNetwork === undefined && !atRows.isError}
-											axisError={axisError}
-											onAxisRetry={() => void atRows.refetch()}
-											onOpenSeries={(row, field) =>
-												requestPanel({
-													series: { row, field },
-													back: { mode: "edit", row },
-												})
+									{behind && !error && (
+										<span className="text-sm text-muted-foreground">
+											{t`Updating…`}
+										</span>
+									)}
+									{!constraints && (
+										<ColumnChooser
+											views={{ ...picker, disabled: !showsGrid }}
+											container={full ? fullView : undefined}
+											fields={listed}
+											visible={visible}
+											disabled={!showsGrid}
+											onChange={choose}
+											onResetWidths={() => grid.current?.resetColumnWidths()}
+										/>
+									)}
+									{!full && (
+										<FullViewButton ref={fullViewTrigger} onEnter={enterFull} />
+									)}
+									<span
+										aria-hidden
+										className="h-5 w-px bg-border @max-sm/toolbar:hidden"
+									/>
+									{constraints ? (
+										// No column is hidden, so the shown columns are all of them.
+										<Button
+											variant="ghost"
+											disabled={!showsGrid || allColumnsWait}
+											onClick={() => exportCsv(true)}
+											title={t`Export`}
+											className="@max-sm/toolbar:px-1.5"
+										>
+											<DownloadIcon />
+											<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
+										</Button>
+									) : (
+										<ExportMenu
+											shown={shownRows}
+											total={liveRows}
+											filtered={narrowed}
+											shownColumns={shownColumnCount}
+											allColumns={allColumnCount}
+											disabled={!showsGrid || shownColumnsWait}
+											allColumnsDisabled={allColumnsWait}
+											onExport={exportCsv}
+										/>
+									)}
+									{writes && (
+										<AddMenu
+											ref={addTrigger}
+											noun={noun}
+											disabled={!showsGrid || editing === undefined}
+											onRepeat={
+												way === "panel"
+													? () => requestPanel({})
+													: () => addRow(true)
 											}
+											onAddRow={() => addRow(true)}
+											onAddInPanel={() => requestPanel({})}
+											onImport={() => {
+												setDropped(undefined);
+												setImporting(true);
+											}}
+										/>
+									)}
+								</TypeCardHeader>
+								{(version === undefined ||
+									type === GLOBAL_CONSTRAINTS ||
+									constraints) &&
+									loaded && (
+										<ResultsBanner
+											project={project}
+											name={name}
+											type={type}
+											current={current?.version}
+											status={
+												constraints
+													? network.data?.status
+													: current?.outputs?.status
+											}
+										/>
+									)}
+								{solved && results?.failure !== undefined && (
+									<p
+										role="alert"
+										className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+									>
+										{results.failure.detail === undefined
+											? t`Results could not be read.`
+											: t`Results could not be read. ${results.failure.detail}`}
+									</p>
+								)}
+								{error ? (
+									<ReadFailed
+										title={t`${label} could not be read`}
+										error={error}
+										onRetry={retryRead}
+										className="items-center p-10 text-center"
+									/>
+								) : !loaded ? (
+									<TypeCardSkeleton />
+								) : (
+									<ErrorBoundary
+										fallback={(error, reset) => (
+											<ErrorBoundaryFallback
+												title={t`The ${lower} table could not be drawn`}
+												hint={t`Your draft is kept. Try again, or pick another type on the left.`}
+												error={error}
+												onRetry={reset}
+												className="p-10"
+											/>
+										)}
+									>
+										<ComponentGrid
+											ref={grid}
+											type={type}
+											timesteps={axis}
+											timestepsFailed={axisError !== undefined}
+											label={label}
+											seriesLink={seriesLink}
+											fields={shownFields}
+											visible={visible}
+											rows={draftRows}
+											series={shownSeries}
+											draftSeries={draftSeries}
+											editing={editing}
+											refusals={refusals}
+											ticked={ticked}
+											onTickedChange={
+												version === undefined ? setTicked : undefined
+											}
+											shownTicked={shownTicked}
+											onShownTickedChange={
+												version === undefined ? setShownTicked : undefined
+											}
+											noun={noun}
+											onEditRow={openRow("edit")}
+											onDuplicateRow={openRow("duplicate")}
+											onDeleteRows={deleteRows}
+											onRestoreRow={restoreRow}
+											{...(constraints && {
+												onOpenInForm: (row: DraftRow, field: string) =>
+													requestPanel({
+														source: {
+															mode:
+																editing === undefined ||
+																row.status === "deleted"
+																	? "view"
+																	: "edit",
+															row,
+															field,
+														},
+													}),
+											})}
+											deletedReference={deletedReferenceOf}
+											expressionMarks={expressionMarks}
+											onOpenSeries={(row, field) =>
+												requestPanel({ series: { row, field } })
+											}
+											seriesCard={hoverCard}
 											onAddSeries={
 												editing === undefined ||
 												current === undefined ||
@@ -2427,118 +2176,431 @@ export function ComponentsPageCard({
 															requestPanel({
 																series: { row, field },
 																add: true,
-																back: { mode: "edit", row },
 															})
 											}
-											addingSeries={addingSeries}
-											writable={editing !== undefined}
-											noun={noun}
-											add={
-												panelScope === undefined
-													? undefined
-													: async (bodies, withSeries) => {
-															const landed =
-																panel.source === undefined
-																	? useAddWay.getState().begin("panel")
-																	: undefined;
-															const outcome = await panelScope.addComponents(
-																bodies,
-																withSeries,
-															);
-															if (outcome === "stored" || outcome === "refused")
-																landed?.();
-															return outcome;
-														}
+											opensSeries={opensSeries}
+											openedSeries={openedSeries}
+											focusCell={focusCell}
+											onFocusCellUsed={onFocusCellUsed}
+											onFocusCellHidden={(rowId) => {
+												const row = draftRows.find(
+													(each) => tickId(each) === rowId,
+												);
+												if (row === undefined || !hidden.has(tickId(row)))
+													return;
+												clearedFilters.current = true;
+												columnFilters.clear();
+											}}
+											checklists={checklists}
+											onQuickFiltered={onQuickFiltered}
+											outputs={outputValues}
+											{...(results && {
+												beside: results.beside,
+												besideFields: results.besideFields,
+											})}
+											{...(globals && { nameNote: globals.nameNote })}
+											quickFilter={quickFilter}
+											rowFilter={filtersRows ? rowFilter : null}
+											onShownChange={(count, filtered) => {
+												onShownChange(count, filtered);
+												focusAwaitingGrid();
+											}}
+											noMatch={
+												<NoMatchingRows
+													lower={lower}
+													columns={columnFilters.chips
+														.filter(
+															({ key }) =>
+																!columnFilters.columns.get(key)?.unread,
+														)
+														.map((chip) => chip.label)}
+													others={[
+														...(quickFilter === "" ? [] : [t`the search`]),
+														...(changedOnly ? [t`Changed`] : []),
+														...(only.size > 0 ? [t`Only`] : []),
+													]}
+													// Every row may be struck, and a filter hides those too.
+													total={liveRows || draftRows.length}
+													onClear={clearFilters}
+												/>
 											}
-											liveRow={(row) =>
-												draftRowsNow().find(
-													(each) => tickId(each) === tickId(row),
+											noRows={
+												addsRows ? undefined : !summary?.description ? null : (
+													<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
+														{summary.description}
+													</p>
 												)
 											}
-											onAdded={(names, mounted) => {
-												if (!mounted || !focusInForm()) return;
-												const cleared = quickFilter !== "" || only.size > 0;
-												setQuickFilter("");
-												// One history step for both, so neither undoes the other.
-												if (askedToAdd) takeOff(["add", "only"]);
-												else unhide();
-												const [first] = names;
-												const row =
-													first === undefined
-														? undefined
-														: draftRowsNow().find(
-																(each) =>
-																	(!constraints || each.status === "created") &&
-																	each.body.name === first,
-															);
-												const added =
-													row !== undefined
-														? tickId(row)
-														: first === undefined
-															? undefined
-															: savedRowId(first);
-												if (added !== undefined) {
-													clearedFilters.current = cleared;
-													setAddedFocus({ rowId: added, colId: "name" });
-												}
-											}}
-											onUnsavedChange={onPanelUnsaved}
-											onDone={() => showPanel(undefined, true, focusInForm())}
-											onCancel={() => requestPanel(undefined)}
+											foot={
+												addsRows ? (
+													<AddRow onAdd={() => addRow(false)} />
+												) : undefined
+											}
+											clearOf={barUp ? bar : undefined}
+											shrinkToRows={!full}
 										/>
-									</ConstraintCheckContext>
-								</Card>
-							))
-					}
-				/>
-				<DeleteDialog
-					plan={deleting.plan}
-					noun={noun}
-					glyphOf={glyphOf}
-					onConfirm={() => {
-						confirmed.current = true;
-						deleting.confirm();
-					}}
-					onCancel={deleting.cancel}
-					finalFocus={() => {
-						const handedOn = confirmed.current;
-						confirmed.current = false;
-						if (handedOn) return false;
-						const opener = deleting.opener();
-						if (opener?.isConnected && !(opener as HTMLButtonElement).disabled)
-							opener.focus();
-						else setHandOff({ rowIds: [] });
-						return false;
-					}}
-				/>
-				{canImport && description.data !== undefined && (
-					<ImportDialog
-						open={importing}
-						dropped={dropped}
-						onOpenChange={setImporting}
-						editing={editing}
-						description={description.data}
-						rows={draftRows}
-						series={series}
-						noun={noun}
-						expressionCheck={constraints ? checkSource : undefined}
+									</ErrorBoundary>
+								)}
+								{showsGrid && version === undefined && (
+									<SelectionBar
+										ref={setBar}
+										// Above the grid's foot and scrollbar, which stay put while it is up.
+										className="bottom-18"
+										style={
+											barPlace === undefined
+												? undefined
+												: {
+														left: barPlace.centre,
+														right: "auto",
+														translate: "-50% 0",
+														maxWidth: barPlace.max,
+													}
+										}
+										count={liveTicked.length}
+										onClear={() => {
+											setTicked(NO_TICKS);
+											awaited.current.clear();
+											grid.current?.focus();
+										}}
+									>
+										{writes && (
+											<>
+												<SelectionBarAction
+													disabled={
+														onlyTicked === undefined || editing === undefined
+													}
+													onClick={() => {
+														if (onlyTicked !== undefined)
+															openRow("edit")(onlyTicked);
+													}}
+												>
+													<PencilIcon />
+													{t`Edit`}
+												</SelectionBarAction>
+												<SelectionBarAction
+													disabled={
+														onlyTicked === undefined || editing === undefined
+													}
+													onClick={() => {
+														if (onlyTicked !== undefined)
+															openRow("duplicate")(onlyTicked);
+													}}
+												>
+													<CopyIcon />
+													{t`Duplicate`}
+												</SelectionBarAction>
+											</>
+										)}
+										<SelectionBarAction
+											disabled={shownColumnsWait}
+											onClick={exportTicked}
+										>
+											<DownloadIcon />
+											{t`Export`}
+										</SelectionBarAction>
+										{writes && (
+											<SelectionBarAction
+												variant="destructive"
+												disabled={
+													liveTicked.length === 0 ||
+													deleteRows === undefined ||
+													editing === undefined
+												}
+												aria-busy={deleting.reading}
+												onClick={() => deleteRows?.(liveTicked)}
+											>
+												{deleting.reading ? (
+													<Loader2Icon className="animate-spin" />
+												) : (
+													<Trash2Icon />
+												)}
+												{t`Delete`}
+											</SelectionBarAction>
+										)}
+									</SelectionBar>
+								)}
+							</TypeCard>
+						}
+						panel={
+							(panel?.series !== undefined &&
+								loaded &&
+								description.data !== undefined &&
+								current !== undefined && (
+									<Card
+										ref={seriesCard}
+										tabIndex={-1}
+										aria-labelledby={panelHeading}
+										onKeyDown={(event) => {
+											if (
+												event.key !== "Escape" ||
+												event.defaultPrevented ||
+												inGridPopup(event.target)
+											)
+												return;
+											event.preventDefault();
+											closeSeries();
+										}}
+										className={cn(
+											"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+											barUp && "max-md:pb-28",
+										)}
+									>
+										<SeriesPanel
+											key={panel.opened}
+											project={project}
+											network={name}
+											version={current.version}
+											earlier={version !== undefined}
+											description={description.data}
+											field={panel.series.field}
+											row={seriesRow ?? panel.series.row}
+											savedSteps={stepsOf(
+												panel.series.field.is_output
+													? outputSeries
+													: savedSeries,
+												panel.series.field.name,
+												(seriesRow ?? panel.series.row).key,
+											)}
+											timesteps={
+												rowsNetwork === undefined
+													? undefined
+													: (rowsNetwork.timesteps ?? NO_TIMESTEPS)
+											}
+											axisError={
+												rowsNetwork === undefined && atRows.isError
+													? atRows.error
+													: undefined
+											}
+											onAxisRetry={() => void atRows.refetch()}
+											landing={landing !== undefined || seriesPending}
+											pageError={error ?? undefined}
+											onPageRetry={retryRead}
+											runId={outputRun}
+											headingId={panelHeading}
+											onClose={closeSeries}
+											onBack={
+												back === undefined
+													? undefined
+													: () =>
+															requestPanel({
+																source: { ...back, row: seriesRow ?? back.row },
+															})
+											}
+										/>
+									</Card>
+								)) ||
+							(cellsShown !== undefined &&
+								cellsLive !== undefined &&
+								panel !== undefined && (
+									<Card
+										ref={cellsCard}
+										tabIndex={-1}
+										aria-labelledby={panelHeading}
+										className={cn(
+											"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+											barUp && "max-md:pb-28",
+										)}
+										onKeyDown={(event) => {
+											if (
+												event.key !== "Escape" ||
+												event.defaultPrevented ||
+												inGridPopup(event.target)
+											)
+												return;
+											event.preventDefault();
+											closeCells();
+										}}
+									>
+										<ConstraintCellsPanel
+											key={panel.opened}
+											network={name}
+											row={cellsLive}
+											result={cellsShown}
+											headingId={panelHeading}
+											onClose={closeCells}
+										/>
+									</Card>
+								)) ||
+							(panel !== undefined &&
+								panel.series === undefined &&
+								panel.cells === undefined &&
+								(panelMode.kind === "view" || panelScope !== undefined) &&
+								(!constraints || checkSource !== undefined) &&
+								loaded && (
+									<Card
+										ref={formCard}
+										tabIndex={-1}
+										aria-labelledby={
+											panelMode.kind === "view" ? panelHeading : undefined
+										}
+										className={cn(
+											"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+											barUp && "max-md:pb-28",
+										)}
+										onKeyDown={(event) => {
+											if (
+												panelMode.kind !== "view" ||
+												event.key !== "Escape" ||
+												event.defaultPrevented
+											)
+												return;
+											event.preventDefault();
+											closeConstraint();
+										}}
+									>
+										<ConstraintCheckContext value={checkSource}>
+											<ComponentPanel
+												key={panel.opened}
+												mode={panelMode}
+												onClose={closeConstraint}
+												description={description.data}
+												fields={fields}
+												series={series}
+												shownColumns={visible}
+												colours={colours}
+												headingId={panelHeading}
+												editing={panelScope}
+												seriesAxis={axis?.length ? axis : undefined}
+												axisReading={
+													rowsNetwork === undefined && !atRows.isError
+												}
+												axisError={axisError}
+												onAxisRetry={() => void atRows.refetch()}
+												onOpenSeries={(row, field) =>
+													requestPanel({
+														series: { row, field },
+														back: { mode: "edit", row },
+													})
+												}
+												onAddSeries={
+													editing === undefined ||
+													current === undefined ||
+													!axis?.length
+														? undefined
+														: (row, field) =>
+																requestPanel({
+																	series: { row, field },
+																	add: true,
+																	back: { mode: "edit", row },
+																})
+												}
+												addingSeries={addingSeries}
+												writable={editing !== undefined}
+												noun={noun}
+												add={
+													panelScope === undefined
+														? undefined
+														: async (bodies, withSeries) => {
+																const landed =
+																	panel.source === undefined
+																		? useAddWay.getState().begin("panel")
+																		: undefined;
+																const outcome = await panelScope.addComponents(
+																	bodies,
+																	withSeries,
+																);
+																if (
+																	outcome === "stored" ||
+																	outcome === "refused"
+																)
+																	landed?.();
+																return outcome;
+															}
+												}
+												liveRow={(row) =>
+													draftRowsNow().find(
+														(each) => tickId(each) === tickId(row),
+													)
+												}
+												onAdded={(names, mounted) => {
+													if (!mounted || !focusInForm()) return;
+													const cleared = quickFilter !== "" || only.size > 0;
+													setQuickFilter("");
+													// One history step for both, so neither undoes the other.
+													if (askedToAdd) takeOff(["add", "only"]);
+													else unhide();
+													const [first] = names;
+													const row =
+														first === undefined
+															? undefined
+															: draftRowsNow().find(
+																	(each) =>
+																		(!constraints ||
+																			each.status === "created") &&
+																		each.body.name === first,
+																);
+													const added =
+														row !== undefined
+															? tickId(row)
+															: first === undefined
+																? undefined
+																: savedRowId(first);
+													if (added !== undefined) {
+														clearedFilters.current = cleared;
+														setAddedFocus({ rowId: added, colId: "name" });
+													}
+												}}
+												onUnsavedChange={onPanelUnsaved}
+												onDone={() => showPanel(undefined, true, focusInForm())}
+												onCancel={() => requestPanel(undefined)}
+											/>
+										</ConstraintCheckContext>
+									</Card>
+								))
+						}
 					/>
-				)}
-				<DiscardDialog
-					open={asking !== undefined || blocker.status === "blocked"}
-					onKeep={() => {
-						setAsking(undefined);
-						blocker.reset?.();
-					}}
-					onDiscard={() => {
-						if (blocker.status === "blocked") {
-							panelUnsaved.current = false;
-							blocker.proceed();
-						} else if (asking !== undefined) showPanel(asking.next);
-						setAsking(undefined);
-					}}
-				/>
-			</PopupContainer>
+					<DeleteDialog
+						plan={deleting.plan}
+						noun={noun}
+						glyphOf={glyphOf}
+						onConfirm={() => {
+							confirmed.current = true;
+							deleting.confirm();
+						}}
+						onCancel={deleting.cancel}
+						finalFocus={() => {
+							const handedOn = confirmed.current;
+							confirmed.current = false;
+							if (handedOn) return false;
+							const opener = deleting.opener();
+							if (
+								opener?.isConnected &&
+								!(opener as HTMLButtonElement).disabled
+							)
+								opener.focus();
+							else setHandOff({ rowIds: [] });
+							return false;
+						}}
+					/>
+					{canImport && description.data !== undefined && (
+						<ImportDialog
+							open={importing}
+							dropped={dropped}
+							onOpenChange={setImporting}
+							editing={editing}
+							description={description.data}
+							rows={draftRows}
+							series={series}
+							noun={noun}
+							expressionCheck={constraints ? checkSource : undefined}
+						/>
+					)}
+					<DiscardDialog
+						open={asking !== undefined || blocker.status === "blocked"}
+						onKeep={() => {
+							setAsking(undefined);
+							blocker.reset?.();
+						}}
+						onDiscard={() => {
+							if (blocker.status === "blocked") {
+								panelUnsaved.current = false;
+								blocker.proceed();
+							} else if (asking !== undefined) showPanel(asking.next);
+							setAsking(undefined);
+						}}
+					/>
+				</PopupContainer>
+			</div>
 		</div>
 	);
 }

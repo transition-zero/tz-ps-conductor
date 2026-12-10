@@ -65,6 +65,7 @@ from tz_ps_models import (
     WorkflowVersionInfo,
 )
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -345,6 +346,13 @@ class SyncNetworkWarehouse:
             self._networks.list_held_component_keys(key, keys, version_id=version_id)
         )
 
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_snapshot_weightings(key, version_id=version_id)
+        )
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -371,6 +379,34 @@ class SyncNetworkWarehouse:
     ) -> None:
         self._loop_thread.run_until_complete(
             self._networks.write_figures(key, figures, version_id=version_id)
+        )
+
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_run_values_revision(key, version_id=version_id)
+        )
+
+    def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.write_query_answers(
+                key, answers, version_id=version_id, expected_run_values=expected_run_values
+            )
+        )
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        return self._loop_thread.run_until_complete(
+            self._networks.find_query_answer(key, digest, version_id=version_id)
         )
 
     def record_measure_failures(

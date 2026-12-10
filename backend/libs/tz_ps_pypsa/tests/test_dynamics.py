@@ -13,7 +13,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey, InvalidNetworkFileError, NetworkFileWarning
+from tz_ps_models import (
+    ComponentKey,
+    InvalidNetworkFileError,
+    NetworkFileWarning,
+    NetworkStatus,
+)
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import import_pypsa_network
 
@@ -157,7 +162,7 @@ class TestImportDynamics:
         solar.remove_parameter("p_max_pu")
         assert model.find_value(_solar(), "p_max_pu") is None
 
-    def test_output_attributes_are_excluded_even_when_populated(self) -> None:
+    def test_an_output_series_is_imported_as_a_result(self) -> None:
         model = _import(
             _network(
                 [
@@ -172,7 +177,12 @@ class TestImportDynamics:
             )
         )
         assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
-        assert model.find_value(_solar(), "p") is None  # the solved output was not attached
+        assert _held(model.find_value(_solar(), "p")) == (10.0, 20.0, 30.0)
+        assert model.status is NetworkStatus.SUCCEEDED
+        # Held as a result and not as an input, which is what clearing the results proves.
+        model.clear_results()
+        assert model.find_value(_solar(), "p") is None
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
 
     def test_static_only_network_stores_no_parameters(self) -> None:
         model = _import(
@@ -339,10 +349,10 @@ class TestSeriesTheRegistryDoesNotDeclare:
 
         assert _held(model.find_value(_solar(), "future_input")) == (0.1, 0.2, 0.3)
 
-    def test_a_declared_output_series_is_still_left_out(self) -> None:
-        # `p` is declared and is an output, so it is excluded on purpose. Telling the
-        # two apart is the whole job: carrying everything unrecognised would import
-        # the solved values the projection deliberately drops.
+    def test_a_declared_output_series_arrives_as_a_result(self) -> None:
+        # `p` is declared and is an output, so this pass leaves it to the results pass.
+        # Telling the two apart is the whole job: an undeclared column is an input a
+        # fork added, and a declared output is a value a solve produced.
         model = _import(
             _network(
                 [
@@ -354,6 +364,8 @@ class TestSeriesTheRegistryDoesNotDeclare:
             )
         )
 
+        assert _held(model.find_value(_solar(), "p")) == (10.0, 20.0, 30.0)
+        model.clear_results()
         assert model.find_value(_solar(), "p") is None
 
     def test_a_multi_port_series_the_type_cannot_name_is_carried(self) -> None:
@@ -457,10 +469,9 @@ class TestSeriesThatMustNotBeCarried:
     projection deliberately keeps out, nor a way to fail the whole file.
     """
 
-    def test_an_expanded_multi_port_output_is_left_out(self) -> None:
+    def test_an_expanded_multi_port_output_arrives_as_a_result(self) -> None:
         # `p2` is a solved flow on a three-port link. `parameter_types` cannot name it,
-        # so asking that alone made it look like a column somebody added, and a solved
-        # value was imported as an input.
+        # so it is typed by the family's base, which is what keeps it out of the inputs.
         network = _network(
             [
                 _gen_group(
@@ -472,6 +483,8 @@ class TestSeriesThatMustNotBeCarried:
         )
         model = _import(network)
 
+        assert _held(model.find_value(ComponentKey("l0", "Link"), "p2")) == (-1.0, -2.0, -3.0)
+        model.clear_results()
         assert model.find_value(ComponentKey("l0", "Link"), "p2") is None
 
     def test_a_text_series_does_not_fail_the_import(self) -> None:
