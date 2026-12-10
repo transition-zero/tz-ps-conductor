@@ -371,3 +371,35 @@ def test_the_build_prompt_sends_a_client_to_series_files_and_patterns(ask_mcp: A
     for phrase in _SERIES_GUIDANCE:
         assert phrase in step
     assert "otherwise a pattern" not in prompt
+
+
+def test_the_instructions_send_a_client_to_component_files(ask_mcp: Ask) -> None:
+    # Arrange
+    async def read(client: Client) -> str:
+        return client.instructions or ""
+
+    # Act
+    instructions = " ".join(ask_mcp(read).split())
+
+    # Assert
+    sentence = instructions.split("add_components reads components from files", 1)[1]
+    assert "a CSV file for each type" in sentence
+    assert "with a script when you can run one" in sentence
+    assert "the user's own file as it stands" in sentence
+    assert "send components inline" in sentence
+
+
+def test_the_build_prompt_sends_a_client_to_component_files(ask_mcp: Ask) -> None:
+    # Arrange
+    arguments = {"files": "a.csv", "framework": "PyPSA"}
+
+    # Act
+    prompt = " ".join(_render(ask_mcp, "build_network_from_csvs", arguments).split())
+
+    # Assert
+    step = prompt.split("add_components", 1)[1].split("write_series", 1)[0]
+    assert "a CSV file in the import folder" in step
+    assert "pass it in files" in step
+    assert "with a script when you can run one" in step
+    assert "the user's own file as it stands" in step
+    assert "send components inline" in step

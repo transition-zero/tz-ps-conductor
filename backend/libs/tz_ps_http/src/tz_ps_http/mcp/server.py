@@ -693,7 +693,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         )
         return _build_import_state(current)
 
-    add_edit_tools(server)
+    add_edit_tools(server, settings.import_folder)
     add_version_tools(server, cap)
     add_run_tools(server, cap)
     add_result_tools(server, cap)
@@ -723,12 +723,16 @@ def _build_instructions(settings: McpSettings) -> str:
         "server, so they never pass through you. "
         "To build a network: create_project, "
         "create_network, set_timesteps, add_components in batches, then write_series. "
+        "add_components reads components from files, a CSV file for each type with a name "
+        "column and a column for each attribute: write one with a script when you can run "
+        "one, or pass the user's own file as it stands when it already has that shape; "
+        "otherwise send components inline. "
         "write_series reads series from files, a CSV or Parquet file for each type and "
         "attribute, with a timestep column and a column for each component: write one "
         "with a script when you can run one, or pass the user's own file as it stands when "
         "it already has that shape; otherwise send values inline. Use a pattern only where "
         "the values truly repeat, such as a daily profile or a constant. "
-        "A file to import, a timestep CSV or a series file must be inside "
+        "A file to import, a timestep CSV, a component file or a series file must be inside "
         f"{settings.import_folder}; "
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
