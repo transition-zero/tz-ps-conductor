@@ -35,7 +35,7 @@ memory."""
 DEFAULT_MEASURES_LIMIT_BYTES = 2_147_483_648
 """2 GiB: what the measures job's process gets by default, unless that is more than 80% of
 the visible memory. A fixed figure and not a share of the machine, so a large machine does
-not give the job more (owner, 2026-12-10)."""
+not give the job more."""
 
 MEASURES_BACKFILL_PROCESSES = 1
 """The one solve-sized process the scheduled jobs' queue runs beside the solves, which
@@ -145,7 +145,7 @@ class ComputeConfig(Config):
             self._calculate_query_limit(solve_limit, visible_memory_bytes),
             visible_memory_bytes,
             measures_limit,
-            _calculate_a_quarter(measures_limit),
+            _calculate_capped_quarter(measures_limit),
         )
 
     def _calculate_solve_limit(
@@ -187,7 +187,7 @@ class ComputeConfig(Config):
     def _calculate_query_limit(self, solve_limit: int | None, visible_memory_bytes: int) -> int:
         if self.memory_limit_bytes is None:
             # With no solve limit, derived as from one, with the visible memory in its place.
-            return _calculate_a_quarter(
+            return _calculate_capped_quarter(
                 solve_limit if solve_limit is not None else visible_memory_bytes
             )
         if solve_limit is not None:
@@ -205,7 +205,7 @@ class ComputeConfig(Config):
         )
 
 
-def _calculate_a_quarter(limit_bytes: int) -> int:
+def _calculate_capped_quarter(limit_bytes: int) -> int:
     """What a process's queries may use inside its own limit, up to 1 GiB."""
     return min(MAXIMUM_QUERY_LIMIT_BYTES, limit_bytes // QUERY_LIMITS_PER_SOLVE_LIMIT)
 

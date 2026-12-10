@@ -73,17 +73,17 @@ def _request() -> MeasuresRequest:
     )
 
 
-def _solve_request() -> SolveRequest:
+def _build_solve_request() -> SolveRequest:
     return SolveRequest(
         method="optimize",
         solve_id="run-1",
         params={},
-        input_handover=_handover("input"),
-        output_handover=_handover("output"),
+        input_handover=_build_handover("input"),
+        output_handover=_build_handover("output"),
     )
 
 
-def _handover(name: str) -> NetworkHandover:
+def _build_handover(name: str) -> NetworkHandover:
     return NetworkHandover(
         InMemoryObjectStore(),
         topology=ObjectKey(f"{name}/topology.json"),
@@ -154,13 +154,27 @@ def test_measures_that_use_more_than_the_measures_limit_are_out_of_memory(
 
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.OUT_OF_MEMORY,
-        "the solve went over its memory limit of 256.0 MiB",
+        "the measures job went over its memory limit of 256.0 MiB",
     )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_measures_process_that_sends_no_response_names_the_measures_job(
+    tmp_path: Path,
+) -> None:
+    build_prepared_measures = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, build_prepared_measures).write_measures(_request())
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        "the measures job process exited with code 7 and sent no response",
+    )
+
+
 def test_a_solve_is_not_held_to_the_measures_limit(tmp_path: Path) -> None:
-    request = _solve_request()
+    request = _build_solve_request()
     build_prepared_solve = functools.partial(
         stand_ins.build_a_held_footprint, 3 * _SMALL_LIMIT_BYTES // 2, _WATCHED_HOLD_SECONDS
     )

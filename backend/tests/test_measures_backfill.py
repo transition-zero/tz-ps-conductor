@@ -670,7 +670,7 @@ def test_a_version_whose_measures_do_not_fit_the_limit_records_each_as_failed(
         runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
     )
     assert [failure.measure for failure in failed] == sorted(EVERY_MEASURE)
-    assert failed[0].reason == "SolveError: the solve went over its memory limit of 4.0 MiB"
+    assert failed[0].reason == "SolveError: the measures job went over its memory limit of 4.0 MiB"
 
 
 def test_a_version_whose_failure_is_recorded_is_not_found_again(

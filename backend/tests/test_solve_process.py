@@ -171,7 +171,7 @@ class TestBuildPreparedSolve:
         ) == (tmp_path, 429_496_729)
 
 
-def _measures_request() -> MeasuresRequestRecord:
+def _build_measures_request() -> MeasuresRequestRecord:
     return MeasuresRequestRecord(
         framework="pypsa",
         solve_id="run-1",
@@ -204,7 +204,12 @@ class TestBuildPreparedMeasures:
         """A quarter of the measures limit, which is not a quarter of the solve limit."""
         # Arrange
         monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
-        registry = self._prepare(monkeypatch, tmp_path)
+        registry = self._build_registry(monkeypatch)
+
+        # Act
+        solve_process.build_prepared_measures(
+            _storage(tmp_path), _build_measures_request(), tmp_path, _DiscardedLog()
+        )
 
         # Assert
         (solver_dependencies,) = registry.dependencies
@@ -215,7 +220,7 @@ class TestBuildPreparedMeasures:
             solver_dependencies.limits.solve_memory_limit_bytes,
         ) == (tmp_path, 512 * 1024**2, 2 * 1024**3)
 
-    def _prepare(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _MeasuresRegistry:
+    def _build_registry(self, monkeypatch: pytest.MonkeyPatch) -> _MeasuresRegistry:
         registry = _MeasuresRegistry()
         monkeypatch.setattr(solve_process, "SolverRegistry", registry)
         monkeypatch.setattr(solve_process, "load_solve_runtime", lambda framework: None)
@@ -224,9 +229,6 @@ class TestBuildPreparedMeasures:
             solve_process, "configure_forwarded_logging", lambda config, write_log_record: None
         )
         monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
-        solve_process.build_prepared_measures(
-            _storage(tmp_path), _measures_request(), tmp_path, _DiscardedLog()
-        )
         return registry
 
 

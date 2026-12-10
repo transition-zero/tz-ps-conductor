@@ -10,6 +10,7 @@ import {
 	DEFAULT_ROOT,
 	describeSolvesRange,
 	expandHome,
+	findMeasuresLimit,
 	isOvercommitted,
 	isProgram,
 	type Machine,
@@ -216,21 +217,23 @@ export class SettingsController {
 		const document =
 			source.kind === "unreadable" ? {} : (source.document ?? {});
 		const settings = readOwnedSettings(this.#apply(document, changes));
-		const { memoryBytes } = this.#options.machine;
 		const limit = settings["compute.solve_memory_limit_bytes"];
-		const solves = settings["durable.worker_concurrency"];
+		const plan = {
+			memoryBytes: this.#options.machine.memoryBytes,
+			solves: settings["durable.worker_concurrency"],
+			measuresBytes: findMeasuresLimit(document),
+		};
 		const memory =
 			settings["compute.solve_memory_unlimited"] === true
 				? { solveBytes: undefined, overcommitted: false }
 				: limit === undefined
 					? calculateSolveMemory(
-							memoryBytes,
+							plan,
 							settings["compute.solve_memory_fraction"],
-							solves,
 						)
 					: {
 							solveBytes: limit,
-							overcommitted: isOvercommitted(memoryBytes, solves, limit),
+							overcommitted: isOvercommitted(plan, limit),
 						};
 		return {
 			errors: this.#errors(document, changes),
