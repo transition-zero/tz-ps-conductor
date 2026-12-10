@@ -212,6 +212,8 @@ export function NetworkMenu() {
 			const networkPath = getGetNetworkQueryKey(project, name)[0];
 			removePath(queryClient, networkPath);
 			void invalidatePath(queryClient, networkPath);
+			// Every run list, because the Activity tray keys its own on a limit alone.
+			void invalidatePath(queryClient, getListRunsQueryKey()[0]);
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),

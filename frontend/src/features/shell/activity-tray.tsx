@@ -18,7 +18,11 @@ import { isFinished } from "@/features/networks/utils";
 import { RunTrayRow } from "@/features/runs/run-tray-row";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useEndingNotices } from "@/features/runs/use-ending-notices";
-import { activityRunsQueryOptions, isInFlight } from "@/features/runs/utils";
+import {
+	activityRunsQueryOptions,
+	isInFlight,
+	isWithoutItsNetwork,
+} from "@/features/runs/utils";
 import { Button } from "@/ui/button";
 import { InfoIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
@@ -71,7 +75,9 @@ export function ActivityTray() {
 	const cantCheck = errorUpdateCount - answered.errors >= CANT_CHECK_AFTER;
 
 	const runs = (data?.items ?? []).filter(
-		(run) => isInFlight(run) || !dismissed.includes(run.id),
+		(run) =>
+			!isWithoutItsNetwork(run) &&
+			(isInFlight(run) || !dismissed.includes(run.id)),
 	);
 	const rows = [
 		...imports.map((entry) => ({

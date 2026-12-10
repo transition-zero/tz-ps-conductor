@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     DuckdbLimits,
     DurableRunStore,
     RunFilter,
@@ -34,8 +36,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
+    HandoverInput,
+    HandoverTarget,
     NetworkKey,
     NetworkModel,
+    NetworkRecord,
     NetworkRef,
     NewVersionTarget,
     ProjectModel,
@@ -50,6 +55,7 @@ from tz_ps_ports import (
     SolveTask,
 )
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
+from tz_ps_testing.handover_keys import build_handover_keys
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 from tz_ps_testing.warehouses import build_warehouse_dependencies
@@ -686,3 +692,121 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         # Assert
         assert reopened.get_run(solved.run_id).output_version_id is not None
         assert _read_objective(reopened, solved.run_id) == 1
+
+
+def _read_absent_run_ids(runner: Runner, *run_ids: str) -> set[str]:
+    views = [runner.get_run_view(run_id) for run_id in run_ids]
+    return runner.read_run_ids_with_an_absent_network(views)
+
+
+class TestARunWhoseNetworkIsAbsent:
+    def test_a_run_of_a_stored_network_is_not_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_run_of_a_deleted_network_is_absent(self, runner: Runner, backend: _Backend) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.networks.delete(OLD_KEY)
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == {run_id}
+
+    def test_a_run_of_a_network_a_project_cascade_deleted_is_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.projects.delete("acme", cascade=True)
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == {run_id}
+
+    def test_a_network_made_again_under_the_name_leaves_the_earlier_run_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        old_run = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+        time.sleep(1.1)  # git dates a commit to the whole second
+        remade = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        new_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=remade.version_id)
+        )
+
+        # Act
+        absent = _read_absent_run_ids(runner, old_run, new_run)
+
+        # Assert
+        assert absent == {old_run}
+
+    def test_a_run_of_a_renamed_network_is_not_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == set()
+
+    def test_a_run_of_a_network_renamed_then_deleted_is_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        backend.warehouse.networks.delete(NETWORK_RENAMED)
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == {run_id}
+
+    def test_a_run_that_reads_a_handover_is_never_absent(self, runner: Runner) -> None:
+        # Arrange
+        submission = runner.runs.submit(
+            RunRequest(
+                method="optimize",
+                input=HandoverInput(framework="faux", keys=build_handover_keys("in/one")),
+                target=HandoverTarget(keys=build_handover_keys("out/one")),
+            )
+        )
+
+        # Act
+        absent = _read_absent_run_ids(runner, submission.run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_storage_failure_raises_rather_than_reading_as_absent(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        def refuse(*_: object, **__: object) -> NetworkRecord:
+            raise CorruptRecordError("the warehouse cannot read the record")
+
+        monkeypatch.setattr(runner.networks, "get_record", refuse)
+
+        # Act & Assert
+        with pytest.raises(CorruptRecordError):
+            _read_absent_run_ids(runner, run_id)

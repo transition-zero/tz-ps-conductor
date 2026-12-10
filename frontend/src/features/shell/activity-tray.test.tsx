@@ -32,6 +32,7 @@ function aRun(overrides: Partial<Run> = {}): Run {
 		failure_reason: null,
 		error: null,
 		network: { project: "North Sea", name: "base-2030", version_id: "v1" },
+		is_network_absent: false,
 		warnings: [],
 		...overrides,
 	});
@@ -345,6 +346,46 @@ test("a run that finished over 24 hours ago, or was dismissed, is left out", asy
 	expect(tray.queryByText("Solved old-one")).toBeNull();
 	expect(tray.queryByText("Solved seen-one")).toBeNull();
 	expect(useDismissedRuns.getState().ids).toEqual(["dismissed"]);
+});
+
+test("a solve of a deleted network is left out once it ends", async () => {
+	// Arrange
+	await showTray(
+		aRun({
+			id: "gone",
+			status: "succeeded",
+			finished_at: minutesAgo(5),
+			is_network_absent: true,
+			network: { project: "North Sea", name: "deleted-one", version_id: "v1" },
+		}),
+		aRun({ id: "kept", status: "succeeded", finished_at: minutesAgo(5) }),
+	);
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByText("Solved base-2030")).toBeVisible();
+	expect(tray.queryByText("Solved deleted-one")).toBeNull();
+});
+
+test("a solve of a deleted network stays listed while it still runs", async () => {
+	// Arrange
+	await showTray(
+		aRun({
+			id: "running",
+			status: "running",
+			is_network_absent: true,
+			network: { project: "North Sea", name: "deleted-one", version_id: "v1" },
+		}),
+	);
+
+	// Act
+	const tray = await openTray("Activity: 1 running");
+
+	// Assert
+	expect(tray.getByText("Solving deleted-one")).toBeVisible();
+	expect(tray.getByText(/^Running · .* · in North Sea$/)).toBeVisible();
 });
 
 test("a finished run leaves when its 24 hours run out, with nothing else happening", async () => {

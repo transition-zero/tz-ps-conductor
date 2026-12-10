@@ -54,6 +54,7 @@ function run(id: string, status: Run["status"], startedMinutesAgo: number) {
 		id,
 		status,
 		network: { project: "gb", name: id, version_id: "v1" },
+		is_network_absent: false,
 		started_at: minutesAgo(startedMinutesAgo),
 		submitted_at: minutesAgo(startedMinutesAgo),
 	});
@@ -321,6 +322,50 @@ test("while MCP is served, a failed read of the capabilities stops the project l
 
 	// Assert
 	expect(reads).toBe(stopped);
+});
+
+test("Recent runs leaves out a run of a deleted network and fills its place", async () => {
+	// Arrange
+	const listed = [
+		{ ...run("gone", "succeeded", 1), is_network_absent: true },
+		...["r1", "r2", "r3", "r4"].map((id, at) => run(id, "succeeded", at + 2)),
+	];
+	// The handler honours `limit`, so the section only fills its four cards if it reads
+	// more runs than it draws.
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			const asked = Number(new URL(request.url).searchParams.get("limit"));
+			return page(listed.slice(0, asked));
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Recent runs")).findAllByRole("link");
+	expect(cards.map((card) => card.textContent)).toEqual([
+		expect.stringMatching(/^r1/),
+		expect.stringMatching(/^r2/),
+		expect.stringMatching(/^r3/),
+		expect.stringMatching(/^r4/),
+	]);
+});
+
+test("Recent runs is not drawn when every run it read names a deleted network", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([{ ...run("gone", "succeeded", 1), is_network_absent: true }]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	await screen.findByRole("region", { name: "Projects" });
+	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
 });
 
 test("a power flow that partly converged says so on its card, and a clean success does not", async () => {

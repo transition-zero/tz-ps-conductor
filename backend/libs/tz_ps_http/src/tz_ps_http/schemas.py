@@ -1104,6 +1104,8 @@ class Run(BaseModel):
     error: str | None = None
     failure_reason: FailureReason | None = None
     network: NetworkRef | None = None
+    # False for a run that read a handover: it names no stored network, so none is absent.
+    is_network_absent: bool
     output_version_id: str | None = None
     submitted_at: datetime
     started_at: datetime | None = None

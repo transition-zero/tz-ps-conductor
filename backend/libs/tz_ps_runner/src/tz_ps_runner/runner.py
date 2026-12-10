@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from concurrent.futures import Future
+from datetime import datetime
 from typing import NamedTuple
 
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
+    ProjectNotFoundError,
     ProjectWarehouse,
     RunFilter,
     RunNameSpan,
@@ -19,7 +21,12 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
+from tz_ps_datawarehouse.renames import (
+    RenameTimeline,
+    build_rename_timeline,
+    find_current_key,
+    list_name_spans,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
     FailureReason,
@@ -28,6 +35,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkKey,
     NetworkRecord,
+    NetworkRef,
     NetworkStatus,
     NetworkSummary,
     Outcome,
@@ -72,6 +80,14 @@ from tz_ps_runner.worker import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class _SubmittedRun(NamedTuple):
+    """A run that named a stored network, under the name that network has now."""
+
+    run_id: str
+    network: NetworkKey
+    submitted_at: datetime
 
 
 class AttemptCompletion(NamedTuple):
@@ -263,6 +279,47 @@ class Runner:
             if not latest.latest_attempt.status.is_terminal:
                 statuses[key] = latest.latest_attempt.status
         return statuses
+
+    def read_run_ids_with_an_absent_network(self, views: Sequence[RunView]) -> set[str]:
+        """Which of ``views`` name a stored network the warehouse no longer holds, so the
+        run can no longer be opened.
+
+        A run that read a handover names no stored network, so it is never one of these. A
+        network made again under a freed name does not adopt the earlier runs, which is why
+        a run submitted before its network was created counts here.
+        """
+        submitted = self._list_submitted_runs(views)
+        networks = {run.network for run in submitted}
+        created_at = {key: self._find_network_created_at(key) for key in networks}
+        return {
+            run.run_id
+            for run in submitted
+            if _is_network_absent(created_at[run.network], run.submitted_at)
+        }
+
+    def _list_submitted_runs(self, views: Sequence[RunView]) -> list[_SubmittedRun]:
+        named = [
+            (view.run, view.run.input.network)
+            for view in views
+            if isinstance(view.run.input, StoredVersionInput)
+        ]
+        if not named:
+            return []
+        timeline = build_rename_timeline(self.projects.list_aliases(), self.networks.list_aliases())
+        return [
+            _SubmittedRun(
+                run.run_id, _find_current_key(timeline, network, run.created_at), run.created_at
+            )
+            for run, network in named
+        ]
+
+    def _find_network_created_at(self, key: NetworkKey) -> datetime | None:
+        """None when the warehouse holds no such network. A storage failure raises instead,
+        so a fault never reads as absence and hides a run whose network is there."""
+        try:
+            return self.networks.get_record(key).created_at
+        except (NetworkNotFoundError, ProjectNotFoundError):
+            return None
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -466,6 +523,17 @@ class Runner:
         )
         self._set_waiter_result(job_id)
         return record_result
+
+
+def _is_network_absent(created_at: datetime | None, submitted_at: datetime) -> bool:
+    return created_at is None or submitted_at < created_at
+
+
+def _find_current_key(
+    timeline: RenameTimeline, network: NetworkRef, submitted_at: datetime
+) -> NetworkKey:
+    key = NetworkKey(project=network.project, name=network.name)
+    return timeline.find_current_key(key, as_of=submitted_at) or key
 
 
 def _validate_run_request(request: RunRequest) -> None:
