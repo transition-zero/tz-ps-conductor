@@ -138,6 +138,9 @@ class SeriesSource(ABC):
         Python float of a value it reads, and refuse a source it cannot read with an error
         of its own. A url token no type answers, a series named twice, and a null or a
         value that is not a number are ``table``'s to refuse, once every source is in.
+
+        A row whose ``numbers`` and ``value`` are both NULL or empty removes its series, so
+        a source writes no row for a series it leaves as it is.
         """
 
 
@@ -273,12 +276,12 @@ def build_series_change(
 def _list_sources(
     content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource], item: SeriesItem | None
 ) -> Sequence[SeriesSource]:
-    """An empty list is a body of no chunks, as it always was."""
-    if (
-        isinstance(content, Sequence)
-        and content
-        and all(isinstance(source, SeriesSource) for source in content)
+    """An empty list is read as a body of no chunks."""
+    if isinstance(content, Sequence) and any(
+        isinstance(source, SeriesSource) for source in content
     ):
+        if not all(isinstance(source, SeriesSource) for source in content):
+            raise TypeError("every item of a list of sources is a SeriesSource")
         if item is not None:
             raise TypeError("an item's content is the bytes of its values, not a list of sources")
         return content
@@ -558,8 +561,8 @@ def _build_insert_statement(source: str) -> str:
     its url token and its component type, holding its numbers as one list.
 
     ``source`` answers ``url_token``, ``attribute``, ``component_name`` and the series as
-    either ``numbers``, a ``DOUBLE[]`` read from text that holds numbers alone, or
-    ``value``, a ``JSON[]``. Both are NULL for a removal.
+    either ``numbers``, a ``DOUBLE[]``, or ``value``, a ``JSON[]``. Both are NULL or empty
+    for a removal. ``null_index`` says where the first NULL of either is.
 
     A url token the framework does not declare answers a NULL component type, which
     ``_list_unknown_token_refusals`` refuses.
@@ -582,7 +585,10 @@ def _build_insert_statement(source: str) -> str:
                list_transform(components.value, lambda x: {_NUMBER_OF_VALUE}),
                CAST([] AS DOUBLE[])
            ),
-           list_position(components.value, NULL) - 1,
+           coalesce(
+               list_position(components.value, NULL),
+               list_position(components.numbers, NULL)
+           ) - 1,
            list_position(
                list_transform(
                    components.value,
