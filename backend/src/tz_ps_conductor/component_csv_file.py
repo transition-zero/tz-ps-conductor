@@ -83,8 +83,12 @@ def read_component_csv(path: Path, component_type: ComponentType) -> list[Compon
         reader = csv.reader(stream, delimiter=delimiter, strict=True)
         try:
             header = next(reader, None)
-            if not header:
+            if header is None:
                 raise UnreadableComponentFileError(path, "it holds no header row")
+            if not any(cell.strip(UI_WHITESPACE) for cell in header):
+                raise UnreadableComponentFileError(
+                    path, "its first row is blank, where the header must be"
+                )
             columns = _list_columns(path, header, component_type)
             return _list_edits(path, component_type, columns, reader, delimiter)
         except csv.Error as malformed:
@@ -205,13 +209,11 @@ def _build_edit(
 ) -> ComponentEdit | None:
     if not any(cell.strip(UI_WHITESPACE) for cell in cells):
         return None
-    if len(cells) != len(columns):
-        raise UnreadableComponentFileError(
-            path, f"row {row} holds {len(cells)} cells where the header holds {len(columns)}"
-        )
+    _validate_nothing_past_the_header(path, row, cells, len(columns))
     name = ""
     attributes: dict[str, Any] = {}
-    for column, cell in zip(columns, cells, strict=True):
+    padded = [*cells[: len(columns)], *[""] * (len(columns) - len(cells))]
+    for column, cell in zip(columns, padded, strict=True):
         if column.header == _NAME:
             name = normalise_guarded(cell.strip(UI_WHITESPACE))
             if not name:
@@ -236,6 +238,18 @@ def _build_edit(
     return ComponentEdit(ComponentEditKind.CREATE, component_type.name, name, attributes)
 
 
+def _validate_nothing_past_the_header(
+    path: Path, row: int, cells: Sequence[str], width: int
+) -> None:
+    """A row may be shorter than the header, and longer while what is past it is blank,
+    as the UI reads one."""
+    for position in range(width, len(cells)):
+        if cells[position].strip(UI_WHITESPACE):
+            raise ComponentFileUnknownAttributeError(
+                path, f"row {row} holds a value in column {position + 1}, which has no header"
+            )
+
+
 def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any:
     """None for a blank cell, which leaves its attribute unset."""
     text = normalise_guarded(cell.strip(UI_WHITESPACE))
@@ -246,22 +260,20 @@ def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any
     if value_type is ValueType.BOOL:
         return _parse_bool(text)
     if value_type is ValueType.INT:
-        return _parse_int(text)
+        return _parse_int(text, delimiter)
     if value_type is ValueType.FLOAT:
         return _parse_float(text, parameter_type, delimiter)
     return normalise_guarded(cell)
 
 
 def _validate_no_placeholder(text: str, parameter_type: ParameterType) -> None:
-    """A curve is looked for in any attribute that is not text, since a write path reads
-    which attributes take a curve from the framework's model, never from the type."""
+    """``ParameterType.curve`` only words the refusal: a curve in any other attribute is
+    still refused, as a cell that does not convert."""
     if parameter_type.series_support is not SeriesSupport.NONE and (
         _SERIES_LABEL.fullmatch(text) or text.startswith("[")
     ):
         raise _CellNotParsedError("a series, which is written apart from its component")
-    if parameter_type.value_type is not ValueType.STRING and (
-        _CURVE_LABEL.fullmatch(text) or text.startswith("{")
-    ):
+    if parameter_type.curve is not None and (_CURVE_LABEL.fullmatch(text) or text.startswith("{")):
         raise _CellNotParsedError("a curve, which a cell cannot hold")
 
 
@@ -272,13 +284,16 @@ def _parse_bool(text: str) -> bool:
     return lowered == "true"
 
 
-def _parse_int(text: str) -> int:
-    digits = _remove_grouping(text)
+def _parse_int(text: str, delimiter: str) -> int:
+    """A comma groups digits only where it is not the decimal mark, which it is in a file
+    delimited by ``;``."""
+    digits = text if delimiter == ";" else _remove_grouping(text)
     if digits is None or not _WHOLE.fullmatch(digits):
         raise _CellNotParsedError("no whole number")
-    if len(digits.lstrip("+-").lstrip("0")) > len(str(_MOST_SAFE_INTEGER)):
+    significant = digits.lstrip("+-").lstrip("0")
+    if len(significant) > len(str(_MOST_SAFE_INTEGER)):
         raise _CellNotParsedError(_TOO_LARGE)
-    number = int(digits)
+    number = int(significant or "0") * (-1 if digits.startswith("-") else 1)
     if abs(number) > _MOST_SAFE_INTEGER:
         raise _CellNotParsedError(_TOO_LARGE)
     return number

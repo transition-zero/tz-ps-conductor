@@ -186,8 +186,8 @@ def test_a_blank_row_is_passed_over_and_still_counted(tmp_path: Path) -> None:
     refused = _refuse(tmp_path, "name,bus\ngas,zone_1\n\n,\nwind,zone_1,x\n")
 
     # Assert
-    assert isinstance(refused, UnreadableComponentFileError)
-    assert refused.reason == "row 5 holds 3 cells where the header holds 2"
+    assert isinstance(refused, ComponentFileUnknownAttributeError)
+    assert refused.reason == "row 5 holds a value in column 3, which has no header"
 
 
 def test_a_semicolon_file_reads_a_decimal_comma(tmp_path: Path) -> None:
@@ -535,8 +535,8 @@ def test_a_ragged_row_in_a_semicolon_file_is_refused_with_its_row(tmp_path: Path
     refused = _refuse(tmp_path, "name;bus;p_nom\ngas;zone_1;1,5\nwind;zone_1;2;7\n")
 
     # Assert
-    assert isinstance(refused, UnreadableComponentFileError)
-    assert refused.reason == "row 3 holds 4 cells where the header holds 3"
+    assert isinstance(refused, ComponentFileUnknownAttributeError)
+    assert refused.reason == "row 3 holds a value in column 4, which has no header"
 
 
 def test_a_header_is_trimmed_as_the_ui_trims_it(tmp_path: Path) -> None:
@@ -590,6 +590,14 @@ def test_an_int_with_leading_zeros_is_read_by_its_value(tmp_path: Path) -> None:
     assert value == -2030
 
 
+def test_an_int_padded_with_thousands_of_zeros_is_read_by_its_value(tmp_path: Path) -> None:
+    # Act
+    value = _read_one(tmp_path, "build_year", f"{'0' * 5000}2030")
+
+    # Assert
+    assert value == 2030
+
+
 def test_a_text_cell_keeps_its_spaces(tmp_path: Path) -> None:
     # Act
     attributes = _read_attributes(tmp_path, "name,carrier\ngas, solar \n")
@@ -614,3 +622,62 @@ def test_a_header_two_delimiters_split_a_name_from_keeps_the_sniffed_one(tmp_pat
     # Assert
     assert isinstance(refused, ComponentFileNameMissingError)
     assert refused.reason == "it holds no 'name' column"
+
+
+@pytest.mark.parametrize("cell", ["1,250", "1,5"])
+def test_a_semicolon_file_reads_a_comma_in_an_int_as_a_decimal_mark(
+    tmp_path: Path, cell: str
+) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name;min_up_time;p_nom\ngas;{cell};{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('min_up_time') holds no whole number"
+
+
+def test_a_semicolon_file_reads_a_comma_with_three_digits_after_it_in_a_float_as_a_decimal_mark(
+    tmp_path: Path,
+) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name;bus;p_nom\ngas;zone_1;1,250\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1", "p_nom": 1.25}]
+
+
+def test_a_short_row_leaves_its_missing_cells_unset(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name,bus,p_nom,carrier\ngas,zone_1\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1"}]
+
+
+def test_an_empty_cell_past_the_header_is_passed_over(tmp_path: Path) -> None:
+    # Act
+    attributes = _read_attributes(tmp_path, "name,bus\ngas,zone_1,\nwind,zone_1, ,\n")
+
+    # Assert
+    assert attributes == [{"bus": "zone_1"}, {"bus": "zone_1"}]
+
+
+def test_a_blank_first_row_is_refused_as_the_missing_header(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "\nname,bus\ngas,zone_1\n")
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == "its first row is blank, where the header must be"
+
+
+@pytest.mark.parametrize("cell", ["{pending}", "curve · 3 points"])
+def test_a_curve_placeholder_in_an_attribute_that_takes_no_curve_is_no_number(
+    tmp_path: Path, cell: str
+) -> None:
+    # Act
+    refused = _refuse(tmp_path, f'name,p_nom\ngas,"{cell}"\n')
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"
