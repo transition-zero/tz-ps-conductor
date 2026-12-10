@@ -3,11 +3,12 @@ process that holds the storage root."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, TypedDict, TypeVar, cast
+from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -51,8 +52,14 @@ from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
+    EmptyPatternError,
     EmptySeriesError,
     McpError,
+    NonFiniteScaleError,
+    PatternLongerThanAxisError,
+    ScaleWithoutPatternError,
+    SeriesValuesAndPatternError,
+    SeriesWithoutValuesError,
     UnknownImportFileTypeError,
     UnreadableImportFileError,
 )
@@ -199,7 +206,9 @@ class SeriesToWrite(TypedDict):
     type: str
     attribute: str
     component: str
-    values: list[ExtendedFloat] | None
+    values: NotRequired[list[ExtendedFloat] | None]
+    pattern: NotRequired[list[ExtendedFloat]]
+    scale: NotRequired[ExtendedFloat]
 
 
 class ImportState(TypedDict):
@@ -539,9 +548,12 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """Write time series onto components that exist, saved as one version.
 
         Each entry names the component's ``type``, the ``attribute``, the ``component``
-        and one value for each timestep, in the network's timestep order. ``values``
-        null removes the series; an empty list is refused, and so is a series named
-        twice. A write that changes nothing writes no version.
+        and either ``values`` or ``pattern``, never both. ``values`` is one value for each
+        timestep, in the network's timestep order; null removes the series, and an empty
+        list is refused. ``pattern`` is repeated across the timesteps and cut off at the
+        end, so a daily pattern fits any axis; ``scale`` multiplies it, and a constant is a
+        one-value pattern. A pattern longer than the axis is refused, and so is a series
+        named twice. A write that changes nothing writes no version.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -550,7 +562,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             summary = owner.write_series(
                 network,
-                _build_series_patch(spellings, series),
+                _build_series_patch(spellings, series, len(record.timesteps)),
                 title="write series",
                 description=build_version_note(ctx),
                 expected_version_id=before,
@@ -795,20 +807,46 @@ def _list_component_bodies(page: NetworkNoSeries, component_type: str) -> list[d
 
 
 def _build_series_patch(
-    spellings: ComponentTypeSpellings, series: list[SeriesToWrite]
+    spellings: ComponentTypeSpellings, series: list[SeriesToWrite], timestep_count: int
 ) -> dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]]:
     patch: dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]] = {}
     for entry in series:
         declared = get_declared_type(spellings, entry["type"])
-        attribute, component, values = entry["attribute"], entry["component"], entry["values"]
-        # Project.write_series reads an empty list as a removal, as it reads null.
-        if values is not None and not values:
-            raise EmptySeriesError(declared.name, attribute, component)
+        attribute, component = entry["attribute"], entry["component"]
+        values = _build_series_values(entry, declared.name, timestep_count)
         by_component = patch.setdefault(declared.url_token, {}).setdefault(attribute, {})
         if component in by_component:
             raise DuplicateSeriesError(declared.name, attribute, component)
         by_component[component] = values
     return patch
+
+
+def _build_series_values(
+    entry: SeriesToWrite, type_name: str, timestep_count: int
+) -> list[ExtendedFloat] | None:
+    where = (type_name, entry["attribute"], entry["component"])
+    pattern, scale = entry.get("pattern"), entry.get("scale")
+    if pattern is None:
+        if scale is not None:
+            raise ScaleWithoutPatternError(*where)
+        if "values" not in entry:
+            raise SeriesWithoutValuesError(*where)
+        values = entry["values"]
+        # Project.write_series reads an empty list as a removal, as it reads null.
+        if values is not None and not values:
+            raise EmptySeriesError(*where)
+        return values
+    if "values" in entry:
+        raise SeriesValuesAndPatternError(*where)
+    if not pattern:
+        raise EmptyPatternError(*where)
+    if len(pattern) > timestep_count:
+        raise PatternLongerThanAxisError(*where, len(pattern), timestep_count)
+    factor = 1.0 if scale is None else float(scale)
+    if not math.isfinite(factor):
+        raise NonFiniteScaleError(*where)
+    scaled = [float(value) * factor for value in pattern]
+    return [scaled[position % len(scaled)] for position in range(timestep_count)]
 
 
 def _build_network_imports() -> NetworkImports:

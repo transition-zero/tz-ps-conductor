@@ -37,6 +37,48 @@ class DuplicateSeriesError(McpError):
         super().__init__(f"{type_name} {component!r} {attribute} is named more than once")
 
 
+class SeriesValuesAndPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} gives both values and pattern; give one"
+        )
+
+
+class SeriesWithoutValuesError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} needs values or a pattern; "
+            "values null removes the series"
+        )
+
+
+class ScaleWithoutPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(f"{type_name} {component!r} {attribute}: scale needs a pattern")
+
+
+class NonFiniteScaleError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(f"{type_name} {component!r} {attribute}: scale must be finite")
+
+
+class EmptyPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} pattern has no values; give at least one"
+        )
+
+
+class PatternLongerThanAxisError(McpError):
+    def __init__(
+        self, type_name: str, attribute: str, component: str, length: int, timesteps: int
+    ) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} pattern has {length:,} values, "
+            f"longer than the {timesteps:,} timesteps of the network"
+        )
+
+
 class UnknownImportFileTypeError(McpError):
     def __init__(self, path: Path, framework: str, extensions: list[str]) -> None:
         super().__init__(

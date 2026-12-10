@@ -597,3 +597,140 @@ def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folde
     [problem] = ended["problems"]
     assert problem["type"] == "structured-timesteps"
     assert "more than one investment period" in problem["message"]
+
+
+def _create_demand_network(call_tool: CallTool, hours: int) -> None:
+    _content(call_tool("create_project", {"name": "iberia"}))
+    span = {**_DAY, "length": hours}
+    _content(
+        call_tool(
+            "create_network",
+            {"project": "iberia", "name": "zonal", "framework": "PyPSA", "span": span},
+        )
+    )
+    _content(
+        _edit(
+            call_tool,
+            "add_components",
+            {
+                "project": "iberia",
+                "network": "zonal",
+                "components": [
+                    {"type": "Bus", "name": "madrid", "attributes": {}},
+                    {"type": "Load", "name": "demand", "attributes": {"bus": "madrid"}},
+                ],
+            },
+        )
+    )
+
+
+def _write_demand(call_tool: CallTool, entry: dict[str, Any]) -> CallToolResult:
+    series = [{"type": "Load", "attribute": "p_set", "component": "demand", **entry}]
+    return _edit(
+        call_tool, "write_series", {"project": "iberia", "network": "zonal", "series": series}
+    )
+
+
+def _read_demand() -> list[float] | None:
+    demand = (
+        Project.get("iberia")
+        .get_network("zonal")
+        .model.find_component(ComponentKey("demand", "Load"))
+    )
+    assert demand is not None
+    held = getattr(demand, "p_set")  # noqa: B009
+    return None if held is None else list(held)
+
+
+def test_write_series_repeats_a_scaled_pattern_across_the_axis(call_tool: CallTool) -> None:
+    # Arrange
+    _create_demand_network(call_tool, hours=336)
+    day = [float(hour) for hour in range(24)]
+
+    # Act
+    result = _write_demand(call_tool, {"pattern": day, "scale": 2.0})
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _read_demand() == [2.0 * value for value in day] * 14
+
+
+def test_write_series_cuts_a_pattern_off_at_the_end_of_the_axis(call_tool: CallTool) -> None:
+    # Arrange
+    _create_demand_network(call_tool, hours=5)
+
+    # Act
+    result = _write_demand(call_tool, {"pattern": [1.0, 2.0, 3.0]})
+
+    # Assert
+    _content(result)
+    assert _read_demand() == [1.0, 2.0, 3.0, 1.0, 2.0]
+
+
+def test_write_series_takes_a_pattern_as_long_as_the_axis(call_tool: CallTool) -> None:
+    # Arrange
+    _create_demand_network(call_tool, hours=3)
+
+    # Act
+    result = _write_demand(call_tool, {"pattern": [4.0, 5.0, 6.0]})
+
+    # Assert
+    _content(result)
+    assert _read_demand() == [4.0, 5.0, 6.0]
+
+
+def test_write_series_keeps_a_non_finite_pattern_value_non_finite(call_tool: CallTool) -> None:
+    # Arrange
+    _create_demand_network(call_tool, hours=4)
+
+    # Act
+    result = _write_demand(call_tool, {"pattern": ["NaN", "Infinity"], "scale": 3.0})
+
+    # Assert
+    _content(result)
+    held = _read_demand()
+    assert held is not None
+    assert [math.isnan(value) for value in held] == [True, False, True, False]
+    assert held[1] == held[3] == math.inf
+
+
+@pytest.mark.parametrize(
+    ("entry", "refusal"),
+    [
+        ({"pattern": [1.0] * 4}, "longer than the 3 timesteps"),
+        ({"pattern": []}, "no values"),
+        ({"values": [1.0] * 3, "pattern": [1.0]}, "both values and pattern"),
+        ({"scale": 2.0}, "scale needs a pattern"),
+        ({"values": [1.0] * 3, "scale": 2.0}, "scale needs a pattern"),
+        ({}, "needs values or a pattern"),
+        ({"pattern": [1.0], "scale": "Infinity"}, "scale must be finite"),
+        ({"pattern": [1.0], "scale": "NaN"}, "scale must be finite"),
+    ],
+)
+def test_write_series_refuses_a_pattern_it_cannot_expand(
+    call_tool: CallTool, entry: dict[str, Any], refusal: str
+) -> None:
+    # Arrange
+    _create_demand_network(call_tool, hours=3)
+    before = Project.get("iberia").get_network_record("zonal").version.version_id
+
+    # Act
+    result = _write_demand(call_tool, entry)
+
+    # Assert
+    assert result.is_error
+    assert refusal in _text(result)
+    assert Project.get("iberia").get_network_record("zonal").version.version_id == before
+
+
+def test_write_series_still_removes_a_series_with_null_values(call_tool: CallTool) -> None:
+    # Arrange
+    _create_demand_network(call_tool, hours=3)
+    _content(_write_demand(call_tool, {"pattern": [5.0]}))
+
+    # Act
+    result = _write_demand(call_tool, {"values": None})
+
+    # Assert
+    _content(result)
+    assert _read_demand() is None
