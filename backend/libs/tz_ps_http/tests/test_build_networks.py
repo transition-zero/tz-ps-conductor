@@ -1339,6 +1339,55 @@ def test_add_components_refuses_a_name_a_file_repeats_and_writes_nothing(
     assert _read_version_number() == before
 
 
+def test_add_components_refuses_a_call_whose_only_file_holds_no_component(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\n")
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}])
+
+    # Assert
+    assert result.is_error
+    assert "components or files" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_add_components_adds_the_inline_components_beside_a_file_that_holds_none(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\n")
+    inline = [{"type": "Bus", "name": "madrid", "attributes": {}}]
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _count_components() == {"Bus": 1}
+
+
+def test_add_components_takes_one_name_for_components_of_different_types(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\nmadrid\n")
+    inline = [{"type": "Generator", "name": "madrid", "attributes": {"bus": "madrid"}}]
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _count_components() == {"Bus": 1, "Generator": 1}
+
+
 def test_add_components_publishes_its_files_and_describes_them(tools: dict[str, Tool]) -> None:
     # Arrange
     tool = tools["add_components"]
@@ -1358,4 +1407,8 @@ def test_add_components_publishes_its_files_and_describes_them(tools: dict[str, 
     assert "send components inline" in description
     assert "a decimal comma" in description
     assert 'astype("Int64")' in description
+    assert "``index=False`` when ``name`` is already a column" in description
+    assert '``index_label="name"`` when the names are the index' in description
+    assert "A name repeated within the same type" in description
+    assert "a Bus and a Generator may share a name" in description
     assert "PyPSA" not in description

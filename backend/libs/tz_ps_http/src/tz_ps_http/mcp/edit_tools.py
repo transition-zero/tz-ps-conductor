@@ -124,10 +124,13 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         show, and a semicolon file takes a decimal comma. From pandas, write an int
         attribute as whole numbers (``astype("Int64")`` before ``to_csv``), since a column
         with a blank is written as floats such as ``2030.0``, which an int attribute
-        refuses. A cell that holds a series or a curve is refused.
+        refuses, and pass ``index=False`` when ``name`` is already a column, or
+        ``index_label="name"`` when the names are the index. A cell that holds a series or
+        a curve is refused.
 
-        A series goes through write_series once the component exists. A name repeated, in
-        one list or across ``components`` and ``files``, is refused. A refusal of any
+        A series goes through write_series once the component exists. A name repeated
+        within the same type, in one list or across ``components`` and ``files``, is
+        refused; a Bus and a Generator may share a name. A refusal of any
         component or row writes none of them. A type the UI keeps under Show advanced types
         is one to confirm with the user first when they may have meant a field of a type it
         lists by default.
@@ -143,6 +146,8 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
             edits = [_build_create(spellings, component) for component in components or []]
             for entry, path in located:
                 edits.extend(_read_component_file(spellings, entry["type"], path))
+            if not edits:
+                raise NoComponentsGivenError
             saved = owner.update_components_from_edits(
                 network,
                 edits,
@@ -374,7 +379,7 @@ def _build_create(spellings: ComponentTypeSpellings, component: ComponentToAdd) 
 def _validate_component_files(
     files: list[ComponentFileToRead], folder: Path
 ) -> list[tuple[ComponentFileToRead, Path]]:
-    """The extension is the resolved path's, as ``write_series`` reads a series file's."""
+    """A link is judged by its target's extension."""
     located = []
     for entry in files:
         path = validate_path_in_folder(entry["path"], folder)

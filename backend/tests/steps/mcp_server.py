@@ -584,7 +584,6 @@ def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
 
 def _write_component_files(folder: Path, components: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """One CSV for each type, with a column for each attribute any of its components sets."""
     by_type: dict[str, list[dict[str, Any]]] = {}
     for component in components:
         by_type.setdefault(component["type"], []).append(
@@ -604,7 +603,6 @@ def _write_component_files(folder: Path, components: list[dict[str, Any]]) -> li
 def _write_three_node_series_files(
     folder: Path, series: list[dict[str, Any]]
 ) -> list[dict[str, str]]:
-    """One wide CSV for each type and attribute."""
     by_file: dict[tuple[str, str], dict[str, list[float]]] = {}
     for entry in series:
         key = (entry["type"], entry["attribute"])

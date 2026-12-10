@@ -334,6 +334,13 @@ def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: As
     assert [uri for uri in named if not any(pattern.match(uri) for pattern in served)] == []
 
 
+def _slice_between(text: str, start: str, end: str) -> str:
+    """What follows the first ``start`` up to the next ``end``, so a phrase that another
+    paragraph holds cannot satisfy a check on this one."""
+    after = text.split(start, 1)[1]
+    return after.split(end, 1)[0]
+
+
 _SERIES_GUIDANCE = (
     "with a script when you can run one",
     "the user's own file as it stands",
@@ -351,9 +358,11 @@ def test_the_instructions_send_a_client_to_series_files_and_patterns(ask_mcp: As
     instructions = " ".join(ask_mcp(read).split())
 
     # Assert
-    assert "write_series reads series from files" in instructions
+    paragraph = _slice_between(
+        instructions, "write_series reads series from files", "A file to import"
+    )
     for phrase in _SERIES_GUIDANCE:
-        assert phrase in instructions
+        assert phrase in paragraph
     assert "otherwise a pattern" not in instructions
 
 
@@ -365,7 +374,7 @@ def test_the_build_prompt_sends_a_client_to_series_files_and_patterns(ask_mcp: A
     prompt = " ".join(_render(ask_mcp, "build_network_from_csvs", arguments).split())
 
     # Assert
-    step = prompt.split("write_series", 1)[1]
+    step = _slice_between(prompt, "write_series", "5. list_components")
     assert "one wide CSV or Parquet file" in step
     assert "pass it in files" in step
     for phrase in _SERIES_GUIDANCE:
@@ -382,11 +391,13 @@ def test_the_instructions_send_a_client_to_component_files(ask_mcp: Ask) -> None
     instructions = " ".join(ask_mcp(read).split())
 
     # Assert
-    sentence = instructions.split("add_components reads components from files", 1)[1]
-    assert "a CSV file for each type" in sentence
-    assert "with a script when you can run one" in sentence
-    assert "the user's own file as it stands" in sentence
-    assert "send components inline" in sentence
+    paragraph = _slice_between(
+        instructions, "add_components reads components from files", "write_series reads series"
+    )
+    assert "a CSV file for each type" in paragraph
+    assert "with a script when you can run one" in paragraph
+    assert "the user's own file as it stands" in paragraph
+    assert "send components inline" in paragraph
 
 
 def test_the_build_prompt_sends_a_client_to_component_files(ask_mcp: Ask) -> None:
@@ -397,7 +408,7 @@ def test_the_build_prompt_sends_a_client_to_component_files(ask_mcp: Ask) -> Non
     prompt = " ".join(_render(ask_mcp, "build_network_from_csvs", arguments).split())
 
     # Assert
-    step = prompt.split("add_components", 1)[1].split("write_series", 1)[0]
+    step = _slice_between(prompt, "add_components", "write_series")
     assert "a CSV file in the import folder" in step
     assert "pass it in files" in step
     assert "with a script when you can run one" in step
