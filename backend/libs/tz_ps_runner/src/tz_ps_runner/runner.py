@@ -212,20 +212,20 @@ class Runner:
             filter.project,
             filter.network,
         )
-        if filter.network is not None:
-            spans = self._build_spans_since_creation(
-                spans, NetworkKey(project=filter.project, name=filter.network)
-            )
+        created_at = (
+            None
+            if filter.network is None
+            else self._find_creation_date(NetworkKey(project=filter.project, name=filter.network))
+        )
+        if created_at is not None:
+            spans = _build_spans_since_creation(spans, created_at)
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
 
-    def _build_spans_since_creation(
-        self, spans: list[RunNameSpan], key: NetworkKey
-    ) -> list[RunNameSpan]:
+    def _find_creation_date(self, key: NetworkKey) -> datetime | None:
         try:
-            created_at = self.networks.get_record(key).created_at
+            return self.networks.get_record(key).created_at
         except NetworkNotFoundError:
-            return spans
-        return _clamp_spans_to_creation(spans, created_at)
+            return None
 
     def read_latest_run_statuses(
         self, networks: Iterable[NetworkSummary]
@@ -243,7 +243,7 @@ class Runner:
         network_aliases = self.networks.list_aliases()
         spans_by_network = {
             key: tuple(
-                _clamp_spans_to_creation(
+                _build_spans_since_creation(
                     list_name_spans(project_aliases, network_aliases, key.project, key.name),
                     created_at[key],
                 )
@@ -469,7 +469,9 @@ def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:
     return future
 
 
-def _clamp_spans_to_creation(spans: list[RunNameSpan], created_at: datetime) -> list[RunNameSpan]:
+def _build_spans_since_creation(
+    spans: list[RunNameSpan], created_at: datetime
+) -> list[RunNameSpan]:
     return [
         span
         if span.created_from is not None and span.created_from >= created_at
