@@ -141,60 +141,13 @@ MCP is on.
 
 ## 2. Connect a client
 
-Each example uses `http://127.0.0.1:8080/api/mcp`. Replace it with the address from the
-table above: the desktop app's port, or `8081` for Docker.
+In the desktop app, open **Settings… → AI Agents** and select **Copy** under
+**Prompt your agent:**. Paste the prompt into your AI client.
 
-### Claude Code
+For `make dev`, `tz-ps-conductor serve` or Docker, replace `<address>` in this prompt
+with the MCP address from the table above:
 
-Run in a terminal:
-
-```bash
-claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp
-```
-
-Start `claude` and run `/mcp`; `conductor` shows as connected.
-
-### Cursor
-
-Add the server to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in one project:
-
-```json
-{
-  "mcpServers": {
-    "conductor": {"url": "http://127.0.0.1:8080/api/mcp"}
-  }
-}
-```
-
-Open **Cursor Settings → MCP**; `conductor` shows with its tools.
-
-### Claude Desktop
-
-Claude Desktop starts a local server only as a command, so
-[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridges it to the address. It
-needs [Node.js](https://nodejs.org) for `npx`.
-
-Open **Settings → Developer → Edit Config**, add the server to
-`claude_desktop_config.json`, and restart Claude Desktop:
-
-```json
-{
-  "mcpServers": {
-    "conductor": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://127.0.0.1:8080/api/mcp"]
-    }
-  }
-}
-```
-
-If you installed Conductor with `pip` or `uv`, its own bridge needs no Node.js: use
-`"command": "tz-ps-conductor", "args": ["mcp", "--url", "<address>"]`. Without `--url` it
-finds the address that the running Conductor recorded in its data folder, so it finds the
-desktop app's port too. Add `"--root", "<folder>"` when Conductor keeps its data in a
-folder other than the default. `make dev` and `make serve` record no address, so for them
-the bridge uses the configured host and port, `127.0.0.1:8080` unless you changed it. If
-you changed it, pass `"--url", "http://127.0.0.1:<port>"`.
+> Add an MCP server named `conductor` that uses the Streamable HTTP transport at `<address>`, then list my Conductor projects.
 
 ## 3. Check it works
 
