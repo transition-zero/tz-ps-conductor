@@ -2387,15 +2387,6 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-_RUN_STATUS_BY_JOB_STATUS = {
-    JobStatus.SUBMITTED: schemas.RunStatus.QUEUED,
-    JobStatus.RUNNING: schemas.RunStatus.RUNNING,
-    JobStatus.SUCCEEDED: schemas.RunStatus.SUCCEEDED,
-    JobStatus.FAILED: schemas.RunStatus.FAILED,
-    JobStatus.CANCELLED: schemas.RunStatus.CANCELLED,
-}
-
-
 def _build_network_summary(
     summary: NetworkSummary, latest_run_status: schemas.RunStatus | None
 ) -> schemas.NetworkSummary:

@@ -415,7 +415,7 @@ test("a project of more than one listing page holds every network, and the last 
 			offsets.push(asked.get("offset"));
 			const from = Number(asked.get("offset") ?? 0);
 			const items = held
-				.slice(from, from + Number(asked.get("limit") ?? 50))
+				.slice(from, from + Number(asked.get("limit") ?? 200))
 				.map(summary);
 			return { ...empty, items, total: held.length, offset: from };
 		}),
@@ -427,12 +427,12 @@ test("a project of more than one listing page holds every network, and the last 
 	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(201));
 	expect(rowNames()).toContain("n200");
-	expect(offsets).toEqual(["0", "50", "100", "150", "200"]);
+	expect(offsets).toEqual(["0", "200"]);
 });
 
 test("a listing that changes between two page reads is read again, so no network is missing", async () => {
 	// Arrange
-	const held = Array.from({ length: 60 }, (_, place) =>
+	const held = Array.from({ length: 220 }, (_, place) =>
 		network(`n${String(place).padStart(3, "0")}`, place),
 	);
 	const starts: (string | null)[] = [];
@@ -444,7 +444,7 @@ test("a listing that changes between two page reads is read again, so no network
 			// The first pass reads a project that another client adds to between its
 			// two pages, so its joined pages could miss a row.
 			const total = starts.length === 2 ? held.length + 1 : held.length;
-			const items = held.slice(from, from + 50).map(summary);
+			const items = held.slice(from, from + 200).map(summary);
 			return { ...empty, items, total, offset: from };
 		}),
 	);
@@ -453,13 +453,42 @@ test("a listing that changes between two page reads is read again, so no network
 	await openPage();
 
 	// Assert
-	await waitFor(() => expect(rowNames()).toHaveLength(60));
-	expect(starts).toEqual(["0", "50", "60", "0", "50"]);
+	await waitFor(() => expect(rowNames()).toHaveLength(220));
+	expect(starts).toEqual(["0", "200", "220", "0", "200"]);
+});
+
+test("a rename that shifts a network across a page boundary is read again, so none is missing", async () => {
+	// Arrange
+	const held = Array.from({ length: 220 }, (_, place) =>
+		network(`n${String(place).padStart(3, "0")}`, place),
+	);
+	const starts: (string | null)[] = [];
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const from = Number(asked.get("offset") ?? 0);
+			starts.push(asked.get("offset"));
+			// A rename in the first pass moves a network of the page already read to
+			// the end of the name order, so the next page repeats the row before it and
+			// the last row falls out. The total does not move.
+			const shift = starts.length === 2 ? 1 : 0;
+			const items = held.slice(from - shift, from - shift + 200).map(summary);
+			return { ...empty, items, total: held.length, offset: from };
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(220));
+	expect(rowNames()).toContain("n219");
+	expect(starts.filter((offset) => offset === "0")).toHaveLength(2);
 });
 
 test("a listing that never stands still still holds every network it answered", async () => {
 	// Arrange
-	const held = Array.from({ length: 60 }, (_, place) =>
+	const held = Array.from({ length: 220 }, (_, place) =>
 		network(`n${String(place).padStart(3, "0")}`, place),
 	);
 	let reads = 0;
@@ -472,7 +501,7 @@ test("a listing that never stands still still holds every network it answered", 
 			// and the page shows what the last pass gave.
 			return {
 				...empty,
-				items: held.slice(from, from + 50).map(summary),
+				items: held.slice(from, from + 200).map(summary),
 				total: held.length + reads,
 				offset: from,
 			};
@@ -483,8 +512,8 @@ test("a listing that never stands still still holds every network it answered", 
 	await openPage();
 
 	// Assert
-	await waitFor(() => expect(rowNames()).toHaveLength(60));
-	expect(rowNames()).toContain("n059");
+	await waitFor(() => expect(rowNames()).toHaveLength(220));
+	expect(rowNames()).toContain("n219");
 });
 
 test("Last solve reads the latest run, and says so where results have no run", async () => {

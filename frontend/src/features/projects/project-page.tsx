@@ -36,8 +36,8 @@ import { SearchBox } from "@/components/search-box";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
 import {
-	NETWORKS_PAGE_SIZE,
 	NETWORKS_SORTS,
+	WHOLE_PROJECT_PAGE_SIZE,
 	WHOLE_PROJECT_READS,
 } from "@/features/networks/constants";
 import { DeleteNetworksBar } from "@/features/networks/delete-networks-bar";
@@ -81,29 +81,32 @@ export const projectNetworksQueryOptions = (project: string) =>
 /** Every network the listing answered, and whether it stood still while it was read. */
 type ProjectListing = { items: NetworkSummary[]; isWhole: boolean };
 
-// A `total` that moves between two page reads means another client added or deleted a
-// network, and pages joined across that change can miss a row the table would show. The
-// read still runs to the last page, so the caller always holds the whole listing as it
-// stood, never the pages before the change. A rename moves no row into or out of the
-// listing, so `total` does not catch one, and a renamed network can read under either
-// name until the next poll.
+// The listing can change between two page reads, and the pages joined across that
+// change can miss a row the table would show. Two signs say so: a `total` that moves,
+// which an add or a delete gives, and a name that two pages both answer, which a rename
+// gives by moving a network across a page boundary it already passed. The read still
+// runs to the last page, so the caller always holds the whole listing as it stood,
+// never the pages before the change.
 const readEveryPage = async (
 	project: string,
 	signal: AbortSignal,
 ): Promise<ProjectListing> => {
-	const items: NetworkSummary[] = [];
+	const held = new Map<string, NetworkSummary>();
 	let total = 0;
 	let isWhole = true;
 	for (;;) {
 		const page = await listAllNetworks(
-			{ project, limit: NETWORKS_PAGE_SIZE, offset: items.length },
+			{ project, limit: WHOLE_PROJECT_PAGE_SIZE, offset: held.size },
 			{ signal },
 		);
-		if (items.length > 0 && page.total !== total) isWhole = false;
+		if (held.size > 0 && page.total !== total) isWhole = false;
 		total = page.total;
-		items.push(...page.items);
-		if (items.length >= total || page.items.length === 0)
-			return { items, isWhole };
+		for (const network of page.items) {
+			if (held.has(network.name)) isWhole = false;
+			held.set(network.name, network);
+		}
+		if (held.size >= total || page.items.length === 0)
+			return { items: [...held.values()], isWhole };
 	}
 };
 

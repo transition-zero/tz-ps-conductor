@@ -268,7 +268,8 @@ class RunStore(Protocol):
 
         The caller owns the names. A run carries the project and network it was submitted
         under, and a rename frees that name for another network, so only the spans say
-        which network a run belongs to.
+        which network a run belongs to. Two networks' spans must hold no run in common:
+        an implementer gives such a run to one of them alone, and which one is undefined.
         """
         ...
 
