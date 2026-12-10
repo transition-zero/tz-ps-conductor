@@ -88,6 +88,7 @@ export function NetworkCard({
 		buses: number;
 		branches: number;
 		wrote: SaveSettled | undefined;
+		lonLat: boolean;
 	}>();
 	const [noWebGL, setNoWebGL] = useState(false);
 	// Save clears the draft before the network reaches the version it wrote, so the
@@ -132,6 +133,7 @@ export function NetworkCard({
 			buses: shown.buses,
 			branches: shown.branches,
 			wrote,
+			lonLat: source !== undefined && hasCoordinates(source),
 		});
 	const { buses, branches } = shown;
 	if (buses === 0 && !drawsBuses) return null;
@@ -187,7 +189,7 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">
-					{source !== undefined && hasCoordinates(source)
+					{(held ? last.lonLat : source !== undefined && hasCoordinates(source))
 						? t`This network's coordinates are not longitude and latitude`
 						: t`This network's buses have no coordinates`}
 				</p>

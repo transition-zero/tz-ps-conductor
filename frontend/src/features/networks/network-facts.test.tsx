@@ -1138,6 +1138,72 @@ test("Save from the Overview keeps the draft drawn on the Network card until the
 	expect(card.getByText("1 bus · 0 branches")).toBeVisible();
 });
 
+test("Save from the Overview of a network with buses keeps the draft drawn on the Network card until the saved version's map is", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const asked = serveSave(
+		PLOTTED,
+		{ component_counts: { buses: 3, lines: 1 } },
+		async () => {
+			await held;
+			return networkMap({
+				buses: [
+					{ name: "North", x: 10, y: 54 },
+					{ name: "South", x: 11.5, y: 48 },
+					{ name: "East", x: 14, y: 52 },
+				],
+				lines: [{ name: "n-s", bus0: "North", bus1: "South", s_nom: 500 }],
+			});
+		},
+	);
+	seedDraft([ADD_EAST[0]]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await waitFor(() => expect(marked("buses")).toEqual(["East"]));
+	const drawings: (string[] | undefined)[] = [];
+	const savedCounts: boolean[] = [];
+	const sources = mapDouble.sources;
+	const set = sources.set.bind(sources);
+	sources.set = (id, props) => {
+		if (id === "buses")
+			drawings.push(
+				(
+					props as unknown as {
+						data: { features: { properties: { name: string } }[] };
+					}
+				).data.features.map((each) => each.properties.name),
+			);
+		return set(id, props);
+	};
+	const watch = new MutationObserver(() =>
+		savedCounts.push(card.queryByText("2 buses · 1 branch") !== null),
+	);
+	watch.observe(document.body, { childList: true, subtree: true });
+
+	// Act
+	await saveFromOverview();
+	await waitFor(() => expect(asked).toContain("v3"));
+	await act(async () => delay(50));
+
+	// Assert
+	expect(marked("buses")).toEqual(["East"]);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(marked("buses")).toEqual([]));
+	watch.disconnect();
+	expect(drawings.filter((each) => !each?.includes("East"))).toEqual([]);
+	expect(savedCounts).not.toContain(true);
+	expect(mapDouble.mounts).toBe(1);
+	expect(card.getByText("3 buses · 1 branch")).toBeVisible();
+});
+
 test("Save of a draft that deletes every bus offers to add one on the Network card", async () => {
 	// Arrange
 	current = { ...current, component_counts: { buses: 2, lines: 1 } };
