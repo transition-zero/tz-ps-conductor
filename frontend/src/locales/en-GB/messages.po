@@ -112,6 +112,11 @@ msgstr "{0, plural, one {# {one}} other {# {many}}}"
 msgid "{0, plural, one {# bus added from the map} other {# buses added from the map}}"
 msgstr "{0, plural, one {# bus added from the map} other {# buses added from the map}}"
 
+#. placeholder {0}: names.length
+#: src/features/visualisation/map-card.tsx
+msgid "{0, plural, one {# bus here} other {# buses here}}"
+msgstr "{0, plural, one {# bus here} other {# buses here}}"
+
 #. placeholder {0}: card.hidden.length
 #: src/features/visualisation/merit-card.tsx
 msgid "{0, plural, one {# bus hidden} other {# buses hidden}}"
@@ -143,11 +148,6 @@ msgstr "{0, plural, one {# bus} other {# buses}}"
 #: src/features/visualisation/map-card.tsx
 msgid "{0, plural, one {# bus} other {# buses}} · {branchCount, plural, one {# branch} other {# branches}}"
 msgstr "{0, plural, one {# bus} other {# buses}} · {branchCount, plural, one {# branch} other {# branches}}"
-
-#. placeholder {0}: names.length
-#: src/features/visualisation/map-card.tsx
-msgid "{0, plural, one {# bus} other {# buses}} here: zoom in to one bus to see its merit order"
-msgstr "{0, plural, one {# bus} other {# buses}} here: zoom in to one bus to see its merit order"
 
 #. placeholder {0}: result.cells.length
 #: src/features/constraints/constraint-cells-panel.tsx
@@ -744,6 +744,10 @@ msgstr "{binds} of {of}"
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{bus}: no generators"
+msgstr "{bus}: no generators"
 
 #: src/features/map/map-tooltip.tsx
 msgid "{buses, plural, one {# bus} other {# buses}}"
@@ -7311,6 +7315,10 @@ msgstr "No differences to show"
 msgid "No entry matches “{query}”"
 msgstr "No entry matches “{query}”"
 
+#: src/features/visualisation/map-card.tsx
+msgid "no generators"
+msgstr "no generators"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
 msgstr "no header"
@@ -9168,10 +9176,6 @@ msgstr "Settings › Storage"
 msgid "Settings › Storage and Diagnostics"
 msgstr "Settings › Storage and Diagnostics"
 
-#: src/features/visualisation/map-card.tsx
-msgid "Several buses"
-msgstr "Several buses"
-
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Several formulas side by side"
 msgstr "Several formulas side by side"
@@ -10659,6 +10663,10 @@ msgstr "Theme"
 #: src/features/expressions/names-check.ts
 msgid "There is no component type {name}."
 msgstr "There is no component type {name}."
+
+#: src/features/visualisation/map-card.tsx
+msgid "These buses are at different places: zoom in to one bus to see its merit order"
+msgstr "These buses are at different places: zoom in to one bus to see its merit order"
 
 #: src/features/components/use-delete-components.ts
 msgid "these components"

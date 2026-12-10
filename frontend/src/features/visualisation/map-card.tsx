@@ -70,6 +70,7 @@ import type {
 import {
 	type LinkedMapFrame,
 	type MapBounds,
+	type MapPick,
 	useLinkedMaps,
 } from "@/features/visualisation/use-linked-map";
 import { useMapPlayback } from "@/features/visualisation/use-map-playback";
@@ -88,6 +89,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
+	ArrowLeftIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	FunnelIcon,
@@ -345,14 +347,30 @@ export function MapCard({
 		[publish, cardId],
 	);
 
-	// The bus clicked on the map, and whether its merit order is open.
-	const [clicked, setClicked] = useState<
-		(NonNullable<MapCardBusClick> & { open: boolean }) | null
-	>(null);
-	const onBusClick = useCallback(
-		(click: MapCardBusClick) => setClicked(click && { ...click, open: false }),
-		[],
+	// The dot clicked on the map, the bus picked from it, and whether its merit order is open.
+	const clicked = useLinkedMaps((state) => state.picks[cardId] ?? null);
+	const setPick = useLinkedMaps((state) => state.setPick);
+	const setClicked = useCallback(
+		(pick: MapPick | null | ((held: MapPick | null) => MapPick | null)) =>
+			setPick(cardId, pick),
+		[setPick, cardId],
 	);
+	const onBusClick = useCallback(
+		(click: MapCardBusClick) =>
+			setClicked(
+				click && {
+					...click,
+					chosen: click.names.length === 1 ? (click.names[0] ?? null) : null,
+					open: false,
+				},
+			),
+		[setClicked],
+	);
+	const fanned =
+		clicked !== null &&
+		clicked.chosen === null &&
+		clicked.names.length > 1 &&
+		clicked.names.length <= FAN_MOST;
 	useEffect(() => {
 		if (!clicked) return;
 		const close = (event: KeyboardEvent) => {
@@ -360,7 +378,7 @@ export function MapCard({
 		};
 		document.addEventListener("keydown", close);
 		return () => document.removeEventListener("keydown", close);
-	}, [clicked]);
+	}, [clicked, setClicked]);
 	const shownFrame: LinkedMapFrame = {
 		network: drawnNetwork,
 		bounds: null,
@@ -476,7 +494,10 @@ export function MapCard({
 
 	const [merging, setMerging] = useState(false);
 	const [noWebGL, setNoWebGL] = useState(false);
-	const view = useRef<LngLatBoundsLike | null>(null);
+	// A card drawn again, as when its dashboard is first saved, opens where it was.
+	const view = useRef<LngLatBoundsLike | null>(
+		useLinkedMaps.getState().frames[card.id]?.bounds ?? null,
+	);
 	const locate = useRef<((key: string) => void) | null>(null);
 	const pickerRef = useRef<HTMLDivElement>(null);
 	const pickDates = () => pickerRef.current?.querySelector("button")?.click();
@@ -677,24 +698,61 @@ export function MapCard({
 								onView={onView}
 								onBusClick={onBusClick}
 								marker={
-									clicked && {
-										at: clicked.at,
-										content: (
-											<MapCardMeritPopup
-												network={network}
-												frame={shownFrame}
-												names={clicked.names}
-												open={clicked.open}
-												mapData={map.data}
-												onOpen={() => {
-													const [bus] = clicked.names;
-													if (bus !== undefined) onShowMeritOrder?.(bus);
-													setClicked((held) => held && { ...held, open: true });
-												}}
-												onClose={() => setClicked(null)}
-											/>
-										),
-									}
+									clicked &&
+									(fanned
+										? {
+												at: clicked.at,
+												centred: true,
+												content: (
+													<MapCardBusFan
+														names={clicked.names}
+														mapData={map.data}
+														onPick={(bus) =>
+															setClicked(
+																(held) => held && { ...held, chosen: bus },
+															)
+														}
+														onClose={() => setClicked(null)}
+													/>
+												),
+											}
+										: {
+												at: clicked.at,
+												content: (
+													<MapCardMeritPopup
+														network={network}
+														frame={shownFrame}
+														names={clicked.names}
+														kind={clicked.kind}
+														chosen={clicked.chosen}
+														open={clicked.open}
+														mapData={map.data}
+														onPick={(bus) =>
+															setClicked(
+																(held) => held && { ...held, chosen: bus },
+															)
+														}
+														onBack={() =>
+															setClicked(
+																(held) =>
+																	held && {
+																		...held,
+																		chosen: null,
+																		open: false,
+																	},
+															)
+														}
+														onOpen={() => {
+															if (clicked.chosen !== null)
+																onShowMeritOrder?.(clicked.chosen);
+															setClicked(
+																(held) => held && { ...held, open: true },
+															);
+														}}
+														onClose={() => setClicked(null)}
+													/>
+												),
+											})
 								}
 							/>
 						</div>
@@ -1348,34 +1406,154 @@ const TYPE_TOKENS: Record<
 	Store: "stores",
 };
 
+// Buses at one place fan out in a ring up to this many; more are listed in a panel.
+const FAN_MOST = 12;
+
+function MapCardBusFan({
+	names,
+	mapData,
+	onPick,
+	onClose,
+}: {
+	names: readonly string[];
+	mapData: MapData | undefined;
+	onPick: (bus: string) => void;
+	onClose: () => void;
+}) {
+	const { t } = useLingui();
+	const radius = Math.max(56, names.length * 11);
+	return (
+		<div
+			role="dialog"
+			aria-label={t`${plural(names.length, { one: "# bus here", other: "# buses here" })}`}
+			className="relative size-0"
+		>
+			<svg
+				aria-hidden
+				className="pointer-events-none absolute overflow-visible"
+				width={0}
+				height={0}
+			>
+				{names.map((bus, index) => {
+					const angle = (index / names.length) * 2 * Math.PI - Math.PI / 2;
+					return (
+						<line
+							key={bus}
+							x1={0}
+							y1={0}
+							x2={Math.cos(angle) * radius}
+							y2={Math.sin(angle) * radius}
+							className="stroke-foreground/40"
+						/>
+					);
+				})}
+			</svg>
+			<Button
+				variant="outline"
+				size="icon-xs"
+				className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full shadow-float"
+				aria-label={t`Close`}
+				onClick={onClose}
+			>
+				<XIcon />
+			</Button>
+			{names.map((bus, index) => {
+				const angle = (index / names.length) * 2 * Math.PI - Math.PI / 2;
+				const x = Math.cos(angle) * radius;
+				const y = Math.sin(angle) * radius;
+				const units = mapData ? unitsAt(mapData, bus) : undefined;
+				const left = x < -1;
+				return (
+					<button
+						key={bus}
+						type="button"
+						title={units ? bus : t`${bus}: no generators`}
+						onClick={() => onPick(bus)}
+						className={cn(
+							"absolute flex -translate-y-1/2 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
+							left && "-translate-x-full flex-row-reverse",
+							!units && "opacity-50",
+						)}
+						style={{ left: x + (left ? 5 : -5), top: y }}
+					>
+						<span
+							aria-hidden
+							className="size-2.5 shrink-0 rounded-full border-2 border-foreground bg-card"
+						/>
+						<span className="max-w-36 truncate rounded-sm bg-popover/95 px-1 text-popover-foreground text-xs shadow-float hover:bg-accent">
+							{bus}
+						</span>
+					</button>
+				);
+			})}
+		</div>
+	);
+}
+
 function MapCardMeritPopup({
 	network,
 	frame,
 	names,
+	kind,
+	chosen,
 	open,
 	mapData,
+	onPick,
+	onBack,
 	onOpen,
 	onClose,
 }: {
 	network: Network;
 	frame: LinkedMapFrame;
 	names: readonly string[];
+	kind: "spot" | "cluster";
+	chosen: string | null;
 	open: boolean;
 	mapData: MapData | undefined;
+	onPick: (bus: string) => void;
+	onBack: () => void;
 	onOpen: () => void;
 	onClose: () => void;
 }) {
 	const { t } = useLingui();
-	const [bus] = names;
-	const single = names.length === 1 && bus !== undefined;
-	const units = single && mapData ? unitsAt(mapData, bus) : undefined;
+	const units = chosen && mapData ? unitsAt(mapData, chosen) : undefined;
 	const solved = network.results_run_id != null;
+	const several = t`${plural(names.length, { one: "# bus here", other: "# buses here" })}`;
 	let body: ReactNode;
-	if (!single)
+	if (kind === "cluster")
 		body = (
 			<p className="text-muted-foreground">
-				{t`${plural(names.length, { one: "# bus", other: "# buses" })} here: zoom in to one bus to see its merit order`}
+				{t`These buses are at different places: zoom in to one bus to see its merit order`}
 			</p>
+		);
+	else if (chosen === null)
+		body = (
+			<ul className="flex max-h-64 flex-col overflow-y-auto">
+				{names.map((bus) => {
+					const owned = mapData ? unitsAt(mapData, bus) : undefined;
+					return (
+						<li key={bus}>
+							<button
+								type="button"
+								onClick={() => onPick(bus)}
+								className={cn(
+									"flex w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-start hover:bg-accent",
+									!owned && "text-muted-foreground",
+								)}
+							>
+								<span
+									aria-hidden
+									className="size-2.5 shrink-0 rounded-full border-2 border-current"
+								/>
+								<span className="min-w-0 truncate">{bus}</span>
+								{!owned && (
+									<span className="ms-auto shrink-0">{t`no generators`}</span>
+								)}
+							</button>
+						</li>
+					);
+				})}
+			</ul>
 		);
 	else if (!units)
 		body = (
@@ -1389,7 +1567,7 @@ function MapCardMeritPopup({
 		);
 	else if (!open)
 		body = (
-			<Button size="xs" onClick={onOpen}>
+			<Button size="xs" className="self-start" onClick={onOpen}>
 				{t`Show merit order`}
 			</Button>
 		);
@@ -1399,12 +1577,26 @@ function MapCardMeritPopup({
 		<div
 			className={cn(
 				"flex flex-col gap-2 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-float",
-				open && units ? "w-96" : "max-w-64",
+				open && units ? "w-96" : "w-64",
 			)}
 		>
+			{kind === "spot" && names.length > 1 && chosen !== null && (
+				<Button
+					variant="ghost"
+					size="xs"
+					className="self-start"
+					onClick={onBack}
+				>
+					<ArrowLeftIcon />
+					{several}
+				</Button>
+			)}
 			<div className="flex items-center gap-2">
-				<p className="min-w-0 truncate font-medium text-sm" title={bus}>
-					{single ? bus : t`Several buses`}
+				<p
+					className="min-w-0 truncate font-medium text-sm"
+					title={chosen ?? undefined}
+				>
+					{chosen ?? several}
 				</p>
 				<Button
 					variant="ghost"

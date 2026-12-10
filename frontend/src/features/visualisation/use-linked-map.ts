@@ -19,10 +19,25 @@ export interface LinkedMapFrame {
 	starts: readonly number[];
 }
 
+/** A dot clicked on a map card, the bus picked from it, and whether its merit order is open. */
+export interface MapPick {
+	names: readonly string[];
+	at: [number, number];
+	kind: "spot" | "cluster";
+	chosen: string | null;
+	open: boolean;
+}
+
 interface LinkedMaps {
 	frames: Record<string, LinkedMapFrame>;
+	/** Held apart from the card, so a dashboard change that draws the card again keeps it. */
+	picks: Record<string, MapPick | null>;
 	publish: (id: string, frame: Partial<LinkedMapFrame>) => void;
 	drop: (id: string) => void;
+	setPick: (
+		id: string,
+		pick: MapPick | null | ((held: MapPick | null) => MapPick | null),
+	) => void;
 }
 
 const EMPTY: LinkedMapFrame = {
@@ -38,6 +53,14 @@ const EMPTY: LinkedMapFrame = {
 /** Keyed by the map card's id, which is unique across every dashboard. */
 export const useLinkedMaps = create<LinkedMaps>()((set) => ({
 	frames: {},
+	picks: {},
+	setPick: (id, pick) =>
+		set((held) => ({
+			picks: {
+				...held.picks,
+				[id]: typeof pick === "function" ? pick(held.picks[id] ?? null) : pick,
+			},
+		})),
 	publish: (id, frame) =>
 		set((held) => ({
 			frames: {

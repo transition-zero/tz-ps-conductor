@@ -36,6 +36,10 @@ const NO_RESULTS: MapResults = {
 	moving: false,
 };
 const BUS_LAYERS = new Set(["buses", "bus-dots", "bubbles"]);
+// Buses drawn this close on screen read as one dot, so a click gathers them all.
+const NEAR_PX = 12;
+// A cluster of up to this many buses is gathered like buses at one place.
+const GATHER_MOST = 12;
 // An event inside a marker's panel is the panel's, not the map's.
 const onPanel = (event: MapLayerMouseEvent) => {
 	const target = (event.originalEvent as MouseEvent | undefined)?.target;
@@ -48,6 +52,8 @@ const onPanel = (event: MapLayerMouseEvent) => {
 export type MapCardBusClick = {
 	names: readonly string[];
 	at: [number, number];
+	/** A cluster gathers buses at different places; a spot holds buses at one place. */
+	kind: "spot" | "cluster";
 } | null;
 
 const HOVERED = new Set([
@@ -99,7 +105,12 @@ export function MapCardCanvas({
 	onView?: (bounds: [[number, number], [number, number]]) => void;
 	onBusClick?: (click: MapCardBusClick) => void;
 	/** A panel pinned to a place on the map, which moves with it. */
-	marker?: { at: [number, number]; content: ReactNode } | null;
+	marker?: {
+		at: [number, number];
+		content: ReactNode;
+		/** Centred on its place, or above it, pointing down; above when left out. */
+		centred?: boolean;
+	} | null;
 }) {
 	const map = useRef<MapRef | null>(null);
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -193,12 +204,25 @@ export function MapCardCanvas({
 					BUS_LAYERS.has(layer.id),
 				);
 				if (!hit) return onBusClick(null);
-				const names =
-					drawn.gatheredNames.get(Number(hit.properties.id)) ??
-					drawn.spotNames(String(hit.properties.name));
+				const gathered = drawn.gatheredNames.get(Number(hit.properties.id));
 				const spot = network.spotById.get(String(hit.properties.name));
 				const [lng, lat] = spot?.at ?? [event.lngLat.lng, event.lngLat.lat];
-				onBusClick({ names, at: [lng ?? 0, lat ?? 0] });
+				const at: [number, number] = [lng ?? 0, lat ?? 0];
+				if (gathered && gathered.length > GATHER_MOST)
+					return onBusClick({ names: gathered, at, kind: "cluster" });
+				// Every bus drawn within a few pixels of the click: the dot clicked, and those
+				// at nearly the same place that it hides.
+				const near = new Set<string>(
+					gathered ?? drawn.spotNames(String(hit.properties.name)),
+				);
+				const instance = map.current;
+				if (instance)
+					for (const each of network.spots) {
+						const { x, y } = instance.project(each.at as [number, number]);
+						if (Math.hypot(x - event.point.x, y - event.point.y) <= NEAR_PX)
+							for (const name of each.names) near.add(name);
+					}
+				onBusClick({ names: [...near].sort(), at, kind: "spot" });
 			},
 		}),
 		[drawn, network, onBusClick],
@@ -242,8 +266,8 @@ export function MapCardCanvas({
 					<Marker
 						longitude={marker.at[0]}
 						latitude={marker.at[1]}
-						anchor="bottom"
-						offset={[0, -12]}
+						anchor={marker.centred ? "center" : "bottom"}
+						offset={marker.centred ? [0, 0] : [0, -12]}
 					>
 						{marker.content}
 					</Marker>
