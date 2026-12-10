@@ -56,7 +56,7 @@ def read_series_csv(
     if component_names is None:
         _validate_one_owner_for_each_header(header, columns, unit, list_held_names)
     else:
-        columns = _select_columns(header, columns, component_names)
+        columns = _get_requested_columns(header, columns, component_names)
     series: dict[str, list[ExtendedFloat]] = {}
     for name, index in columns.items():
         values = _parse_column(body, index, name)
@@ -122,7 +122,7 @@ def _validate_one_owner_for_each_header(
             )
 
 
-def _select_columns(
+def _get_requested_columns(
     header: Sequence[str], columns: dict[str, int], component_names: Sequence[str]
 ) -> dict[str, int]:
     """Prefer the exported column for each requested name, then try its bare header."""
