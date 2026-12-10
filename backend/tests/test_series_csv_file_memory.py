@@ -255,3 +255,38 @@ def test_a_line_with_a_quote_that_is_never_closed_is_not_read_whole(tmp_path: Pa
 
     # Assert
     assert peak < _OPEN_QUOTE_PEAK_BYTES, f"the refusal peaked at {peak} bytes"
+
+
+_OPEN_QUOTE_LINE = b"xxxxxxx\n"
+
+_OPEN_QUOTE_LINES = 2 * 1024 * 1024
+"""Short lines under a quote that is never closed, 16 MiB in all, so a string for each
+line would hold about twice the peak bound."""
+
+
+@pytest.mark.memory
+def test_many_short_lines_under_a_quote_that_is_never_closed_are_not_held_one_by_one(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    get_warehouse().projects.create(ProjectModel(name=_PROJECT))
+    _create_network("open", 1, SHORT_TIMESTEP_COUNT)
+    path = tmp_path / "open.csv"
+    path.write_bytes(b'timestep,"' + _OPEN_QUOTE_LINE * _OPEN_QUOTE_LINES)
+    names = _build_names(1)
+    source = SeriesCsvFile(
+        path, "generators", _ATTRIBUTE, _build_timesteps(SHORT_TIMESTEP_COUNT), frozenset(names)
+    )
+    project = Project.get(_PROJECT)
+
+    # Act
+    tracemalloc.start()
+    try:
+        with pytest.raises(UnreadableSeriesFileError):
+            project.write_series("open", [source], title="from a file")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    # Assert
+    assert peak < _OPEN_QUOTE_PEAK_BYTES, f"the refusal peaked at {peak} bytes"
