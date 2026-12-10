@@ -12,10 +12,10 @@ import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp.errors import SeriesCsvError
 from tz_ps_http.mcp.series_files import read_series_csv
-from tz_ps_models import ObjectKey
+from tz_ps_models import NetworkKey, ObjectKey
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 CallTool = Callable[..., CallToolResult]
@@ -224,6 +224,36 @@ def test_write_series_refuses_a_csv_with_no_column_for_a_component_it_names(
     assert "no column for 'wind'" in _text(result)
 
 
+def test_write_series_refuses_an_empty_list_of_components_and_writes_nothing(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    (import_folder / "p_max_pu.csv").write_text("timestep,solar\nt1,1\nt2,1\nt3,1\n", "utf-8")
+    csv = {
+        "path": "p_max_pu.csv",
+        "type": "Generator",
+        "attribute": "p_max_pu",
+        "component_names": [],
+    }
+
+    # Act
+    result = _edit(call_tool, "write_series", {**_NETWORK, "csv": csv})
+
+    # Assert
+    assert result.is_error
+    assert _read_values(call_tool, ["solar"]) == {"solar": [0.1, 0.2, 0.3]}
+
+
+def test_export_series_refuses_an_empty_list_of_components(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": []})
+
+    # Assert
+    assert result.is_error
+
+
 def test_write_series_refuses_a_csv_outside_the_import_folder(
     call_tool: CallTool, held_network: Project, tmp_path: Path
 ) -> None:
@@ -295,6 +325,44 @@ def test_export_series_gives_two_networks_two_files(
 
     # Assert
     assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
+
+
+def test_export_series_gives_two_versions_of_one_number_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    key = NetworkKey(project="iberia", name="zonal")
+    networks = get_warehouse().networks
+    first = held_network.get_network_record("zonal").version.version_id
+    model = networks.get_version(key, version_id=first).network
+    branches = [
+        networks.update(key, model, title, parent_version_id=first).version_id
+        for title in ("Earlier branch", "Later branch")
+    ]
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "version_id": branch}))
+        for branch in branches
+    ]
+
+    # Assert
+    assert written[0]["path"] != written[1]["path"]
+    assert all(Path(file["path"]).exists() for file in written)
+
+
+def test_export_series_gives_two_selections_of_components_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    solar = _content(
+        call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": ["solar"]})
+    )
+    every = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+
+    # Assert
+    assert solar["path"] != every["path"]
+    assert _read_rows(solar["path"])[0] == ["timestep", "solar [per unit]"]
 
 
 def test_export_series_replaces_the_file_of_an_earlier_export_of_the_same_series(

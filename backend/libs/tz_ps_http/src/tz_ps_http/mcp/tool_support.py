@@ -215,17 +215,31 @@ def list_versions_if_held(project: str, network: str) -> list[VersionInfo]:
 
 
 def build_saved_version(
-    owner: Project, network: str, version_id: VersionId, before: VersionId
+    owner: Project, network: str, saved: VersionInfo | VersionId, before: VersionId
 ) -> SavedVersion:
+    """Give ``saved`` as the ``VersionInfo`` the write returned wherever the write returns
+    one: a warehouse that keeps one version lists only a newer version once another write
+    lands after this one."""
     with raise_refusals_as_tool_errors():
         history = owner.list_versions(network)
-    saved = next(info for info in history if info.version_id == version_id)
+    if not isinstance(saved, VersionInfo):
+        saved = _get_saved_version(saved, history)
     return {
         "project": owner.name,
         "name": network,
         **build_named_version(saved, history),
-        "created": version_id != before,
+        "created": saved.version_id != before,
     }
+
+
+def _get_saved_version(version_id: VersionId, history: Sequence[VersionInfo]) -> VersionInfo:
+    for info in history:
+        if info.version_id == version_id:
+            return info
+    raise ToolError(
+        f"The edit saved version {version_id}, and another write replaced it before this "
+        "answer. Read the network again with get_network before the next edit."
+    )
 
 
 def build_version_description(ctx: Context, description: str) -> str:

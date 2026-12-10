@@ -77,6 +77,8 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepGaps,
+    TimestepGapsWarning,
     TimestepWindow,
     UnresolvedReference,
     UnscaledInvestment,
@@ -84,6 +86,7 @@ from tz_ps_models import (
     ValueQuery,
     VersionId,
     VersionInfo,
+    find_gaps,
     parse_network_no_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
@@ -171,12 +174,7 @@ from tz_ps_conductor.series_read import (
     build_selection,
     read_series_value_differences,
 )
-from tz_ps_conductor.timestep_slices import (
-    TimestepGaps,
-    TimestepGapsWarning,
-    build_kept_indices,
-    find_gaps,
-)
+from tz_ps_conductor.timestep_slices import build_kept_indices
 from tz_ps_conductor.value_queries import (
     PlannedRead,
     PlannedValues,

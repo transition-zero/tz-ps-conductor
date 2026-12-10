@@ -71,12 +71,14 @@ from tz_ps_models import (
     Referrer,
     RunMethod,
     StoredVersionInput,
+    TimestepGapsWarning,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnresolvedReference,
     UnscaledInvestmentWarning,
     VersionId,
     VersionInfo,
+    find_gaps,
     get_series_fields,
     list_dependents,
     list_referrers,
@@ -142,7 +144,7 @@ from tz_ps_conductor.network_file_formats import (
 )
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.read_limits import ReadLimits
-from tz_ps_conductor.timestep_slices import TimestepGapsWarning, build_kept_indices, find_gaps
+from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -1398,6 +1400,7 @@ class Network:
         kept_weightings = build_kept_snapshot_weightings(self._model.snapshot_weightings, kept)
         kept_timesteps = tuple(self._model.timesteps[index] for index in kept)
         # Before the cut, so a warning filter that raises one leaves the network whole.
+        # The copy holds no cut series, which neither search reads.
         preview: NetworkModel = self._model.model_copy(
             update={"timesteps": kept_timesteps, "snapshot_weightings": kept_weightings}
         )

@@ -397,8 +397,10 @@ The owner chose each shape on 2026-12-08.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
   named for the network, its version number, the type and the attribute, then 8 hex
-  digits of a digest of the project and network names, so two networks never share a
-  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  digits of a digest of the project, the network, the version and the components asked
+  for, so two exports of different values never share a file, even on a disk that ignores
+  case. A later call replaces it only when it reads the same version and asks for the
+  same components. The
   agent names the file to the user by the readable part, and gives the path only when
   the user asks where the file is (owner, 2026-12-09).
 - `export_components` writes the table of one component type at a version as a CSV file
@@ -413,7 +415,8 @@ The owner chose each shape on 2026-12-08.
   component holds. The outputs follow the inputs, where the tab puts each output beside
   its input. `mcp/component_table.py` holds these rules a second time, beside the
   frontend's. The file is named for the network, its version number and the type, then
-  the same digest as `export_series`, and a later call for the same three replaces it.
+  8 hex digits of a digest of the project, the network and the version, and a later call
+  for the same three replaces it.
 - `write_series` takes `csv` in place of `series`: one attribute's series in such a file
   in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
   network's timestep labels in order, so a file made for another time axis writes

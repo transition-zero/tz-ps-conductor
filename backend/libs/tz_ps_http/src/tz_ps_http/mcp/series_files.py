@@ -3,8 +3,9 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from tz_ps_models import ExtendedFloat
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 
@@ -31,7 +32,7 @@ class SeriesCsv(BaseModel):
     path: str
     type: str
     attribute: str
-    component_names: list[str] | None = None
+    component_names: Annotated[list[str], Field(min_length=1)] | None = None
 
 
 def read_series_csv(
