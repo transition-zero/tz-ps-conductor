@@ -93,6 +93,7 @@ export function MapCardCanvas({
 	onView,
 	onBusClick,
 	marker,
+	inspecting = false,
 }: {
 	network: Network;
 	results: MapResults | undefined;
@@ -104,6 +105,8 @@ export function MapCardCanvas({
 	/** Called with [[west, south], [east, north]] each time the map settles. */
 	onView?: (bounds: [[number, number], [number, number]]) => void;
 	onBusClick?: (click: MapCardBusClick) => void;
+	/** Whether a panel fills the map's top right, which the zoom controls then make room for. */
+	inspecting?: boolean;
 	/** A panel pinned to a place on the map, which moves with it. */
 	marker?: {
 		at: [number, number];
@@ -274,7 +277,7 @@ export function MapCardCanvas({
 				)}
 			</MapCanvas>
 			<MapControlsZoom
-				inspecting={false}
+				inspecting={inspecting}
 				container={pane}
 				onZoomIn={() => map.current?.zoomIn()}
 				onZoomOut={() => map.current?.zoomOut()}

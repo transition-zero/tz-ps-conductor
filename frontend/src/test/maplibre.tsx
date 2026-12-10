@@ -67,6 +67,8 @@ function createDouble() {
 			),
 			getMap: () => instance,
 			getContainer: () => instance.getContainer(),
+			// Every place projects far from any click, so a click gathers only what it hits.
+			project: vi.fn(() => ({ x: -1000, y: -1000 })),
 		},
 		instance,
 	};
@@ -157,6 +159,10 @@ export function Layer(props: LayerProps) {
 		...props,
 	} as LayerProps);
 	return null;
+}
+
+export function Marker({ children }: { children?: ReactNode }) {
+	return <div className="maplibregl-marker">{children}</div>;
 }
 
 export function AttributionControl(props: AttributionControlProps) {

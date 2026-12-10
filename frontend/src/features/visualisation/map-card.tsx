@@ -366,6 +366,10 @@ export function MapCard({
 			),
 		[setClicked],
 	);
+	const panelUnits =
+		clicked?.open && clicked.chosen !== null && map.data
+			? unitsAt(map.data, clicked.chosen)
+			: undefined;
 	const fanned =
 		clicked !== null &&
 		clicked.chosen === null &&
@@ -697,62 +701,63 @@ export function MapCard({
 								onNoWebGL={() => setNoWebGL(true)}
 								onView={onView}
 								onBusClick={onBusClick}
+								inspecting={panelUnits !== undefined}
 								marker={
-									clicked &&
-									(fanned
-										? {
-												at: clicked.at,
-												centred: true,
-												content: (
-													<MapCardBusFan
-														names={clicked.names}
-														mapData={map.data}
-														onPick={(bus) =>
-															setClicked(
-																(held) => held && { ...held, chosen: bus },
-															)
-														}
-														onClose={() => setClicked(null)}
-													/>
-												),
-											}
-										: {
-												at: clicked.at,
-												content: (
-													<MapCardMeritPopup
-														network={network}
-														frame={shownFrame}
-														names={clicked.names}
-														kind={clicked.kind}
-														chosen={clicked.chosen}
-														open={clicked.open}
-														mapData={map.data}
-														onPick={(bus) =>
-															setClicked(
-																(held) => held && { ...held, chosen: bus },
-															)
-														}
-														onBack={() =>
-															setClicked(
-																(held) =>
-																	held && {
-																		...held,
-																		chosen: null,
-																		open: false,
-																	},
-															)
-														}
-														onOpen={() => {
-															if (clicked.chosen !== null)
-																onShowMeritOrder?.(clicked.chosen);
-															setClicked(
-																(held) => held && { ...held, open: true },
-															);
-														}}
-														onClose={() => setClicked(null)}
-													/>
-												),
-											})
+									!clicked || clicked.open
+										? null
+										: fanned
+											? {
+													at: clicked.at,
+													centred: true,
+													content: (
+														<MapCardBusFan
+															names={clicked.names}
+															mapData={map.data}
+															onPick={(bus) =>
+																setClicked(
+																	(held) => held && { ...held, chosen: bus },
+																)
+															}
+															onClose={() => setClicked(null)}
+														/>
+													),
+												}
+											: {
+													at: clicked.at,
+													content: (
+														<MapCardMeritPopup
+															network={network}
+															names={clicked.names}
+															kind={clicked.kind}
+															chosen={clicked.chosen}
+															open={clicked.open}
+															mapData={map.data}
+															onPick={(bus) =>
+																setClicked(
+																	(held) => held && { ...held, chosen: bus },
+																)
+															}
+															onBack={() =>
+																setClicked(
+																	(held) =>
+																		held && {
+																			...held,
+																			chosen: null,
+																			open: false,
+																		},
+																)
+															}
+															onOpen={() => {
+																if (clicked.chosen !== null)
+																	onShowMeritOrder?.(clicked.chosen);
+																setClicked(
+																	(held) => held && { ...held, open: true },
+																);
+															}}
+															onClose={() => setClicked(null)}
+														/>
+													),
+												}
 								}
 							/>
 						</div>
@@ -779,6 +784,18 @@ export function MapCard({
 						{overlay}
 					</div>
 				</div>
+			)}
+			{clicked && panelUnits && (
+				<MapCardMeritPanel
+					network={network}
+					frame={shownFrame}
+					units={panelUnits}
+					others={clicked.names.length}
+					onBack={() =>
+						setClicked((held) => held && { ...held, chosen: null, open: false })
+					}
+					onClose={() => setClicked(null)}
+				/>
 			)}
 			{drawing && (
 				<MapCardLegend
@@ -1490,9 +1507,63 @@ function MapCardBusFan({
 	);
 }
 
-function MapCardMeritPopup({
+function MapCardMeritPanel({
 	network,
 	frame,
+	units,
+	others,
+	onBack,
+	onClose,
+}: {
+	network: Network;
+	frame: LinkedMapFrame;
+	units: BusUnits;
+	/** How many buses share the dot it was picked from. */
+	others: number;
+	onBack: () => void;
+	onClose: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<section
+			aria-label={t`Merit order at ${units.bus}`}
+			className="absolute end-3 top-3 z-20 flex w-96 flex-col gap-2 rounded-xl border bg-popover p-3 text-popover-foreground text-xs shadow-float @max-md:start-3 @max-md:w-auto"
+		>
+			<div className="flex items-center gap-2">
+				{others > 1 && (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={t`Back to the ${others} buses here`}
+						title={t`Back to the ${others} buses here`}
+						onClick={onBack}
+					>
+						<ArrowLeftIcon />
+					</Button>
+				)}
+				<div className="min-w-0">
+					<p className="text-muted-foreground">{t`Merit order`}</p>
+					<p className="truncate font-medium text-sm" title={units.bus}>
+						{units.bus}
+					</p>
+				</div>
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					className="ms-auto"
+					aria-label={t`Close`}
+					onClick={onClose}
+				>
+					<XIcon />
+				</Button>
+			</div>
+			<MapCardMeritChart network={network} frame={frame} units={units} />
+		</section>
+	);
+}
+
+function MapCardMeritPopup({
+	network,
 	names,
 	kind,
 	chosen,
@@ -1504,7 +1575,6 @@ function MapCardMeritPopup({
 	onClose,
 }: {
 	network: Network;
-	frame: LinkedMapFrame;
 	names: readonly string[];
 	kind: "spot" | "cluster";
 	chosen: string | null;
@@ -1571,15 +1641,9 @@ function MapCardMeritPopup({
 				{t`Show merit order`}
 			</Button>
 		);
-	else
-		body = <MapCardMeritChart network={network} frame={frame} units={units} />;
+	else body = null;
 	return (
-		<div
-			className={cn(
-				"flex flex-col gap-2 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-float",
-				open && units ? "w-96" : "w-64",
-			)}
-		>
+		<div className="flex w-64 flex-col gap-2 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-float">
 			{kind === "spot" && names.length > 1 && chosen !== null && (
 				<Button
 					variant="ghost"

@@ -24,6 +24,7 @@ import {
 	type BusView,
 	type MapCard as MapCardContent,
 } from "@/features/visualisation/model";
+import { useLinkedMaps } from "@/features/visualisation/use-linked-map";
 import { PageFilterContext } from "@/features/visualisation/use-page-filter";
 import { CALLIOPE, field, PYPSA } from "@/test/components";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
@@ -34,6 +35,7 @@ import {
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -1279,4 +1281,33 @@ test("where the user cannot solve, no results says to solve the latest version",
 	expect(
 		screen.getByText("Solve the latest version to see results"),
 	).toBeVisible();
+});
+
+test("a bus clicked on the map shows its merit order in the map's top right", async () => {
+	// Arrange
+	useLinkedMaps.setState({ picks: {}, frames: {} });
+	show(map({ branches: { view: "power-flow" } }));
+	await waitFor(() => expect(mapDouble.sources.get("branches")).toBeDefined());
+
+	// Act
+	act(() =>
+		fireMapEvent("onClick", {
+			features: [
+				{ layer: { id: "buses" }, properties: { name: "a", id: "a" } },
+			],
+			point: { x: 10, y: 10 },
+			lngLat: { lng: 1, lat: 50 },
+			originalEvent: { target: null },
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show merit order" }),
+	);
+
+	// Assert
+	const panel = await screen.findByRole("region", { name: "Merit order at a" });
+	expect(await within(panel).findByRole("figure")).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "Show merit order" }),
+	).not.toBeInTheDocument();
 });

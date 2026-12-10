@@ -3088,6 +3088,10 @@ msgstr "Back"
 msgid "Back to Customise"
 msgstr "Back to Customise"
 
+#: src/features/visualisation/map-card.tsx
+msgid "Back to the {others} buses here"
+msgstr "Back to the {others} buses here"
+
 #: src/features/visualisation/customise.tsx
 msgid "Bar"
 msgstr "Bar"
@@ -6790,10 +6794,16 @@ msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
 #: src/features/visualisation/add-card-menu.tsx
+#: src/features/visualisation/map-card.tsx
 #: src/features/visualisation/merit-card.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Merit order"
 msgstr "Merit order"
+
+#. placeholder {0}: units.bus
+#: src/features/visualisation/map-card.tsx
+msgid "Merit order at {0}"
+msgstr "Merit order at {0}"
 
 #: src/features/runs/solve-form.tsx
 msgid "Method"
