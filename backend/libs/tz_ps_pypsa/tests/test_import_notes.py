@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import NetworkFileWarning, NetworkModel
+from tz_ps_models import NetworkFileWarning, NetworkModel, NetworkStatus
 from tz_ps_pypsa.statics import import_pypsa_network
 
 _SNAPSHOTS = pd.Index(["s0", "s1", "s2"])
@@ -55,6 +55,7 @@ def test_a_file_that_holds_solved_series_keeps_its_results(
 
     # Assert
     assert warnings == []
+    assert model.status is NetworkStatus.SUCCEEDED
     result = model.components[0].find_parameter("p")
     assert result is not None
     assert result.values.tolist() == [10.0, 20.0, 30.0]
