@@ -19,14 +19,14 @@ def validate_writable_type(annotation: object, place: str) -> None:
     of these, such as ``tuple[str, ...]`` or ``Network | None``."""
     if not _is_writable(annotation):
         raise UnsupportedLoopTypeError(
-            f"{place} passes {build_type_text(annotation)} from pass to pass, and the "
+            f"{place} names {build_type_text(annotation)} in its pass function, and the "
             "generated module cannot name that type"
         )
     length = len(build_annotation_code(annotation))
     if length > _LONGEST_LOOP_TYPE:
         raise UnsupportedLoopTypeError(
-            f"{place} passes a type whose name takes {length} characters, and the generated "
-            f"pass function holds {_LONGEST_LOOP_TYPE} at most"
+            f"{place} names a type whose name takes {length} characters in its pass function, "
+            f"and the generated pass function holds {_LONGEST_LOOP_TYPE} at most"
         )
 
 

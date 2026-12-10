@@ -182,19 +182,10 @@ def test_a_solved_versions_file_holds_its_outputs_and_objective(tmp_path: Path) 
     assert (opened.objective, opened.objective_constant) == (18000.0, 500.0)
 
 
-@pytest.mark.parametrize(
-    "document",
-    [
-        pytest.param(_build_document(), id="not run"),
-        pytest.param(_build_solved_document(), id="solved"),
-    ],
-)
-def test_a_new_import_of_the_file_gives_the_same_inputs_and_constraints(
-    tmp_path: Path, document: dict[str, Any]
-) -> None:
+def test_a_new_import_of_the_file_gives_the_same_inputs_and_constraints(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "island.nc"
-    PyPSANetCDF().write(NetworkModel.model_validate(document), path)
+    PyPSANetCDF().write(NetworkModel.model_validate(_build_document()), path)
 
     # Act
     imported = _import_again(path)
@@ -320,8 +311,8 @@ constant parameter comes back as the attribute's own value."""
 _NETWORK_FIELDS_THE_WHOLE_DOCUMENT_LEAVES_OUT = frozenset(
     {
         "project_name",  # a file is in no project, so an import puts the network where asked
-        "status",  # a file holds inputs; what a solve made of them belongs to its run
-        "metadata",  # the same: the objective and the solve time are a solve's answer
+        "status",  # nobody solved this network, so it reports the default status
+        "metadata",  # the objective sits here, and this network has none
     }
 )
 
@@ -460,9 +451,43 @@ class TestTheRoundTripGivesTheWholeNetworkBack:
         assert [value.model_dump() for value in imported.derived_values] == [_DERIVED_VALUE]
 
 
+def _import_the_solved_network(tmp_path: Path) -> NetworkModel:
+    path = tmp_path / "island.nc"
+    PyPSANetCDF().write(NetworkModel.model_validate(_build_solved_document()), path)
+    return _import_again(path)
+
+
+class TestASolvedFileComesBackSolved:
+    def test_the_status_comes_back(self, tmp_path: Path) -> None:
+        imported = _import_the_solved_network(tmp_path)
+
+        assert imported.status is NetworkStatus.SUCCEEDED
+
+    def test_the_objective_comes_back(self, tmp_path: Path) -> None:
+        imported = _import_the_solved_network(tmp_path)
+
+        assert imported.metadata == {"objective": 18000.0, "objective_constant": 500.0}
+
+    def test_each_output_comes_back_as_a_result(self, tmp_path: Path) -> None:
+        imported = _import_the_solved_network(tmp_path)
+
+        gas = imported.find_component(ComponentKey(name="gas", component_type="Generator"))
+        assert gas is not None
+        held = {parameter.attribute: list(parameter.values) for parameter in gas.parameters}
+        assert held["p_nom_opt"] == [2000.0]
+        assert held["p"] == [100.0, 200.0, 150.0]
+
+    def test_clearing_the_results_leaves_the_network_that_was_written(self, tmp_path: Path) -> None:
+        imported = _import_the_solved_network(tmp_path)
+
+        imported.clear_results()
+
+        assert imported == NetworkModel.model_validate(_build_document())
+
+
 class TestWhatAFileDoesNotGiveBack:
-    """A file holds a network's inputs. What a solve made of them belongs to its run, and
-    an attribute left at its framework's default is written as that default."""
+    """An attribute left at its framework's default is written as that default, so a file
+    cannot say whether a person set it."""
 
     def test_an_unmapped_value_does_not_come_back(self, tmp_path: Path) -> None:
         imported = _write_the_whole_network(tmp_path)
@@ -480,28 +505,6 @@ class TestWhatAFileDoesNotGiveBack:
         PyPSANetCDF().write(NetworkModel.model_validate(document), path)
 
         assert _import_again(path).project_name == ""
-
-    def test_the_status_of_a_solved_network_does_not_come_back(self, tmp_path: Path) -> None:
-        path = tmp_path / "island.nc"
-        PyPSANetCDF().write(NetworkModel.model_validate(_build_solved_document()), path)
-
-        assert _import_again(path).status is NetworkStatus.NOT_RUN
-
-    def test_the_objective_of_a_solved_network_does_not_come_back(self, tmp_path: Path) -> None:
-        path = tmp_path / "island.nc"
-        PyPSANetCDF().write(NetworkModel.model_validate(_build_solved_document()), path)
-
-        assert _import_again(path).metadata == {}
-
-    def test_an_output_does_not_come_back_as_an_input(self, tmp_path: Path) -> None:
-        path = tmp_path / "island.nc"
-        PyPSANetCDF().write(NetworkModel.model_validate(_build_solved_document()), path)
-
-        gas = _import_again(path).find_component(
-            ComponentKey(name="gas", component_type="Generator")
-        )
-        assert gas is not None
-        assert [parameter.attribute for parameter in gas.parameters] == []
 
     def test_a_constant_parameter_comes_back_as_the_attributes_value(self, tmp_path: Path) -> None:
         path = tmp_path / "island.nc"

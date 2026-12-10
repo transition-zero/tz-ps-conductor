@@ -7,6 +7,7 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type { ReactNode } from "react";
+import { useAppliedFixes } from "@/features/runs/use-applied-fixes";
 import {
 	formatObjective,
 	formatSolveTime,
@@ -14,17 +15,20 @@ import {
 } from "@/features/runs/utils";
 import { tabLinks } from "@/features/shell/tab-links";
 import { ArrowRightIcon } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+const WRITTEN_PENDING = <Skeleton className="my-0.5 h-3 w-28" />;
 
 function RunOutcomeCell({
 	label,
 	children,
 }: {
-	label: string;
+	label: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<div className="flex flex-col gap-0.5">
-			<span className="text-xs text-muted-foreground">{label}</span>
+			<div className="text-xs text-muted-foreground">{label}</div>
 			<span className="font-semibold tabular-nums">{children}</span>
 		</div>
 	);
@@ -82,6 +86,7 @@ export function RunOutcome({
 	method: RunMethod | undefined;
 }) {
 	const { t, i18n } = useLingui();
+	const { fixed, pending } = useAppliedFixes(run, method, project, name);
 	// A method not yet known is taken at the run's word.
 	const noObjective =
 		method === undefined
@@ -125,7 +130,11 @@ export function RunOutcome({
 						? t`Wrote`
 						: method.writes === "inputs"
 							? t`Wrote inputs to`
-							: t`Results in`
+							: pending
+								? WRITTEN_PENDING
+								: fixed.length > 0
+									? t`Results and fixed inputs in`
+									: t`Results in`
 				}
 			>
 				{replaced ? (

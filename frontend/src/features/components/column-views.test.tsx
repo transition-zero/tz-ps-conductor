@@ -8,15 +8,15 @@ import type {
 	FrameworkMeasures,
 	MeasureDescription,
 	MeasureQuery,
+	NetworkMeasures,
 	PortFamily,
-	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkSeriesMockHandler,
+	getQueryNetworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import {
 	afterEach,
@@ -1035,8 +1035,8 @@ const MEASURES: FrameworkMeasures = {
 const runMeasures = (
 	names: readonly string[],
 	computing: readonly string[],
-): RunMeasures => ({
-	run_id: "run-1",
+): NetworkMeasures => ({
+	version_id: "v1",
 	timesteps: [],
 	group_by: ["component_type", "component"],
 	measures: names
@@ -1102,9 +1102,9 @@ function arrangeStatistics({
 		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
 		resultsRunId: "run-1",
 	});
-	const answered: RunMeasures[] = [];
+	const answered: NetworkMeasures[] = [];
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
 			const answer = runMeasures(body.measures ?? [], computing);
 			answered.push(answer);

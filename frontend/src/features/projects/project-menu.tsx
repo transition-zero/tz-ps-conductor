@@ -34,11 +34,13 @@ import { toast } from "@/ui/toast";
 
 export function ProjectMenu({
 	project,
+	size = "icon-sm",
 	className,
 	onRename,
 	onDeleted,
 }: {
 	project: Project;
+	size?: "icon-sm" | "icon-lg";
 	className?: string;
 	onRename?: () => void;
 	onDeleted?: () => Promise<void>;
@@ -53,7 +55,7 @@ export function ProjectMenu({
 				render={
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size={size}
 						aria-label={t`Actions for ${project.name}`}
 						className={className}
 					/>
@@ -61,7 +63,7 @@ export function ProjectMenu({
 			>
 				<EllipsisIcon />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-48">
+			<DropdownMenuContent align="end" className="w-55">
 				<DropdownMenuItem
 					onClick={() => (onRename ? onRename() : open("rename"))}
 				>

@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tz_ps_workflow._frameworks import holds_network_or_network_ref
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._references import LoopInput, Output, Reference, Var
+from tz_ps_workflow._references import LoopInput, LoopItem, Output, Reference, Var
 from tz_ps_workflow._types import build_type_text, find_field_type
 from tz_ps_workflow.errors import (
     LoopInputOutsideLoopError,
+    LoopItemOutsideForEachError,
     StepNotFoundError,
     UnknownOutputAttributeError,
     UnresolvedAnnotationError,
@@ -28,19 +29,22 @@ class TypedValue:
 class Scope:
     """What a step at one place in a workflow can read: the variables, and the outputs of the
     steps before it in its own branch and in each block that holds it, up to its loop body.
-    A loop body reads only its own steps, ``LoopInput()`` and the variables."""
+    A loop body reads only its own steps, ``LoopInput()``, ``LoopItem()`` in a loop over a
+    list, and the variables."""
 
     graph: WorkflowGraph
     outputs: Mapping[str, TypedValue] = field(default_factory=dict)
     # None outside a loop body.
     loop_input: TypedValue | None = None
+    # None outside the body of a loop over a list.
+    loop_item: TypedValue | None = None
 
     def build_with_output(self, step_id: str, output: TypedValue) -> Scope:
-        return Scope(self.graph, {**self.outputs, step_id: output}, self.loop_input)
+        return replace(self, outputs={**self.outputs, step_id: output})
 
-    def build_body_scope(self, loop_input: TypedValue) -> Scope:
+    def build_body_scope(self, loop_input: TypedValue, loop_item: TypedValue | None) -> Scope:
         """A pass is its own function, so it reads none of the outputs before its loop."""
-        return Scope(self.graph, {}, loop_input)
+        return Scope(self.graph, {}, loop_input, loop_item)
 
     def get_reference_type(self, reference: Reference, place: str) -> object:
         return self.get_reference_value(reference, place).value_type
@@ -51,6 +55,8 @@ class Scope:
             return TypedValue(variable.value_type, variable.framework)
         if isinstance(reference, LoopInput):
             return self._get_loop_input(place)
+        if isinstance(reference, LoopItem):
+            return self._get_loop_item(place)
         return self._get_output_value(reference, place)
 
     @property
@@ -66,6 +72,14 @@ class Scope:
                 "not in one"
             )
         return self.loop_input
+
+    def _get_loop_item(self, place: str) -> TypedValue:
+        if self.loop_item is None:
+            raise LoopItemOutsideForEachError(
+                f"{place} reads LoopItem(), which names the item of a pass of a loop over a list, "
+                "and it is not in the body of one"
+            )
+        return self.loop_item
 
     def _get_output_value(self, output: Output, place: str) -> TypedValue:
         if output.step_id not in self.outputs:

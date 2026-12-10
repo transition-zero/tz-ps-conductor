@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import anyio
 import pytest
@@ -251,11 +252,15 @@ def test_list_versions_marks_a_shared_number_whatever_the_filter_keeps(
     networks.update(key, model, "Edit made during the solve", parent_version_id=first)
 
     # Act
-    solved = _content(
-        call_tool("list_versions", {"project": "aus", "network": "grid", "solved": True})
-    )
+    with patch.object(
+        Project, "list_versions", autospec=True, side_effect=Project.list_versions
+    ) as list_versions:
+        solved = _content(
+            call_tool("list_versions", {"project": "aus", "network": "grid", "solved": True})
+        )
 
     # Assert
+    list_versions.assert_called_once()
     [results] = solved["versions"]
     assert (results["title"], results["version_number"]) == ("results", 2)
     assert results["version_number_is_shared"] is True

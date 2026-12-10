@@ -478,7 +478,7 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 102,393 bytes: the
+context of every session. With every tool registered the list holds 102,502 bytes: the
 output shapes are 43% of it, the input shapes 29% and the descriptions 22%. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.

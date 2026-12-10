@@ -231,7 +231,9 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
             planned = owner.read_value_plan(network, query, version_id=version)
             if query.time.bucket_starts is None:
                 return _ChartPlan(owner, record, planned)
-            every_timestep = replace(query, over_time=None, time=TimeWindow(), split_by_sign=False)
+            every_timestep = replace(
+                query, over_time=None, time=TimeWindow(), limits={}, split_by_sign=False
+            )
             try:
                 maxima = owner.read_value_plan(network, every_timestep, version_id=version)
             except QueryTooLargeError as refusal:
@@ -268,9 +270,12 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
             maxima = None
             if plan.maxima is not None:
                 # Reduced under the read's bytes, so no number of a timestep outlives them.
-                maxima = await budget.run_read(
-                    plan.maxima.reservation_bytes, lambda: _read_bucket_maxima(plan)
-                )
+                try:
+                    maxima = await budget.run_read(
+                        plan.maxima.reservation_bytes, lambda: _read_bucket_maxima(plan)
+                    )
+                except QueryTooLargeError as refusal:
+                    plan = plan._replace(unread_maxima=str(refusal))
             # The chart is built under the read's bytes, because it holds every number again.
             return await budget.run_read(
                 plan.planned.reservation_bytes, lambda: build_chart(plan, maxima)

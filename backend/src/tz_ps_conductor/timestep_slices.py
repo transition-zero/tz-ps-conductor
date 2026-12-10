@@ -2,30 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from itertools import pairwise
-from typing import NamedTuple
+
+from tz_ps_models.snapshot_weightings import TimestepGaps as TimestepGaps
 
 from tz_ps_conductor.errors import RefusedTimestep, TimestepsSliceRefusedError
 
 
 class TimestepGapsWarning(UserWarning): ...
-
-
-class TimestepGaps(NamedTuple):
-    gap_count: int
-    """The places where two kept timesteps that are now next to each other were not."""
-
-    @property
-    def location(self) -> str:
-        return "timesteps"
-
-    @property
-    def message(self) -> str:
-        places = "1 place" if self.gap_count == 1 else f"{self.gap_count} places"
-        return (
-            f"the kept timesteps leave a gap at {places}, so a limit that links one "
-            "timestep to the next, such as a storage level or a ramp limit, links "
-            "timesteps that were not next to each other"
-        )
 
 
 def find_gaps(kept: Sequence[int]) -> TimestepGaps | None:

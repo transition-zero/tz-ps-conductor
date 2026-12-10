@@ -19,11 +19,11 @@ from tz_ps_models import (
     TimestepWindow,
     VersionId,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     open_limited_connection,
 )
 
@@ -242,23 +242,6 @@ class NetworkSeriesRead:
         self.staging.discard()
 
 
-@dataclass(frozen=True)
-class SeriesValueDifference:
-    """One series two versions both hold, with a value that differs at one timestep or
-    more. Each index counts from the start of the window the two reads share."""
-
-    item: SeriesItem
-    changed_count: int
-    first_changed_index: int
-    last_changed_index: int
-    max_absolute_difference: float | None
-    """Over the timesteps at which both versions hold a finite value, as
-    ``mean_difference`` is, which is the second version's value less the first's. None
-    when no timestep holds two."""
-
-    mean_difference: float | None
-
-
 _AFTER_OBJECT = "series_after"
 
 
@@ -282,20 +265,20 @@ def read_series_value_differences(
                     named={_AFTER_OBJECT: after.staging.staged_parquet},
                 )
             )
+            for table, read in (("before_series", before), ("after_series", after)):
+                _create_staged_series_table(
+                    connection, _build_staged_rows(read.index, read.staging.spellings), table
+                )
             found = connection.execute(_build_difference_query()).fetchall()
     finally:
         before.discard()
         after.discard()
-    spellings = after.staging.spellings
     differences = []
-    for component_type, component_name, attribute, *numbers in found:
-        declared = spellings.find_declared_type(component_type)
-        if declared is None:
-            continue
+    for token, component_name, attribute, *numbers in found:
         changed_count, first, last, maximum, mean = numbers
         differences.append(
             SeriesValueDifference(
-                SeriesItem(declared.url_token, attribute, component_name),
+                SeriesItem(token, attribute, component_name),
                 changed_count,
                 first,
                 last,
@@ -321,19 +304,21 @@ def _build_difference_query() -> str:
     differs = "before.value IS DISTINCT FROM after.value"
     both_finite = "isfinite(before.value) AND isfinite(after.value)"
     return f"""
-    SELECT before.component_type, before.component_name, before.attribute,
+    WITH before AS (
+        SELECT * FROM read_parquet('{SERIES_URL}')
+        JOIN before_series USING (component_type, component_name, attribute)
+    ), after AS (
+        SELECT * FROM read_parquet('{build_url(_AFTER_OBJECT)}')
+        JOIN after_series USING (component_type, component_name, attribute)
+    )
+    SELECT before.url_token, before.component_name, before.attribute,
         count(*) FILTER (WHERE {differs}),
         min(before.timestep_index) FILTER (WHERE {differs}),
         max(before.timestep_index) FILTER (WHERE {differs}),
         max(abs(after.value - before.value)) FILTER (WHERE {both_finite}),
         avg(after.value - before.value) FILTER (WHERE {both_finite})
-    FROM read_parquet('{SERIES_URL}') AS before
-    JOIN read_parquet('{build_url(_AFTER_OBJECT)}') AS after
-        ON after.component_type = before.component_type
-       AND after.component_name = before.component_name
-       AND after.attribute = before.attribute
-       AND after.timestep_index = before.timestep_index
-    GROUP BY before.component_type, before.component_name, before.attribute
+    FROM before JOIN after USING (url_token, component_name, attribute, timestep_index)
+    GROUP BY before.url_token, before.component_name, before.attribute
     HAVING count(*) FILTER (WHERE {differs}) > 0
     """
 
@@ -414,15 +399,17 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
 _STAGED_COLUMNS = ("url_token", "component_type", "component_name", "attribute")
 
 
-def _create_staged_series_table(connection: DuckDBPyConnection, rows: list[_StagedRow]) -> None:
+def _create_staged_series_table(
+    connection: DuckDBPyConnection, rows: list[_StagedRow], table: str = _STAGED_SERIES_TABLE
+) -> None:
     """One statement: ``executemany`` inserts a row at a time, and a wide network stages
     thousands of series, which cost more to insert that way than the read they serve."""
     columns = ", ".join(f"{name} VARCHAR" for name in _STAGED_COLUMNS)
-    connection.execute(f"CREATE TABLE {_STAGED_SERIES_TABLE} ({columns})")
+    connection.execute(f"CREATE TABLE {table} ({columns})")
     if rows:
         unnested = ", ".join("unnest(?::VARCHAR[])" for _ in _STAGED_COLUMNS)
         connection.execute(
-            f"INSERT INTO {_STAGED_SERIES_TABLE} SELECT {unnested}",
+            f"INSERT INTO {table} SELECT {unnested}",
             [list(column) for column in zip(*rows, strict=True)],
         )
 

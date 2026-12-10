@@ -342,6 +342,7 @@ export function field(
 		rank = null,
 		series = "none",
 		pairedInput,
+		allowed = null,
 	}: {
 		group?: FieldDescription["group"];
 		value_type?: FieldDescription["value_type"];
@@ -352,6 +353,7 @@ export function field(
 		series?: FieldDescription["series_support"];
 		// Makes it an output; null for one paired with no input.
 		pairedInput?: string | null;
+		allowed?: FieldDescription["allowed_values"];
 	} = {},
 ): FieldDescription {
 	return {
@@ -369,5 +371,6 @@ export function field(
 		default_rank: rank,
 		group,
 		paired_input: pairedInput ?? null,
+		allowed_values: allowed,
 	};
 }

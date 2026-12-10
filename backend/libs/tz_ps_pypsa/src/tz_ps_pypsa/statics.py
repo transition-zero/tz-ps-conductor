@@ -2,6 +2,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import chain
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -735,7 +736,7 @@ def _log_non_finite_values(model: NetworkModel) -> None:
     """One line for each type and attribute, however many components hold such a value."""
     counts: Counter[tuple[str, str]] = Counter()
     for component in model.components:
-        for attribute, value in component.metadata.items():
+        for attribute, value in chain(component.metadata.items(), component.unmapped.items()):
             if isinstance(value, float) and not math.isfinite(value):
                 counts[component.component_type, attribute] += 1
         for parameter in component.parameters:
@@ -809,11 +810,14 @@ def _import_series(
     # Attach per-timestep series after the statics exist (a parameter is
     # rejected unless its component is already present). Imported lazily to
     # keep dynamics.py's import of this module one-directional.
-    from tz_ps_pypsa.dynamics import import_dynamics
+    from tz_ps_pypsa.dynamics import find_timesteps, import_dynamics
+    from tz_ps_pypsa.results import import_results
 
     series = import_dynamics(base_model, pypsa_network, network_components)
     if series.stopped_by is None:
         import_snapshot_weightings(base_model, pypsa_network)
+        # After the weightings: a change to one drops the results the file carried.
+        import_results(base_model, pypsa_network, network_components, find_timesteps(pypsa_network))
     return series
 
 

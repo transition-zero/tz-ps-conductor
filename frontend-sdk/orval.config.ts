@@ -43,6 +43,9 @@ export default defineConfig({
 					},
 					get_framework_component_type: {
 						query: { options: { staleTime: Infinity } },
+						// A test field takes any value unless it sets its own list; a random
+						// list turns its control into a dropdown.
+						mock: { properties: { allowed_values: null } },
 					},
 					list_framework_view_presets: {
 						query: { options: { staleTime: Infinity } },

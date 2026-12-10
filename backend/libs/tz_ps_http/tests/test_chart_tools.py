@@ -32,6 +32,7 @@ from tz_ps_conductor import Network, Project, dependencies
 from tz_ps_conductor.dependencies import get_read_limits
 from tz_ps_conductor.errors import QueryTooLargeError
 from tz_ps_conductor.read_limits import ReadBudget
+from tz_ps_conductor.value_queries import PlannedValues
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "aus", "network": "grid"}
@@ -286,6 +287,42 @@ def test_maxima_too_large_to_read_are_left_out_and_a_note_says_so(
     assert "the answer holds too many numbers" in note
 
 
+@pytest.mark.usefixtures("three_node")
+def test_maxima_refused_during_the_read_leave_the_chart_usable(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = Project.read_planned_values
+
+    def read(self: Project, plan: PlannedValues) -> Any:
+        if plan.query.time.bucket_starts is None:
+            raise QueryTooLargeError("maxima exceed the read budget")
+        return original(self, plan)
+
+    monkeypatch.setattr(Project, "read_planned_values", read)
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+    assert chart["bucket_maxima"] is None
+    assert chart["values"]["series"][0]["values"] == [80, 100]
+    assert "maxima exceed the read budget" in chart["notes"][0]
+
+
+def test_bucket_maxima_cover_every_group_selected_by_the_bucket_means(call_tool: CallTool) -> None:
+    built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = ["t0", "t1", "t2"]
+    built.add_component("Bus", "bus")
+    for index in range(12):
+        built.add_component("Load", f"peak-{index}", bus="bus", p_set=[4, 0, 0])
+    built.add_component("Load", "steady", bus="bus", p_set=[0, 3, 3])
+    Project.create("aus").save_network(built, title="create network")
+
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time", "component_type", "component"]},
+        )
+    )
+    assert chart["bucket_maxima"] == [[4, 0]] * 12
+
+
 def test_a_result_is_read_from_the_version_named_not_the_current_one(
     call_tool: CallTool, save_solved_network: Callable[..., str]
 ) -> None:
@@ -536,8 +573,7 @@ def test_a_filter_answers_what_the_rest_api_answers_for_the_same_filter(
     # Arrange
     query = {
         "expression": "Generator.marginal_cost",
-        "group_by": ["bus"],
-        "aggregate": "max",
+        "group_by": ["component"],
         "filter": {**_GAS_AT_SA, "match": "any"},
     }
 
@@ -545,13 +581,13 @@ def test_a_filter_answers_what_the_rest_api_answers_for_the_same_filter(
     chart = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column"}))
     answer = TestClient(build_app()).post(
         "/api/projects/aus/networks/grid/values:query",
-        json={**query, "limits": {"bus": {"count": 100}}},
+        json={**query, "limits": {"component": {"count": 100}}},
     )
 
     # Assert
     assert answer.status_code == 200, answer.text
     assert chart["values"] == answer.json()
-    assert _find_group_values(chart["values"]) == {"SA": 70.0, "VIC": 60.0}
+    assert set(_find_group_values(chart["values"])) == {"sa_gas", "sa_solar", "vic_gas"}
 
 
 @pytest.mark.usefixtures("three_node")

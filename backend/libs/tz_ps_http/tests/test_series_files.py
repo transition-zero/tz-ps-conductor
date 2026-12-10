@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
+from tz_ps_http.mcp import series_files
 
 from tz_ps_conductor import Network, Project
 
@@ -64,6 +66,18 @@ def _write_csv(call_tool: CallTool, import_folder: Path, text: str) -> CallToolR
     )
 
 
+def test_csv_patch_preserves_labels_and_streams_each_column_across_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(series_files, "_BATCH_BYTES", 2)
+    path = tmp_path / "values.csv"
+    path.write_text('time,gas,wind,empty\n" t1 ",+.5,NaN,\nt2,０００１.,-Infinity,\n')
+    chunks = series_files.read_series_csv(path, [" t1 ", "t2"], None, "generators", "p")
+    assert json.loads(b"".join(chunks)) == {
+        "generators": {"p": {"gas": [0.5, 1], "wind": ["NaN", "-Infinity"]}}
+    }
+
+
 def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
     call_tool: CallTool, held_network: Project, export_folder: Path
 ) -> None:
@@ -80,6 +94,17 @@ def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
     assert (written["timestep_count"], written["component_count"]) == (3, 2)
     assert written["size_bytes"] == file.stat().st_size
     assert written["version_id"] == str(held_network.get_network_record("zonal").version.version_id)
+
+
+def test_export_series_checks_the_destination_before_staging_a_read(
+    call_tool: CallTool, held_network: Project, export_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (export_folder / "iberia").touch()
+    reads = []
+    monkeypatch.setattr(Project, "read_series_csv", lambda *args, **kwargs: reads.append(args))
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
+    assert result.is_error
+    assert reads == []
 
 
 def test_export_series_gives_a_named_component_with_no_series_an_empty_column(

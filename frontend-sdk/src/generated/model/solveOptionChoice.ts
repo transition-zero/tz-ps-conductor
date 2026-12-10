@@ -54,10 +54,10 @@
  */
 
 /**
- * One value an option may take.
+ * One value a client may choose, for a solve option or for a field that allows only some values. A field reuses the solve option's type on purpose, so a client draws both with one control.
  */
 export interface SolveOptionChoice {
-  /** What a run's `solve_params` holds to choose it. */
+  /** What the client sends to choose it: what a run's `solve_params` holds for an option, or a component body holds for a field. */
   value: string;
   /**
      * What a client shows for the value. Null when nothing names it, and the client shows `value`. A deployment that installs TransitionZero's HiGHS build labels the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must not assume a fixed name for a value.

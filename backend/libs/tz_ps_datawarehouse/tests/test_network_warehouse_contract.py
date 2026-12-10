@@ -2961,17 +2961,23 @@ def test_list_summaries_reads_every_search_character_literally(tools: _Tools) ->
     assert [summary.key.name for summary in percent.items] == ["a%b"]
 
 
-def test_list_summaries_finds_a_search_ending_in_a_capital_sigma_inside_a_name(
+@pytest.mark.parametrize(
+    ("name", "search"), [("ΟΣΑ", "ΟΣ"), ("Straße", "STRASSE"), ("Plant-\u1c89", "Plant-\u1c89")]
+)
+def test_list_summaries_casefolds_names_before_matching(
     tools: _Tools,
+    name: str,
+    search: str,
 ) -> None:
     # Arrange
-    _add_network(tools, "acme", "ΟΣΑ")
+    _add_network(tools, "acme", name)
 
     # Act
-    page = tools.networks.list_summaries(search="ΟΣ", limit=100)
+    page = tools.networks.list_summaries(search=search, limit=100)
 
     # Assert
-    assert [summary.key.name for summary in page.items] == ["ΟΣΑ"]
+    assert [summary.key.name for summary in page.items] == [name]
+    assert page.total == 1
 
 
 def test_list_summaries_pages_through_the_matches(tools: _Tools) -> None:

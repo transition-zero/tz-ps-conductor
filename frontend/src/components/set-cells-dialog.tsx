@@ -43,6 +43,8 @@ export type SetCellsColumn =
 			kinds?: string;
 			// Undefined while the names are read.
 			choices?: readonly string[];
+			// A column of allowed values. Keyed by choice; a choice not in it shows as itself.
+			labels?: ReadonlyMap<string, string>;
 			// Whether the value must be one of the names, so Set waits for them.
 			isNameRequired?: boolean;
 			check?: Check;
@@ -225,7 +227,12 @@ function SetCellsControl({
 	if (column.kind === "bool") return <BoolControl {...props} />;
 	if (column.kind === "choices")
 		return (
-			<ChoicesControl {...props} onEscape={onEscape} choices={column.choices} />
+			<ChoicesControl
+				{...props}
+				onEscape={onEscape}
+				choices={column.choices}
+				labels={column.labels}
+			/>
 		);
 	return (
 		<TextControl
@@ -304,29 +311,43 @@ function ChoicesControl({
 	onText,
 	onEscape,
 	choices,
+	labels,
 	placeholder,
 }: Omit<ControlProps, "column" | "onRefuse"> & {
 	choices: readonly string[] | undefined;
+	labels?: ReadonlyMap<string, string>;
 }) {
 	const { t } = useLingui();
 	const items = choices ?? [];
+	const shown = (value: string) => labels?.get(value) ?? value;
+	const byLabel = new Map(
+		[...(labels ?? [])].map(([value, label]) => [label, value]),
+	);
 	// Base UI handles Escape itself: the open menu takes it to close, and the closed
 	// input takes it to clear the pick. Neither reaches the dialog, so the dialog is
 	// closed here instead, by the Escape the menu does not need.
 	const isOpen = useRef(false);
+	// What is typed stays as typed: shown as a label, a value that is also the start of
+	// a label would turn into that label at the first keystroke.
+	const [query, setQuery] = useState<string>();
 	return (
 		<Combobox<string>
 			items={items}
 			value={items.includes(text) ? text : null}
-			inputValue={text}
+			inputValue={query ?? shown(text)}
+			itemToStringLabel={shown}
 			onOpenChange={(open) => {
 				isOpen.current = open;
 			}}
 			onInputValueChange={(typed, { reason }) => {
-				if (TYPED.has(reason)) onText(typed);
+				if (!TYPED.has(reason)) return;
+				setQuery(typed);
+				onText(byLabel.get(typed) ?? typed);
 			}}
 			onValueChange={(picked, { reason }) => {
-				if (reason !== "escape-key" && picked !== null) onText(picked);
+				if (reason === "escape-key" || picked === null) return;
+				setQuery(undefined);
+				onText(picked);
 			}}
 		>
 			<ComboboxInput
@@ -343,12 +364,16 @@ function ChoicesControl({
 			/>
 			<ComboboxContent>
 				<ComboboxEmpty>
-					{choices === undefined ? t`Loading…` : t`No name matches.`}
+					{choices === undefined
+						? t`Loading…`
+						: labels === undefined
+							? t`No name matches.`
+							: t`No value matches.`}
 				</ComboboxEmpty>
 				<ComboboxList>
 					{(each: string) => (
 						<ComboboxItem key={each} value={each}>
-							{each}
+							{shown(each)}
 						</ComboboxItem>
 					)}
 				</ComboboxList>

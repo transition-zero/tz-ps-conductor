@@ -143,7 +143,7 @@ runs:
     # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
     # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
     # secrets reaching a fork's code; no pull_request run is given them.
-    # Stamped, the app shows its first-run notice, which the smoke tests do not expect.
+    # Stamped, the app loads Userpilot at launch, which the smoke tests do not expect.
     # The identity is matched as a substring of the keychain's names, so the team id
     # picks the certificate. electron-builder notarizes when APPLE_ID is set.
     # On Windows the Artifact Signing options are passed only when signing: in

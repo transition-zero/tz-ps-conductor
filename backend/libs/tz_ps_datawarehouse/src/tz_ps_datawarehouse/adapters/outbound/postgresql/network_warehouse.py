@@ -18,9 +18,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, cast, insert, select, text, update
+from sqlalchemy import Row, Select, cast, delete, insert, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.dialects.postgresql import insert as insert_or_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_expression_sql import AggregatePlan, build_series_components
@@ -64,6 +65,10 @@ from tz_ps_models.references import (
     UnresolvedReference,
     build_component_reference_rules,
     normalise_type_name,
+)
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    normalise_snapshot_weightings,
 )
 from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
@@ -164,6 +169,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
     PROJECT,
     VERSION,
+    VERSION_QUERY_ANSWER,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
 from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
@@ -175,6 +181,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
     build_network_summary,
     build_summary_page_query,
     build_summary_total_query,
+    read_casefolded_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -196,6 +203,7 @@ from tz_ps_datawarehouse.errors import (
 )
 from tz_ps_datawarehouse.figure_metadata import build_figure_metadata
 from tz_ps_datawarehouse.warehouse import (
+    MAX_STORED_ANSWERS_FOR_A_VERSION,
     AsyncNetworkWarehouse,
     ComponentsChange,
     ConstraintsChange,
@@ -1048,6 +1056,62 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
 
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+        return normalise_snapshot_weightings(found.row.snapshot_weightings)
+
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        """This backend keeps no run values, so none can move under a read. It still reads
+        the version, because the port answers for a version that is there."""
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            await _get_version_at(connection, key, network, version_id)
+        return ""
+
+    async def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            # Resolved before the mapping is read, because an unknown network or version is
+            # an error whatever the mapping holds.
+            found = await _get_version_at(connection, key, network, version_id)
+            if not answers:
+                return
+            await _write_query_answer_rows(connection, found, answers)
+        logger.info(
+            "stored %d query answer(s) on version %s of network %r (project %r)",
+            len(answers),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            statement = select(VERSION_QUERY_ANSWER.c.answer).where(
+                VERSION_QUERY_ANSWER.c.network_id == found.row.network_id,
+                VERSION_QUERY_ANSWER.c.version_number == found.row.version_number,
+                VERSION_QUERY_ANSWER.c.digest == digest,
+            )
+            answer: str | None = (await connection.execute(statement)).scalar_one_or_none()
+        return answer
+
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -1134,6 +1198,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             # The page and the total are two statements, so they agree only in one snapshot.
             await connection.execution_options(isolation_level="REPEATABLE READ")
+            if search and (connection.dialect.server_version_info or ()) < (18,):
+                return await read_casefolded_summary_page(connection, order, search, limit, offset)
             rows = (await connection.execute(page_query)).all()
             total = (await connection.execute(build_summary_total_query(search))).scalar_one()
         return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
@@ -1472,6 +1538,55 @@ async def _find_attempt_version(
         VERSION.c.network_id == network_id, VERSION.c.authoring_attempt_id == attempt_id
     )
     return (await connection.execute(statement)).first()
+
+
+async def _write_query_answer_rows(
+    connection: AsyncConnection, found: VersionAt, answers: Mapping[str, str]
+) -> None:
+    rows = [
+        {
+            "network_id": found.row.network_id,
+            "version_number": found.row.version_number,
+            "digest": digest,
+            "answer": answer,
+        }
+        for digest, answer in answers.items()
+    ]
+    statement = insert_or_update(VERSION_QUERY_ANSWER).values(rows)
+    await connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[
+                VERSION_QUERY_ANSWER.c.network_id,
+                VERSION_QUERY_ANSWER.c.version_number,
+                VERSION_QUERY_ANSWER.c.digest,
+            ],
+            # The write order as well, so a digest written again counts as the newest.
+            set_={
+                "answer": statement.excluded.answer,
+                "write_order": statement.excluded.write_order,
+            },
+        )
+    )
+    await _delete_the_answers_over_the_cap(connection, found)
+
+
+async def _delete_the_answers_over_the_cap(connection: AsyncConnection, found: VersionAt) -> None:
+    of_this_version = (
+        VERSION_QUERY_ANSWER.c.network_id == found.row.network_id,
+        VERSION_QUERY_ANSWER.c.version_number == found.row.version_number,
+    )
+    kept = (
+        select(VERSION_QUERY_ANSWER.c.digest)
+        .where(*of_this_version)
+        .order_by(VERSION_QUERY_ANSWER.c.write_order.desc())
+        .limit(MAX_STORED_ANSWERS_FOR_A_VERSION)
+        .scalar_subquery()
+    )
+    await connection.execute(
+        delete(VERSION_QUERY_ANSWER).where(
+            *of_this_version, VERSION_QUERY_ANSWER.c.digest.not_in(kept)
+        )
+    )
 
 
 async def _get_version_at(

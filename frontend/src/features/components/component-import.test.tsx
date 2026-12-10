@@ -17,10 +17,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -120,7 +120,7 @@ async function open() {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	return rendered;
 }
 
@@ -263,9 +263,7 @@ test("Import plans what the file adds and changes, and skips a series cell", asy
 			screen.queryByRole("dialog", { name: "Import generators" }),
 		).toBeNull(),
 	);
-	expect(
-		await screen.findByTestId(gridTestId.cell("New A", "name")),
-	).toBeVisible();
+	expect(await findCellOf("New A", "name")).toBeVisible();
 });
 
 test("a header in a field's legacy display name still names it, beside a header naming a key", async () => {
@@ -435,7 +433,7 @@ test.each([
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/${type}`,
 		});
-		await screen.findByTestId(gridTestId.cell("Old", "name"));
+		await findCellOf("Old", "name");
 		await userEvent.click(
 			screen.getByRole("button", { name: `More ways to add ${plural}` }),
 		);
@@ -469,7 +467,7 @@ test("Undo import takes the whole import back", async () => {
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Import 3 generators" }),
 	);
-	await screen.findByTestId(gridTestId.cell("New A", "name"));
+	await findCellOf("New A", "name");
 
 	// Act
 	await userEvent.click(
@@ -477,9 +475,7 @@ test("Undo import takes the whole import back", async () => {
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("New A", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("New A", "name")).toBeNull());
 	expect((await stored())?.entries ?? []).toEqual([]);
 });
 
@@ -564,12 +560,8 @@ test("Rename adds a generator already in the table under the next free name, not
 		.closest('[data-slot="toast"]');
 	expect(toast).toHaveTextContent("2 added");
 	expect(toast).not.toHaveTextContent("changed");
-	expect(
-		await screen.findByTestId(gridTestId.cell("Z1 gas 2", "name")),
-	).toBeVisible();
-	expect(
-		screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")),
-	).toHaveTextContent("1,600");
+	expect(await findCellOf("Z1 gas 2", "name")).toBeVisible();
+	expect(cellOf("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 });
 
 test("Undo import takes the renamed generators back out", async () => {
@@ -580,7 +572,7 @@ test("Undo import takes the renamed generators back out", async () => {
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Import 2 generators" }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z1 gas 2", "name"));
+	await findCellOf("Z1 gas 2", "name");
 
 	// Act
 	await userEvent.click(
@@ -588,12 +580,8 @@ test("Undo import takes the renamed generators back out", async () => {
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("Z1 gas 2", "name")),
-		).toBeNull(),
-	);
-	expect(screen.queryByTestId(gridTestId.cell("New A", "name"))).toBeNull();
+	await waitFor(() => expect(queryCellOf("Z1 gas 2", "name")).toBeNull());
+	expect(queryCellOf("New A", "name")).toBeNull();
 	expect((await stored())?.entries ?? []).toEqual([]);
 });
 
@@ -1370,9 +1358,7 @@ test("once the file is planned the focus is on Import, so Enter imports", async 
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("New A", "name")),
-	).toBeVisible();
+	expect(await findCellOf("New A", "name")).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Import generators" }),
 	).toBeNull();
@@ -1391,9 +1377,7 @@ test("Enter pressed on the dialog outside a control imports the planned rows", a
 	);
 
 	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("New A", "name")),
-	).toBeVisible();
+	expect(await findCellOf("New A", "name")).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Import generators" }),
 	).toBeNull();
@@ -1909,9 +1893,7 @@ test("a drop on the window is ignored while a modal dialog is open, though the w
 test("a .csv dropped while a cell's editor is open still opens the import", async () => {
 	// Arrange
 	await open();
-	await userEvent.dblClick(
-		screen.getByTestId(gridTestId.cell("Z1 gas", "bus")),
-	);
+	await userEvent.dblClick(cellOf("Z1 gas", "bus"));
 	await screen.findByRole("dialog");
 
 	// Act

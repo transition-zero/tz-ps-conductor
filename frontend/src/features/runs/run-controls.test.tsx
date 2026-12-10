@@ -76,6 +76,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [],
 	},
 	{
@@ -84,6 +85,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: false,
+		is_offered: true,
 		options: [],
 	},
 ] as RunMethod[];
@@ -133,6 +135,7 @@ beforeEach(() => {
 				name,
 				is_available: true,
 				reason: null,
+				warnings: [],
 				detail: "",
 			})),
 		}),
@@ -755,7 +758,7 @@ test("the ⋯ menu lists the network's actions, all enabled", async () => {
 	expect(items.map((item) => item.textContent)).toEqual([
 		"Rename…",
 		"Make a copy…",
-		"Export as PyPSA NetCDF.nc",
+		"Export as PyPSA NetCDF",
 		"Delete…",
 	]);
 	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([

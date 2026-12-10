@@ -49,10 +49,7 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 	await expect(row.getByRole("button", { name: "Cancel solve" })).toBeHidden();
 });
 
-test("Solve asks which version it solves, then starts a run that the row shows", async ({
-	page,
-	request,
-}) => {
+test("Solve starts a run that the row shows", async ({ page, request }) => {
 	// Arrange
 	const project = `solve-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	await request.post("/api/projects", { data: { name: project } });
@@ -63,9 +60,6 @@ test("Solve asks which version it solves, then starts a run that the row shows",
 	await page.goto(`/projects/${project}/networks/zonal`);
 	await row.getByRole("button", { name: "Solve" }).click();
 	const dialog = page.getByRole("dialog", { name: "Solve zonal?" });
-	await expect(
-		dialog.getByText("This solves v1, the current version of zonal."),
-	).toBeVisible();
 
 	// Act
 	await dialog.getByRole("button", { name: "Solve", exact: true }).click();
@@ -77,4 +71,30 @@ test("Solve asks which version it solves, then starts a run that the row shows",
 			.getByRole("link", { name: /^(Queued|Running)/ })
 			.or(row.getByRole("button", { name: /^(Succeeded|Failed|Cancelled)/ })),
 	).toBeVisible();
+});
+
+test("Solve keeps a long network name inside its dialog", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const project = `solve-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const name = "south_east_asia_power_pool_2050_high_renewables_sensitivity";
+	await request.post("/api/projects", { data: { name: project } });
+	await request.post(`/api/projects/${project}/networks`, {
+		data: { name, framework: "PyPSA" },
+	});
+	await page.goto(`/projects/${project}/networks/${name}`);
+
+	// Act
+	await page.getByRole("main").getByRole("button", { name: "Solve" }).click();
+
+	// Assert
+	const dialog = page.getByRole("dialog", { name: `Solve ${name}?` });
+	await expect(dialog.getByRole("combobox", { name: "Solver" })).toBeVisible();
+	const { scrollWidth, clientWidth } = await dialog.evaluate((element) => ({
+		scrollWidth: element.scrollWidth,
+		clientWidth: element.clientWidth,
+	}));
+	expect(scrollWidth).toBe(clientWidth);
 });

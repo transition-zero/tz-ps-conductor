@@ -48,6 +48,7 @@ from tz_ps_conductor.dependencies import (
     get_import_staging_space,
     get_import_store,
     get_network_file_formats,
+    get_scheduled_job_submitter,
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
@@ -957,13 +958,13 @@ def _read_csv_patch(
     csv: SeriesCsv | None,
     labels: Sequence[str],
     import_folder: Path,
-) -> dict[str, dict[str, dict[str, list[ExtendedFloat]]]]:
+) -> Iterator[bytes]:
     assert csv is not None
     declared = get_declared_type(spellings, csv.type)
     if declared.find_parameter_type(csv.attribute) is None:
         raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
     file = validate_path_in_folder(csv.path, import_folder)
-    return {declared.url_token: {csv.attribute: read_series_csv(file, labels, csv.component_names)}}
+    return read_series_csv(file, labels, csv.component_names, declared.url_token, csv.attribute)
 
 
 def _build_network_imports() -> NetworkImports:
@@ -972,6 +973,7 @@ def _build_network_imports() -> NetworkImports:
         get_import_store(),
         get_import_staging_space(),
         get_import_executor(),
+        get_scheduled_job_submitter(),
     )
 
 

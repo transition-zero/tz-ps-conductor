@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_models.framework import Framework
+from tz_ps_models.version import VersionId
 
 SnapshotWeightings = dict[str, tuple[float, ...]]
 
@@ -163,6 +164,13 @@ def build_kept_snapshot_weightings(
     )
 
 
+class VersionSnapshotWeightings(NamedTuple):
+    """One stored version's weightings and the version they were read at."""
+
+    version_id: VersionId
+    weightings: SnapshotWeightings
+
+
 class PartYearInvestment(NamedTuple):
     hours: float
     """The summed weighting, below a year."""
@@ -201,4 +209,22 @@ class UnscaledInvestment(NamedTuple):
         return (
             f"investment costs are charged in full, and the timesteps now stand for "
             f"{self.hours:g} hours, down from {self.hours_before:g}"
+        )
+
+
+class TimestepGaps(NamedTuple):
+    gap_count: int
+    """The places where two kept timesteps that are now next to each other were not."""
+
+    @property
+    def location(self) -> str:
+        return "timesteps"
+
+    @property
+    def message(self) -> str:
+        places = "1 place" if self.gap_count == 1 else f"{self.gap_count} places"
+        return (
+            f"the kept timesteps leave a gap at {places}, so a limit that links one "
+            "timestep to the next, such as a storage level or a ramp limit, links "
+            "timesteps that were not next to each other"
         )

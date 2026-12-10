@@ -328,7 +328,7 @@ test("a draft whose rename cannot be read offers Try again, which draws it", asy
 	await waitFor(() => expect(names("buses")).toContain("N2"));
 });
 
-test("a rename made mid-visit whose types cannot be read keeps the map, with Retry", async () => {
+test("a rename made mid-visit whose types cannot be read keeps the map, with Try again", async () => {
 	// Arrange
 	let fail = true;
 	server.use(
@@ -346,7 +346,7 @@ test("a rename made mid-visit whose types cannot be read keeps the map, with Ret
 
 	// Assert
 	const retry = await screen.findByRole("button", {
-		name: "Retry the map refresh",
+		name: "Try again to refresh the map",
 	});
 	expect(names("buses")).toContain("North");
 
@@ -508,7 +508,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	).toBeVisible();
 });
 
-test("a failed read of the saved version's map keeps the draft drawn with Retry, which draws the saved version", async () => {
+test("a failed read of the saved version's map keeps the draft drawn with Try again, which draws the saved version", async () => {
 	// Arrange
 	seed(ADD_EAST);
 	const { release, failReads } = serveSave();
@@ -522,7 +522,7 @@ test("a failed read of the saved version's map keeps the draft drawn with Retry,
 
 	// Assert
 	const retry = await screen.findByRole("button", {
-		name: "Retry the map refresh",
+		name: "Try again to refresh the map",
 	});
 	expect(names("branches")).toContain("n-e");
 
@@ -649,9 +649,7 @@ describe("selection", () => {
 
 		// Assert
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
-		expect(
-			await screen.findByRole("complementary", { name: "Edit N2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "N2" })).toBeVisible();
 		expect(named("buses", "N2")?.properties.selected).toBe(true);
 	});
 
@@ -767,6 +765,47 @@ test("Discard of the draft that gave the only coordinates keeps the canvas and i
 	expect(mapDouble.mounts).toBe(1);
 	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 });
+
+// A stale draft creates G9 at South; the server has since saved a G9 at North.
+function arrangeG9Clash() {
+	serveNetwork({
+		fields: FIELDS,
+		rows: {
+			...ROWS,
+			generators: [
+				...(ROWS.generators ?? []),
+				{ component_type: "Generator", name: "G9", bus: "North", p_nom: 5 },
+			],
+		},
+	});
+	server.use(
+		...mapHandlers(({ request }) => ({
+			...networkMap({
+				buses: [
+					{ name: "North", x: 10, y: 54 },
+					{ name: "Capital", x: 11, y: 51 },
+					{ name: "South", x: 11.5, y: 48 },
+				],
+				generators: [
+					{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
+					{ name: "G9", bus: "North", p_nom: 5 },
+				],
+			}),
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+	);
+	seed(
+		[
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "South", p_nom: 50 },
+			},
+		],
+		{ baseVersion: "v1" },
+	);
+}
 
 describe("the Split table", () => {
 	test("a line the draft leaves with one plotted end neither flies nor names a button", async () => {
@@ -914,43 +953,7 @@ describe("the Split table", () => {
 
 	test("a stale draft's create sharing a saved name is neither listed under the filter nor a button", async () => {
 		// Arrange
-		serveNetwork({
-			fields: FIELDS,
-			rows: {
-				...ROWS,
-				generators: [
-					...(ROWS.generators ?? []),
-					{ component_type: "Generator", name: "G9", bus: "North", p_nom: 5 },
-				],
-			},
-		});
-		server.use(
-			...mapHandlers(({ request }) => ({
-				...networkMap({
-					buses: [
-						{ name: "North", x: 10, y: 54 },
-						{ name: "Capital", x: 11, y: 51 },
-						{ name: "South", x: 11.5, y: 48 },
-					],
-					generators: [
-						{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
-						{ name: "G9", bus: "North", p_nom: 5 },
-					],
-				}),
-				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
-			})),
-		);
-		seed(
-			[
-				{
-					op: "create",
-					type: "generators",
-					name: "G9",
-					body: { bus: "South", p_nom: 50 },
-				},
-			],
-			{ baseVersion: "v1" },
-		);
+		arrangeG9Clash();
 		await openMap();
 		await screen.findByRole("region", { name: "Draft behind" });
 		rightClick("buses", named("buses", "North"));
@@ -969,6 +972,22 @@ describe("the Split table", () => {
 		expect(within(grid).getAllByText("G9")).toHaveLength(1);
 		expect(within(grid).queryByText("Added in your draft")).toBeNull();
 		expect(tab(/^Generators/)).toHaveTextContent("Generators2");
+	});
+
+	test("the inspector on a stale draft's create sharing a saved name shows the create", async () => {
+		// Arrange
+		arrangeG9Clash();
+
+		// Act
+		await openMap(`${NETWORK}/map?selected=generators/G9`);
+		act(() => fireMapEvent("onLoad", {}));
+
+		// Assert
+		const panel = within(
+			await screen.findByRole("complementary", { name: "G9" }),
+		);
+		expect(await panel.findByDisplayValue("50")).toBeVisible();
+		expect(panel.queryByDisplayValue("5")).toBeNull();
 	});
 
 	test("a bus the draft adds without coordinates is counted but does not fly", async () => {
