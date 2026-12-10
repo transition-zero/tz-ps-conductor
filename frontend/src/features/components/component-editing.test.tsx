@@ -1402,7 +1402,7 @@ test("a reader shows the writer's draft, but opens no editor and offers no add",
 		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
 	});
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
-	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 });
 
 test("a reader edits once the writer's tab lets go", async () => {

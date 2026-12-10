@@ -231,11 +231,11 @@ function RunCardBody({
 						</Link>
 					) : next !== undefined ? (
 						<Link
-							{...tabLinks(project, name, next.versionId).components}
+							{...tabLinks(project, name, next.versionId).visualisation}
 							className={buttonVariants({ variant: "outline" })}
 						>
 							<CustomResults />
-							{t`View results`}
+							{t`View visualisations`}
 						</Link>
 					) : failed ? (
 						<Button

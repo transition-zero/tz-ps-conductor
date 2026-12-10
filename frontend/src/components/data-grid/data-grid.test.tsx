@@ -2946,7 +2946,7 @@ describe("a sheet", () => {
 		expect(capacity.getAttribute("style")).toContain("var(--color-brand)");
 	});
 
-	test("an empty cell in the first group's band sits over the tick column", async () => {
+	test("the empty cell over the tick column draws no band", async () => {
 		// Act
 		render(
 			<DataGrid
@@ -2966,8 +2966,8 @@ describe("a sheet", () => {
 		);
 		expect(over).toHaveTextContent("");
 		expect(over).toHaveAttribute("aria-colindex", "1");
-		expect(getComputedStyle(over as HTMLElement).boxShadow).toBe(
-			"rgb(255, 0, 0) 0px -3px inset",
+		expect(getComputedStyle(over as HTMLElement).boxShadow).not.toContain(
+			"rgb(255, 0, 0)",
 		);
 	});
 

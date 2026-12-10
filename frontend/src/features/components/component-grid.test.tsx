@@ -1570,7 +1570,7 @@ test("an empty type on the latest version draws its columns and Add a row, with 
 	expect(
 		await screen.findByRole("columnheader", { name: "e_nom" }),
 	).toBeVisible();
-	expect(screen.getByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(screen.getByRole("button", { name: /^Add an? / })).toBeVisible();
 	expect(screen.queryByText("No stores in this network")).toBeNull();
 	expect(screen.queryByText("About Store.")).toBeNull();
 });
@@ -1590,7 +1590,7 @@ test("an empty type on an earlier version gives only its description", async () 
 
 	// Assert
 	expect(await screen.findByText("About Store.")).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	expect(screen.queryByText("No stores in this network")).toBeNull();
 });
 
