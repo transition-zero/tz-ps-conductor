@@ -6,7 +6,8 @@
 
 `installer` lists what the running interpreter has installed, so run it with the
 desktop payload's own Python. `check` fails when a wheel or an installer among FILE has
-no `<name>.cdx.json` beside it, or when that SBOM names a component without a version.
+no `<name>.cdx.json` beside it, or when that SBOM breaks the rules `wheel` and `installer`
+apply.
 """
 
 from __future__ import annotations

@@ -114,7 +114,7 @@ _SBOM_ARTIFACT = "tz-ps-conductor-${{ inputs.version }}-sbom"
 def test_the_wheel_sbom_is_kept_apart_from_the_files_pypi_uploads() -> None:
     # The pypi job uploads every file of the wheel artifact and runs no step of its own,
     # and twine refuses a `.cdx.json` as an unknown distribution format.
-    makefile = (Path(__file__).parents[1] / "Makefile").read_text(encoding="utf-8")
+    makefile = (REPOSITORY / "backend" / "Makefile").read_text(encoding="utf-8")
     recipe = makefile.split("\nrelease-sbom:", 1)[1].split("\n\n", 1)[0]
     steps = _load("build-wheel.yml")["jobs"]["build"]["steps"]
     uploads = {
