@@ -3,7 +3,9 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
+import { named, rightClick } from "@/test/maplibre";
 import { mapHandlers, networkMap } from "@/test/network-map";
 import {
 	act,
@@ -21,11 +23,11 @@ const FIELDS: FieldDescription[] = [
 	field("p_nom", { group: "capacity", default: 0, rank: 3 }),
 ];
 
-const generator = (name: string, carrier: string) =>
+const generator = (name: string, carrier: string, bus: string) =>
 	({
 		component_type: "Generator",
 		name,
-		bus: "Z1",
+		bus,
 		carrier,
 		p_nom: 100,
 	}) as ComponentBody;
@@ -35,16 +37,19 @@ beforeEach(() => {
 	arrange({
 		fields: { generators: FIELDS },
 		rows: {
-			generators: [generator("G1", "gas"), generator("G2", "wind")],
+			generators: [generator("G1", "gas", "Z1"), generator("G2", "wind", "Z2")],
 		},
 	});
 	server.use(
 		...mapHandlers(() =>
 			networkMap({
-				buses: [{ name: "Z1", x: 10, y: 54 }],
+				buses: [
+					{ name: "Z1", x: 10, y: 54 },
+					{ name: "Z2", x: 11, y: 55 },
+				],
 				generators: [
 					{ name: "G1", bus: "Z1", carrier: "gas", p_nom: 100 },
-					{ name: "G2", bus: "Z1", carrier: "wind", p_nom: 100 },
+					{ name: "G2", bus: "Z2", carrier: "wind", p_nom: 100 },
 				],
 			}),
 		),
@@ -130,26 +135,86 @@ test("selecting a component the Map table's filters hide clears them and shows i
 	expect(
 		within(table()).queryByRole("list", { name: "Column filters" }),
 	).toBeNull();
+	await waitFor(() =>
+		expect(
+			within(table())
+				.getByTestId(gridTestId.cell("G2", "name"))
+				.closest("[role=row]"),
+		).toHaveAttribute("aria-selected", "true"),
+	);
+});
+
+test("a type the map picks drops the Map table's column filters", async () => {
+	// Arrange
+	const { router } = await openTable();
+	await hideWind();
+	await shows("G1");
+
+	// Act
+	act(() => router.history.push(`${NETWORK}/map?selected=buses/Z1`));
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("group", { name: "Component types" })).getByRole(
+				"button",
+				{ name: /^Buses/ },
+			),
+		).toHaveAttribute("aria-pressed", "true"),
+	);
+	act(() => router.history.push(`${NETWORK}/map?selected=generators/G1`));
+
+	// Assert
+	await shows("G1", "G2");
+	expect(
+		within(table()).queryByRole("list", { name: "Column filters" }),
+	).toBeNull();
+});
+
+test("a value unticked under a bus filter stays hidden alone once the bus filter goes", async () => {
+	// Arrange
+	await openTable();
+	rightClick("buses", named("buses", "Z2"));
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+	await userEvent.click(
+		within(screen.getByRole("group", { name: "Component types" })).getByRole(
+			"button",
+			{ name: /^Generators/ },
+		),
+	);
+	await shows("G2");
+	await hideWind();
+	await shows();
+
+	// Act
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Clear filter" }),
+	);
+
+	// Assert
+	await shows("G1");
 });
 
 test("Open in Components carries the Map table's column filters", async () => {
 	// Arrange
 	await openTable();
+	await hideWind();
+	await shows("G1");
 
 	// Act
-	await hideWind();
+	await userEvent.click(
+		within(table()).getByRole("link", { name: "Open in Components" }),
+	);
 
 	// Assert
-	await waitFor(() => {
-		const href =
-			within(table())
-				.getByRole("link", { name: "Open in Components" })
-				.getAttribute("href") ?? "";
-		const filter = new URL(href, "http://x").searchParams.get("filter");
-		expect(JSON.parse(filter ?? "null")).toEqual({
-			carrier: { not: ["wind"] },
-		});
-	});
+	const grid = await screen.findByRole("grid", { name: "Generators" });
+	await within(grid).findByTestId(gridTestId.cell("G1", "name"));
+	expect(within(grid).queryByTestId(gridTestId.cell("G2", "name"))).toBeNull();
+	expect(
+		screen.getByRole("list", { name: "Column filters" }),
+	).toHaveTextContent("carrier");
 });
 
 test("switching the Map table's type drops its column filters", async () => {

@@ -8,7 +8,6 @@ import { readOnlyNames } from "@/features/components/utils";
 
 const NO_FILTERS: ColumnFilters = {};
 
-/** The column filters the URL's `filter` holds, for `useColumnFilters`. */
 export function useUrlColumnFilters() {
 	const navigate = useNavigate();
 	const router = useRouter();

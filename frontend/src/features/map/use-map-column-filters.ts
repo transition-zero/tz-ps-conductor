@@ -5,7 +5,6 @@ import { useMapTable } from "@/features/map/use-map-table";
 
 const NO_FILTERS: ColumnFilters = {};
 
-/** The map table's column filters for `type` at `at`, for `useColumnFilters`. */
 export function useMapColumnFilters(at: string, type: MapType) {
 	const held = useMapTable((state) =>
 		state.filters?.at === at && state.filters.type === type

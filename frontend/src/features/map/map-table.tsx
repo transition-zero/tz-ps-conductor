@@ -98,9 +98,6 @@ const NO_FIELDS: never[] = [];
 
 const isDeleted = (row: DraftRow) => row.status === "deleted";
 
-// The bus filter has already narrowed the rows the filters count.
-const COUNTS_EVERY_ROW = () => true;
-
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
@@ -398,7 +395,6 @@ export function MapTable({
 	const addRow = async () => {
 		if (editing === undefined) return;
 		onClearFilter();
-		void columnFilters.clear();
 		const base = noun.one;
 		const generation = scopeGeneration.current;
 		const starting = await start();
@@ -448,10 +444,13 @@ export function MapTable({
 		[listed],
 	);
 	gridIdOf.current = idOf;
+	const mapFilters = useMapColumnFilters(at, type);
+	// Every row, as the bus filter only narrows what the checklists count: a filter
+	// written from the bus's values alone would hide values other buses hold.
 	const columnFilters = useColumnFilters({
-		...useMapColumnFilters(at, type),
+		...mapFilters,
 		fields: loading ? NO_FIELDS : shownFields,
-		rows: listed,
+		rows: overlaid,
 		series: shownSeries,
 		outputs: outputValues,
 		beside: undefined,
@@ -461,11 +460,10 @@ export function MapTable({
 		(row: DraftRow) => !hidden.has(tickId(row)),
 		[hidden],
 	);
-	const strayFilters = !loading && columnFilters.unknown > 0;
-	const dropStrayFilters = useEffectEvent(() => columnFilters.dropUnknown());
-	useEffect(() => {
-		if (strayFilters) dropStrayFilters();
-	}, [strayFilters]);
+	const countsRow = useCallback(
+		(row: DraftRow) => filter === null || holdsRow(members, row),
+		[filter, members],
+	);
 	// The grid scrolls to a row only as it arrives, so a row the filters hide is shown
 	// here once they are cleared.
 	const clearedFor = useRef<string | null>(null);
@@ -479,9 +477,7 @@ export function MapTable({
 			}
 			if (clearedFor.current !== reveal) return;
 			clearedFor.current = null;
-			const grid = useMapTable.getState().grid;
-			grid?.selectRow(reveal);
-			if (grid?.scrollToRow(reveal)) clearReveal();
+			if (useMapTable.getState().grid?.scrollToRow(reveal)) clearReveal();
 		},
 	);
 	useEffect(() => {
@@ -492,7 +488,18 @@ export function MapTable({
 		[listed],
 	);
 	const [shownRows, setShownRows] = useState(liveRows);
-	const onShownChange = useCallback((count: number) => setShownRows(count), []);
+	// Set when the filters that hid every row are cleared, so focus waits for the rows.
+	const focusOnRows = useRef(false);
+	const onShownChange = useCallback(
+		(count: number) => {
+			setShownRows(count);
+			if (!focusOnRows.current || count === 0) return;
+			focusOnRows.current = false;
+			if (document.activeElement === container.current)
+				useMapTable.getState().grid?.focus();
+		},
+		[container],
+	);
 	const checklists = useMemo<ColumnChecklistSource>(
 		() => ({
 			project,
@@ -501,8 +508,8 @@ export function MapTable({
 			earlier: pinned !== undefined,
 			columns: columnFilters.columns,
 			filters: columnFilters.filters,
-			entriesOf: (colId) => columnFilters.entriesOf(colId, COUNTS_EVERY_ROW),
-			cellsOf: (colId) => columnFilters.cellsOf(colId, COUNTS_EVERY_ROW),
+			entriesOf: (colId) => columnFilters.entriesOf(colId, countsRow),
+			cellsOf: (colId) => columnFilters.cellsOf(colId, countsRow),
 			shown: shownRows,
 			total: liveRows,
 			onTick: columnFilters.tick,
@@ -523,14 +530,19 @@ export function MapTable({
 			columnFilters.only,
 			columnFilters.remove,
 			columnFilters.set,
+			countsRow,
 			shownRows,
 			liveRows,
 		],
 	);
 	const focusPastChips = () => {
 		const grid = useMapTable.getState().grid;
-		if (grid?.hasShownRows()) grid.focus();
-		else container.current?.focus();
+		if (grid?.hasShownRows()) {
+			grid.focus();
+			return;
+		}
+		focusOnRows.current = true;
+		container.current?.focus();
 	};
 	const focusCell = useMemo(
 		() => addedFocus && { ...addedFocus, rowId: idOf(addedFocus.rowId) },
@@ -742,7 +754,7 @@ export function MapTable({
 											total={liveRows || listed.length}
 											onClear={() => {
 												void columnFilters.clear();
-												container.current?.focus();
+												focusPastChips();
 											}}
 										/>
 									}
