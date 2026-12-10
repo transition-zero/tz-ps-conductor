@@ -73,7 +73,7 @@ export function NetworkCard({
 	const draft = useDraftMap(
 		network.project,
 		network.name,
-		version === undefined && drawsBuses,
+		version === undefined && (savedBuses > 0 || drawsBuses),
 	);
 	const { source, drawn } = useDrawnMap(map.data, draft);
 	const draftedMap = draft.status === "drafted" ? draft.data.map : undefined;

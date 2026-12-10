@@ -977,6 +977,30 @@ test("a draft on a framework without buses reads no map", async () => {
 	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
 });
 
+test("the Network card of a network with buses draws its draft when the framework's types cannot be read", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/storage-unavailable", title: "Unavailable" },
+				{ status: 503 },
+			);
+		}),
+	);
+	seedDraft(ADD_EAST);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await networkCard();
+	await waitFor(() =>
+		expect(drawnBusNames()?.sort()).toEqual(["East", "North", "South"]),
+	);
+	expect(marked("buses")).toEqual(["East"]);
+});
+
 test("the Network card holds its place while the draft's map loads, without offering to add a bus", async () => {
 	// Arrange
 	current = { ...current, component_counts: {} };
