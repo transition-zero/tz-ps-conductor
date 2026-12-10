@@ -25,7 +25,12 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ColumnFilterChips } from "@/components/column-filter";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import {
@@ -41,6 +46,7 @@ import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
 import { ChangedFilter } from "@/features/components/changed-filter";
+import type { ColumnChecklistSource } from "@/features/components/column-checklist";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -51,15 +57,18 @@ import {
 	type DroppedFiles,
 	ImportDialog,
 } from "@/features/components/import-dialog";
+import { NoMatchingRows } from "@/features/components/no-matching-rows";
 import { ResultsBanner } from "@/features/components/results-banner";
 import {
 	TypeCard,
 	TypeCardHeader,
+	type TypeCardHeaderHandle,
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
 import { useAddWay } from "@/features/components/use-add-way";
 import { useChangedOnly } from "@/features/components/use-changed-only";
+import { useColumnFilters } from "@/features/components/use-column-filters";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
@@ -80,6 +89,7 @@ import {
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	savedRowId,
 	seriesChangedNames,
 	stepsOf,
 	tableOf,
@@ -106,6 +116,7 @@ import {
 	findEntry,
 	overlayRows,
 	sameValue,
+	withoutShadowed,
 } from "@/features/drafts/draft";
 import {
 	constraintPart,
@@ -120,6 +131,7 @@ import {
 	readDraft,
 	readDraftRecord,
 } from "@/features/drafts/store";
+import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -137,6 +149,7 @@ import { track } from "@/features/product-tips/track";
 import { addSeries } from "@/features/series/add-series";
 import type { SeriesHoverCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
+import { FullViewBar } from "@/features/shell/full-view-bar";
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
@@ -145,6 +158,7 @@ import {
 	WindowDropTag,
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
+import { sameSet } from "@/lib/same-set";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -160,6 +174,7 @@ import {
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
+const NO_FIELDS: readonly FieldDescription[] = [];
 const NO_CONSTRAINTS: Constraint[] = [];
 // The selection bar keeps this many pixels clear of the window edge, on each side.
 const BAR_MARGIN = 16;
@@ -219,8 +234,7 @@ interface SeriesSource {
 	field: FieldDescription;
 }
 
-// The grid knows a row by its key, and an added constraint by its create's id, which
-// the save's refusals and Go to cell name it by.
+// The save's refusals and Go to cell name an added constraint by its create's id.
 const keyedConstraintRows = (
 	...args: Parameters<typeof constraintRows>
 ): DraftRow[] =>
@@ -313,6 +327,16 @@ export function ComponentsPage({
 	);
 }
 
+// Whether a create now under `name` holds the name of a saved row, or did when last seen
+// under it; a create that did hands nothing on to that row once it goes.
+function shadows(
+	seen: { name: string; shadowed: boolean } | undefined,
+	name: string,
+	savedNames: ReadonlySet<string>,
+) {
+	return (seen?.name === name && seen.shadowed) || savedNames.has(name);
+}
+
 // Keyed by the type it shows, so its filter, sort and widths start afresh on another.
 export function ComponentsPageCard({
 	project,
@@ -329,16 +353,20 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
-	const [view, setView] = useState<{ count: number; filtered: boolean }>();
-	const onShownChange = useCallback(
-		(count: number, filtered: boolean) =>
-			setView((was) =>
-				was?.count === count && was.filtered === filtered
-					? was
-					: { count, filtered },
-			),
-		[],
-	);
+	const [view, setView] = useState<{
+		count: number;
+		filtered: boolean;
+		// No row shows, not even a struck one, which the count leaves out.
+		none: boolean;
+	}>();
+	const onShownChange = useCallback((count: number, filtered: boolean) => {
+		const none = grid.current?.hasShownRows() === false;
+		setView((was) =>
+			was?.count === count && was.filtered === filtered && was.none === none
+				? was
+				: { count, filtered, none },
+		);
+	}, []);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const access = useDraftAccess();
 	const writes = access !== "earlier" && access !== "reader";
@@ -379,7 +407,14 @@ export function ComponentsPageCard({
 	const counts = network.data?.component_counts ?? {};
 	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
-	const { full, setFull, ref: fullView, region } = useFullView(label);
+	const {
+		full,
+		enter: enterFull,
+		exit: exitFull,
+		ref: fullView,
+		trigger: fullViewTrigger,
+		region,
+	} = useFullView(label);
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
@@ -421,6 +456,10 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
+	const savedNames = useMemo(
+		() => new Set(items.map((each) => each.name)),
+		[items],
+	);
 	const itemsNow = useRef(items);
 	itemsNow.current = items;
 	const record = useDraftRecord(project, name, version === undefined);
@@ -455,7 +494,9 @@ export function ComponentsPageCard({
 		() =>
 			constraints
 				? keyedConstraintRows(constraintsHeld, savedConstraints)
-				: overlayRows(draft, type, componentType, items, references),
+				: withoutShadowed(
+						overlayRows(draft, type, componentType, items, references),
+					),
 		[
 			constraints,
 			constraintsHeld,
@@ -479,15 +520,27 @@ export function ComponentsPageCard({
 	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
 	// range. A row a filter hides is loaded. A saved draft's created or renamed row comes
 	// back keyed by its name, so its tick follows from the draft id or old key to that
-	// name. The draft can clear before the refetch lands, so the name is held until it
-	// appears or the rows refresh.
-	const createdKeys = useRef(new Map<string, string>());
+	// name. The draft can clear before the refetch lands, or in another tab, so the name
+	// is held until it appears or the rows are read at a newer version without it. A create
+	// that shadowed a saved row of its name never hands its tick to that row.
+	const createdKeys = useRef(
+		new Map<string, { name: string; shadowed: boolean; discards: number }>(),
+	);
 	const awaited = useRef(
-		new Map<string, { name: string; rows: typeof items }>(),
+		new Map<
+			string,
+			{ name: string; version: string | undefined; discards: number }
+		>(),
 	);
 	const tickedNow = useRef(ticked);
 	tickedNow.current = ticked;
+	// This tab's Discard hands nothing on: a saved row of a discarded create's name is
+	// another component. A wait follows only if no discard was stored since its create.
+	const discards = useDiscardDraft((state) => state.discards[recordKey] ?? 0);
+	const discardsNow = useRef(discards);
+	discardsNow.current = discards;
 	const loadedRows = current === undefined ? undefined : draftRows;
+	const rowsVersion = current?.version;
 	useEffect(() => {
 		if (loadedRows === undefined) return;
 		const ids = new Set(loadedRows.map(tickId));
@@ -497,14 +550,17 @@ export function ComponentsPageCard({
 		};
 		const followed: string[] = [];
 		for (const id of tickedNow.current) {
-			const name = createdKeys.current.get(id);
-			if (ids.has(id) || name === undefined) continue;
-			if (ids.has(name)) followed.push(name);
-			else awaited.current.set(id, { name, rows: items });
+			const created = createdKeys.current.get(id);
+			if (ids.has(id) || created === undefined || created.shadowed) continue;
+			const { name, discards } = created;
+			awaited.current.set(id, { name, version: rowsVersion, discards });
 		}
-		for (const [id, { name, rows }] of awaited.current) {
-			if (ids.has(name)) followed.push(name);
-			if (ids.has(name) || rows !== items) awaited.current.delete(id);
+		for (const [id, { name, version, discards }] of awaited.current) {
+			const saved = ids.has(savedRowId(name));
+			if (saved && discards === discardsNow.current)
+				followed.push(savedRowId(name));
+			if (saved || ids.has(id) || version !== rowsVersion)
+				awaited.current.delete(id);
 		}
 		setTicked((each) => {
 			const kept = prune(each);
@@ -512,16 +568,25 @@ export function ComponentsPageCard({
 			return added.length === 0 ? kept : [...kept, ...added];
 		});
 		setShownTicked(prune);
+		const before = createdKeys.current;
 		createdKeys.current = new Map(
-			loadedRows.flatMap((row) =>
-				row.id === undefined &&
-				row.status !== "created" &&
-				row.body.name === row.key
-					? []
-					: [[tickId(row), row.body.name] as const],
-			),
+			loadedRows.flatMap((row) => {
+				if (
+					row.id === undefined &&
+					row.status !== "created" &&
+					row.body.name === row.key
+				)
+					return [];
+				const id = tickId(row);
+				const name = row.body.name;
+				const shadowed =
+					row.saved === undefined && shadows(before.get(id), name, savedNames);
+				return [
+					[id, { name, shadowed, discards: discardsNow.current }] as const,
+				];
+			}),
 		);
-	}, [loadedRows, items]);
+	}, [loadedRows, savedNames, rowsVersion]);
 	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
 		type,
 		held: current?.held,
@@ -536,13 +601,14 @@ export function ComponentsPageCard({
 			if (row.status !== undefined || row.changed.length > 0) keys.add(row.key);
 		return keys;
 	}, [savedSeries, draftSeries, series, draftRows]);
-	const filtersRows = only.size > 0 || changedOnly;
+	// Undefined while it filters nothing, so an edit then leaves `keeps` as it is.
+	const onlyChanged = changedOnly ? changedKeys : undefined;
 	// `only` names saved names, so a row the draft renames stays shown.
-	const rowFilter = useCallback(
+	const keeps = useCallback(
 		(row: DraftRow) =>
 			(only.size === 0 || only.has(row.key)) &&
-			(!changedOnly || changedKeys.has(row.key)),
-		[only, changedOnly, changedKeys],
+			(onlyChanged === undefined || onlyChanged.has(row.key)),
+		[only, onlyChanged],
 	);
 	const fields = useMemo(
 		() =>
@@ -604,6 +670,28 @@ export function ComponentsPageCard({
 		beside: results?.beside,
 		enabled: !constraints,
 	});
+	const columnFilters = useColumnFilters({
+		fields: loaded ? shownFields : NO_FIELDS,
+		rows: draftRows,
+		series: shownSeries,
+		outputs: outputValues,
+		beside: results?.filterColumns,
+	});
+	const filtersRows =
+		only.size > 0 || changedOnly || columnFilters.chips.length > 0;
+	const { hidden } = columnFilters;
+	const rowFilter = useCallback(
+		(row: DraftRow) => keeps(row) && !hidden.has(tickId(row)),
+		[keeps, hidden],
+	);
+	const [quickFiltered, setQuickFiltered] = useState<ReadonlySet<string>>();
+	const onQuickFiltered = useCallback(
+		(kept: ReadonlySet<string> | undefined) =>
+			setQuickFiltered((was) =>
+				was && kept && sameSet(was, kept) ? was : kept,
+			),
+		[],
+	);
 	const shownVersion = current?.version;
 	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
 	const outputRun = atRows.isError
@@ -660,6 +748,8 @@ export function ComponentsPageCard({
 	// Undefined until the type's fields have answered.
 	const targetColumn =
 		target === undefined || !loaded ? undefined : columnOf(target.field);
+	// The cell about to take focus had a filter cleared for it.
+	const clearedFilters = useRef(false);
 	const seenTarget = useRef<typeof target>(undefined);
 	useEffect(() => {
 		if (
@@ -669,10 +759,16 @@ export function ComponentsPageCard({
 		)
 			return;
 		seenTarget.current = target;
+		// The grid's own effect has run, and may have set it, or have used the target.
+		if (
+			(quickFilter !== "" || target.unfiltered) &&
+			useSaveVersion.getState().focus !== null
+		)
+			clearedFilters.current = true;
 		setQuickFilter("");
 		if (targetColumn !== "name" && !visible.has(targetColumn))
 			reveal(targetColumn);
-	}, [target, targetColumn, visible, reveal]);
+	}, [target, targetColumn, visible, reveal, quickFilter]);
 	const [addedFocus, setAddedFocus] = useState<{
 		rowId: string;
 		colId: string;
@@ -689,22 +785,41 @@ export function ComponentsPageCard({
 		else if (shown?.hasShownRows()) shown.focus();
 		else addTrigger.current?.focus();
 	}, [handOff]);
+	const targetRow = draftRows.find((row) => row.key === target?.key);
+	const targetId =
+		targetRow !== undefined
+			? tickId(targetRow)
+			: target === undefined
+				? undefined
+				: savedRowId(target.key);
 	const focusCell = useMemo(
 		() =>
-			target === undefined || targetColumn === undefined
+			target === undefined ||
+			targetId === undefined ||
+			targetColumn === undefined
 				? addedFocus
-				: { rowId: target.key, colId: targetColumn },
-		[target, targetColumn, addedFocus],
+				: { rowId: targetId, colId: targetColumn },
+		[target, targetId, targetColumn, addedFocus],
 	);
 	const seriesLink = useCallback(
 		(attribute: string) =>
 			seriesPageLink(project, name, version ?? null, type, { attribute }),
 		[project, name, version, type],
 	);
-	const onFocusCellUsed = useCallback(() => {
+	const onFocusCellUsed = () => {
+		const cleared =
+			clearedFilters.current ||
+			(target !== undefined &&
+				target !== seenTarget.current &&
+				(quickFilter !== "" || target.unfiltered));
+		clearedFilters.current = false;
+		const shown =
+			cleared &&
+			draftRows.find((row) => tickId(row) === focusCell?.rowId)?.body.name;
+		if (shown) toast.add({ title: t`Filters cleared to show ${shown}` });
 		if (target === undefined) setAddedFocus(undefined);
 		else useSaveVersion.getState().consumeFocus();
-	}, [target]);
+	};
 	const base = current?.version;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
@@ -738,11 +853,23 @@ export function ComponentsPageCard({
 		enabled: writes,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
+			awaited.current.clear();
+			const opened = panelNow.current;
+			if (
+				opened?.series?.row.id !== undefined &&
+				deleted.some(
+					(key) => key.type === type && key.name === opened.series?.row.key,
+				)
+			)
+				deletedOpened.current = opened.opened;
 			if (focusMovedOn(deleting.opener())) return;
+			const names = new Set(
+				deleted.filter((key) => key.type === type).map((key) => key.name),
+			);
 			setHandOff({
-				rowIds: deleted
-					.filter((key) => key.type === type)
-					.map((key) => key.name),
+				rowIds: draftRowsNow()
+					.filter((row) => names.has(row.key))
+					.map(tickId),
 			});
 		},
 		onConfirmFailed: () => {
@@ -787,7 +914,7 @@ export function ComponentsPageCard({
 			: (chosen: DraftRow[]) => {
 					editing.deleteRows?.(chosen);
 					setTicked(NO_TICKS);
-					setHandOff({ rowIds: chosen.map((row) => row.key) });
+					setHandOff({ rowIds: chosen.map(tickId) });
 				};
 	const restoreRow = editing?.restoreRow ?? deleting.restore;
 	const start = useStartingValues(editing);
@@ -866,19 +993,23 @@ export function ComponentsPageCard({
 	const glyphOf = (token: string) =>
 		typeItems?.find((each) => each.url_token === token)?.display?.glyph ??
 		"generic";
-	// Clears what would hide the new row.
+	// Clears what would hide the new row, and answers whether anything was set.
 	const unhide = () => {
 		setQuickFilter("");
 		if (only.size > 0)
 			void navigate({
 				to: ".",
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
+				// Past the panel's blocker, behind which it would land after the grid clears the
+				// column filters and put them back.
+				ignoreBlocker: true,
 			});
+		return quickFilter !== "" || only.size > 0;
 	};
 	// Only the Add menu changes what its main click remembers.
 	const addRow = async (remember: boolean) => {
 		if (editing === undefined) return;
-		unhide();
+		const cleared = unhide();
 		const base = noun.one;
 		const generation = scopeGeneration.current;
 		const starting = await start();
@@ -886,11 +1017,20 @@ export function ComponentsPageCard({
 		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");
-		setAddedFocus({ rowId: added, colId: "name" });
+		clearedFilters.current = cleared;
+		const row = draftRowsNow().find((each) => each.key === added);
+		setAddedFocus({
+			rowId: row === undefined ? savedRowId(added) : tickId(row),
+			colId: "name",
+		});
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
+	const panelNow = useRef(panel);
+	panelNow.current = panel;
+	// The panel whose create this tab deleted, which no saved row of its name takes over.
+	const deletedOpened = useRef<number>(undefined);
 	const panelHeading = useId();
 	// The cells shown close once their row has no cells to show, such as when the draft
 	// changes it.
@@ -919,8 +1059,11 @@ export function ComponentsPageCard({
 	useEffect(() => {
 		if (refocusCells === undefined) return;
 		setRefocusCells(undefined);
-		if (grid.current?.isShown(refocusCells.row.key))
-			setAddedFocus({ rowId: refocusCells.row.key, colId: refocusCells.colId });
+		if (grid.current?.isShown(tickId(refocusCells.row)))
+			setAddedFocus({
+				rowId: tickId(refocusCells.row),
+				colId: refocusCells.colId,
+			});
 		else grid.current?.focus();
 	}, [refocusCells]);
 	const cellsOpened = panel?.cells === undefined ? undefined : panel.opened;
@@ -977,6 +1120,66 @@ export function ComponentsPageCard({
 		panel !== undefined && renamedWas.current?.opened === panel.opened
 			? renamedWas.current.name
 			: undefined;
+	// Whether the opened create shadowed a saved row of its name while it was held: if so,
+	// the panel does not go over to that row once the create is gone.
+	const createSeen = useRef<{
+		opened: number;
+		name: string;
+		shadowed: boolean;
+		discards: number;
+	}>(undefined);
+	const heldCreate =
+		openedRow?.id === undefined
+			? undefined
+			: draftRows.find((each) => tickId(each) === tickId(openedRow));
+	if (panel !== undefined && heldCreate !== undefined) {
+		const name = heldCreate.body.name;
+		const seen = createSeen.current;
+		const shadowed = shadows(
+			seen?.opened === panel.opened ? seen : undefined,
+			name,
+			savedNames,
+		);
+		if (
+			seen?.opened !== panel.opened ||
+			seen.name !== name ||
+			seen.shadowed !== shadowed ||
+			seen.discards !== discards
+		)
+			createSeen.current = { opened: panel.opened, name, shadowed, discards };
+	}
+	const createGone =
+		panel?.series !== undefined &&
+		openedRow?.id !== undefined &&
+		heldCreate === undefined;
+	// When the create went: the rows' version, which a newer read settles, and whether a
+	// saved row of its name may take the panel over. Not one it shadowed, nor after this
+	// tab's Discard or delete of it.
+	const goneAt = useRef<{ opened: number; version?: string; follows: boolean }>(
+		undefined,
+	);
+	if (heldCreate !== undefined) goneAt.current = undefined;
+	if (
+		panel !== undefined &&
+		createGone &&
+		goneAt.current?.opened !== panel.opened
+	)
+		goneAt.current = {
+			opened: panel.opened,
+			version: current?.version,
+			follows:
+				!(
+					createSeen.current?.opened === panel.opened &&
+					createSeen.current.shadowed
+				) && deletedOpened.current !== panel.opened,
+		};
+	// A discard this tab stored after the create was last seen settles it too.
+	const createUnfollowed =
+		createGone &&
+		goneAt.current?.opened === panel?.opened &&
+		(!goneAt.current.follows ||
+			createSeen.current?.opened !== panel?.opened ||
+			createSeen.current.discards !== discards);
 	// A saved rename re-keys the row under its new name.
 	const liveSeriesRow =
 		openedRow === undefined
@@ -991,7 +1194,8 @@ export function ComponentsPageCard({
 				// A saved create loses its draft id and keeps its name.
 				draftRows.find(
 					(each) =>
-						openedRow.id !== undefined &&
+						createGone &&
+						!createUnfollowed &&
 						each.id === undefined &&
 						each.status !== "deleted" &&
 						each.key === openedRow.key,
@@ -1008,6 +1212,12 @@ export function ComponentsPageCard({
 	)
 		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
 	const seriesRow = liveSeriesRow ?? openedRow;
+	const seriesPending =
+		createGone &&
+		!createUnfollowed &&
+		liveSeriesRow === undefined &&
+		goneAt.current?.opened === panel?.opened &&
+		goneAt.current?.version === current?.version;
 	const openedKey = seriesRow?.key;
 	const openedField = panel?.series?.field.name;
 	const openedSeries = useMemo(
@@ -1075,6 +1285,43 @@ export function ComponentsPageCard({
 	const focusPastPanel = () => {
 		if (shownRows === 0) addTrigger.current?.focus();
 		else grid.current?.focus();
+	};
+	const toolbar = useRef<TypeCardHeaderHandle>(null);
+	// The row filter's text when the last chip went and left focus there, until the grid
+	// has rows to take it.
+	const gridAwaits = useRef<string>(undefined);
+	const focusPastChips = () => {
+		if (grid.current?.hasShownRows()) {
+			grid.current.focus();
+			return;
+		}
+		gridAwaits.current = quickFilter;
+		toolbar.current?.focusFilter();
+	};
+	// The button that calls it goes once rows show, so focus waits in the row filter.
+	const clearFilters = () => {
+		if (filtersRows)
+			void navigate({
+				to: ".",
+				search: ({
+					filter: _filter,
+					only: _only,
+					changed: _changed,
+					...rest
+				}: Record<string, unknown>) => rest,
+				resetScroll: false,
+				ignoreBlocker: true,
+			});
+		setQuickFilter("");
+		gridAwaits.current = "";
+		toolbar.current?.focusFilter();
+	};
+	const focusAwaitingGrid = () => {
+		const awaits = gridAwaits.current;
+		if (awaits === undefined || !grid.current?.hasShownRows()) return;
+		gridAwaits.current = undefined;
+		if (awaits === quickFilter && toolbar.current?.filterHasFocus())
+			grid.current.focus();
 	};
 	const requested = useRef(0);
 	const [addingSeries, setAddingSeries] = useState(false);
@@ -1275,19 +1522,19 @@ export function ComponentsPageCard({
 			from !== undefined &&
 			visible.has(from.field.name) &&
 			shownFields.some((each) => each.name === from.field.name) &&
-			grid.current?.isShown((liveSeriesRow ?? from.row).key) === true
+			grid.current?.isShown(tickId(liveSeriesRow ?? from.row)) === true
 		)
 			setAddedFocus({
-				rowId: (liveSeriesRow ?? from.row).key,
+				rowId: tickId(liveSeriesRow ?? from.row),
 				colId: from.field.name,
 			});
 	};
 	const closeCells = () => {
 		const back = panel?.cells;
 		requestPanel(undefined);
-		if (back !== undefined && grid.current?.isShown(back.key))
+		if (back !== undefined && grid.current?.isShown(tickId(back)))
 			setAddedFocus({
-				rowId: back.key,
+				rowId: tickId(back),
 				colId: panel?.cellsFrom ?? "result:value",
 			});
 	};
@@ -1298,11 +1545,13 @@ export function ComponentsPageCard({
 					constraintPart(readDraftRecord(project, name)),
 					savedConstraints,
 				)
-			: overlayRows(
-					readDraft(project, name),
-					type,
-					componentType,
-					itemsNow.current,
+			: withoutShadowed(
+					overlayRows(
+						readDraft(project, name),
+						type,
+						componentType,
+						itemsNow.current,
+					),
 				);
 	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
 	// its input, and Apply says the row is gone.
@@ -1370,8 +1619,8 @@ export function ComponentsPageCard({
 	const closeConstraint = () => {
 		const back = panel?.source?.row;
 		showPanel(undefined);
-		if (back !== undefined && grid.current?.isShown(back.key))
-			setAddedFocus({ rowId: back.key, colId: "expression" });
+		if (back !== undefined && grid.current?.isShown(tickId(back)))
+			setAddedFocus({ rowId: tickId(back), colId: "expression" });
 	};
 	const retryRead = () => {
 		if (network.isError) void network.refetch();
@@ -1402,16 +1651,25 @@ export function ComponentsPageCard({
 	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
+	// A save clears the draft before its version lands, which can take a column away for
+	// a moment.
+	const strayFilters = showsGrid && !settling && columnFilters.unknown > 0;
+	const dropStrayFilters = useEffectEvent(() => columnFilters.dropUnknown());
+	useEffect(() => {
+		if (strayFilters) dropStrayFilters();
+	}, [strayFilters]);
 	const seriesGone =
 		seriesField !== undefined &&
 		seriesRow !== undefined &&
 		current !== undefined &&
-		(seriesRemoved(seriesRow, seriesField) ||
+		(createUnfollowed ||
+			seriesRemoved(seriesRow, seriesField) ||
 			// An input's panel goes with a component the draft deletes.
 			(!seriesField.is_output && seriesRow.status === "deleted") ||
 			// A row the draft changes has no results of its own, so the grid drops its chip.
 			(seriesField.is_output && seriesRow.status !== undefined) ||
 			(!settling &&
+				!seriesPending &&
 				stepsOf(
 					seriesField.is_output ? outputSeries : series,
 					seriesField.name,
@@ -1564,6 +1822,8 @@ export function ComponentsPageCard({
 			event.ctrlKey ||
 			event.altKey ||
 			!barUp ||
+			// React passes on a key pressed in a popover opened from a header.
+			!event.currentTarget.contains(target) ||
 			target.tagName === "INPUT" ||
 			target.tagName === "TEXTAREA" ||
 			target.isContentEditable
@@ -1578,9 +1838,53 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
+	const noneMatch =
+		showsGrid && draftRows.length > 0 && narrowed && view?.none === true;
+	const hidesRows = narrowed && shownRows < liveRows;
 	const shownColumnCount = countShown(visible);
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
+	);
+	const countsRow = useCallback(
+		(row: DraftRow) =>
+			keeps(row) &&
+			(quickFiltered === undefined || quickFiltered.has(tickId(row))),
+		[keeps, quickFiltered],
+	);
+	const checklists = useMemo<ColumnChecklistSource>(
+		() => ({
+			project,
+			name,
+			version: current?.version,
+			earlier: version !== undefined,
+			columns: columnFilters.columns,
+			filters: columnFilters.filters,
+			entriesOf: (colId) => columnFilters.entriesOf(colId, countsRow),
+			cellsOf: (colId) => columnFilters.cellsOf(colId, countsRow),
+			shown: shownRows,
+			total: liveRows,
+			onTick: columnFilters.tick,
+			onOnly: columnFilters.only,
+			onClear: columnFilters.remove,
+			onSet: columnFilters.set,
+		}),
+		[
+			project,
+			name,
+			current?.version,
+			version,
+			columnFilters.columns,
+			columnFilters.filters,
+			columnFilters.entriesOf,
+			columnFilters.cellsOf,
+			columnFilters.tick,
+			columnFilters.only,
+			columnFilters.remove,
+			columnFilters.set,
+			countsRow,
+			shownRows,
+			liveRows,
+		],
 	);
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
@@ -1599,492 +1903,270 @@ export function ComponentsPageCard({
 
 	return (
 		<div {...region}>
-			<PopupContainer value={full ? fullView : undefined}>
-				<GridBesidePanel
-					panelKey={
-						panel?.series !== undefined
-							? "series"
-							: panel?.cells !== undefined
-								? "cells"
-								: "component"
-					}
-					initial={
-						panel?.series !== undefined
-							? 400
-							: panel?.cells !== undefined
-								? 520
-								: 360
-					}
-					grid={
-						<TypeCard
-							ref={setGridCard}
-							aria-labelledby={title}
-							aria-busy={!error && !loaded}
-							onKeyDownCapture={deleteTicked}
-						>
-							<TypeCardHeader
-								titleId={title}
-								project={project}
-								name={name}
-								version={version}
-								type={type}
-								declared={typeItems ?? []}
-								counts={shownCounts}
-								quickFilter={quickFilter}
-								onQuickFilterChange={setQuickFilter}
-								listCovered={full}
-								filterEnd={
-									<>
-										{version === undefined &&
-											(changedKeys.size > 0 || changedOnly) && (
-												<ChangedFilter
-													count={changedKeys.size}
-													pressed={changedOnly}
-												/>
-											)}
-										{only.size > 0 && (
-											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
-												<ListFilterIcon
-													aria-hidden
-													className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
-												/>
-												<span className="truncate @max-5xl/toolbar:sr-only">
-													{t`Only ${onlyCount} ${lower}`}
-												</span>
-												<span
-													aria-hidden
-													className="hidden tabular-nums @max-5xl/toolbar:inline"
-												>
-													{onlyCount}
-												</span>
-												<button
-													type="button"
-													aria-label={t`Show every row`}
-													onClick={() =>
-														void navigate({
-															to: ".",
-															search: ({
-																only: _,
-																...rest
-															}: Record<string, unknown>) => rest,
-														})
-													}
-													className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-												>
-													<XIcon className="size-3" />
-												</button>
-											</span>
-										)}
-									</>
-								}
+			{full && (
+				<FullViewBar
+					project={project}
+					name={name}
+					tab={t`Components`}
+					container={fullView}
+					onExit={exitFull}
+				/>
+			)}
+			{/* Always drawn, as a status that arrives with its text may go unread. */}
+			<span role="status" className="sr-only">
+				{noneMatch && t`No ${lower} match these filters`}
+			</span>
+			<div
+				className={cn("flex min-h-0 flex-1 flex-col", full && "border-t p-3")}
+			>
+				<PopupContainer value={full ? fullView : undefined}>
+					<GridBesidePanel
+						panelKey={
+							panel?.series !== undefined
+								? "series"
+								: panel?.cells !== undefined
+									? "cells"
+									: "component"
+						}
+						initial={
+							panel?.series !== undefined
+								? 400
+								: panel?.cells !== undefined
+									? 520
+									: 360
+						}
+						grid={
+							<TypeCard
+								ref={setGridCard}
+								fill={full}
+								aria-labelledby={title}
+								aria-busy={!error && !loaded}
+								onKeyDownCapture={deleteTicked}
 							>
-								{behind && !error && (
-									<span className="text-sm text-muted-foreground">
-										{t`Updating…`}
-									</span>
-								)}
-								{!constraints && (
-									<ColumnChooser
-										views={{ ...picker, disabled: !showsGrid }}
-										container={full ? fullView : undefined}
-										fields={listed}
-										visible={visible}
-										disabled={!showsGrid}
-										onChange={choose}
-										onResetWidths={() => grid.current?.resetColumnWidths()}
-									/>
-								)}
-								<FullViewButton full={full} onToggle={() => setFull(!full)} />
-								<span
-									aria-hidden
-									className="h-5 w-px bg-border @max-sm/toolbar:hidden"
-								/>
-								{constraints ? (
-									// No column is hidden, so the shown columns are all of them.
-									<Button
-										variant="ghost"
-										disabled={!showsGrid || allColumnsWait}
-										onClick={() => exportCsv(true)}
-										title={t`Export`}
-										className="@max-sm/toolbar:px-1.5"
-									>
-										<DownloadIcon />
-										<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
-									</Button>
-								) : (
-									<ExportMenu
-										shown={shownRows}
-										total={liveRows}
-										filtered={narrowed}
-										shownColumns={shownColumnCount}
-										allColumns={allColumnCount}
-										disabled={!showsGrid || shownColumnsWait}
-										allColumnsDisabled={allColumnsWait}
-										onExport={exportCsv}
-									/>
-								)}
-								{writes && (
-									<AddMenu
-										ref={addTrigger}
-										noun={noun}
-										disabled={!showsGrid || editing === undefined}
-										onRepeat={
-											way === "panel"
-												? () => requestPanel({})
-												: () => addRow(true)
-										}
-										onAddRow={() => addRow(true)}
-										onAddInPanel={() => requestPanel({})}
-										onImport={() => {
-											setDropped(undefined);
-											setImporting(true);
-										}}
-									/>
-								)}
-							</TypeCardHeader>
-							{(version === undefined ||
-								type === GLOBAL_CONSTRAINTS ||
-								constraints) &&
-								loaded && (
-									<ResultsBanner
-										project={project}
-										name={name}
-										type={type}
-										current={current?.version}
-										status={
-											constraints
-												? network.data?.status
-												: current?.outputs?.status
-										}
-									/>
-								)}
-							{solved && results?.failure !== undefined && (
-								<p
-									role="alert"
-									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
-								>
-									{results.failure.detail === undefined
-										? t`Results could not be read.`
-										: t`Results could not be read. ${results.failure.detail}`}
-								</p>
-							)}
-							{error ? (
-								<ReadFailed
-									title={t`${label} could not be read`}
-									error={error}
-									onRetry={retryRead}
-									className="items-center p-10 text-center"
-								/>
-							) : !loaded ? (
-								<TypeCardSkeleton />
-							) : (
-								<ComponentGrid
-									ref={grid}
+								<TypeCardHeader
+									ref={toolbar}
+									titleId={title}
+									project={project}
+									name={name}
+									version={version}
 									type={type}
-									timesteps={axis}
-									timestepsFailed={axisError !== undefined}
-									label={label}
-									seriesLink={seriesLink}
-									fields={shownFields}
-									visible={visible}
-									rows={draftRows}
-									series={shownSeries}
-									draftSeries={draftSeries}
-									editing={editing}
-									refusals={refusals}
-									ticked={ticked}
-									onTickedChange={version === undefined ? setTicked : undefined}
-									shownTicked={shownTicked}
-									onShownTickedChange={
-										version === undefined ? setShownTicked : undefined
-									}
-									noun={noun}
-									onEditRow={openRow("edit")}
-									onDuplicateRow={openRow("duplicate")}
-									onDeleteRows={deleteRows}
-									onRestoreRow={restoreRow}
-									{...(constraints && {
-										onOpenInForm: (row: DraftRow, field: string) =>
-											requestPanel({
-												source: {
-													mode:
-														editing === undefined || row.status === "deleted"
-															? "view"
-															: "edit",
-													row,
-													field,
-												},
-											}),
-									})}
-									deletedReference={deletedReferenceOf}
-									expressionMarks={expressionMarks}
-									onOpenSeries={(row, field) =>
-										requestPanel({ series: { row, field } })
-									}
-									seriesCard={hoverCard}
-									onAddSeries={
-										editing === undefined ||
-										current === undefined ||
-										!axis?.length
-											? undefined
-											: (row, field) =>
-													requestPanel({ series: { row, field }, add: true })
-									}
-									opensSeries={opensSeries}
-									openedSeries={openedSeries}
-									focusCell={focusCell}
-									onFocusCellUsed={onFocusCellUsed}
-									outputs={outputValues}
-									{...(results && {
-										beside: results.beside,
-										besideFields: results.besideFields,
-									})}
-									{...(globals && { nameNote: globals.nameNote })}
+									declared={typeItems ?? []}
+									counts={shownCounts}
+									{...(hidesRows && { shown: shownRows })}
 									quickFilter={quickFilter}
-									rowFilter={filtersRows ? rowFilter : undefined}
-									onShownChange={onShownChange}
-									noRows={
-										addsRows ? undefined : !summary?.description ? null : (
-											<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
-												{summary.description}
-											</p>
-										)
-									}
-									foot={
-										addsRows ? (
-											<AddRow onAdd={() => addRow(false)} />
-										) : undefined
-									}
-									clearOf={barUp ? bar : undefined}
-								/>
-							)}
-							{showsGrid && version === undefined && (
-								<SelectionBar
-									ref={setBar}
-									// Above the grid's foot and scrollbar, which stay put while it is up.
-									className="bottom-18"
-									style={
-										barPlace === undefined
-											? undefined
-											: {
-													left: barPlace.centre,
-													right: "auto",
-													translate: "-50% 0",
-													maxWidth: barPlace.max,
-												}
-									}
-									count={liveTicked.length}
-									onClear={() => {
-										setTicked(NO_TICKS);
-										awaited.current.clear();
-										grid.current?.focus();
-									}}
-								>
-									{writes && (
+									onQuickFilterChange={setQuickFilter}
+									listCovered={full}
+									filterEnd={
 										<>
-											<SelectionBarAction
-												disabled={
-													onlyTicked === undefined || editing === undefined
-												}
-												onClick={() => {
-													if (onlyTicked !== undefined)
-														openRow("edit")(onlyTicked);
-												}}
-											>
-												<PencilIcon />
-												{t`Edit`}
-											</SelectionBarAction>
-											<SelectionBarAction
-												disabled={
-													onlyTicked === undefined || editing === undefined
-												}
-												onClick={() => {
-													if (onlyTicked !== undefined)
-														openRow("duplicate")(onlyTicked);
-												}}
-											>
-												<CopyIcon />
-												{t`Duplicate`}
-											</SelectionBarAction>
-										</>
-									)}
-									<SelectionBarAction
-										disabled={shownColumnsWait}
-										onClick={exportTicked}
-									>
-										<DownloadIcon />
-										{t`Export`}
-									</SelectionBarAction>
-									{writes && (
-										<SelectionBarAction
-											variant="destructive"
-											disabled={
-												liveTicked.length === 0 ||
-												deleteRows === undefined ||
-												editing === undefined
-											}
-											aria-busy={deleting.reading}
-											onClick={() => deleteRows?.(liveTicked)}
-										>
-											{deleting.reading ? (
-												<Loader2Icon className="animate-spin" />
-											) : (
-												<Trash2Icon />
+											{version === undefined &&
+												(changedKeys.size > 0 || changedOnly) && (
+													<ChangedFilter
+														count={changedKeys.size}
+														pressed={changedOnly}
+													/>
+												)}
+											{only.size > 0 && (
+												<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
+													<ListFilterIcon
+														aria-hidden
+														className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
+													/>
+													<span className="truncate @max-5xl/toolbar:sr-only">
+														{t`Only ${onlyCount} ${lower}`}
+													</span>
+													<span
+														aria-hidden
+														className="hidden tabular-nums @max-5xl/toolbar:inline"
+													>
+														{onlyCount}
+													</span>
+													<button
+														type="button"
+														aria-label={t`Show every row`}
+														onClick={() =>
+															void navigate({
+																to: ".",
+																search: ({
+																	only: _,
+																	...rest
+																}: Record<string, unknown>) => rest,
+															})
+														}
+														className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+													>
+														<XIcon className="size-3" />
+													</button>
+												</span>
 											)}
-											{t`Delete`}
-										</SelectionBarAction>
-									)}
-								</SelectionBar>
-							)}
-						</TypeCard>
-					}
-					panel={
-						(panel?.series !== undefined &&
-							loaded &&
-							description.data !== undefined &&
-							current !== undefined && (
-								<Card
-									ref={seriesCard}
-									tabIndex={-1}
-									aria-labelledby={panelHeading}
-									onKeyDown={(event) => {
-										if (
-											event.key !== "Escape" ||
-											event.defaultPrevented ||
-											inGridPopup(event.target)
-										)
-											return;
-										event.preventDefault();
-										closeSeries();
-									}}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "max-md:pb-28",
-									)}
-								>
-									<SeriesPanel
-										key={panel.opened}
-										project={project}
-										network={name}
-										version={current.version}
-										earlier={version !== undefined}
-										description={description.data}
-										field={panel.series.field}
-										row={seriesRow ?? panel.series.row}
-										savedSteps={stepsOf(
-											panel.series.field.is_output ? outputSeries : savedSeries,
-											panel.series.field.name,
-											(seriesRow ?? panel.series.row).key,
-										)}
-										timesteps={
-											rowsNetwork === undefined
-												? undefined
-												: (rowsNetwork.timesteps ?? NO_TIMESTEPS)
-										}
-										axisError={
-											rowsNetwork === undefined && atRows.isError
-												? atRows.error
-												: undefined
-										}
-										onAxisRetry={() => void atRows.refetch()}
-										landing={landing !== undefined}
-										pageError={error ?? undefined}
-										onPageRetry={retryRead}
-										runId={outputRun}
-										headingId={panelHeading}
-										onClose={closeSeries}
-										onBack={
-											back === undefined
-												? undefined
-												: () =>
-														requestPanel({
-															source: { ...back, row: seriesRow ?? back.row },
-														})
-										}
-									/>
-								</Card>
-							)) ||
-						(cellsShown !== undefined &&
-							cellsLive !== undefined &&
-							panel !== undefined && (
-								<Card
-									ref={cellsCard}
-									tabIndex={-1}
-									aria-labelledby={panelHeading}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "max-md:pb-28",
-									)}
-									onKeyDown={(event) => {
-										if (
-											event.key !== "Escape" ||
-											event.defaultPrevented ||
-											inGridPopup(event.target)
-										)
-											return;
-										event.preventDefault();
-										closeCells();
-									}}
-								>
-									<ConstraintCellsPanel
-										key={panel.opened}
-										network={name}
-										row={cellsLive}
-										result={cellsShown}
-										headingId={panelHeading}
-										onClose={closeCells}
-									/>
-								</Card>
-							)) ||
-						(panel !== undefined &&
-							panel.series === undefined &&
-							panel.cells === undefined &&
-							(panelMode.kind === "view" || panelScope !== undefined) &&
-							(!constraints || checkSource !== undefined) &&
-							loaded && (
-								<Card
-									ref={formCard}
-									tabIndex={-1}
-									aria-labelledby={
-										panelMode.kind === "view" ? panelHeading : undefined
+											<ColumnFilterChips
+												chips={columnFilters.chips}
+												onRemove={columnFilters.remove}
+												onClear={columnFilters.clear}
+												onEmptied={focusPastChips}
+											/>
+										</>
 									}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "max-md:pb-28",
-									)}
-									onKeyDown={(event) => {
-										if (
-											panelMode.kind !== "view" ||
-											event.key !== "Escape" ||
-											event.defaultPrevented
-										)
-											return;
-										event.preventDefault();
-										closeConstraint();
-									}}
 								>
-									<ConstraintCheckContext value={checkSource}>
-										<ComponentPanel
-											key={panel.opened}
-											mode={panelMode}
-											onClose={closeConstraint}
-											description={description.data}
-											fields={fields}
-											series={series}
-											shownColumns={visible}
-											colours={colours}
-											headingId={panelHeading}
-											editing={panelScope}
-											seriesAxis={axis?.length ? axis : undefined}
-											axisReading={rowsNetwork === undefined && !atRows.isError}
-											axisError={axisError}
-											onAxisRetry={() => void atRows.refetch()}
-											onOpenSeries={(row, field) =>
-												requestPanel({
-													series: { row, field },
-													back: { mode: "edit", row },
-												})
+									{behind && !error && (
+										<span className="text-sm text-muted-foreground">
+											{t`Updating…`}
+										</span>
+									)}
+									{!constraints && (
+										<ColumnChooser
+											views={{ ...picker, disabled: !showsGrid }}
+											container={full ? fullView : undefined}
+											fields={listed}
+											visible={visible}
+											disabled={!showsGrid}
+											onChange={choose}
+											onResetWidths={() => grid.current?.resetColumnWidths()}
+										/>
+									)}
+									{!full && (
+										<FullViewButton ref={fullViewTrigger} onEnter={enterFull} />
+									)}
+									<span
+										aria-hidden
+										className="h-5 w-px bg-border @max-sm/toolbar:hidden"
+									/>
+									{constraints ? (
+										// No column is hidden, so the shown columns are all of them.
+										<Button
+											variant="ghost"
+											disabled={!showsGrid || allColumnsWait}
+											onClick={() => exportCsv(true)}
+											title={t`Export`}
+											className="@max-sm/toolbar:px-1.5"
+										>
+											<DownloadIcon />
+											<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
+										</Button>
+									) : (
+										<ExportMenu
+											shown={shownRows}
+											total={liveRows}
+											filtered={narrowed}
+											shownColumns={shownColumnCount}
+											allColumns={allColumnCount}
+											disabled={!showsGrid || shownColumnsWait}
+											allColumnsDisabled={allColumnsWait}
+											onExport={exportCsv}
+										/>
+									)}
+									{writes && (
+										<AddMenu
+											ref={addTrigger}
+											noun={noun}
+											disabled={!showsGrid || editing === undefined}
+											onRepeat={
+												way === "panel"
+													? () => requestPanel({})
+													: () => addRow(true)
 											}
+											onAddRow={() => addRow(true)}
+											onAddInPanel={() => requestPanel({})}
+											onImport={() => {
+												setDropped(undefined);
+												setImporting(true);
+											}}
+										/>
+									)}
+								</TypeCardHeader>
+								{(version === undefined ||
+									type === GLOBAL_CONSTRAINTS ||
+									constraints) &&
+									loaded && (
+										<ResultsBanner
+											project={project}
+											name={name}
+											type={type}
+											current={current?.version}
+											status={
+												constraints
+													? network.data?.status
+													: current?.outputs?.status
+											}
+										/>
+									)}
+								{solved && results?.failure !== undefined && (
+									<p
+										role="alert"
+										className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+									>
+										{results.failure.detail === undefined
+											? t`Results could not be read.`
+											: t`Results could not be read. ${results.failure.detail}`}
+									</p>
+								)}
+								{error ? (
+									<ReadFailed
+										title={t`${label} could not be read`}
+										error={error}
+										onRetry={retryRead}
+										className="items-center p-10 text-center"
+									/>
+								) : !loaded ? (
+									<TypeCardSkeleton />
+								) : (
+									<ErrorBoundary
+										fallback={(error, reset) => (
+											<ErrorBoundaryFallback
+												title={t`The ${lower} table could not be drawn`}
+												hint={t`Your draft is kept. Try again, or pick another type on the left.`}
+												error={error}
+												onRetry={reset}
+												className="p-10"
+											/>
+										)}
+									>
+										<ComponentGrid
+											ref={grid}
+											type={type}
+											timesteps={axis}
+											timestepsFailed={axisError !== undefined}
+											label={label}
+											seriesLink={seriesLink}
+											fields={shownFields}
+											visible={visible}
+											rows={draftRows}
+											series={shownSeries}
+											draftSeries={draftSeries}
+											editing={editing}
+											refusals={refusals}
+											ticked={ticked}
+											onTickedChange={
+												version === undefined ? setTicked : undefined
+											}
+											shownTicked={shownTicked}
+											onShownTickedChange={
+												version === undefined ? setShownTicked : undefined
+											}
+											noun={noun}
+											onEditRow={openRow("edit")}
+											onDuplicateRow={openRow("duplicate")}
+											onDeleteRows={deleteRows}
+											onRestoreRow={restoreRow}
+											{...(constraints && {
+												onOpenInForm: (row: DraftRow, field: string) =>
+													requestPanel({
+														source: {
+															mode:
+																editing === undefined ||
+																row.status === "deleted"
+																	? "view"
+																	: "edit",
+															row,
+															field,
+														},
+													}),
+											})}
+											deletedReference={deletedReferenceOf}
+											expressionMarks={expressionMarks}
+											onOpenSeries={(row, field) =>
+												requestPanel({ series: { row, field } })
+											}
+											seriesCard={hoverCard}
 											onAddSeries={
 												editing === undefined ||
 												current === undefined ||
@@ -2094,109 +2176,431 @@ export function ComponentsPageCard({
 															requestPanel({
 																series: { row, field },
 																add: true,
-																back: { mode: "edit", row },
 															})
 											}
-											addingSeries={addingSeries}
-											writable={editing !== undefined}
-											noun={noun}
-											add={
-												panelScope === undefined
-													? undefined
-													: async (bodies, withSeries) => {
-															const landed =
-																panel.source === undefined
-																	? useAddWay.getState().begin("panel")
-																	: undefined;
-															const outcome = await panelScope.addComponents(
-																bodies,
-																withSeries,
-															);
-															if (outcome === "stored" || outcome === "refused")
-																landed?.();
-															return outcome;
-														}
+											opensSeries={opensSeries}
+											openedSeries={openedSeries}
+											focusCell={focusCell}
+											onFocusCellUsed={onFocusCellUsed}
+											onFocusCellHidden={(rowId) => {
+												const row = draftRows.find(
+													(each) => tickId(each) === rowId,
+												);
+												if (row === undefined || !hidden.has(tickId(row)))
+													return;
+												clearedFilters.current = true;
+												columnFilters.clear();
+											}}
+											checklists={checklists}
+											onQuickFiltered={onQuickFiltered}
+											outputs={outputValues}
+											{...(results && {
+												beside: results.beside,
+												besideFields: results.besideFields,
+											})}
+											{...(globals && { nameNote: globals.nameNote })}
+											quickFilter={quickFilter}
+											rowFilter={filtersRows ? rowFilter : null}
+											onShownChange={(count, filtered) => {
+												onShownChange(count, filtered);
+												focusAwaitingGrid();
+											}}
+											noMatch={
+												<NoMatchingRows
+													lower={lower}
+													columns={columnFilters.chips
+														.filter(
+															({ key }) =>
+																!columnFilters.columns.get(key)?.unread,
+														)
+														.map((chip) => chip.label)}
+													others={[
+														...(quickFilter === "" ? [] : [t`the search`]),
+														...(changedOnly ? [t`Changed`] : []),
+														...(only.size > 0 ? [t`Only`] : []),
+													]}
+													// Every row may be struck, and a filter hides those too.
+													total={liveRows || draftRows.length}
+													onClear={clearFilters}
+												/>
 											}
-											liveRow={(row) =>
-												draftRowsNow().find(
-													(each) => tickId(each) === tickId(row),
+											noRows={
+												addsRows ? undefined : !summary?.description ? null : (
+													<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
+														{summary.description}
+													</p>
 												)
 											}
-											onAdded={(names, mounted) => {
-												if (!mounted || !focusInForm()) return;
-												setQuickFilter("");
-												// One history step for both, so neither undoes the other.
-												if (askedToAdd) takeOff(["add", "only"]);
-												else unhide();
-												const [first] = names;
-												const added =
-													constraints && first !== undefined
-														? draftRowsNow().find(
-																(each) =>
-																	each.status === "created" &&
-																	each.body.name === first,
-															)?.key
-														: first;
-												if (added !== undefined)
-													setAddedFocus({ rowId: added, colId: "name" });
-											}}
-											onUnsavedChange={onPanelUnsaved}
-											onDone={() => showPanel(undefined, true, focusInForm())}
-											onCancel={() => requestPanel(undefined)}
+											foot={
+												addsRows ? (
+													<AddRow onAdd={() => addRow(false)} />
+												) : undefined
+											}
+											clearOf={barUp ? bar : undefined}
+											shrinkToRows={!full}
 										/>
-									</ConstraintCheckContext>
-								</Card>
-							))
-					}
-				/>
-				<DeleteDialog
-					plan={deleting.plan}
-					noun={noun}
-					glyphOf={glyphOf}
-					onConfirm={() => {
-						confirmed.current = true;
-						deleting.confirm();
-					}}
-					onCancel={deleting.cancel}
-					finalFocus={() => {
-						const handedOn = confirmed.current;
-						confirmed.current = false;
-						if (handedOn) return false;
-						const opener = deleting.opener();
-						if (opener?.isConnected && !(opener as HTMLButtonElement).disabled)
-							opener.focus();
-						else setHandOff({ rowIds: [] });
-						return false;
-					}}
-				/>
-				{canImport && description.data !== undefined && (
-					<ImportDialog
-						open={importing}
-						dropped={dropped}
-						onOpenChange={setImporting}
-						editing={editing}
-						description={description.data}
-						rows={draftRows}
-						series={series}
-						noun={noun}
-						expressionCheck={constraints ? checkSource : undefined}
+									</ErrorBoundary>
+								)}
+								{showsGrid && version === undefined && (
+									<SelectionBar
+										ref={setBar}
+										// Above the grid's foot and scrollbar, which stay put while it is up.
+										className="bottom-18"
+										style={
+											barPlace === undefined
+												? undefined
+												: {
+														left: barPlace.centre,
+														right: "auto",
+														translate: "-50% 0",
+														maxWidth: barPlace.max,
+													}
+										}
+										count={liveTicked.length}
+										onClear={() => {
+											setTicked(NO_TICKS);
+											awaited.current.clear();
+											grid.current?.focus();
+										}}
+									>
+										{writes && (
+											<>
+												<SelectionBarAction
+													disabled={
+														onlyTicked === undefined || editing === undefined
+													}
+													onClick={() => {
+														if (onlyTicked !== undefined)
+															openRow("edit")(onlyTicked);
+													}}
+												>
+													<PencilIcon />
+													{t`Edit`}
+												</SelectionBarAction>
+												<SelectionBarAction
+													disabled={
+														onlyTicked === undefined || editing === undefined
+													}
+													onClick={() => {
+														if (onlyTicked !== undefined)
+															openRow("duplicate")(onlyTicked);
+													}}
+												>
+													<CopyIcon />
+													{t`Duplicate`}
+												</SelectionBarAction>
+											</>
+										)}
+										<SelectionBarAction
+											disabled={shownColumnsWait}
+											onClick={exportTicked}
+										>
+											<DownloadIcon />
+											{t`Export`}
+										</SelectionBarAction>
+										{writes && (
+											<SelectionBarAction
+												variant="destructive"
+												disabled={
+													liveTicked.length === 0 ||
+													deleteRows === undefined ||
+													editing === undefined
+												}
+												aria-busy={deleting.reading}
+												onClick={() => deleteRows?.(liveTicked)}
+											>
+												{deleting.reading ? (
+													<Loader2Icon className="animate-spin" />
+												) : (
+													<Trash2Icon />
+												)}
+												{t`Delete`}
+											</SelectionBarAction>
+										)}
+									</SelectionBar>
+								)}
+							</TypeCard>
+						}
+						panel={
+							(panel?.series !== undefined &&
+								loaded &&
+								description.data !== undefined &&
+								current !== undefined && (
+									<Card
+										ref={seriesCard}
+										tabIndex={-1}
+										aria-labelledby={panelHeading}
+										onKeyDown={(event) => {
+											if (
+												event.key !== "Escape" ||
+												event.defaultPrevented ||
+												inGridPopup(event.target)
+											)
+												return;
+											event.preventDefault();
+											closeSeries();
+										}}
+										className={cn(
+											"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+											barUp && "max-md:pb-28",
+										)}
+									>
+										<SeriesPanel
+											key={panel.opened}
+											project={project}
+											network={name}
+											version={current.version}
+											earlier={version !== undefined}
+											description={description.data}
+											field={panel.series.field}
+											row={seriesRow ?? panel.series.row}
+											savedSteps={stepsOf(
+												panel.series.field.is_output
+													? outputSeries
+													: savedSeries,
+												panel.series.field.name,
+												(seriesRow ?? panel.series.row).key,
+											)}
+											timesteps={
+												rowsNetwork === undefined
+													? undefined
+													: (rowsNetwork.timesteps ?? NO_TIMESTEPS)
+											}
+											axisError={
+												rowsNetwork === undefined && atRows.isError
+													? atRows.error
+													: undefined
+											}
+											onAxisRetry={() => void atRows.refetch()}
+											landing={landing !== undefined || seriesPending}
+											pageError={error ?? undefined}
+											onPageRetry={retryRead}
+											runId={outputRun}
+											headingId={panelHeading}
+											onClose={closeSeries}
+											onBack={
+												back === undefined
+													? undefined
+													: () =>
+															requestPanel({
+																source: { ...back, row: seriesRow ?? back.row },
+															})
+											}
+										/>
+									</Card>
+								)) ||
+							(cellsShown !== undefined &&
+								cellsLive !== undefined &&
+								panel !== undefined && (
+									<Card
+										ref={cellsCard}
+										tabIndex={-1}
+										aria-labelledby={panelHeading}
+										className={cn(
+											"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+											barUp && "max-md:pb-28",
+										)}
+										onKeyDown={(event) => {
+											if (
+												event.key !== "Escape" ||
+												event.defaultPrevented ||
+												inGridPopup(event.target)
+											)
+												return;
+											event.preventDefault();
+											closeCells();
+										}}
+									>
+										<ConstraintCellsPanel
+											key={panel.opened}
+											network={name}
+											row={cellsLive}
+											result={cellsShown}
+											headingId={panelHeading}
+											onClose={closeCells}
+										/>
+									</Card>
+								)) ||
+							(panel !== undefined &&
+								panel.series === undefined &&
+								panel.cells === undefined &&
+								(panelMode.kind === "view" || panelScope !== undefined) &&
+								(!constraints || checkSource !== undefined) &&
+								loaded && (
+									<Card
+										ref={formCard}
+										tabIndex={-1}
+										aria-labelledby={
+											panelMode.kind === "view" ? panelHeading : undefined
+										}
+										className={cn(
+											"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+											barUp && "max-md:pb-28",
+										)}
+										onKeyDown={(event) => {
+											if (
+												panelMode.kind !== "view" ||
+												event.key !== "Escape" ||
+												event.defaultPrevented
+											)
+												return;
+											event.preventDefault();
+											closeConstraint();
+										}}
+									>
+										<ConstraintCheckContext value={checkSource}>
+											<ComponentPanel
+												key={panel.opened}
+												mode={panelMode}
+												onClose={closeConstraint}
+												description={description.data}
+												fields={fields}
+												series={series}
+												shownColumns={visible}
+												colours={colours}
+												headingId={panelHeading}
+												editing={panelScope}
+												seriesAxis={axis?.length ? axis : undefined}
+												axisReading={
+													rowsNetwork === undefined && !atRows.isError
+												}
+												axisError={axisError}
+												onAxisRetry={() => void atRows.refetch()}
+												onOpenSeries={(row, field) =>
+													requestPanel({
+														series: { row, field },
+														back: { mode: "edit", row },
+													})
+												}
+												onAddSeries={
+													editing === undefined ||
+													current === undefined ||
+													!axis?.length
+														? undefined
+														: (row, field) =>
+																requestPanel({
+																	series: { row, field },
+																	add: true,
+																	back: { mode: "edit", row },
+																})
+												}
+												addingSeries={addingSeries}
+												writable={editing !== undefined}
+												noun={noun}
+												add={
+													panelScope === undefined
+														? undefined
+														: async (bodies, withSeries) => {
+																const landed =
+																	panel.source === undefined
+																		? useAddWay.getState().begin("panel")
+																		: undefined;
+																const outcome = await panelScope.addComponents(
+																	bodies,
+																	withSeries,
+																);
+																if (
+																	outcome === "stored" ||
+																	outcome === "refused"
+																)
+																	landed?.();
+																return outcome;
+															}
+												}
+												liveRow={(row) =>
+													draftRowsNow().find(
+														(each) => tickId(each) === tickId(row),
+													)
+												}
+												onAdded={(names, mounted) => {
+													if (!mounted || !focusInForm()) return;
+													const cleared = quickFilter !== "" || only.size > 0;
+													setQuickFilter("");
+													// One history step for both, so neither undoes the other.
+													if (askedToAdd) takeOff(["add", "only"]);
+													else unhide();
+													const [first] = names;
+													const row =
+														first === undefined
+															? undefined
+															: draftRowsNow().find(
+																	(each) =>
+																		(!constraints ||
+																			each.status === "created") &&
+																		each.body.name === first,
+																);
+													const added =
+														row !== undefined
+															? tickId(row)
+															: first === undefined
+																? undefined
+																: savedRowId(first);
+													if (added !== undefined) {
+														clearedFilters.current = cleared;
+														setAddedFocus({ rowId: added, colId: "name" });
+													}
+												}}
+												onUnsavedChange={onPanelUnsaved}
+												onDone={() => showPanel(undefined, true, focusInForm())}
+												onCancel={() => requestPanel(undefined)}
+											/>
+										</ConstraintCheckContext>
+									</Card>
+								))
+						}
 					/>
-				)}
-				<DiscardDialog
-					open={asking !== undefined || blocker.status === "blocked"}
-					onKeep={() => {
-						setAsking(undefined);
-						blocker.reset?.();
-					}}
-					onDiscard={() => {
-						if (blocker.status === "blocked") {
-							panelUnsaved.current = false;
-							blocker.proceed();
-						} else if (asking !== undefined) showPanel(asking.next);
-						setAsking(undefined);
-					}}
-				/>
-			</PopupContainer>
+					<DeleteDialog
+						plan={deleting.plan}
+						noun={noun}
+						glyphOf={glyphOf}
+						onConfirm={() => {
+							confirmed.current = true;
+							deleting.confirm();
+						}}
+						onCancel={deleting.cancel}
+						finalFocus={() => {
+							const handedOn = confirmed.current;
+							confirmed.current = false;
+							if (handedOn) return false;
+							const opener = deleting.opener();
+							if (
+								opener?.isConnected &&
+								!(opener as HTMLButtonElement).disabled
+							)
+								opener.focus();
+							else setHandOff({ rowIds: [] });
+							return false;
+						}}
+					/>
+					{canImport && description.data !== undefined && (
+						<ImportDialog
+							open={importing}
+							dropped={dropped}
+							onOpenChange={setImporting}
+							editing={editing}
+							description={description.data}
+							rows={draftRows}
+							series={series}
+							noun={noun}
+							expressionCheck={constraints ? checkSource : undefined}
+						/>
+					)}
+					<DiscardDialog
+						open={asking !== undefined || blocker.status === "blocked"}
+						onKeep={() => {
+							setAsking(undefined);
+							blocker.reset?.();
+						}}
+						onDiscard={() => {
+							if (blocker.status === "blocked") {
+								panelUnsaved.current = false;
+								blocker.proceed();
+							} else if (asking !== undefined) showPanel(asking.next);
+							setAsking(undefined);
+						}}
+					/>
+				</PopupContainer>
+			</div>
 		</div>
 	);
 }

@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, build_warehouse
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
+from tests.support.job_submitters import RecordingJobSubmitter
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_config, get_import_staging_space, get_import_store
 from tz_ps_conductor.import_staging import ImportStagingSpace
@@ -26,6 +27,7 @@ def test_a_request_refused_after_its_file_is_staged_leaves_no_file_staged(
         store=SimpleNamespace(),
         staging=staging,
         executor=SimpleNamespace(),
+        jobs=RecordingJobSubmitter(),
     )
 
     # Act
@@ -51,6 +53,7 @@ def test_an_import_saves_into_the_unassigned_project_an_opening_deleted_after_it
         store=get_import_store(),
         staging=get_import_staging_space(),
         executor=SimpleNamespace(submit_import=lambda _: None),
+        jobs=RecordingJobSubmitter(),
     )
     submitted = imports.submit(
         "",

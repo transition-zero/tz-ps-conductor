@@ -31,6 +31,10 @@ OBJECTIVE_CONSTANT = "objective_constant"
 """What to add to ``OBJECTIVE`` for the total. Zero, no key, or a value that is not a number
 means ``OBJECTIVE`` is the total."""
 SOLVE_TIME = "solve_time"
+DUALS_NOT_REPORTED = "duals_not_reported"
+"""A sentence saying why the solve reports no dual, as a problem with integer variables has
+none. A solver that writes it writes no dual output. No key means the solve reports its
+duals."""
 RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;
 every path that clears results clears the metadata, and this with it."""

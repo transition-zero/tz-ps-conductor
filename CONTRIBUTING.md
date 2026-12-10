@@ -513,6 +513,35 @@ The app has "Contents: Read and write" alone and is installed on this repository
 key is never a repository or organisation secret, because a workflow on any branch could
 read one.
 
+**PyPI.** A release, a release candidate and a beta are also uploaded to
+[PyPI](https://pypi.org/project/tz-ps-conductor/), as the distribution `tz-ps-conductor` of
+the `transitionzero` organisation; a nightly never is, because PyPI keeps every file. The
+`pypi` job of `release.yml` uploads the wheel and the sdist the smoke test proved, once the
+GitHub release exists, and no job of the run waits on it. It names the `pypi` environment,
+which admits only `main` and has required reviewers, so the upload waits until one of them
+approves it. The run holds the `release` concurrency group until then, so the next
+`release.yml` run, a dry run included, waits until the upload is approved or rejected. The
+repository holds no PyPI token: PyPI trusts `release.yml` in that environment as a
+[trusted publisher](https://docs.pypi.org/trusted-publishers/), and the job mints a
+short-lived credential from its OIDC token.
+
+**Create the `pypi` environment, with its reviewers and its `main` rule, before adding the
+trusted publisher on PyPI.** GitHub creates an environment a job names but the repository
+lacks, with no reviewers and no branch rule, so an upload would then run unguarded.
+
+PyPI never takes a version twice. When the upload fails, the GitHub release stands; run the
+`pypi` job again, and it passes over a file PyPI already holds. When PyPI refuses the files
+themselves, fix the cause and release the next version. A release candidate stays on PyPI
+after its release: `pip` and `uv` install one only when asked. To withdraw a faulty
+version, yank it under **Manage**, **Releases** on the project's PyPI page, and release a
+fix as a new version; a yanked version still installs for anyone who pins it.
+
+`backend/release/README.md` is the page PyPI shows, and
+`backend/ci_scripts/generate_release_manifest.py` holds the rest of what it shows. Every
+build runs `make -C backend release-metadata-check`, which asks twine whether PyPI would
+accept the files' metadata, so a nightly or a dry run finds metadata PyPI would refuse.
+twine does not render a Markdown README, so read the page on PyPI after a release.
+
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
 since the last nightly. It then runs the backend's drift checks, its tests on Linux with
@@ -549,10 +578,10 @@ whether it signed.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
 runs the same tests as a real run. Only if they pass does it build and smoke-test the
-wheel and every desktop target, and it creates no release, tag, Slack post or prune. A
-release dry run takes about an hour, as a release does. A nightly dry run never touches
-the `nightly-tests` issue. The installers and metadata stay as workflow artifacts for 14
-days.
+wheel and every desktop target, and it creates no release, tag, PyPI upload, Slack post or
+prune. A release dry run takes about an hour, as a release does. A nightly dry run never
+touches the `nightly-tests` issue. The installers and metadata stay as workflow artifacts
+for 14 days.
 
 ```bash
 gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
@@ -561,6 +590,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 
 **After a release,** check that:
 
+- <https://pypi.org/project/tz-ps-conductor/> shows the version, once a reviewer has
+  approved the `pypi` job;
 - the release page lists the wheel, the sdist, and the three installers, the Mac's zip,
   three blockmaps and three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;

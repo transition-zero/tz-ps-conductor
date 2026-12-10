@@ -167,6 +167,16 @@ Feature: Query the measures a run computed
     And no measure is still being computed
     And the measures unavailable are "capex, congestion_rent, installed_capacity, installed_energy_capacity, load_weighted_price, opex, optimal_capacity, optimal_energy_capacity, revenue, shut_down_opex, start_up_opex, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
 
+  Scenario: A restart tries the measures a backfill could not work out once more
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    And a backfill that could not work out the run's measures
+    When the API restarts
+    And every measure of the run is queried
+    Then the API answers 200
+    And no measure is unavailable
+    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
+
   Scenario: The derived values of a run whose measures could not be worked out say they are unavailable
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures

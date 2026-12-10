@@ -183,6 +183,16 @@ const chipOf = (page: Page, component: string) =>
 		name: /^Series · [\d,]+ steps$/,
 	});
 
+// A component the draft adds is known to the grid by its create's id until it is saved.
+async function addedChipOf(page: Page, component: string) {
+	const row = await page
+		.locator('[col-id="name"]')
+		.getByTitle(component, { exact: true })
+		.locator("xpath=ancestor::*[@row-id][1]")
+		.getAttribute("row-id");
+	return chipOf(page, row ?? component);
+}
+
 const panelOf = (page: Page, component: string) =>
 	page.getByRole("region", { name: component });
 
@@ -717,7 +727,7 @@ test("a component added in the panel with a loaded series is saved in one versio
 	await expect(add.getByText("24 steps", { exact: true })).toBeVisible();
 	await expectAccessible(page, add);
 	await add.getByRole("button", { name: "Add to draft" }).click();
-	await expect(chipOf(page, "Z3 wind")).toBeVisible();
+	await expect(await addedChipOf(page, "Z3 wind")).toBeVisible();
 	await saveVersion(page, request, api);
 	await page.reload();
 
@@ -739,7 +749,7 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 	await expect(copy.getByText("24 steps", { exact: true })).toBeVisible();
 	await expect(copy.getByText("Copied from Z2 wind")).toBeVisible();
 	await copy.getByRole("button", { name: "Add to draft" }).click();
-	await expect(chipOf(page, "Z2 wind 2")).toBeVisible();
+	await expect(await addedChipOf(page, "Z2 wind 2")).toBeVisible();
 	await saveVersion(page, request, api);
 	await page.reload();
 

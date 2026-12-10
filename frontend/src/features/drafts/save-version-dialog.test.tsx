@@ -42,6 +42,7 @@ import {
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
+import { cellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -569,10 +570,10 @@ test("a solve option's ⓘ in Save and solve opens its help card on a click", as
 	await dialog.findByRole("combobox", { name: "Solver" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "About Method" }));
+	await userEvent.click(dialog.getByRole("button", { name: "About Optimize" }));
 
 	// Assert
-	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	const help = within(await screen.findByRole("dialog", { name: "Optimize" }));
 	expect(help.getByText("Optimize the network.")).toBeVisible();
 });
 
@@ -1443,6 +1444,42 @@ test("Go to cell clears the filter that hides its row", async () => {
 		"",
 	);
 });
+
+test.each([
+	["keeps a column filter that shows its row", "wind", "wind"],
+	["clears a column filter that hides its row", "gas", undefined],
+])(
+	"Go to cell on the type already open %s, and drops Only",
+	async (_, hidden, left) => {
+		// Arrange
+		refuses();
+		const filter = (value: string) => ({ carrier: { not: [value] } });
+		const { router } = await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators?only=Z1%20gas&only=Z2%20wind&filter=${encodeURIComponent(JSON.stringify(filter(hidden)))}`,
+		});
+		await screen.findByRole("button", { name: "Remove the carrier filter" });
+
+		// Act
+		await refuseAndGoTo();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+			).toHaveFocus(),
+		);
+		await waitFor(() => expect(router.state.status).toBe("idle"));
+		expect(router.state.location.search).toEqual(
+			left === undefined ? {} : { filter: filter(left) },
+		);
+		expect(router.history.location.search).toBe(
+			router.state.location.searchStr,
+		);
+		expect(
+			await screen.findAllByText("Filters cleared to show Z1 gas"),
+		).toHaveLength(1);
+	},
+);
 
 test("Go to cell shows the hidden column it names", async () => {
 	// Arrange
@@ -4250,8 +4287,7 @@ test("a refused series of a component the draft creates is unmarked once its ser
 	expect(sent[0]?.series).toEqual({
 		generators: { p_max_pu: { "New wind": [0.5, 1, 1] } },
 	});
-	const cell = () =>
-		screen.getByTestId(gridTestId.cell("New wind", "p_max_pu"));
+	const cell = () => cellOf("New wind", "p_max_pu");
 	expect(
 		await within(cell()).findByTitle("p_max_pu must be at most 1."),
 	).toBeInTheDocument();

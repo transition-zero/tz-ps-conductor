@@ -38,6 +38,7 @@ import {
 	MIN_ZOOM,
 	positionEnd,
 	positionRange,
+	shadedPositions,
 	spanWindow,
 	windowBounds,
 } from "@/components/chart/time";
@@ -113,6 +114,7 @@ function ChartLayout({
 	maxHeight,
 	onHover,
 	onReading,
+	shade,
 	timeWindowControl = true,
 	zeroRows = false,
 	caption,
@@ -163,6 +165,25 @@ function ChartLayout({
 		[snapshots, start, end],
 	);
 	const shownPositions: ChartPositions = shownTime ?? positions;
+	const shadeFrom = shade?.from;
+	const shadeTo = shade?.to;
+	const windowEnd = timeWindow
+		? timeWindow.offset + timeWindow.length
+		: labels.length;
+	// A host that buckets only the window passes no position past it, so the last one's
+	// bucket would otherwise run to the period's end.
+	const shaded = useMemo(
+		() =>
+			snapshots && shownTime && shadeFrom !== undefined && shadeTo !== undefined
+				? shadedPositions(
+						shownTime.snapshots,
+						Math.min(positionEnd(snapshots, end - 1, labels.length), windowEnd),
+						shadeFrom,
+						shadeTo,
+					)
+				: undefined,
+		[snapshots, shownTime, end, labels.length, windowEnd, shadeFrom, shadeTo],
+	);
 	const panels = useMemo(
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
@@ -479,6 +500,7 @@ function ChartLayout({
 				hovered={shownHovered}
 				onHover={hovers[index]}
 				readout={readout}
+				shade={shaded}
 				onZoom={zoomTo}
 				onReset={reset}
 			/>

@@ -223,7 +223,7 @@ function PanelSection({
 		return (
 			<section
 				aria-labelledby={heading}
-				className="flex h-9 items-center gap-2 border-b px-4 text-sm"
+				className="flex h-11 items-center gap-2 border-b px-4 text-sm"
 			>
 				<span id={heading} className="font-medium">
 					{title}
@@ -239,7 +239,7 @@ function PanelSection({
 			onOpenChange={setOpen}
 			render={<section aria-labelledby={heading} className="border-b px-4" />}
 		>
-			<CollapsibleTrigger className="group/fold flex h-9 w-full items-center gap-2 text-start text-sm font-medium">
+			<CollapsibleTrigger className="group/fold flex h-11 w-full items-center gap-2 text-start text-sm font-medium">
 				<span id={heading}>{title}</span>
 				<span className="flex-1 font-normal text-muted-foreground text-xs">
 					{t`${set} of ${total} set`}
@@ -247,7 +247,7 @@ function PanelSection({
 				<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />
 			</CollapsibleTrigger>
 			{/* Kept mounted, so a folded field in a form keeps its input and its check. */}
-			<CollapsibleContent keepMounted className="flex flex-col gap-3 pt-1 pb-3">
+			<CollapsibleContent keepMounted className="flex flex-col gap-4 pt-2 pb-4">
 				{children}
 			</CollapsibleContent>
 		</Collapsible>
@@ -320,7 +320,7 @@ function FieldGroup({
 						<button
 							type="button"
 							aria-expanded={all}
-							className="flex h-9 w-full items-center gap-2 text-start text-sm"
+							className="flex h-11 w-full items-center gap-2 text-start text-sm"
 						/>
 					}
 					onClick={() => {
@@ -344,7 +344,7 @@ function FieldGroup({
 			</Tooltip>
 			<div
 				hidden={!mounted.some(visible)}
-				className="flex flex-col gap-3 pt-1 pb-3"
+				className="flex flex-col gap-4 pt-2 pb-4"
 			>
 				{mounted.map((each) => (
 					<div

@@ -59,7 +59,7 @@ export function ImportedTile({ network }: { network: Network }) {
 		<div
 			role="status"
 			aria-labelledby={titleId}
-			className="flex items-start gap-3 rounded-lg border border-transparent bg-card px-4 py-3.5 text-sm"
+			className="flex items-start gap-3 rounded-xl border border-transparent bg-card px-4 py-3.5 text-sm"
 		>
 			<FileCheck2
 				strokeWidth={1.75}
@@ -90,7 +90,7 @@ export function ImportedTile({ network }: { network: Network }) {
 				onClick={dismiss}
 				className="-my-1 -me-1.5 text-muted-foreground"
 			>
-				<X strokeWidth={1.75} className="size-3.5" />
+				<X strokeWidth={1.75} />
 			</Button>
 		</div>
 	);

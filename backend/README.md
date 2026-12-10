@@ -46,28 +46,31 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Running a release
 
 Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
-from one process. A release is a wheel attached to a GitHub release of this repository; the
+from one process. Each release is on [PyPI](https://pypi.org/project/tz-ps-conductor/),
+and its wheel is also attached to the GitHub release; the
 [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
-versions. Download one, install it with
-[uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+versions. Install it with [uv](https://docs.astral.sh/uv/getting-started/installation/),
+then serve it:
 
 ```bash
-curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
-uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install tz-ps-conductor
 tz-ps-conductor serve
 ```
 
 `uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
-fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl`
-into a virtualenv works too.
+fetches a supported Python when the machine has none. `uv tool upgrade tz-ps-conductor`
+moves it to the latest release. An install made from a downloaded wheel keeps that wheel
+as its source, so `uv tool upgrade` does not move it to PyPI; run
+`uv tool install tz-ps-conductor` once to switch it, or
+`uv tool install 'tz-ps-conductor[postgresql]'` to keep the PostgreSQL driver.
+`pip install tz-ps-conductor` into a virtualenv works too.
 
 The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
 `postgresql` extra, which adds the driver, and follow
 [A PostgreSQL warehouse](#a-postgresql-warehouse):
 
 ```bash
-uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
+uv tool install 'tz-ps-conductor[postgresql]'
 ```
 
 `tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
@@ -186,8 +189,8 @@ and ignores the rest; a key no package claims is ignored.
 A `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root, for `serve`, `seed` and
-  `backfill-measures`, which open it.
+- **4** when another process holds the storage root, for `serve` and `seed`,
+  which open it.
 
 ### Checking for a newer release
 
@@ -410,7 +413,7 @@ A network file is imported the same way, as a job:
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
 
-`http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
+`http_server.max_import_bytes` (default 4 GiB) is the largest file the import takes; a
 larger one is refused with 413. See
 [Import a network file](#import-a-network-file).
 
@@ -607,9 +610,9 @@ the import ends, whether it succeeded or failed, unless the server stops between
 recording the outcome and deleting the file, which leaves the file in `imports/`.
 
 The server refuses a file larger than `http_server.max_import_bytes`, with 413
-`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
-the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
-not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+`file-too-large`. The default is 4 GiB (4294967296 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 8589934592}}`. The app does
+not send a file larger than 4 GiB, whatever the server's limit is, so a larger file goes
 through the API only.
 
 The same import through the API, with the container above and its `Demo` project:
@@ -681,7 +684,7 @@ Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill or an export, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
@@ -702,25 +705,18 @@ heartbeat fields are fixed when the process launches and cannot be changed witho
 
 ### The measures backfill
 
-When the server starts, it queues one more durable job: the measures backfill. It gives
-each succeeded run the measures its framework now declares and its version does not hold,
-such as a measure an update added. It works out only what a run lacks, from the run's
-stored version, in a process of its own as a solve does, and adds it to that version. The
-backfill has a queue of its own and works on one run at a time, in a process that takes
-the solve memory limit. A restart resumes it without working out a finished run again.
-When it cannot work out a run's measures, it records the reason on the run's version and
-does not try that run again until a release of the service changes how measures are
-worked out. A PostgreSQL warehouse keeps no measures, so
-there the server queues no backfill.
-
-To run it by hand, with no server running on the same storage root:
-
-```bash
-tz-ps-conductor backfill-measures [--root <path>]
-```
-
-It prints how many runs gained measures, names each run that failed on standard error,
-and exits 1 when any failed.
+The measures backfill runs on a schedule, every fifth minute, under the job name
+`write-missing-measures`. It gives each stored version that holds results the measures its
+framework now declares and the version does not hold, such as a measure an update added.
+It works out only what a version lacks, from that stored version, in a process of its own
+as a solve does, and adds it to the version. One firing of the schedule fills one version
+at a time, so a version imported while the server runs is filled within the next few
+minutes without a restart. The process takes the solve memory limit, and the schedule's
+queue runs one part at a time across every process, so one such process runs beside the
+solves. When the backfill cannot work out a version's measures, it records the reason on
+the version and does not try that version again until a release of the service changes how
+measures are worked out. A PostgreSQL warehouse keeps no measures, so there the job finds
+nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -743,8 +739,8 @@ Each solve process may use `compute.solve_memory_limit_bytes` more memory than i
 when the solve starts. Left out, the limit is worked out when the service starts:
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
-[measures backfill](#the-measures-backfill), which can run one solve-sized process beside
-the solves. The memory the process can see is
+[measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
+queue and therefore run one solve-sized process between them beside the solves. The memory the process can see is
 the container's cgroup limit when one is set (v2 `memory.max`, v1
 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
@@ -777,7 +773,7 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` plus one, for the measures backfill, times
+container: `durable.worker_concurrency` plus one, for the measures backfill or an export, times
 `solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
 container's limit.
 
