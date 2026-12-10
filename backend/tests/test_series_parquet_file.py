@@ -228,6 +228,23 @@ def test_a_null_cell_among_values_is_refused_naming_its_timestep_and_column(
     assert _find_held("gas") is None
 
 
+def test_the_first_null_cell_by_timestep_names_the_refusal(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = _write_query(
+        tmp_path / "p_max_pu.parquet",
+        "SELECT * FROM (VALUES ('t2', NULL), ('t0', NULL), ('t1', 5.0)) AS rows(timestep, gas)",
+    )
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "timestep 't0'" in str(refused.value)
+
+
 def test_a_column_of_nulls_writes_nothing(project: Project, tmp_path: Path) -> None:
     # Arrange
     project.write_series(
@@ -457,19 +474,43 @@ def test_an_empty_label_is_the_empty_timestep_and_a_null_label_is_padding(
     assert _find_held("gas", "unnamed") == [1.0, 2.0]
 
 
-def test_an_empty_timestep_that_no_row_holds_is_refused(project: Project, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("rows", "reason"),
+    [
+        ("('t1', 2.0)", "no row holds the timestep ''"),
+        (
+            "('t1', 2.0), (NULL, NULL)",
+            "the cell at timestep '' in column 2 ('gas') holds no number",
+        ),
+    ],
+    ids=["no-row", "padding-only"],
+)
+def test_an_empty_timestep_that_no_row_holds_is_refused(
+    project: Project, tmp_path: Path, rows: str, reason: str
+) -> None:
     # Arrange
     timesteps = ("", "t1")
     get_warehouse().networks.add(_build_network(timesteps, "unnamed"), "create network")
     path = _write_query(
         tmp_path / "p_max_pu.parquet",
-        "SELECT * FROM (VALUES ('t1', 2.0), (NULL, NULL)) AS rows(timestep, gas)",
+        f"SELECT * FROM (VALUES {rows}) AS rows(timestep, gas)",
     )
     source = SeriesParquetFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+    before = (
+        get_warehouse()
+        .networks.get_record(NetworkKey(project=_PROJECT, name="unnamed"))
+        .version.version_id
+    )
 
     # Act
-    with pytest.raises(SeriesFileTimestepsMismatchError) as refused:
+    with pytest.raises((SeriesFileTimestepsMismatchError, SeriesFileNotANumberError)) as refused:
         project.write_series("unnamed", [source], title="from a file")
 
     # Assert
-    assert "no row holds the timestep ''" in str(refused.value)
+    assert reason in str(refused.value)
+    assert (
+        get_warehouse()
+        .networks.get_record(NetworkKey(project=_PROJECT, name="unnamed"))
+        .version.version_id
+        == before
+    )
