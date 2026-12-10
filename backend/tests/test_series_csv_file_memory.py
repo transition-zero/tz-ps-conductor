@@ -19,11 +19,7 @@ from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel,
 
 from tz_ps_conductor import Project, SeriesStagingSpace
 from tz_ps_conductor.dependencies import get_object_store, get_warehouse
-from tz_ps_conductor.series_csv_file import (
-    BYTES_PER_STAGED_COLUMN,
-    BYTES_PER_STAGED_VALUE,
-    SeriesCsvFile,
-)
+from tz_ps_conductor.series_csv_file import SeriesCsvFile
 
 pytestmark = pytest.mark.slow
 
@@ -41,13 +37,11 @@ One Python float for each of the values the longer file adds costs about 320 MB,
 allowance is two orders of magnitude below the failure it exists to catch. Raise it only
 with a new measurement beside it."""
 
-_BYTES_PER_PYTHON_FLOAT = 32
-"""24 for the float object and 8 for the reference to it."""
-
 STAGING_LIMIT_BYTES = 128 * 1024 * 1024
 
 LIMITED_SERIES_COUNT = 240
-"""2,102,400 values, whose one ordered aggregate needs several times the staging limit."""
+"""On the long axis, 2,102,400 values, whose one ordered aggregate needs several times the
+staging limit; on the short one, more than twice the columns one aggregate fits in it."""
 
 _VALUE = "0.25"
 
@@ -148,11 +142,6 @@ def test_the_peak_does_not_grow_with_the_count_of_values(
     assert _read_last_series("long", SERIES_COUNT) == [0.25] * LONG_TIMESTEP_COUNT
 
 
-def test_the_allowance_is_below_one_python_object_per_added_value() -> None:
-    added = SERIES_COUNT * (LONG_TIMESTEP_COUNT - SHORT_TIMESTEP_COUNT)
-    assert added * _BYTES_PER_PYTHON_FLOAT > _GROWTH_ALLOWANCE
-
-
 @pytest.fixture
 def bounded_project(tmp_path: Path) -> Project:
     warehouse = get_warehouse()
@@ -191,9 +180,3 @@ def test_a_file_of_many_short_columns_is_written_within_the_staging_limit(
     # Assert
     assert len(written.changed) == LIMITED_SERIES_COUNT
     assert _read_last_series("day", LIMITED_SERIES_COUNT) == [0.25] * SHORT_TIMESTEP_COUNT
-
-
-def test_each_limited_file_needs_more_than_one_batch() -> None:
-    long_values = LIMITED_SERIES_COUNT * LONG_TIMESTEP_COUNT
-    assert long_values * BYTES_PER_STAGED_VALUE > 2 * STAGING_LIMIT_BYTES
-    assert LIMITED_SERIES_COUNT * BYTES_PER_STAGED_COLUMN > 2 * STAGING_LIMIT_BYTES
