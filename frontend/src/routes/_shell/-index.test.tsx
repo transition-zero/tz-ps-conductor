@@ -31,6 +31,7 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { READ_RUNS } from "@/features/home/constants";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
 import { heardElsewhere } from "@/test/other-tabs";
@@ -364,7 +365,8 @@ test("Recent runs does not poll for a queued run it read but does not draw", asy
 	// the queued run by design.
 	server.use(
 		getListRunsMockHandler(({ request }) => {
-			if (new URL(request.url).searchParams.get("limit") === "40") reads += 1;
+			if (new URL(request.url).searchParams.get("limit") === String(READ_RUNS))
+				reads += 1;
 			return page(listed);
 		}),
 	);

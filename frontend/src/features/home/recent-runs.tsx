@@ -19,6 +19,7 @@ import {
 import { isClientError } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Skeleton } from "@/ui/skeleton";
+import { READ_RUNS, SHOWN_RUNS } from "./constants";
 import {
 	HomeSection,
 	HomeSectionContent,
@@ -26,12 +27,6 @@ import {
 	HomeSectionHeader,
 	HomeSectionTitle,
 } from "./home-section";
-
-const SHOWN_RUNS = 4;
-
-// More are read than are shown, because a run left by a deleted network is left out here
-// and the next run takes its place.
-const READ_RUNS = 40;
 
 const listShownRuns = (items: Run[] = []) =>
 	items.filter((run) => !isWithoutItsNetwork(run)).slice(0, SHOWN_RUNS);

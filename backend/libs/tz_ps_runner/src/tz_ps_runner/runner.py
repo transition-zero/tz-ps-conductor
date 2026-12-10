@@ -305,15 +305,27 @@ class Runner:
         run can no longer be opened. A run that read a handover names no stored network, so
         it is never one of these."""
         named = _list_runs_naming_a_network(views)
-        if not named:
+        aliases = self._find_renames() if named else None
+        if aliases is None:
             return set()
+        absent = self._list_absent_run_ids(aliases, named)
+        return self._list_still_absent_run_ids(named, absent) if absent else absent
+
+    def _find_renames(self) -> tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]] | None:
+        """Every rename, read once for the whole page: a rename landing between two reads
+        would move one run's key and not another's. None when the read failed, so a fault
+        leaves every run as it was."""
         try:
-            aliases = (self.projects.list_aliases(), self.networks.list_aliases())
+            return (self.projects.list_aliases(), self.networks.list_aliases())
         except Exception:
-            # Read once for the whole page: a rename landing between two reads would move
-            # one run's key and not another's.
             logger.warning("could not read the renames, so no run reads as absent", exc_info=True)
-            return set()
+            return None
+
+    def _list_absent_run_ids(
+        self,
+        aliases: tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]],
+        named: Sequence[tuple[Run, NetworkRef]],
+    ) -> set[str]:
         timeline = build_rename_timeline(*aliases)
         submitted = [_build_submitted_run(timeline, run, network) for run, network in named]
         held = {
@@ -324,6 +336,17 @@ class Runner:
             for run in submitted
             if held[run.key].is_absent_for(run.submitted_under, run.submitted_at)
         }
+
+    def _list_still_absent_run_ids(
+        self, named: Sequence[tuple[Run, NetworkRef]], absent: set[str]
+    ) -> set[str]:
+        """Those of ``absent`` a second read of the renames also reads as absent. A rename
+        that commits after the first read leaves the run's key with no record, which reads
+        the same as a delete."""
+        aliases = self._find_renames()
+        if aliases is None:
+            return absent
+        return self._list_absent_run_ids(aliases, [run for run in named if run[0].run_id in absent])
 
     def _read_network_holding(
         self, aliases: tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]], key: NetworkKey

@@ -765,6 +765,55 @@ class TestARunWhoseNetworkIsAbsent:
         # Assert
         assert absent == set()
 
+    def test_a_second_rename_read_that_fails_leaves_a_deleted_network_absent(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+        read_the_aliases = runner.networks.list_aliases
+        reads = 0
+
+        def refuse_the_second_read(*args: object, **kwargs: object) -> list[NetworkAlias]:
+            nonlocal reads
+            reads += 1
+            if reads > 1:
+                raise CorruptRecordError("the warehouse cannot read the aliases")
+            return list(read_the_aliases())
+
+        monkeypatch.setattr(runner.networks, "list_aliases", refuse_the_second_read)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == {run_id}
+
+    def test_a_rename_that_lands_during_the_read_leaves_the_run_as_it_was(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The aliases are read once for the whole page, so a rename that commits after
+        # that read leaves the run's key with no record while the read still answers it.
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        stale = list(backend.warehouse.networks.list_aliases())
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        read_the_aliases = runner.networks.list_aliases
+        reads = 0
+
+        def answer_the_stale_aliases_first(*args: object, **kwargs: object) -> list[NetworkAlias]:
+            nonlocal reads
+            reads += 1
+            return stale if reads == 1 else list(read_the_aliases())
+
+        monkeypatch.setattr(runner.networks, "list_aliases", answer_the_stale_aliases_first)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
     def test_a_network_made_again_under_the_name_leaves_the_earlier_run_absent(
         self, runner: Runner, backend: _Backend
     ) -> None:

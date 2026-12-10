@@ -2505,14 +2505,13 @@ test("Delete reads the run list the Activity tray keys on a limit alone", async 
 	});
 	const order: string[] = [];
 	server.use(
-		http.delete("*/projects/:project/networks/:name", () => {
+		getDeleteNetworkMockHandler(() => {
 			order.push("delete");
-			return new HttpResponse(null, { status: 204 });
 		}),
-		http.get("*/runs", ({ request }) => {
+		getListRunsMockHandler(({ request }) => {
 			if (new URL(request.url).searchParams.get("limit") === "200")
 				order.push("tray");
-			return HttpResponse.json({ items: [], total: 0, limit: 200, offset: 0 });
+			return { items: [], total: 0, limit: 200, offset: 0 };
 		}),
 	);
 
