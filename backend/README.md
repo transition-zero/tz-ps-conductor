@@ -743,10 +743,10 @@ when the solve starts. Left out, the limit is worked out when the service starts
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
 [measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
 queue and therefore run one solve-sized process between them beside the solves. The
-backfill uses less than that slot, because it takes
-`compute.measures_memory_limit_bytes` below. The memory the process can see is
-the container's cgroup limit when one is set (v2 `memory.max`, v1
-`memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
+backfill takes `compute.measures_memory_limit_bytes` instead, which this section describes
+further down. A derived solve limit is never less than that one, so the slot holds it. The
+memory the process can see is the container's cgroup limit when one is set (v2
+`memory.max`, v1 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
 gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
 `solve_memory_fraction` is), so all the solves together may use more than the fraction.
@@ -761,10 +761,16 @@ disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 `compute.measures_memory_limit_bytes` is the memory the process of the
 [measures backfill](#the-measures-backfill) may use, which is not the solve limit. Left
 out, it is the lower of 2 GiB and 80% of the memory the process can see. It is a fixed
-figure and not a share of the machine, because the user starts that job and waits for
-nothing, so a large machine does not give it more. Its queries get a quarter of it, never
+figure and not a share of the machine, because nobody starts that job and nobody waits for
+it, so a large machine does not give it more. Its queries get a quarter of it, never
 more than 1 GiB, and `compute.memory_limit_bytes` does not change that. The limit is always
 set: `compute.solve_memory_unlimited` leaves it as it is.
+
+The two limits are worked out apart, so a `solve_memory_limit_bytes` that you set below
+2 GiB leaves the job a limit above the slot the solves reserve for it. On a 4 GiB container
+with two workers and a 1 GiB solve limit, the three processes budgeted 3 GiB before this
+release and the job now takes 2 GiB of its own. Set `measures_memory_limit_bytes` as well
+wherever you set a small solve limit.
 
 | Memory the process can see | Each solve (2 at once) | Its queries | The measures job | Its queries |
 | --- | --- | --- | --- | --- |

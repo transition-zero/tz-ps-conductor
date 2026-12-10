@@ -30,7 +30,7 @@ MOST_OF_THE_VISIBLE_MEMORY = 0.8
 
 SOLVE_LIMIT_FLOOR_BYTES = 4_294_967_296
 """4 GiB: the least a solve gets by default, unless that is more than 80% of the visible
-memory. The 80% is fixed, whatever ``solve_memory_fraction`` is."""
+memory."""
 
 DEFAULT_MEASURES_LIMIT_BYTES = 2_147_483_648
 """2 GiB: what the measures job's process gets by default, unless that is more than 80% of
@@ -54,11 +54,9 @@ class MemoryLimits:
     visible_memory_bytes: int
 
     measures_memory_limit_bytes: int
-    """What the measures job's process may use. Always a limit, even where a solve has
-    none: the user starts no such job."""
+    """Always a limit, even where a solve has none."""
 
     measures_query_limit_bytes: int
-    """What that process's queries may use before they spill."""
 
     def build_limits(self, root: Path) -> SolveLimits:
         """``root`` is the storage root, which is where local scratch space sits."""
@@ -97,10 +95,8 @@ class ComputeConfig(Config):
     measures_memory_limit_bytes: int | None = Field(default=None, ge=QUERY_LIMITS_PER_SOLVE_LIMIT)
     """What the process of the measures job may use, which is not what a solve may use.
 
-    Left unset, it is the lower of 2 GiB and 80% of the visible memory. The job works out
-    the statistics of a stored version that lacks them, and the user starts it and waits for
-    nothing, so it keeps a limit of its own however large the machine is, and
-    ``solve_memory_unlimited`` does not remove it. Its queries get a quarter of it."""
+    Left unset, it is the lower of 2 GiB and 80% of the visible memory. Its queries get a
+    quarter of that, up to 1 GiB. ``solve_memory_unlimited`` does not remove it."""
 
     solve_memory_fraction: float = Field(default=0.8, ge=0.1, le=0.95)
     """The share of the visible memory that every running solve and the measures backfill
@@ -161,7 +157,7 @@ class ComputeConfig(Config):
             return None
         if self.solve_memory_limit_bytes is not None:
             return self.solve_memory_limit_bytes
-        return self._derive_solve_limit(worker_concurrency, visible_memory_bytes)
+        return self._calculate_default_solve_limit(worker_concurrency, visible_memory_bytes)
 
     def _validate_one_solve_at_a_time(self, worker_concurrency: int) -> None:
         if worker_concurrency > 1:
@@ -170,7 +166,9 @@ class ComputeConfig(Config):
                 f"durable.worker_concurrency ({worker_concurrency})"
             )
 
-    def _derive_solve_limit(self, worker_concurrency: int, visible_memory_bytes: int) -> int:
+    def _calculate_default_solve_limit(
+        self, worker_concurrency: int, visible_memory_bytes: int
+    ) -> int:
         budget = int(self.solve_memory_fraction * visible_memory_bytes)
         floor = min(SOLVE_LIMIT_FLOOR_BYTES, int(MOST_OF_THE_VISIBLE_MEMORY * visible_memory_bytes))
         solve_limit = max(budget // (worker_concurrency + MEASURES_BACKFILL_PROCESSES), floor)

@@ -106,8 +106,8 @@ class SolveProcessSettings:
     """None where no export file is written in a process of its own."""
 
     measures_memory_limit_bytes: int | None = None
-    """Applies in place of ``memory_limit_bytes`` to a process that works out measures,
-    which runs when nobody asked for it. ``None`` applies none."""
+    """Applies in place of ``memory_limit_bytes`` to a process that works out measures.
+    ``None`` applies none, so a caller that works out measures sets it."""
 
 
 class _ProcessRequest(Protocol):

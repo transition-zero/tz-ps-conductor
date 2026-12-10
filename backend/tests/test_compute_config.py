@@ -319,13 +319,14 @@ def test_the_measures_queries_get_no_more_than_1_gib() -> None:
     assert limits.measures_query_limit_bytes == GIB
 
 
-def test_the_measures_limit_is_what_the_solve_limit_leaves_room_for() -> None:
-    """The solve limit still reserves one solve-sized process, which is more than the
-    measures job may use."""
-    limits = ComputeConfig().calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
+@pytest.mark.parametrize("visible_memory", [2 * GIB, 8 * GIB, _A_32_GIB_MACHINE])
+def test_a_derived_solve_limit_is_never_below_the_measures_limit(visible_memory: int) -> None:
+    """The two defaults are worked out apart, so the slot the solve limit reserves must
+    still hold what the measures job may use. On a small machine the two are equal."""
+    limits = ComputeConfig().calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, visible_memory)
 
     assert limits.solve_memory_limit_bytes is not None
-    assert limits.measures_memory_limit_bytes < limits.solve_memory_limit_bytes
+    assert limits.measures_memory_limit_bytes <= limits.solve_memory_limit_bytes
 
 
 def test_a_set_query_limit_leaves_the_measures_queries_at_a_quarter_of_their_own_limit() -> None:

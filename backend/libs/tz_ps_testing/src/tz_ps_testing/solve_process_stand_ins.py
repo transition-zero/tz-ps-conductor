@@ -382,8 +382,6 @@ class _KeepingMeasuresWriter:
 
 
 class _HoldingMeasuresWriter:
-    """Touches ``touched_bytes`` and holds it, in place of any measure."""
-
     measures_revision = "stand-in"
 
     def __init__(self, touched_bytes: int, hold_seconds: float) -> None:
