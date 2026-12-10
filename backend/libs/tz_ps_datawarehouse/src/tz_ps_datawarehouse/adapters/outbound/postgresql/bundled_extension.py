@@ -27,20 +27,15 @@ def load_postgres(
         connection.execute("SET autoinstall_known_extensions = false")
         connection.execute(f"SET extension_directory = {encode_sql_literal(bundled.as_posix())}")
     else:
-        _install_postgres(connection)
-    connection.execute("LOAD postgres")
-
-
-def _install_postgres(connection: duckdb.DuckDBPyConnection) -> None:
-    with _INSTALL_LOCK:
-        if _is_postgres_installed(connection):
-            return
-        try:
-            connection.execute("INSTALL postgres")
-        except duckdb.IOException:
-            # Another process may have installed it first.
+        with _INSTALL_LOCK:
             if not _is_postgres_installed(connection):
-                raise
+                try:
+                    connection.execute("INSTALL postgres")
+                except duckdb.IOException:
+                    # Another process may have installed it first.
+                    if not _is_postgres_installed(connection):
+                        raise
+    connection.execute("LOAD postgres")
 
 
 def _is_postgres_installed(connection: duckdb.DuckDBPyConnection) -> bool:
