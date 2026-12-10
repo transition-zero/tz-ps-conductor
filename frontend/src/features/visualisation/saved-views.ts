@@ -124,6 +124,12 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 				query: null,
 				display: { ...placed, markdown: card.markdown },
 			};
+		case "merit":
+			return {
+				id,
+				query: null,
+				display: { ...placed, map: card.map },
+			};
 		case "map":
 			return {
 				id,

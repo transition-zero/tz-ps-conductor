@@ -121,6 +121,7 @@ import {
 import { MapCard } from "@/features/visualisation/map-card";
 import { MapSettings } from "@/features/visualisation/map-settings";
 import { mapTitle } from "@/features/visualisation/map-views";
+import { MeritCard } from "@/features/visualisation/merit-card";
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
 import type {
@@ -709,13 +710,27 @@ function VisualisationTabCharts({
 		...referenced,
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
-	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
-	const refusedKinds = summaries.isPending
-		? { map: t`Checking whether this network has buses…` }
+	const firstMap = cards.find((card) => card.kind === "map")?.id ?? null;
+	// A merit order has no settings yet: it is added at once, following the first map.
+	const add = (kind: CardContent["kind"]) => {
+		if (kind !== "merit") return edit(NEW_CARD, { kind });
+		onChange((held) => [
+			...held,
+			{ ...newCard("merit"), map: firstMap } as Card,
+		]);
+	};
+	const noBuses = summaries.isPending
+		? t`Checking whether this network has buses…`
 		: summaries.data &&
 				!summaries.data.items.some(({ url_token }) => url_token === "buses")
-			? { map: t`Maps are for PyPSA networks only` }
+			? t`Maps are for PyPSA networks only`
 			: undefined;
+	const refusedKinds =
+		noBuses !== undefined
+			? { map: noBuses, merit: noBuses }
+			: firstMap === null
+				? { merit: t`Add a map first: a merit order follows one` }
+				: undefined;
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
 		() => ({
@@ -908,9 +923,11 @@ function VisualisationTabCharts({
 						? tableTitle(i18n, card, catalogue.descriptions)
 						: card.kind === "map"
 							? mapTitle(i18n, card)
-							: card.kind === "unreadable"
-								? card.label
-								: "";
+							: card.kind === "merit"
+								? t`Merit order`
+								: card.kind === "unreadable"
+									? card.label
+									: "";
 	const size = (id: string, change: (card: Card) => Partial<Card>) =>
 		onChange((held) =>
 			held.map((card) =>
@@ -974,6 +991,7 @@ function VisualisationTabCharts({
 		metric: t`New metric`,
 		markdown: t`New Markdown`,
 		map: t`New map`,
+		merit: t`New merit order`,
 	};
 	let editorCard: ReactNode = null;
 	let editorPanel: ReactNode = null;
@@ -1143,7 +1161,9 @@ function VisualisationTabCharts({
 					: draft.kind === "map"
 						? refusedKinds?.map === undefined &&
 							(draft.branches !== null || draft.buses !== null)
-						: draft.columns.length > 0);
+						: draft.kind === "merit"
+							? true
+							: draft.columns.length > 0);
 	const onAdd = () => {
 		if (draft === undefined) return;
 		const card: Card =
@@ -1585,6 +1605,17 @@ function VisualisationTabCharts({
 															solve={solve}
 														/>,
 													);
+												if (card.kind === "merit")
+													return withMenu(
+														<MeritCard
+															key={`${network.version_id}/${network.results_run_id}`}
+															network={network}
+															card={card}
+															mapId={firstMap}
+															handle={grip}
+															menu={menu}
+														/>,
+													);
 												if (card.kind === "unreadable")
 													return withMenu(
 														<PlaceholderCard
@@ -1715,6 +1746,7 @@ const KINDS: readonly CardContent["kind"][] = [
 	"metric",
 	"markdown",
 	"map",
+	"merit",
 ];
 
 const MarkdownCard = lazy(() =>
@@ -1734,6 +1766,7 @@ const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
 	markdown: 1,
 	table: 4,
 	map: 8,
+	merit: 6,
 	unreadable: 2,
 };
 // A table or a map is never narrower than half the grid.

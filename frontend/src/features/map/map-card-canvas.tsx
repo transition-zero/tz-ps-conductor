@@ -68,6 +68,7 @@ export function MapCardCanvas({
 	tooltip,
 	onMerging,
 	onNoWebGL,
+	onView,
 }: {
 	network: Network;
 	results: MapResults | undefined;
@@ -76,6 +77,8 @@ export function MapCardCanvas({
 	tooltip: (hover: MapCardHover) => ReactNode;
 	onMerging: (merging: boolean) => void;
 	onNoWebGL: () => void;
+	/** Called with [[west, south], [east, north]] each time the map settles. */
+	onView?: (bounds: [[number, number], [number, number]]) => void;
 }) {
 	const map = useRef<MapRef | null>(null);
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -182,7 +185,13 @@ export function MapCardCanvas({
 				onZoom={setZoom}
 				onIdle={() => {
 					const bounds = map.current?.getBounds();
-					if (bounds) view.current = bounds.toArray() as LngLatBoundsLike;
+					if (!bounds) return;
+					const corners = bounds.toArray() as [
+						[number, number],
+						[number, number],
+					];
+					view.current = corners;
+					onView?.(corners);
 				}}
 				onLoad={() => {
 					loaded.current = true;

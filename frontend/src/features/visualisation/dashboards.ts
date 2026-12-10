@@ -110,7 +110,7 @@ export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
 	...(search.tab === "filters" && { tab: "filters" }),
 	...(search.panel === "hidden" && { panel: "hidden" }),
 	...(KINDS.includes(search.kind) && {
-		kind: search.kind as CardContent["kind"],
+		kind: search.kind as Exclude<CardContent["kind"], "merit">,
 	}),
 });
 

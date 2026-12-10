@@ -232,6 +232,8 @@ export function newCard(
 				branches: null,
 				buses: null,
 			};
+		case "merit":
+			return { kind, id, cols: 12, rows: 12, map: null };
 		case "table":
 			return {
 				kind,

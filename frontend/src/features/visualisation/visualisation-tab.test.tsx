@@ -2167,6 +2167,7 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 		"MetricOne number: a run fact or a formula",
 		"MarkdownHeadings, lists, tables and links",
 		"MapPower flow on lines and links, over time",
+		"Merit orderAdd a map first: a merit order follows one",
 	]);
 });
 

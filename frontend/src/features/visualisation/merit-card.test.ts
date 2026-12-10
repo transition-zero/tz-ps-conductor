@@ -1,0 +1,95 @@
+import { expect, test } from "vitest";
+import type { MapData } from "@/features/map/map-reads";
+import type { Network as DrawnNetwork } from "@/features/map/network";
+import { pickMeritBuses } from "@/features/visualisation/merit-card";
+import type { MeritCard } from "@/features/visualisation/model";
+import { writePanel } from "@/features/visualisation/saved-views";
+import { readPanel } from "@/features/visualisation/views";
+
+const spot = (name: string, at: [number, number]) => ({
+	id: name,
+	at,
+	names: [name],
+	label: name,
+	mw: 0,
+});
+const detail = (load: number) => ({
+	carrier: null,
+	vNom: null,
+	load,
+	mix: new Map(),
+});
+
+const network = {
+	spots: [
+		spot("north", [0, 10]),
+		spot("south", [0, -10]),
+		spot("east", [10, 0]),
+		spot("idle", [1, 1]),
+	],
+	details: new Map([
+		["north", detail(50)],
+		["south", detail(300)],
+		["east", detail(200)],
+		["idle", detail(900)],
+	]),
+} as unknown as DrawnNetwork;
+
+const data = {
+	generators: {
+		name: ["n-gas", "s-coal", "s-wind", "e-solar"],
+		bus: ["north", "south", "south", "east"],
+		carrier: ["gas", "coal", "wind", "solar"],
+		p_nom: [100, 400, 50, 80],
+	},
+} as unknown as MapData;
+
+test("picks the buses with generators in view, the most loaded first", () => {
+	// Act
+	const picked = pickMeritBuses(network, data, null, 2);
+
+	// Assert
+	expect(picked).toEqual([
+		{
+			bus: "south",
+			units: [
+				{ name: "s-coal", carrier: "coal" },
+				{ name: "s-wind", carrier: "wind" },
+			],
+		},
+		{ bus: "east", units: [{ name: "e-solar", carrier: "solar" }] },
+	]);
+});
+
+test("leaves out the buses outside the map's view", () => {
+	// Act
+	const picked = pickMeritBuses(network, data, [
+		[-5, 5],
+		[5, 15],
+	]);
+
+	// Assert
+	expect(picked.map(({ bus }) => bus)).toEqual(["north"]);
+});
+
+test("a merit order card is stored with the map it follows and reads back", () => {
+	// Arrange
+	const card: MeritCard = {
+		kind: "merit",
+		id: "merit",
+		cols: 12,
+		rows: 12,
+		map: "flow",
+	};
+
+	// Act
+	const panel = writePanel(card, []);
+
+	// Assert
+	expect(panel).toEqual({
+		id: "merit",
+		query: null,
+		display: { v: 1, kind: "merit", cols: 12, rows: 12, map: "flow" },
+	});
+	expect(readPanel(panel)).toEqual(card);
+});

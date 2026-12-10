@@ -8,6 +8,7 @@ import {
 	type ReactNode,
 	Suspense,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -61,6 +62,10 @@ import type {
 	MapCard as MapCardModel,
 	MapValue,
 } from "@/features/visualisation/model";
+import {
+	type MapBounds,
+	useLinkedMaps,
+} from "@/features/visualisation/use-linked-map";
 import { useMapPlayback } from "@/features/visualisation/use-map-playback";
 import { useMapReads } from "@/features/visualisation/use-map-reads";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
@@ -107,6 +112,7 @@ const meanName = (value: MapValue<BranchView | BusView>, name: string) =>
 	"view" in value ? name.toLocaleLowerCase() : name;
 const HOUR = 3_600_000;
 const COMPACT_COLS = 8;
+const NO_STARTS: number[] = [];
 
 type Layer = "branches" | "buses";
 
@@ -277,7 +283,8 @@ export function MapCard({
 	const { status: busStatus, data: busData } = loaded.buses;
 	const busValue = card.buses?.value ?? null;
 	const playing = [branchData, busData].find((data) => data?.plays);
-	const starts = playing?.starts ?? [];
+	const { resolution } = loaded;
+	const starts = playing?.starts ?? NO_STARTS;
 	const stepCount = starts.length;
 	const {
 		step: shownStep,
@@ -291,6 +298,41 @@ export function MapCard({
 		frame: [pageKey, loaded.window],
 		seen,
 	});
+
+	const publish = useLinkedMaps((state) => state.publish);
+	const drop = useLinkedMaps((state) => state.drop);
+	const cardId = card.id;
+	const loadedWindow = loaded.window;
+	useEffect(() => {
+		publish(cardId, {
+			network: drawnNetwork,
+			window: loadedWindow,
+			resolution,
+			plays: playing !== undefined,
+			step: shownStep,
+			starts,
+		});
+	}, [
+		publish,
+		cardId,
+		drawnNetwork,
+		loadedWindow,
+		resolution,
+		playing,
+		shownStep,
+		starts,
+	]);
+	useEffect(() => () => drop(cardId), [drop, cardId]);
+	const shownBounds = useRef("");
+	const onView = useCallback(
+		(bounds: MapBounds) => {
+			const key = JSON.stringify(bounds);
+			if (key === shownBounds.current) return;
+			shownBounds.current = key;
+			publish(cardId, { bounds });
+		},
+		[publish, cardId],
+	);
 
 	const results = useMemo((): MapResults | undefined => {
 		if (!branchData && !busData) return undefined;
@@ -337,7 +379,6 @@ export function MapCard({
 		};
 	}, [branchData, busData, shownStep, dark, still, advancing]);
 
-	const { resolution } = loaded;
 	const bucketed = playing !== undefined && loaded.bucketed;
 	const hourly = snapshotStep(period) === HOUR;
 	const stepWords: Record<Resolution, string> = {
@@ -596,6 +637,7 @@ export function MapCard({
 								tooltip={tooltip}
 								onMerging={setMerging}
 								onNoWebGL={() => setNoWebGL(true)}
+								onView={onView}
 							/>
 						</div>
 					</Suspense>

@@ -64,6 +64,11 @@ export function AddCardMenu({
 			name: t`Map`,
 			line: t`Power flow on lines and links, over time`,
 		},
+		merit: {
+			icon: <ChartColumn />,
+			name: t`Merit order`,
+			line: t`Supply stacks at the map's buses, in step with it`,
+		},
 	};
 	return (
 		<DropdownMenu>

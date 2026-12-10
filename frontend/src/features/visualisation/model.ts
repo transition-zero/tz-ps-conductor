@@ -137,6 +137,12 @@ export interface MapCard extends Placed {
 	buses: MapBuses | null;
 }
 
+export interface MeritCard extends Placed {
+	kind: "merit";
+	/** The id of the map card it follows; null follows the first map on the dashboard. */
+	map: string | null;
+}
+
 /** A panel this build cannot read, kept as it came so a save writes it back unchanged. */
 export interface UnreadableCard extends Placed {
 	kind: "unreadable";
@@ -150,11 +156,12 @@ export type Card =
 	| MetricCard
 	| MarkdownCard
 	| MapCard
+	| MeritCard
 	| UnreadableCard;
 
 type Unplaced<T> = T extends Placed ? Omit<T, "id"> : never;
 export type CardContent = Unplaced<
-	ChartCard | TableCard | MetricCard | MarkdownCard | MapCard
+	ChartCard | TableCard | MetricCard | MarkdownCard | MapCard | MeritCard
 >;
 
 /**

@@ -21,6 +21,7 @@ import {
 	type MapBuses,
 	type MapCard,
 	type MapValue,
+	type MeritCard,
 	type MetricCard,
 	type TableCard,
 	type TableRowCondition,
@@ -277,6 +278,14 @@ function readMap(display: Fields, query: PanelQuery | null) {
 	} satisfies Omit<MapCard, "id" | "cols" | "rows">;
 }
 
+function readMerit({ map }: Fields, query: PanelQuery | null) {
+	if (query !== null || !isTextOrNull(map)) return undefined;
+	return { kind: "merit", map } satisfies Omit<
+		MeritCard,
+		"id" | "cols" | "rows"
+	>;
+}
+
 const labelOf = (display: Fields) =>
 	[display.title, display.label, display.heading].find(isText) ?? "";
 
@@ -313,7 +322,9 @@ export function readPanel(panel: Panel): Card {
 							? readMarkdown(fields)
 							: fields.kind === "map"
 								? readMap(fields, query)
-								: undefined
+								: fields.kind === "merit"
+									? readMerit(fields, query)
+									: undefined
 			: undefined;
 	return read
 		? ({ ...read, id, cols, rows, ...cell } as Card)

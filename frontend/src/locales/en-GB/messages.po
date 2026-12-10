@@ -518,6 +518,7 @@ msgstr "{0} MVA"
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 #: src/features/visualisation/map-card.tsx
+#: src/features/visualisation/merit-card.tsx
 msgid "{0} MW"
 msgstr "{0} MW"
 
@@ -2574,6 +2575,14 @@ msgstr "Add a field, e.g. ramp, reactance, MW"
 #: src/features/visualisation/chart-card.tsx
 msgid "Add a filter"
 msgstr "Add a filter"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Add a map first: a merit order follows one"
+msgstr "Add a map first: a merit order follows one"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Add a map to this dashboard to follow"
+msgstr "Add a map to this dashboard to follow"
 
 #: src/features/components/add-menu.tsx
 #: src/features/components/add-row.tsx
@@ -4639,8 +4648,14 @@ msgstr "Delta"
 
 #: src/features/map/map-tooltip.tsx
 #: src/features/visualisation/map-views.ts
+#: src/features/visualisation/merit-card.tsx
 msgid "Demand"
 msgstr "Demand"
+
+#. placeholder {0}: number(facet.load)
+#: src/features/visualisation/merit-card.tsx
+msgid "Demand {0} MW"
+msgstr "Demand {0} MW"
 
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "description"
@@ -6517,6 +6532,7 @@ msgstr "Loading the objective"
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
 #: src/features/statistics/statistics-tab.tsx
+#: src/features/visualisation/merit-card.tsx
 msgid "Loading…"
 msgstr "Loading…"
 
@@ -6658,6 +6674,10 @@ msgstr "mean at each bus"
 msgid "Mean net flow"
 msgstr "Mean net flow"
 
+#: src/features/visualisation/merit-card.tsx
+msgid "Mean over the map's window"
+msgstr "Mean over the map's window"
+
 #: src/features/series/fit-section.tsx
 msgid "Mean within the timestep"
 msgstr "Mean within the timestep"
@@ -6665,6 +6685,17 @@ msgstr "Mean within the timestep"
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
+
+#: src/features/visualisation/add-card-menu.tsx
+#: src/features/visualisation/merit-card.tsx
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Merit order"
+msgstr "Merit order"
+
+#. placeholder {0}: facet.bus
+#: src/features/visualisation/merit-card.tsx
+msgid "Merit order at {0}"
+msgstr "Merit order at {0}"
 
 #: src/features/runs/solve-form.tsx
 msgid "Method"
@@ -6992,6 +7023,10 @@ msgid "New Markdown"
 msgstr "New Markdown"
 
 #: src/features/visualisation/visualisation-tab.tsx
+msgid "New merit order"
+msgstr "New merit order"
+
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "New metric"
 msgstr "New metric"
 
@@ -7112,6 +7147,10 @@ msgstr "No built-in statistics here"
 msgid "No built-in statistics yet"
 msgstr "No built-in statistics yet"
 
+#: src/features/visualisation/merit-card.tsx
+msgid "No bus with a generator is in the map's view"
+msgstr "No bus with a generator is in the map's view"
+
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -7123,6 +7162,10 @@ msgstr "No capacity"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "No cards yet"
 msgstr "No cards yet"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "No carrier"
+msgstr "No carrier"
 
 #: src/features/map/map-legend.tsx
 msgid "No carrier matches"
@@ -8037,6 +8080,7 @@ msgid "Previous step"
 msgstr "Previous step"
 
 #: src/features/visualisation/map-views.ts
+#: src/features/visualisation/merit-card.tsx
 msgid "Price"
 msgstr "Price"
 
@@ -9319,6 +9363,10 @@ msgstr "Solve settings"
 msgid "Solve the latest version to see results"
 msgstr "Solve the latest version to see results"
 
+#: src/features/visualisation/merit-card.tsx
+msgid "Solve the latest version to see the merit order"
+msgstr "Solve the latest version to see the merit order"
+
 #: src/features/statistics/results-expired.tsx
 msgid "Solve the network again to see its statistics."
 msgstr "Solve the network again to see its statistics."
@@ -9690,6 +9738,10 @@ msgstr "Supply"
 #: src/features/components/type-list.tsx
 msgid "Supply and demand"
 msgstr "Supply and demand"
+
+#: src/features/visualisation/add-card-menu.tsx
+msgid "Supply stacks at the map's buses, in step with it"
+msgstr "Supply stacks at the map's buses, in step with it"
 
 #: src/components/theme-toggle.tsx
 msgid "System"
@@ -10189,6 +10241,10 @@ msgstr "The map didn't refresh"
 #: src/features/visualisation/map-settings.tsx
 msgid "The mean loading of each line and link, summarised over the card's time window."
 msgstr "The mean loading of each line and link, summarised over the card's time window."
+
+#: src/features/visualisation/merit-card.tsx
+msgid "The merit order could not be read"
+msgstr "The merit order could not be read"
 
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."
@@ -11359,6 +11415,10 @@ msgstr "Waiting for output…"
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "Waiting for the chart's data"
 msgstr "Waiting for the chart's data"
+
+#: src/features/visualisation/merit-card.tsx
+msgid "Waiting for the map…"
+msgstr "Waiting for the map…"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."
