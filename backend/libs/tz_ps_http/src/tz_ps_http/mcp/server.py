@@ -553,8 +553,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             with raise_refusals_as_tool_errors():
                 owner = Project.get(project)
                 before = validate_current_version(owner, network, expected_version_id)
-                version_count = len(owner.list_versions(network))
-                owner.delete_network(network, expected_version_id=before)
+                version_count = owner.delete_network(network, expected_version_id=before)
             return {
                 "project": owner.name,
                 "name": network,
@@ -593,7 +592,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved, before)
 
     @server.tool(annotations=REPLACES)
     def write_series(
@@ -633,7 +632,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, summary.version.version_id, before)
+        return build_saved_version(owner, network, summary.version, before)
 
     @server.tool(annotations=CREATES)
     @takes_framework
@@ -749,7 +748,8 @@ def _build_instructions(settings: McpSettings) -> str:
         "To solve: solve_network on a version_id, then get_run until its status is "
         "succeeded, failed or cancelled; after an answer you did not receive, find the run "
         "with list_runs before you solve again. A solve that fails or finds no solution "
-        "also saves a version, which becomes the current version and holds no results. "
+        "also saves a version without results. It becomes current only if the input version "
+        "is still current. Use the run's output_version_id to identify the saved version. "
         "To read results: get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "
         "Name the version you report, and when it is not the current version say so: those "
@@ -956,10 +956,13 @@ def _read_csv_patch(
 ) -> Iterator[bytes]:
     assert csv is not None
     declared = get_declared_type(spellings, csv.type)
-    if declared.find_parameter_type(csv.attribute) is None:
+    parameter = declared.find_parameter_type(csv.attribute)
+    if parameter is None:
         raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
     file = validate_path_in_folder(csv.path, import_folder)
-    return read_series_csv(file, labels, csv.component_names, declared.url_token, csv.attribute)
+    return read_series_csv(
+        file, labels, csv.component_names, declared.url_token, csv.attribute, parameter.unit
+    )
 
 
 def _build_network_imports() -> NetworkImports:

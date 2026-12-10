@@ -28,6 +28,7 @@ from tz_ps_models import (
     ValueKind,
     ValueShapeError,
     VersionId,
+    VersionInfo,
     list_negative_capacities,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
@@ -101,10 +102,14 @@ class ComponentEditOutcome:
     version the edits read when they changed nothing, since nothing is then written.
     """
 
-    version_id: VersionId
+    version: VersionInfo
     components: tuple[Mapping[str, Any] | None, ...]
     removed: tuple[ComponentKey, ...]
     warnings: tuple[ComponentEditWarning, ...]
+
+    @property
+    def version_id(self) -> VersionId:
+        return self.version.version_id
 
 
 @dataclass(frozen=True)

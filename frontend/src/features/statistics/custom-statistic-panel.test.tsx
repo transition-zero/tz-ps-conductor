@@ -3647,11 +3647,20 @@ test("a network deleted while the delete confirm is open closes it and says so",
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openTab();
+	const { queryClient } = await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await within(dialog).findByText("zonal changed since you opened it.");
+	// Reload must start its own read after the network disappears.
+	await waitFor(() =>
+		expect(
+			queryClient.isFetching({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+				exact: true,
+			}),
+		).toBe(0),
+	);
 	server.use(
 		getGetNetworkMockHandler(() => {
 			throw problem(404, "/problems/network-not-found", "No network zonal.");

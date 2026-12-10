@@ -119,7 +119,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version, before)
 
     @server.tool(annotations=REPLACES)
     def update_components(
@@ -153,7 +153,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version, before)
 
     @server.tool(annotations=REMOVES)
     def remove_components(
@@ -199,7 +199,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 expected_version_id=before,
             )
         return {
-            **build_saved_version(owner, network, outcome.version_id, before),
+            **build_saved_version(owner, network, outcome.version, before),
             "removed": [
                 {
                     "type": spellings.get_declared_type(gone.component_type).url_token,
@@ -238,7 +238,7 @@ def add_edit_tools(server: MCPServer) -> None:
             )
         found = (sliced.part_year_investment, sliced.unscaled_investment, sliced.gaps)
         return {
-            **build_saved_version(owner, network, sliced.version.version_id, before),
+            **build_saved_version(owner, network, sliced.version, before),
             "warnings": [warning.message for warning in found if warning is not None],
         }
 
@@ -274,7 +274,7 @@ def add_edit_tools(server: MCPServer) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved, before)
 
     @server.tool(annotations=REPLACES)
     def copy_component_values(
@@ -327,7 +327,7 @@ def add_edit_tools(server: MCPServer) -> None:
                     title=title,
                     description=build_version_description(ctx, description),
                     expected_version_id=before,
-                ).version_id
+                ).version
             else:
                 applied = owner.build_components_change_from_edits(
                     network, edits, defers_held_series=True
@@ -341,7 +341,7 @@ def add_edit_tools(server: MCPServer) -> None:
                     base_version_id=applied.read_version_id,
                     components_change=applied.change,
                     prepare_change=applied.prepare_series_change,
-                ).version.version_id
+                ).version
         return build_saved_version(owner, network, saved, before)
 
 

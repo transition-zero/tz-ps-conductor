@@ -416,8 +416,8 @@ class ThreadedNetworkWarehouse:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
-        await to_thread(
+    ) -> int:
+        return await to_thread(
             self._networks.delete,
             key,
             expected_version_id=expected_version_id,

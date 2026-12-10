@@ -231,6 +231,8 @@ def open_csv_rows(file: Path) -> Iterator[tuple[str, Iterator[tuple[int, list[st
                     yield number, cells
 
             yield delimiter, iterate_rows()
+    except csv.Error as failure:
+        raise TimeAxisError(f"Could not parse {file} as CSV: {failure}.") from failure
     except UnicodeError as failure:
         raise TimeAxisError(f"Could not read {file} as text.") from failure
     except PermissionError as failure:

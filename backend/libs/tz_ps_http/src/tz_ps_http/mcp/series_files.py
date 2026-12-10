@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -73,6 +74,11 @@ class _Column:
             token += exponent + power
         else:
             raise SeriesCsvError(f"Row {row} holds no number in column {self.name!r}.")
+        # Only exponent notation and long literals can overflow a double.
+        if ("e" in token.lower() or len(token) > 308) and not math.isfinite(float(token)):
+            raise SeriesCsvError(
+                f"Row {row} holds a number outside the double range in column {self.name!r}."
+            )
         if self.has_values:
             self.chunk.extend(b",")
         self.has_values = True
@@ -92,22 +98,17 @@ def read_series_csv(
     component_names: Sequence[str] | None,
     url_token: str,
     attribute: str,
+    unit: str | None = None,
 ) -> Iterator[bytes]:
     """Transpose bounded batches to disk and stream the validated series patch."""
     with TemporaryDirectory() as folder, open_csv_rows(file) as (_, rows):
         header = next(rows, None)
         if header is None:
             raise SeriesCsvError("The file holds no values.")
-        indices = _build_columns_by_name(header[1])
-        columns = []
-        for name in dict.fromkeys(component_names or indices):
-            if name not in indices:
-                raise SeriesCsvError(
-                    f"The file holds no column for {name!r}; its first columns are "
-                    f"{', '.join(list(indices)[:_NAMED_COLUMNS]) or 'none'}."
-                )
-            index = indices[name]
-            columns.append(_Column(index, name, Path(folder) / str(index)))
+        indices = _build_columns_by_name(header[1], component_names, unit)
+        columns = [
+            _Column(index, name, Path(folder) / str(index)) for name, index in indices.items()
+        ]
 
         size = count = 0
         for number, cells in rows:
@@ -160,14 +161,44 @@ def read_series_csv(
         yield b"}}}"
 
 
-def _build_columns_by_name(header: Sequence[str]) -> dict[str, int]:
-    columns: dict[str, int] = {}
+def _build_columns_by_name(
+    header: Sequence[str], component_names: Sequence[str] | None, unit: str | None
+) -> dict[str, int]:
+    exact: dict[str, int] = {}
+    aliases: dict[str, list[int]] = {}
+    defaults = []
     for index, cell in enumerate(header[1:], start=1):
         text = normalise_cell(cell.strip())
-        named = _UNIT_SUFFIX.match(text)
-        name = text if named is None else named.group(1)
-        if name in columns:
+        if not text:
+            continue
+        if text in exact:
+            raise SeriesCsvError(f"The file holds more than one column for {text!r}.")
+        exact[text] = index
+        named = _UNIT_SUFFIX.fullmatch(text)
+        if named is not None:
+            aliases.setdefault(named.group(1), []).append(index)
+        defaults.append(
+            named.group(1) if named and unit is not None and text.endswith(f"[{unit}]") else text
+        )
+    if not component_names:
+        if len(set(defaults)) != len(defaults):
+            raise SeriesCsvError("The file holds more than one column for the same component.")
+        return dict(zip(defaults, exact.values(), strict=True))
+
+    selected = {}
+    for name in dict.fromkeys(component_names):
+        if name in exact:
+            selected[name] = exact[name]
+            continue
+        matches = aliases.get(name, [])
+        if not matches:
+            raise SeriesCsvError(
+                f"The file holds no column for {name!r}; its first columns are "
+                f"{', '.join(list(exact)[:_NAMED_COLUMNS]) or 'none'}."
+            )
+        if len(matches) > 1:
             raise SeriesCsvError(f"The file holds more than one column for {name!r}.")
-        if name:
-            columns[name] = index
-    return columns
+        selected[name] = matches[0]
+    if len(set(selected.values())) != len(selected):
+        raise SeriesCsvError("Two requested components name the same column.")
+    return selected

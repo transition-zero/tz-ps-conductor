@@ -455,8 +455,8 @@ class SyncNetworkWarehouse:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
-        self._loop_thread.run_until_complete(
+    ) -> int:
+        return self._loop_thread.run_until_complete(
             self._networks.delete(
                 key, expected_version_id=expected_version_id, expected_import_id=expected_import_id
             )

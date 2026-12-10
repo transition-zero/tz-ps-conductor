@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, cast, delete, insert, select, text, update
+from sqlalchemy import Row, Select, cast, delete, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.dialects.postgresql import insert as insert_or_update
@@ -1157,14 +1157,20 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
             await _validate_current_import(connection, key, expected_import_id, network)
             _validate_expected_version(key, expected_version_id, network)
+            count = await connection.scalar(
+                select(func.count())
+                .select_from(VERSION)
+                .where(VERSION.c.network_id == network.network_id)
+            )
             hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
             await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
+        return int(count or 0)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         async with self._engine.begin() as connection:

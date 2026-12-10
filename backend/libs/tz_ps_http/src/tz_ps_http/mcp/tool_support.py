@@ -177,16 +177,15 @@ def is_version_number_shared(info: VersionInfo, history: Sequence[VersionInfo]) 
 
 
 def build_saved_version(
-    owner: Project, network: str, version_id: VersionId, before: VersionId
+    owner: Project, network: str, saved: VersionInfo, before: VersionId
 ) -> SavedVersion:
     with raise_refusals_as_tool_errors():
-        history = owner.list_versions(network)
-    saved = next(info for info in history if info.version_id == version_id)
+        history = owner.list_versions(network) if owner.keeps_history else []
     return {
         "project": owner.name,
         "name": network,
         **build_named_version(saved, history),
-        "created": version_id != before,
+        "created": saved.version_id != before,
     }
 
 

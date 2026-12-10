@@ -346,7 +346,7 @@ def test_delete_network_is_no_tool_unless_the_settings_allow_deletes(
 
 
 def test_delete_network_removes_the_network_and_counts_its_versions(
-    mcp_settings: McpSettings, held_network: Project
+    mcp_settings: McpSettings, held_network: Project, two_versions_of_one_number: tuple[str, str]
 ) -> None:
     # Arrange
     settings = replace(mcp_settings, allows_deletes=True)
@@ -366,7 +366,7 @@ def test_delete_network_removes_the_network_and_counts_its_versions(
     # Assert
     assert stale.is_error
     assert held_after_the_refusal
-    assert deleted == {"project": "iberia", "name": "zonal", "deleted_version_count": 1}
+    assert deleted == {"project": "iberia", "name": "zonal", "deleted_version_count": 3}
     with pytest.raises(NetworkNotFoundError):
         held_network.get_network_record("zonal")
 
@@ -424,7 +424,7 @@ def test_the_instructions_say_how_to_title_a_change_and_how_to_name_a_version(
     ) in instructions
 
 
-def test_the_instructions_say_that_a_failed_solve_becomes_the_current_version(
+def test_the_instructions_identify_the_failed_solve_when_the_current_version_changes(
     mcp_settings: McpSettings,
 ) -> None:
     # Act
@@ -432,6 +432,7 @@ def test_the_instructions_say_that_a_failed_solve_becomes_the_current_version(
 
     # Assert
     assert (
-        "A solve that fails or finds no solution also saves a version, which becomes the "
-        "current version and holds no results."
+        "A solve that fails or finds no solution also saves a version without results. "
+        "It becomes current only if the input version is still current. "
+        "Use the run's output_version_id to identify the saved version."
     ) in instructions

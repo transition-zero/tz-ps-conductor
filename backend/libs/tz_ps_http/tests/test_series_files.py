@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import shutil
 from collections.abc import Callable
@@ -203,6 +204,12 @@ def test_write_series_from_a_csv_writes_only_the_components_it_names(
     [
         ("timestep,solar\nt1,1\nt3,1\nt2,1\n", "Row 3 holds the label 't3'"),
         ("timestep,solar\nt1,1\nt2,1\n", "2 rows of values, and the network holds 3 timesteps"),
+        ("timestep,solar\nt1,1\nt2,+1.8e308\nt3,1\n", "outside the double range"),
+        pytest.param(
+            "timestep,solar\nt1," + "1" * (csv.field_size_limit() + 1) + "\n",
+            "Could not parse",
+            id="oversized-field",
+        ),
         ("timestep,solar\nt1,1\nt2,high\nt3,1\n", "Row 3 holds no number in column 'solar'"),
         ("timestep,solar\nt1,1\nt2,\nt3,1\n", "Row 3 holds no number in column 'solar'"),
         ("timestep,solar,solar\nt1,1,1\nt2,1,1\nt3,1,1\n", "more than one column for 'solar'"),
@@ -279,3 +286,11 @@ def test_write_series_takes_exactly_one_of_series_and_a_csv(
     # Assert
     assert result.is_error
     assert "Pass one of series or csv" in _text(result)
+
+
+@pytest.mark.parametrize("names", [None, ["gen[1]", "gen[2]"]])
+def test_unitless_headers_keep_brackets(tmp_path: Path, names: list[str] | None) -> None:
+    path = tmp_path / "series.csv"
+    path.write_text("time,gen[1],gen[2]\nt,1,2\n")
+    patch = series_files.read_series_csv(path, ["t"], names, "generators", "p")
+    assert json.loads(b"".join(patch))["generators"]["p"] == {"gen[1]": [1], "gen[2]": [2]}
