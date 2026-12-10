@@ -31,7 +31,7 @@ import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
 import { storeInIndexedDb } from "@/test/indexed-db";
-import { fireMapEvent, mapDouble } from "@/test/maplibre";
+import { features, fireMapEvent, mapDouble } from "@/test/maplibre";
 import { mapHandlers, networkMap, serveMap } from "@/test/network-map";
 import { overviewReads } from "@/test/overview-reads";
 import {
@@ -818,6 +818,129 @@ test("a skeleton holds the map preview's place while the map loads", async () =>
 	answer();
 	expect(await card.findByTestId("map")).toBeVisible();
 	expect(card.queryByRole("status", { name: "Loading the map" })).toBeNull();
+});
+
+const seedDraft = (entries: unknown[], baseVersion = "v2") =>
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion,
+		entries,
+		series: {},
+	});
+
+const ADD_EAST = [
+	{ op: "create", type: "buses", name: "East", body: { x: 14, y: 52 } },
+	{
+		op: "create",
+		type: "lines",
+		name: "n-e",
+		body: { bus0: "North", bus1: "East", s_nom: 200 },
+	},
+];
+
+const deletes = (type: string, name: string) => ({
+	op: "delete",
+	type,
+	name,
+	cascade: false,
+	referrers: [],
+});
+
+const marked = (id: string) =>
+	features(id)
+		.filter((each) => each.properties.marked === true)
+		.map((each) => String(each.properties.name));
+
+const featureNames = (id: string) =>
+	features(id).map((each) => String(each.properties.name));
+
+test("the Network card draws the draft, marks what it adds, ghosts what it deletes, and counts it", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	seedDraft([
+		...ADD_EAST,
+		{
+			op: "create",
+			type: "lines",
+			name: "e-s",
+			body: { bus0: "East", bus1: "South", s_nom: 100 },
+		},
+		deletes("lines", "n-s"),
+	]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	await waitFor(() =>
+		expect(drawnBusNames()?.sort()).toEqual(["East", "North", "South"]),
+	);
+	expect(marked("buses")).toEqual(["East"]);
+	expect(featureNames("ghost-branches")).toEqual(["n-s"]);
+	expect(card.getByText("3 buses · 2 branches")).toBeVisible();
+});
+
+test("the Network card of a network without buses draws the map of a draft that adds one", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	serveMap(networkMap({}));
+	seedDraft([ADD_EAST[0]]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByTestId("map")).toBeVisible();
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East"]));
+	expect(card.getByText("1 bus · 0 branches")).toBeVisible();
+	expect(card.queryByText("No buses yet.")).toBeNull();
+});
+
+test("the Network card of a draft that deletes every bus offers to add one", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	seedDraft([deletes("buses", "North"), deletes("buses", "South")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("No buses yet.")).toBeVisible();
+	expect(card.getByRole("link", { name: "Add bus" })).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
+});
+
+test("the Network card of a draft the network has moved past draws the saved map", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	seedDraft(ADD_EAST, "v1");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByTestId("map")).toBeVisible();
+	await waitFor(() => expect(drawnBusNames()).toEqual(["North", "South"]));
+	expect(card.getByText("2 buses · 1 branch")).toBeVisible();
+});
+
+test("an earlier version's Network card draws no draft", async () => {
+	// Arrange
+	earlier = { ...earlier, component_counts: { buses: 2, lines: 1 } };
+	seedDraft(ADD_EAST);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByTestId("map")).toBeVisible();
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(drawnBusNames()).toEqual(["North", "South"]);
+	expect(card.getByText("2 buses · 1 branch")).toBeVisible();
 });
 
 test("the facts name the project, the version, the time axis and when the network was updated", async () => {

@@ -5,22 +5,16 @@ import { Link } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { MapRef } from "@vis.gl/react-maplibre";
-import {
-	lazy,
-	type ReactNode,
-	Suspense,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
 	type Network as DrawnNetwork,
-	drawNetwork,
 	hasCoordinates,
 } from "@/features/map/network";
+import { useDraftMap } from "@/features/map/use-draft-map";
+import { useDrawnMap } from "@/features/map/use-drawn-map";
 import { useMapDrawing } from "@/features/map/use-map-drawing";
 import { fitPadding } from "@/features/map/utils";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
@@ -50,12 +44,12 @@ export function NetworkCard({
 	network: Network;
 	version?: string;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
 	const counts = network.component_counts ?? {};
-	const buses = counts.buses ?? 0;
+	const savedBuses = counts.buses ?? 0;
 	const options = networkMapQueryOptions(
 		network.project,
 		network.name,
@@ -63,23 +57,20 @@ export function NetworkCard({
 	);
 	const map = useQuery({
 		...options,
-		enabled: buses > 0,
+		enabled: savedBuses > 0,
 		placeholderData: (previous, query) =>
 			version === undefined && query?.queryKey[0] === options.queryKey[0]
 				? keepPreviousData(previous)
 				: undefined,
 	});
-	const drawn = useMemo(
-		() =>
-			map.data === undefined
-				? null
-				: drawNetwork(map.data, {
-						count: (count) => i18n.number(count),
-						buses: (count) =>
-							t`${plural(count, { one: "# bus", other: "# buses" })}`,
-					}),
-		[map.data, i18n, t],
+	const draft = useDraftMap(
+		network.project,
+		network.name,
+		version === undefined,
 	);
+	const { source, drawn } = useDrawnMap(map.data, draft);
+	const drafted = draft.status === "drafted" ? draft.data.map : undefined;
+	const buses = drafted?.buses.name.length ?? savedBuses;
 	const [noWebGL, setNoWebGL] = useState(false);
 	if (
 		buses === 0 &&
@@ -87,7 +78,11 @@ export function NetworkCard({
 	)
 		return null;
 	const branches =
-		(counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0);
+		drafted === undefined
+			? (counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0)
+			: drafted.lines.name.length +
+				drafted.links.name.length +
+				drafted.transformers.name.length;
 	const tabs = tabLinks(network.project, network.name, version ?? null);
 	const countsText = t`${plural(buses, { one: "# bus", other: "# buses" })} · ${plural(branches, { one: "# branch", other: "# branches" })}`;
 	const countsLine = (
@@ -107,7 +102,7 @@ export function NetworkCard({
 	);
 
 	let body: ReactNode;
-	if (buses === 0)
+	if (buses === 0 && draft.status !== "pending")
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
@@ -127,13 +122,14 @@ export function NetworkCard({
 				)}
 			</>,
 		);
-	else if (map.error !== null || noWebGL) body = text(countsLine);
+	else if (map.error !== null || draft.status === "failed" || noWebGL)
+		body = text(countsLine);
 	else if (drawn === null) body = skeleton;
 	else if (drawn.bounds === null)
 		body = text(
 			<>
 				<p className="text-sm text-foreground">
-					{map.data !== undefined && hasCoordinates(map.data)
+					{source !== undefined && hasCoordinates(source)
 						? t`This network's coordinates are not longitude and latitude`
 						: t`This network's buses have no coordinates`}
 				</p>
