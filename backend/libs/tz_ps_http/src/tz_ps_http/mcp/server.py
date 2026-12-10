@@ -69,6 +69,7 @@ from tz_ps_http.mcp.errors import (
     ScaleWithoutPatternError,
     SeriesValuesAndPatternError,
     SeriesWithoutValuesError,
+    StaleVersionError,
     UnknownImportFileTypeError,
     UnknownSeriesFileTypeError,
     UnreadableImportFileError,
@@ -583,16 +584,22 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         Each ``files`` entry names a ``path`` in the import folder, the ``type`` and the
         ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
         extension (``.csv`` or ``.parquet``), of the shape the UI imports: a first column of
-        timestep labels, then one column for each component, headed by its exact name. Each
-        label must equal one of the network's timesteps, once each, in any order. A column
-        that is blank from top to bottom writes nothing. A blank cell in any other column is
-        refused. A CSV is split by a comma, semicolon, tab or pipe, which the first lines
-        show, and a semicolon file takes a decimal comma. A Parquet file's labels are text
-        and its other columns numbers, a null being a blank cell. A Parquet null is refused
-        in a column that also holds values, and a column that is null throughout writes
-        nothing. From pandas, ``reset_index()`` and make the network's exact timestep labels
-        the first column, as text, since ``to_parquet()`` writes the index as the last
-        column. A gap in a frame is a null in the file.
+        timestep labels, then one column for each component, headed by its exact name. A file
+        has one row for each of the network's timesteps, in any order, labelled exactly as
+        the network labels it. A column that is blank from top to bottom writes nothing. A
+        blank cell in any other column is refused.
+
+        A CSV is split by a comma, semicolon, tab or pipe, which the first lines show, and a
+        semicolon file takes a decimal comma. From pandas ``to_csv()``, pass ``index=False``
+        when the labels are already a column.
+
+        A Parquet file's labels are text and its other columns numbers, a null being a blank
+        cell. A Parquet null is refused in a column that also holds values, and a column that
+        is null throughout writes nothing. From pandas, ``reset_index()`` and make the
+        network's exact timestep labels the first column, as text, since ``to_parquet()``
+        writes the index as the last column. A gap in a frame is a null in the file, and so
+        is a NaN, so a column that is NaN throughout writes nothing and leaves the series as
+        it was: to keep NaN, use a CSV with a literal NaN.
 
         A series named twice, in one entry list or across ``series`` and ``files``, is
         refused. A write that changes nothing writes no version.
@@ -950,7 +957,11 @@ def _read_component_names(
             for name in {declared.name for declared in declared_types}
         )
     )
-    read = owner.read_component_columns(network, request, version_id=version_id)
+    try:
+        read = owner.read_component_columns(network, request, version_id=version_id)
+    except VersionNotFoundError as failure:
+        current = owner.get_network_record(network).version.version_id
+        raise StaleVersionError(network, str(version_id), str(current)) from failure
     return {section.url_token: frozenset(section.names) for section in read.sections}
 
 

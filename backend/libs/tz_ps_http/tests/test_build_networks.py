@@ -14,9 +14,10 @@ import tz_ps_pypsa  # noqa: F401
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, Tool
+from tz_ps_datawarehouse import VersionNotFoundError
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp import server as server_module
-from tz_ps_models import ComponentKey
+from tz_ps_models import ComponentKey, NetworkKey
 from tz_ps_testing.paths import BACKEND
 
 from tz_ps_conductor import InlineSeriesPatch, Project
@@ -1031,6 +1032,11 @@ def test_write_series_publishes_its_files_and_describes_them(tools: dict[str, To
         assert delimiter in description
     assert "decimal comma" in description
     assert "reset_index()" in description
+    assert "one row for each of the network's timesteps, in any order" in description
+    assert "labelled exactly as the network labels it" in description
+    assert "``to_csv()``, pass ``index=False`` when the labels are already a column" in description
+    assert "a column that is NaN throughout writes nothing" in description
+    assert "use a CSV with a literal NaN" in description
     assert "exact timestep labels the first column, as text" in description
     assert "PyPSA" not in description
     assert "A blank cell in any other column is refused" in description
@@ -1122,3 +1128,33 @@ def test_write_series_refuses_a_cell_that_is_not_a_number_locating_it(
     assert f"timestep {second!r}" in _text(result)
     assert "('demand') holds no number" in _text(result)
     assert _read_version_number() == before
+
+
+def test_write_series_refuses_as_stale_when_the_version_it_read_is_gone_before_the_names_are_read(
+    call_tool: CallTool, import_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    name = _write_wide_csv(import_folder, "p_set.csv", {"demand": [1.0, 2.0, 3.0]})
+    read = Project.read_component_columns
+    seen: dict[str, Any] = {}
+
+    def lose_the_version(self: Project, network: str, request: Any, **kwargs: Any) -> Any:
+        held = self.get_network_without_series_values(network)
+        held.update_component("Bus", "madrid", set={"v_nom": 400.0})
+        held.save(title="edit in the UI")
+        seen["current"] = self.get_network_record(network).version.version_id
+        raise VersionNotFoundError(NetworkKey("iberia", network), kwargs["version_id"])
+
+    monkeypatch.setattr(Project, "read_component_columns", lose_the_version)
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(call_tool, [{"path": name, "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    monkeypatch.setattr(Project, "read_component_columns", read)
+    assert result.is_error
+    assert f"at version {seen['current']}" in _text(result)
+    assert _read_version_number() == before + 1

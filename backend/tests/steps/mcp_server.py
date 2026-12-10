@@ -466,7 +466,8 @@ def _write_series_file(path: Path, file_type: str, columns: dict[str, list[float
                 f"INSERT INTO wide (timestep, {names}) VALUES ({marks})",
                 [label, *(values[position] for values in columns.values())],
             )
-        connection.execute(f"COPY wide TO '{path.as_posix()}' (FORMAT parquet)")
+        quoted = path.as_posix().replace("'", "''")
+        connection.execute(f"COPY wide TO '{quoted}' (FORMAT parquet)")
     finally:
         connection.close()
 
