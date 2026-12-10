@@ -28,7 +28,9 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { mapHandlers, networkMap, serveMap } from "@/test/network-map";
 import { overviewReads } from "@/test/overview-reads";
@@ -318,6 +320,63 @@ test("a PyPSA network lists the design's types in its order, Links, Transformers
 		"href",
 		`${NETWORK}/components`,
 	);
+});
+
+test("a type the draft edits carries its edit count beside the saved count", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v2",
+		entries: [
+			{ op: "create", type: "buses", name: "B6", id: "b6", body: {} },
+			{ op: "create", type: "buses", name: "B7", id: "b7", body: {} },
+			{
+				op: "delete",
+				type: "loads",
+				name: "L1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await components()).toEqual(
+			expect.arrayContaining([
+				"Buses 22 edited in your draft5",
+				"Loads 11 edited in your draft5",
+				"Generators 6",
+				"All components 22",
+			]),
+		),
+	);
+});
+
+test("an earlier version's rows carry no draft edit count", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v2",
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "B1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Assert
+	expect(await components()).toContain("Buses 5");
 });
 
 test("a PyPSA network leaves out a type its framework does not declare", async () => {
