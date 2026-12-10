@@ -59,9 +59,10 @@ def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str
     """Map each component type to its series-capable *input* attributes.
 
     Read from the framework's ComponentTypes so an output attribute (e.g. a
-    solved ``p``) is excluded up front: its column, if present, is skipped
-    silently rather than rejected as non-series-capable. Keyed on the normalised
-    type name so the lookup matches ``get_series_fields`` (case-insensitive).
+    solved ``p``) is excluded up front: ``results.py`` attaches that column, so this
+    pass skips it rather than rejecting it as non-series-capable. Keyed on the
+    normalised type name so the lookup matches ``get_series_fields``
+    (case-insensitive).
     """
     framework = get_framework_or_fallback(framework_name)
     return {
@@ -77,9 +78,9 @@ def _build_declared_by_type(framework_name: str) -> dict[str, ComponentType]:
 
     Read alongside the series-capable inputs because the two answer different
     questions. An attribute that is declared but not series-capable is an output,
-    excluded on purpose - a solved ``p`` must not import. One that is declared
-    nowhere is a column a fork or a newer version added, and dropping it loses data
-    nothing else records.
+    which ``results.py`` reads instead, so a solved ``p`` must not import as an
+    input. One that is declared nowhere is a column a fork or a newer version added,
+    and dropping it loses data nothing else records.
     """
     framework = get_framework_or_fallback(framework_name)
     return {
@@ -93,7 +94,7 @@ def _has_populated_series(components: Any) -> bool:
     return any(not frame.columns.empty for frame in _build_dynamic_frames(components).values())
 
 
-def _find_timesteps(pypsa_network: Any) -> Any:
+def find_timesteps(pypsa_network: Any) -> Any:
     """The network's timesteps, or None if it models no time dimension.
 
     A real PyPSA network always has snapshots (defaulting to ``"now"``); a
@@ -139,8 +140,8 @@ def _can_still_import(declared: ComponentType, attribute: str) -> bool:
     nowhere is a column a fork added, and carrying it is the only way it survives.
 
     An attribute that *is* declared, directly or as a port family member, and is not
-    series-capable is left out on purpose: an output such as ``p2``, or a constant such
-    as ``bus2``.
+    series-capable is left out on purpose: an output such as ``p2``, which
+    ``results.py`` attaches, or a constant such as ``bus2``.
     """
     found = declared.find_parameter_type(attribute)
     if found is None:
@@ -275,7 +276,7 @@ def import_dynamics(
     this pass reuses it and must not iterate a fresh ``pypsa_network.components``.
     """
     kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
-    timesteps = _find_timesteps(pypsa_network)
+    timesteps = find_timesteps(pypsa_network)
     if timesteps is None:
         return PassOutcome(kept)
     # Outside the guard below, so a structured time axis still stops the translate step

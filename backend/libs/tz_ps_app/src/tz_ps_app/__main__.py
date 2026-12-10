@@ -44,11 +44,9 @@ from tz_ps_conductor import (
     SeedResult,
     StorageRootInUseError,
     get_config,
-    run_measures_backfill,
     start_root_lock,
     stop_persistence,
     stop_root_lock,
-    stop_runner,
     write_demo_project,
 )
 from tz_ps_conductor.dependencies import ENV_VAR, build_default_document
@@ -59,7 +57,6 @@ if sys.platform == "win32":
 
 CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
-BACKFILL_FAILED_EXIT_CODE = 1
 SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 MCP_PROXY_FAILED_EXIT_CODE = 1
 STOP_OVERRAN_EXIT_CODE = 5
@@ -111,13 +108,6 @@ def build_parser() -> argparse.ArgumentParser:
     seed_parser = commands.add_parser("seed", help="create the demo project to explore")
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
-
-    backfill_parser = commands.add_parser(
-        "backfill-measures",
-        help="give old runs the measures they lack, as the server does when it starts",
-    )
-    backfill_parser.add_argument("--root", type=Path, help="the storage root for this run")
-    backfill_parser.set_defaults(run=run_backfill_measures)
 
     mcp_parser = commands.add_parser(
         "mcp",
@@ -365,26 +355,6 @@ def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         print(f"Created the {DEMO_PROJECT!r} project")
     else:
         print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")
-
-
-def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Takes the storage root, so it refuses while a server holds it; that server already
-    backfills at start-up."""
-    configure_run(parser, root=args.root)
-    start_root_lock()
-    try:
-        written = run_measures_backfill()
-    finally:
-        stop_runner()
-        stop_persistence()
-        stop_root_lock()
-    gained = [result for result in written if result.measures]
-    failed = [result for result in written if result.failure is not None]
-    print(f"Added measures to {len(gained)} run(s)")
-    for result in failed:
-        print(f"Run {result.run_id} gained no measures: {result.failure}", file=sys.stderr)
-    if failed:
-        sys.exit(BACKFILL_FAILED_EXIT_CODE)
 
 
 def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

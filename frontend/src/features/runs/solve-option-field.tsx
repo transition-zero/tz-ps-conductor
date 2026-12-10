@@ -1,12 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model";
+import { BOXED } from "@/features/component-panel/constants";
+import { PanelRow } from "@/features/component-panel/panel-row";
 import { FieldHelp } from "@/features/forms/field-help";
-import { FloatingField } from "@/features/forms/floating-field";
 import { OptionControl } from "@/features/runs/option-control";
 import { OptionRows } from "@/features/runs/option-rows";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
 import {
 	Field,
 	FieldContent,
@@ -25,6 +27,7 @@ export function SolveOptionField({
 	blocked,
 	disabled,
 	top = false,
+	tick = false,
 	onValueChange,
 	onBlur,
 }: {
@@ -36,6 +39,7 @@ export function SolveOptionField({
 	blocked: string | undefined;
 	disabled: boolean;
 	top?: boolean;
+	tick?: boolean;
 	onValueChange: (value: ChoiceValue) => void;
 	onBlur: () => void;
 }) {
@@ -62,7 +66,38 @@ export function SolveOptionField({
 		: blocked === undefined
 			? undefined
 			: noteId;
-	const control = (
+	if (tick) {
+		return (
+			<div className="flex flex-col gap-1">
+				<Field
+					orientation="horizontal"
+					data-invalid={isInvalid}
+					data-disabled={disabled}
+					className="flex-wrap items-center gap-x-2 gap-y-0.5"
+				>
+					<Checkbox
+						id={id}
+						aria-labelledby={`${id}-label`}
+						checked={value === true}
+						onCheckedChange={(checked) => onValueChange(checked)}
+						onBlur={onBlur}
+						disabled={disabled}
+						aria-invalid={isInvalid}
+						aria-describedby={describedBy}
+					/>
+					<span className="flex min-w-0 flex-1 items-center gap-1">
+						<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
+							{label}
+						</FieldLabel>
+						{help}
+					</span>
+				</Field>
+				{error}
+				{note}
+			</div>
+		);
+	}
+	const control = (className: string, described = describedBy) => (
 		<OptionControl
 			id={id}
 			option={option}
@@ -71,36 +106,36 @@ export function SolveOptionField({
 			onBlur={onBlur}
 			disabled={disabled}
 			aria-invalid={isInvalid}
-			aria-describedby={describedBy}
-			className={
-				top ? "w-full rounded-lg px-3 data-[size=default]:h-11.5" : "w-30"
-			}
+			aria-describedby={described}
+			className={className}
 		/>
 	);
 	if (top) {
+		const messages = [
+			...new Set(
+				errors.flatMap((each) => (each?.message ? [each.message] : [])),
+			),
+		];
 		return (
-			<FloatingField
-				htmlFor={id}
+			<PanelRow
+				id={id}
 				label={label}
-				end={
-					<>
-						<span className="truncate font-mono text-foreground-faint text-xs">
-							{option.name}
-						</span>
-						{help}
-					</>
-				}
-				invalid={isInvalid}
+				attribute={option.name}
+				labelled
+				description={option.description}
 				disabled={disabled}
-				below={
-					<>
-						{error}
-						{note}
-					</>
-				}
+				error={isInvalid ? messages.join("\n") : undefined}
+				hint={blocked}
 			>
-				{control}
-			</FloatingField>
+				{control(
+					cn(BOXED, "w-full px-3 data-[size=default]:h-11.5"),
+					isInvalid
+						? errorId
+						: blocked === undefined
+							? undefined
+							: `${id}-hint`,
+				)}
+			</PanelRow>
 		);
 	}
 	if (controlOf(option) !== "rows") {
@@ -119,7 +154,7 @@ export function SolveOptionField({
 						</div>
 						{error}
 					</FieldContent>
-					{control}
+					{control("w-30")}
 				</Field>
 				{note}
 			</div>

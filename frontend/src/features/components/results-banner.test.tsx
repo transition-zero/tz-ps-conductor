@@ -82,6 +82,11 @@ async function settled(queryClient: QueryClient) {
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
 
+const findBanner = async () => {
+	const link = await screen.findByRole("link", { name: /^Open v\d+$/ });
+	return link.closest("[role=status]") as HTMLElement;
+};
+
 beforeEach(() => {
 	localStorage.clear();
 });
@@ -98,7 +103,7 @@ test("a version no solve wrote names the last version with results and links to 
 	});
 
 	// Assert
-	const banner = await screen.findByRole("status");
+	const banner = await findBanner();
 	expect(banner).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
@@ -156,7 +161,7 @@ test("a type with no outputs shows the banner", async () => {
 	await settled(queryClient);
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
@@ -185,9 +190,7 @@ test("the banner names the version the rows were read at", async () => {
 	await show();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
-		"v6 has not been solved.",
-	);
+	expect(await findBanner()).toHaveTextContent("v6 has not been solved.");
 });
 
 test("a server that keeps no history shows no banner", async () => {
@@ -261,7 +264,7 @@ test("a history read after newer versions landed still names the last version wi
 	await show();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
@@ -274,7 +277,7 @@ test("a version whose solve found no answer says it holds no results", async () 
 	});
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 holds no results.",
 	);
 });
@@ -299,7 +302,7 @@ test("a history read before the rows' version landed is read again", async () =>
 	await show();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
@@ -317,7 +320,7 @@ test("once the rows' version holds a solve, the history is not read again for it
 		}),
 	);
 	const { queryClient } = await show();
-	await screen.findByRole("status");
+	await findBanner();
 	server.use(
 		getListComponentsMockHandler({
 			version_id: "v8",

@@ -225,7 +225,8 @@ def test_a_member_that_says_it_is_not_released_leaves_the_wheel(tmp_path: Path) 
     # Assert
     packages = manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
     assert "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa" not in packages
-    assert "tz_ps_runner.solvers" not in manifest["project"]["entry-points"]
+    solvers = manifest["project"]["entry-points"].get("tz_ps_runner.solvers", {})
+    assert "pypsa" not in solvers
 
 
 def test_a_released_value_that_is_not_a_boolean_is_refused(tmp_path: Path) -> None:
@@ -267,6 +268,79 @@ def test_the_manifest_declares_the_licence_and_its_files() -> None:
     # Assert
     assert project["license"] == "Apache-2.0 AND MIT"
     assert project["license-files"] == ["LICENSE", "NOTICE", "LICENSES/MIT.txt"]
+
+
+def _load_python_versions() -> ModuleType:
+    path = _BACKEND / "ci_scripts" / "python_versions.py"
+    spec = importlib.util.spec_from_file_location("python_versions", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_manifest_carries_what_the_pypi_page_shows() -> None:
+    # Act
+    project = _committed()["project"]
+
+    # Assert
+    assert project["readme"] == "README.md"
+    assert project["authors"] == [{"name": "TransitionZero", "email": "info@transitionzero.org"}]
+    assert project["keywords"]
+    assert project["urls"]["Repository"] == "https://github.com/transition-zero/tz-ps-conductor"
+    assert all(url.startswith("https://") for url in project["urls"].values())
+
+
+def test_a_pre_release_and_its_release_carry_one_development_status() -> None:
+    # PyPI refuses a classifier it does not know, and a release's upload cannot be made
+    # again, so the release candidate must have sent the line the release sends. Staging
+    # changes the version alone, so the committed line is every version's.
+    statuses = [c for c in _committed()["project"]["classifiers"] if c.startswith("Development")]
+
+    assert statuses == ["Development Status :: 5 - Production/Stable"]
+
+
+def test_the_python_classifiers_are_the_versions_requires_python_admits() -> None:
+    # Arrange
+    project = _committed()["project"]
+    prefix = "Programming Language :: Python :: "
+
+    # Act
+    named = [c.removeprefix(prefix) for c in project["classifiers"] if c.startswith(prefix)]
+
+    # Assert
+    supported = _load_python_versions().list_supported_versions(project["requires-python"])
+    assert named == supported
+
+
+def test_staging_copies_the_readme_the_manifest_names(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    # hatchling fails the build when `project.readme` names a file the staged folder lacks.
+    staged = destination / _committed()["project"]["readme"]
+    assert staged.read_text(encoding="utf-8") == gen.README.read_text(encoding="utf-8")
+
+
+def test_every_link_and_image_of_the_readme_is_a_whole_url() -> None:
+    # PyPI resolves no path against the repository, so a relative link or image breaks.
+    readme = gen.README.read_text(encoding="utf-8")
+
+    # Act
+    inline = re.findall(r"\]\(([^)\s]+)", readme)
+    references = re.findall(r"^\s*\[[^\]]+\]:\s*(\S+)", readme, re.MULTILINE)
+    html = re.findall(r"(?:href|src)=[\"']([^\"']+)", readme)
+
+    # Assert
+    assert inline
+    targets = [*inline, *references, *html]
+    assert [target for target in targets if not target.startswith("https://")] == []
+    assert "<img" not in readme
 
 
 def test_the_image_build_copies_every_licence_file() -> None:

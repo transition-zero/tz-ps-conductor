@@ -1728,7 +1728,10 @@ test("a failed read of the network with nothing to show raises the error", async
 			screen.queryByRole("heading", { level: 1, name: "zonal" }),
 		).toBeNull(),
 	);
-	expect(screen.getByText(/Something went wrong/i)).toBeVisible();
+	expect(
+		screen.getByRole("heading", { name: "This page could not be loaded" }),
+	).toBeVisible();
+	expect(screen.getByText("The stored network cannot be read.")).toBeVisible();
 	expect(reported).toHaveBeenCalledWith(
 		expect.objectContaining({ message: "Request failed with status 500" }),
 		expect.anything(),
@@ -2814,11 +2817,11 @@ test("the tab bar's menu on an earlier version offers Make a copy… and the exp
 	await waitFor(() =>
 		expect(
 			menu.getAllByRole("menuitem").map((item) => item.textContent),
-		).toEqual(["Make a copy…", "Export as PyPSA NetCDF.nc"]),
+		).toEqual(["Make a copy…", "Export as PyPSA NetCDF"]),
 	);
 });
 
-test("the ⋯ menu offers an export for each format the network's framework can export, with its extension", async () => {
+test("the ⋯ menu offers an export for each format the network's framework can export, without its extension", async () => {
 	// Arrange
 	exportsFiles();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -2830,7 +2833,7 @@ test("the ⋯ menu offers an export for each format the network's framework can 
 	const item = await menu.findByRole("menuitem", {
 		name: /^Export as PyPSA NetCDF/,
 	});
-	expect(within(item).getByText(".nc")).toBeVisible();
+	expect(item).toHaveTextContent(/^Export as PyPSA NetCDF$/);
 	expect(menu.queryByRole("menuitem", { name: /PyPSA CSV/ })).toBeNull();
 	expect(menu.queryByRole("menuitem", { name: /Calliope/ })).toBeNull();
 });
@@ -2883,7 +2886,7 @@ test("with formats to export, the export starts its own group after Make a copy�
 		"Rename…",
 		"Make a copy…",
 		"—",
-		"Export as PyPSA NetCDF.nc",
+		"Export as PyPSA NetCDF",
 	]);
 });
 

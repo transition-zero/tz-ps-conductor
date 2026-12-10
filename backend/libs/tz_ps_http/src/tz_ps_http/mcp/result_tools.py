@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from mcp.server import MCPServer
 from mcp.types import CallToolResult
@@ -11,7 +11,9 @@ from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    DUALS_NOT_REPORTED,
     OBJECTIVE_CONSTANT,
+    ComponentKey,
     ComponentSelection,
     ComponentType,
     ExtendedFloat,
@@ -25,6 +27,7 @@ from tz_ps_models import (
     RunValueTable,
     ValueKind,
     VersionId,
+    list_global_constraint_names,
 )
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.framework import get_framework_or_fallback
@@ -34,7 +37,10 @@ from tz_ps_conductor import NetworkNotSolvedError, Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.mcp.errors import (
     ConstraintHasNoCellsError,
+    ConstraintNotFoundError,
+    ConstraintRowsNotFoundError,
     McpError,
+    NotAnOutputError,
     ResponseTooLargeError,
     TooManyConstraintRowsError,
 )
@@ -73,10 +79,12 @@ class ResultSource(NamedSource):
     input_version_number_is_shared: bool | None
     run_id: str | None
     selection_reason: str
+    dual_detail: str | None
 
 
 class SummaryGroup(TypedDict):
     group: str
+    constraint: NotRequired[str]
     total: int
     offset: int
     next_offset: int | None
@@ -99,7 +107,7 @@ class OutputSeriesPage(ResultSource):
     offset: int
     next_offset: int | None
     timesteps: list[str]
-    values: dict[str, list[ExtendedFloat | None]]
+    values: dict[str, list[ExtendedFloat | None] | None]
     missing_components: list[str]
     weights: dict[str, float | list[float]]
     default_weights: list[str]
@@ -131,6 +139,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         version_id: str | None = None,
         group: str | None = None,
         name_prefix: str = "",
+        constraint: str | None = None,
         limit: Annotated[int, Field(ge=1, le=MAX_SUMMARY_PAGE)] = 20,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, ResultsSummary]:
@@ -144,11 +153,19 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         each group answers its ``total`` and its first ``limit`` rows; a group answers
         no rows when the response is full. ``group`` reads one page of one group, from
         ``offset``: ``custom_constraints``, ``global_constraints``, or a component type.
-        ``name_prefix`` narrows the components. A constraint with a row for each cell
-        answers ``row_count``, how many cells bind and its ``top_rows``, to read with
-        read_constraint_cells. A constraint that binds can hold a dual of 0. A value
-        that is null is absent, not zero. ``series_lengths`` names each output series,
-        to read with read_output_series.
+        ``name_prefix`` narrows the components. ``objective`` is the whole cost the
+        solve minimised, the cost of capacity that exists included, unless the run set
+        ``include_objective_constant``: the solve then holds that cost apart, and you
+        add ``objective_constant`` to ``objective`` for the whole cost. A constraint
+        with a row for each cell answers ``row_count``, how many cells bind and its
+        ``top_rows``, the 5 rows with the most cells that bind. ``constraint`` names one
+        such constraint and pages every row of it from ``offset``, the row with the most
+        cells that bind first; read a row's cells with read_constraint_cells. A
+        constraint that binds can hold a dual of 0. A value that is null is absent, not
+        zero. ``dual_detail`` is null when the solve reports its duals. When it says
+        why the solve reports none, each dual is null and no output series that holds
+        a dual is listed. ``series_lengths`` names each output series, to read with
+        read_output_series.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -164,13 +181,28 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                 "timestep_count": len(record.timesteps),
                 "groups": [],
             }
-            if group is None:
+            if constraint is not None:
+                if group is not None and _get_group_name(record, group) != CUSTOM_CONSTRAINTS:
+                    raise McpError(
+                        f"constraint pages the rows of one of the {CUSTOM_CONSTRAINTS}; send "
+                        "no group with it"
+                    )
+                if name_prefix:
+                    raise McpError(
+                        f"constraint pages every row of one of the {CUSTOM_CONSTRAINTS}; send "
+                        "no name_prefix with it"
+                    )
+                page = _build_constraint_rows_page(
+                    owner, network, record, constraint, offset, limit
+                )
+            elif group is None:
                 if offset:
                     raise McpError("offset pages one group; name the group")
                 return _build_summary_of_first_pages(
                     summary, build, _list_group_names(record), limit, cap
                 )
-            page = build(_get_group_name(record, group), offset, limit)
+            else:
+                page = build(_get_group_name(record, group), offset, limit)
 
             def build_page(count: int) -> ResultsSummary:
                 rows = page["rows"][:count]
@@ -191,10 +223,14 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, OutputSeriesPage]:
         """Read the values of one output ``attribute`` of up to 20 named components of one
-        ``component_type``, over one window of timesteps.
+        ``component_type``, over one window of timesteps. read_input_series reads an
+        input attribute.
 
         ``values`` holds one list for each component, in the order of ``timesteps``. A
-        null is a cell with no stored value, not zero. ``weights`` holds each snapshot
+        null is a cell with no stored value, not zero, and a component with null for its
+        list holds no value of the attribute; ``dual_detail`` says why when the
+        attribute is a dual the solve does not report. ``missing_components`` names each
+        component the version does not hold. ``weights`` holds each snapshot
         weighting over the same window, as one number when the whole window holds it;
         use them for an energy or a cost, and do not assume hourly timesteps.
         ``default_weights`` names the weightings the network does not set, which are 1.
@@ -208,6 +244,8 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             record, source = _read_result_source(owner, network, version_id)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             declared = get_declared_type(spellings, component_type)
+            if not declared.is_output_attribute(attribute):
+                raise NotAnOutputError(declared, attribute)
             read = owner.read_output_series(
                 network,
                 version_id=record.version.version_id,
@@ -221,6 +259,8 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             values = body["series"].get(declared.url_token, {}).get(attribute, {})
             model = _read_results_model(owner, network, record, [declared])
             weights = model.build_snapshot_weightings()
+            without_values = [name for name in component_names if name not in values]
+            held_without_values = _list_held_names(owner, network, record, declared, without_values)
 
             def build_page(count: int) -> OutputSeriesPage:
                 labels = body["timesteps"][:count]
@@ -235,9 +275,13 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                     ),
                     "timesteps": labels,
                     "values": {
-                        name: values[name][:count] for name in component_names if name in values
+                        name: values[name][:count] if name in values else None
+                        for name in component_names
+                        if name in values or name in held_without_values
                     },
-                    "missing_components": [name for name in component_names if name not in values],
+                    "missing_components": [
+                        name for name in without_values if name not in held_without_values
+                    ],
                     "weights": {
                         name: _build_window_weights(held[offset : offset + len(labels)])
                         for name, held in weights.items()
@@ -264,7 +308,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, ConstraintCellsPage]:
         """Read the cells of one custom constraint that holds a row for each cell: its
         ``value``, ``slack``, ``dual`` or ``binding`` flag, for up to 20 rows, over one
-        window of timesteps.
+        window of timesteps. list_constraints reads a constraint's expression.
 
         A row is one component at one ``location``, such as a bus. Name the rows with
         ``component_type`` and ``component_names``, which get_results_summary answers
@@ -272,9 +316,15 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``only_binding`` keeps only the timesteps at which a row read binds, and
         ``offset`` then counts those.
         ``cells`` holds one list for each field, in the order of ``timesteps``, or null
-        for a row that does not vary over time, whose ``totals`` hold its numbers. A
-        ``binding`` cell is 1 where it binds. A dual is the price at its own cell: do
-        not add duals up and call the sum a shadow price. The count of rows times the
+        for a row that does not vary over time, whose ``totals`` hold its numbers. For a
+        row that varies over time, ``totals`` holds the plain sum of each field over
+        every timestep, with no snapshot weighting applied, so its ``value`` is not the
+        value of a constraint written with ``sum(...)``; its ``binding`` counts the
+        cells that bind, and it holds no ``dual``. A field the solve stored
+        nothing for is null with no total, as a ``dual`` is where ``dual_detail`` says
+        why the solve reports none. A ``binding`` cell is 1 where it
+        binds. A dual is the price at its own cell: do not add duals up and call the sum
+        a shadow price. The count of rows times the
         count of fields times ``limit`` has a cap, 3,000 unless the server sets another,
         and a refusal names the ``limit`` it permits.
         """
@@ -282,22 +332,34 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
             filters = _build_row_filters(record, component_type, component_names)
+            _validate_constraint_is_held(record, name)
 
-            def read_values(kind: RunValueKind, *, is_over_time: bool) -> RunValueTable:
+            def read_values(
+                kind: RunValueKind,
+                *,
+                is_over_time: bool,
+                row_filters: Mapping[str, frozenset[str]] = filters,
+            ) -> RunValueTable:
                 return owner.read_run_values(
                     network,
                     RunValuesQuery(
                         kind=kind,
                         names=frozenset({name}),
-                        filters=filters,
+                        filters=row_filters,
                         group_by=_list_row_keys(record.framework_name),
                         is_over_time=is_over_time,
                     ),
                     version_id=record.version.version_id,
                 )
 
-            row_count = len(read_values(RunValueKind.BINDING, is_over_time=False).groups)
+            identities = read_values(RunValueKind.BINDING, is_over_time=False)
+            row_count = len(identities.groups)
             if row_count == 0:
+                if (
+                    filters
+                    and read_values(RunValueKind.BINDING, is_over_time=False, row_filters={}).groups
+                ):
+                    raise ConstraintRowsNotFoundError(name, component_type, component_names)
                 raise ConstraintHasNoCellsError(name)
             if row_count > MAX_NAMED_ROWS:
                 raise TooManyConstraintRowsError(name, row_count, MAX_NAMED_ROWS)
@@ -305,10 +367,9 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             cap.validate_value_count(row_count * len(kinds), limit)
             tables = {kind: read_values(kind, is_over_time=True) for kind in kinds}
             binding = tables.get(RunValueKind.BINDING)
-            if only_binding and binding is None:
+            if binding is None:
                 binding = read_values(RunValueKind.BINDING, is_over_time=True)
-            first = next(iter(tables.values()))
-            kept = _list_kept_timesteps(list(tables.values()), binding if only_binding else None)
+            kept = _list_kept_timesteps(binding, only_binding=only_binding)
 
             def build_page(count: int) -> ConstraintCellsPage:
                 window = kept[offset : offset + count]
@@ -318,9 +379,9 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                     "total": len(kept),
                     "offset": offset,
                     "next_offset": calculate_next_offset(offset, len(window), len(kept)),
-                    "timesteps": [first.timesteps[index] for index in window],
+                    "timesteps": [binding.timesteps[index] for index in window],
                     "timestep_indexes": window,
-                    "rows": _list_constraint_rows(tables, window),
+                    "rows": _list_constraint_rows(identities, tables, window),
                 }
 
             return cap.build_result_within_cap(build_page, limit)
@@ -364,6 +425,7 @@ def _read_result_source(
         "input_version_number_is_shared": parent.number_is_shared,
         "run_id": version.authoring_run_id,
         "selection_reason": reason,
+        "dual_detail": _as_text(record.metadata.get(DUALS_NOT_REPORTED)),
     }
 
 
@@ -379,9 +441,18 @@ def _list_declared_types(record: NetworkRecord) -> list[ComponentType]:
     )
 
 
+def _list_component_groups(record: NetworkRecord) -> dict[str, ComponentType]:
+    """A type whose token is the name of a group of constraints is left out: that group
+    answers each constraint's result."""
+    return {
+        declared.url_token: declared
+        for declared in _list_declared_types(record)
+        if declared.url_token not in (CUSTOM_CONSTRAINTS, GLOBAL_CONSTRAINTS)
+    }
+
+
 def _list_group_names(record: NetworkRecord) -> list[str]:
-    tokens = [declared.url_token for declared in _list_declared_types(record)]
-    return [CUSTOM_CONSTRAINTS, GLOBAL_CONSTRAINTS, *tokens]
+    return [CUSTOM_CONSTRAINTS, GLOBAL_CONSTRAINTS, *_list_component_groups(record)]
 
 
 def _get_group_name(record: NetworkRecord, group: str) -> str:
@@ -409,7 +480,7 @@ def _build_group_reader(
     owner: Project, network: str, record: NetworkRecord, name_prefix: str
 ) -> Callable[[str, int, int], SummaryGroup]:
     version_id = record.version.version_id
-    types = {declared.url_token: declared for declared in _list_declared_types(record)}
+    types = _list_component_groups(record)
     constraints: dict[str, list[dict[str, Any]]] = {}
 
     def read_constraints() -> dict[str, list[dict[str, Any]]]:
@@ -574,13 +645,56 @@ def _read_binding_counts(
         name: {
             "row_count": len(groups),
             "binding_count": int(sum(group.total for group in groups)),
-            "top_rows": [
-                {**_build_row_identity(group), "binding_count": int(group.total)}
-                for group in sorted(groups, key=lambda group: -group.total)[:TOP_ROW_COUNT]
-            ],
+            "top_rows": _list_rows_by_binding_count(groups)[:TOP_ROW_COUNT],
         }
         for name, groups in by_name.items()
     }
+
+
+def _list_rows_by_binding_count(groups: Sequence[RunValueGroup]) -> list[dict[str, Any]]:
+    return [
+        {**_build_row_identity(group), "binding_count": int(group.total)}
+        for group in sorted(groups, key=lambda group: -group.total)
+    ]
+
+
+def _build_constraint_rows_page(
+    owner: Project, network: str, record: NetworkRecord, name: str, offset: int, count: int
+) -> SummaryGroup:
+    _validate_constraint_is_held(record, name)
+    table = owner.read_run_values(
+        network,
+        RunValuesQuery(
+            kind=RunValueKind.BINDING,
+            names=frozenset({name}),
+            group_by=_list_row_keys(record.framework_name),
+            is_over_time=False,
+        ),
+        version_id=record.version.version_id,
+    )
+    if not table.groups:
+        raise ConstraintHasNoCellsError(name)
+    held = _list_rows_by_binding_count(table.groups)
+    rows = held[offset : offset + count]
+    return {
+        "group": CUSTOM_CONSTRAINTS,
+        "constraint": name,
+        "total": len(held),
+        "offset": offset,
+        "next_offset": calculate_next_offset(offset, len(rows), len(held)),
+        "rows": rows,
+    }
+
+
+def _validate_constraint_is_held(record: NetworkRecord, name: str) -> None:
+    held = list(
+        dict.fromkeys(
+            [constraint.name for constraint in record.constraints]
+            + list_global_constraint_names(record.metadata)
+        )
+    )
+    if name not in held:
+        raise ConstraintNotFoundError(name, held)
 
 
 def _list_global_constraints(model: NetworkModel) -> list[dict[str, Any]]:
@@ -627,15 +741,14 @@ def _build_row_filters(
     return filters
 
 
-def _list_kept_timesteps(
-    tables: Sequence[RunValueTable], binding: RunValueTable | None
-) -> list[int]:
-    """Every timestep, when a row of any of ``tables`` varies over time, or with
-    ``binding`` only those at which one of its rows binds."""
-    if all(group.values is None for table in tables for group in table.groups):
+def _list_kept_timesteps(binding: RunValueTable, *, only_binding: bool) -> list[int]:
+    """Every timestep, when a row varies over time, or with ``only_binding`` only those at
+    which a row binds. Read from ``binding`` whatever fields the caller asked for: a solve
+    writes a binding flag for every cell, but a MILP writes no dual."""
+    if all(group.values is None for group in binding.groups):
         return []
-    if binding is None:
-        return list(range(len(tables[0].timesteps)))
+    if not only_binding:
+        return list(range(len(binding.timesteps)))
     return [
         index
         for index in range(len(binding.timesteps))
@@ -644,16 +757,23 @@ def _list_kept_timesteps(
 
 
 def _list_constraint_rows(
-    tables: Mapping[RunValueKind, RunValueTable], window: Sequence[int]
+    identities: RunValueTable, tables: Mapping[RunValueKind, RunValueTable], window: Sequence[int]
 ) -> list[ConstraintRow]:
-    rows: dict[tuple[str | None, ...], ConstraintRow] = {}
+    """One row for each group of ``identities``, with null for a field whose table holds
+    no group of that row."""
+    rows: dict[tuple[str | None, ...], ConstraintRow] = {
+        group.group: {
+            **_build_row_identity(group),  # type: ignore[typeddict-item]
+            "totals": {},
+            "cells": dict.fromkeys((kind.value for kind in tables), None),
+        }
+        for group in identities.groups
+    }
     for kind, table in tables.items():
         for group in table.groups:
-            row = rows.setdefault(
-                group.group,
-                {**_build_row_identity(group), "totals": {}, "cells": {}},  # type: ignore[typeddict-item]
-            )
-            row["totals"][kind.value] = serialize_json_number(group.total)  # type: ignore[assignment]
+            row = rows[group.group]
+            if kind is not RunValueKind.DUAL or group.values is None:
+                row["totals"][kind.value] = serialize_json_number(group.total)  # type: ignore[assignment]
             row["cells"][kind.value] = (
                 None
                 if group.values is None
@@ -664,6 +784,27 @@ def _list_constraint_rows(
 
 def _build_window_weights(window: Sequence[float]) -> float | list[float]:
     return window[0] if len(set(window)) == 1 else list(window)
+
+
+def _list_held_names(
+    owner: Project,
+    network: str,
+    record: NetworkRecord,
+    declared: ComponentType,
+    names: Sequence[str],
+) -> set[str]:
+    if not names:
+        return set()
+    held = owner.list_held_component_keys(
+        network,
+        [ComponentKey(name=name, component_type=declared.name) for name in names],
+        version_id=record.version.version_id,
+    )
+    return {key.name for key in held}
+
+
+def _as_text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _as_extended_float(value: object) -> ExtendedFloat | None:

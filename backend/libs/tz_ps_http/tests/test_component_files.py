@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -67,7 +68,8 @@ def test_export_components_writes_a_row_for_each_component_with_what_it_holds(
 
     # Assert
     file = Path(written["path"])
-    assert file == export_folder / "iberia" / "zonal-v1-generators.csv"
+    assert file.parent == export_folder / "iberia"
+    assert re.fullmatch(r"zonal-v1-generators-[0-9a-f]{8}\.csv", file.name)
     header, rows = _read_table(written["path"])
     assert list(rows) == ["gas", "wind"]
     assert rows["wind"]["bus"] == "madrid"
@@ -139,8 +141,8 @@ def test_a_solved_version_gets_a_column_for_each_output_after_the_inputs(
     inputs_only = _content(call_tool("export_components", {**generators, "version_id": unsolved}))
 
     # Assert
-    assert Path(with_results["path"]).name == "grid-v2-generators.csv"
-    assert Path(inputs_only["path"]).name == "grid-v1-generators.csv"
+    assert re.fullmatch(r"grid-v2-generators-[0-9a-f]{8}\.csv", Path(with_results["path"]).name)
+    assert re.fullmatch(r"grid-v1-generators-[0-9a-f]{8}\.csv", Path(inputs_only["path"]).name)
     header, rows = _read_table(with_results["path"])
     assert header[: len(inputs_only["columns"])] == inputs_only["columns"]
     assert {"p_nom_opt", "p"} <= set(header[len(inputs_only["columns"]) :])
@@ -158,7 +160,33 @@ def test_a_later_call_for_the_same_table_replaces_the_file(
 
     # Assert
     assert first["path"] == second["path"]
-    assert [file.name for file in export_folder.rglob("*.*")] == ["zonal-v1-generators.csv"]
+    assert [file.name for file in export_folder.rglob("*.*")] == [Path(first["path"]).name]
+
+
+def test_export_components_gives_two_networks_whose_names_differ_by_case_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    for name, p_nom in (("Coast", 10.0), ("coast", 90.0)):
+        built = Network(name=name, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        built.timesteps = ["t1"]
+        built.add_component("Bus", "madrid")
+        built.add_component("Generator", "solar", bus="madrid", p_nom=p_nom)
+        Project.get("iberia").save_network(built, title="create network")
+
+    # Act
+    written = [
+        _content(
+            call_tool(
+                "export_components",
+                {"project": "iberia", "network": name, "component_type": "Generator"},
+            )
+        )
+        for name in ("Coast", "coast")
+    ]
+
+    # Assert
+    assert [_read_table(file["path"])[1]["solar"]["p_nom"] for file in written] == ["10", "90"]
 
 
 def test_export_components_refuses_a_type_the_network_holds_no_component_of(

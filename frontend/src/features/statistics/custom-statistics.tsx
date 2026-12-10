@@ -27,22 +27,21 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 		name: network.name,
 	});
 	const edits = !earlier && (access === undefined || access === "writer");
-	const { results } = useDerivedValueResults(network);
+	const { results } = useDerivedValueResults(
+		network,
+		earlier ? (network.version_id ?? undefined) : undefined,
+	);
 	const actions = !edits
 		? undefined
 		: (name: string) => (
-				<CustomStatisticActions
-					network={network}
-					statistic={name}
-					place="tab"
-				/>
+				<CustomStatisticActions network={network} statistic={name} />
 			);
 	const outcomes = new Map(
 		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
 	);
 	// A save that leaves the results key as it was leaves the old outcome under the new text.
 	// A refetch that says the network is not solved leaves the old data in place.
-	const noSolve = !network.results_run_id || isNotSolved(results.error);
+	const noSolve = isNotSolved(results.error);
 	const outcomeOf = ({ name, expression }: DerivedValue) => {
 		if (noSolve) return undefined;
 		const outcome = outcomes.get(name);
@@ -56,7 +55,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 		notice = (
 			<p className="text-foreground-secondary text-sm">
 				{earlier
-					? t`No solve wrote this version's results.`
+					? t`This version holds no results.`
 					: t`Solve the network to see its value.`}
 			</p>
 		);
@@ -122,11 +121,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 					{t`Custom statistics`}
 				</h2>
 				{edits && (
-					<AddCustomStatistic
-						project={network.project}
-						name={network.name}
-						place="tab"
-					/>
+					<AddCustomStatistic project={network.project} name={network.name} />
 				)}
 			</div>
 			{body}

@@ -99,6 +99,7 @@ from tz_ps_datawarehouse.view_warehouse import (
     ViewWarehouse,
 )
 from tz_ps_datawarehouse.warehouse import (
+    MAX_STORED_ANSWERS_FOR_A_VERSION,
     AggregateCell,
     AggregateCells,
     AsyncNetworkWarehouse,
@@ -112,12 +113,14 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     PutComponent,
+    SeriesAggregatesWriter,
     SeriesChange,
     SeriesWriteResult,
     SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
+    VersionAggregatesWriter,
     Warehouse,
 )
 from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
@@ -175,6 +178,7 @@ __all__ = [
     "RunRequest",
     "RunStore",
     "RunSubmission",
+    "SeriesAggregatesWriter",
     "SeriesChange",
     "SeriesWriteResult",
     "TimestepsChange",
@@ -182,6 +186,7 @@ __all__ = [
     "ComponentsChange",
     "ConstraintsChange",
     "DerivedValuesChange",
+    "MAX_STORED_ANSWERS_FOR_A_VERSION",
     "AggregateCell",
     "AggregateCells",
     "ExpressionAggregate",
@@ -190,6 +195,7 @@ __all__ = [
     "SolveResult",
     "Persistence",
     "StepSave",
+    "VersionAggregatesWriter",
     "Warehouse",
     "SavedProjectSpan",
     "SavedStepOutputFilter",

@@ -14,6 +14,7 @@ import {
 	type Network,
 	ParameterGroup,
 	type PortFamily,
+	type SolveOptionChoice,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -1037,11 +1038,16 @@ export function shownDefault(
 ): string | undefined {
 	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
+	const choice = field.allowed_values?.find((each) => each.value === fallback);
+	if (choice !== undefined) return choiceLabel(choice);
 	return shownValue(
 		i18n,
 		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
 	);
 }
+
+export const choiceLabel = (choice: SolveOptionChoice) =>
+	choice.label ?? choice.value;
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
 	const shown = shownDefault(i18n, field);
@@ -1169,6 +1175,19 @@ const blank = (value: unknown) =>
 	value === undefined ||
 	(typeof value === "string" && value.trim() === "");
 
+// Null is a reset, which the required check decides. A copied value is checked as
+// stored, whitespace and all, so fill down cannot spread one.
+const isOutsideAllowed = (field: FieldDescription, value: unknown) =>
+	field.allowed_values != null &&
+	value !== null &&
+	value !== undefined &&
+	!field.allowed_values.some((choice) => choice.value === value);
+
+const typedChoice = (text: string) => {
+	const trimmed = text.trim();
+	return trimmed === "" ? null : trimmed;
+};
+
 export interface CellWrite {
 	row: DraftRow;
 	field: string;
@@ -1205,8 +1224,8 @@ const readOnly = (name: string) => t`${name} is read-only`;
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
  * deleted row is listed once. An expression over several lines, held or written, is
  * listed. A cell the text leaves as it is is neither written nor listed, but is
- * accepted, as every cell written is. `ruled` holds the skipped cells the type's own
- * `rules` refused.
+ * accepted, as every cell written is. `ruled` holds the skipped cells a rule refused:
+ * the type's own `rules` or a field's allowed values.
  */
 export function planCells(
 	cells: readonly GridCell[],
@@ -1229,7 +1248,7 @@ export function planCells(
 	ruled: SkippedCells[];
 	accepted: { rowId: string; colId: string }[];
 } {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
@@ -1237,7 +1256,7 @@ export function planCells(
 	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
-		const row = rowsByKey.get(cell.rowId);
+		const row = rowsById.get(cell.rowId);
 		const field = fieldsByName.get(cell.colId);
 		if (row === undefined) continue;
 		const skip = (reason: string) =>
@@ -1297,6 +1316,13 @@ export function planCells(
 		} else if (problem !== undefined) {
 			rule(problem);
 		} else if (
+			isOutsideAllowed(
+				field,
+				"text" in cell ? typedChoice(cell.text) : cell.value,
+			)
+		) {
+			rule(t`${name} takes only its listed values`);
+		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)
 		) {
@@ -1310,7 +1336,7 @@ export function planCells(
 				const { error } = parsed;
 				skip(t`${name}: ${error}`);
 			} else {
-				accepted.push({ rowId: row.key, colId: name });
+				accepted.push({ rowId: tickId(row), colId: name });
 				if (!sameValue(parsed.value, row.body[name] ?? null)) {
 					writes.push({ row, field: name, value: parsed.value });
 				}
@@ -1332,7 +1358,7 @@ export function filledCells(
 	series: TypeSeries,
 ): { cells: GridCell[]; skipped: SkippedCells[] } {
 	const [first, ...below] = rowIds;
-	const source = rows.find((row) => row.key === first);
+	const source = rows.find((row) => tickId(row) === first);
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const chosen = colIds.flatMap((colId) => {
 		const field = fieldsByName.get(colId);
@@ -1342,7 +1368,7 @@ export function filledCells(
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
-	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const readOnlyCells = below.flatMap((rowId) => {
 		const row = rowsById.get(rowId);
 		return row === undefined
@@ -1405,13 +1431,13 @@ export function spaceTicks(
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
 ): boolean {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const columns = fields.filter(
 		(each) =>
 			isTrueFalse(each) && !each.is_output && colIds.includes(each.name),
 	);
 	const changeable = rowIds.flatMap((rowId) => {
-		const row = rowsByKey.get(rowId);
+		const row = rowsById.get(rowId);
 		if (row === undefined || row.status === "deleted") return [];
 		return columns
 			.filter((each) => heldApart(row, each, series) === undefined)
@@ -1448,9 +1474,9 @@ export function revertedCells(
 	revertible: (row: DraftRow, field: string) => boolean,
 	names = false,
 ): { row: DraftRow; field: string }[] {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	return rowIds.flatMap((rowId) => {
-		const row = rowsByKey.get(rowId);
+		const row = rowsById.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
 			.filter(
@@ -1647,8 +1673,19 @@ export function defaultOutputs(
 	).map((each) => each.name);
 }
 
+// The name the draft and a save's refusals give a row: a create's id, else its key.
+export const draftId = (row: DraftRow) => row.id ?? row.key;
+
+/**
+ * The grid's ID for a saved row's key. A key that looks like a created row's ID gains a
+ * prefix of its own, so no saved name can take a created row's ID.
+ */
+export const savedRowId = (key: string) =>
+	/^[ck]:/.test(key) ? `k:${key}` : key;
+
 // A created row keeps its id through a rename, which changes its key.
-export const tickId = (row: DraftRow) => row.id ?? row.key;
+export const tickId = (row: DraftRow) =>
+	row.id === undefined ? savedRowId(row.key) : `c:${row.id}`;
 
 // The prefixes the old app gave a statistic column. No grid shows one now, and a stored
 // choice that names one drops it.

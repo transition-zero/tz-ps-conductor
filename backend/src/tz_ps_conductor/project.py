@@ -5,6 +5,7 @@ read_limits)``."""
 
 from __future__ import annotations
 
+import logging
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
@@ -87,8 +88,17 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.query_answers import (
+    build_answer_key,
+    is_storable_answer,
+    parse_stored_grouped_values,
+    serialize_grouped_values_for_storage,
+)
 from tz_ps_models.snapshot_weightings import (
+    VersionSnapshotWeightings,
+    build_full_snapshot_weightings,
     build_kept_snapshot_weightings,
+    list_declared_weighting_names,
 )
 from tz_ps_models.values import find_unmatched_timestep
 
@@ -176,6 +186,8 @@ from tz_ps_conductor.value_queries import (
 )
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
+
+logger = logging.getLogger(__name__)
 
 
 class Project:
@@ -326,6 +338,20 @@ class Project:
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
 
+    def read_snapshot_weightings(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> VersionSnapshotWeightings:
+        """Every weighting the network's framework declares, each with one value for each
+        snapshot, read without building a component of the version. Raises what
+        ``get_network_record`` raises."""
+        record = self.get_network_record(name, version_id=version_id)
+        held = self._warehouse.networks.read_snapshot_weightings(
+            record.key, version_id=record.version.version_id
+        )
+        declared = list_declared_weighting_names(record.framework_name, held)
+        full = build_full_snapshot_weightings(held, declared, len(record.timesteps))
+        return VersionSnapshotWeightings(record.version.version_id, full)
+
     def get_views(self, name: str) -> NetworkViews:
         """The views of one of this project's networks, which belong to the network
         and to none of its versions: a write to them saves no version and changes no
@@ -378,37 +404,41 @@ class Project:
 
     def read_series_value_differences(
         self,
-        name: str,
-        from_version_id: VersionId,
-        to_version_id: VersionId,
+        comparison: VersionComparison,
         *,
         url_tokens: Collection[str] = (),
         attributes: Collection[str] = (),
         component_names: Collection[str] = (),
     ) -> tuple[SeriesValueDifference, ...]:
-        """Each input series two versions of the network both hold whose values differ, by
-        timestep index, which ``compare_versions`` does not read. ``url_tokens``,
-        ``attributes`` and ``component_names`` narrow it as they narrow ``read_series``:
-        the read stages every series they keep, of both versions. Raises what
-        ``read_series`` raises."""
-        before = self.read_series(
-            name,
-            version_id=from_version_id,
-            url_tokens=url_tokens,
-            attributes=attributes,
-            component_names=component_names,
-        )
+        """Each input series the two versions ``comparison`` compared both hold whose
+        values differ, by timestep index, which ``compare_versions`` does not read.
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow it as they narrow
+        ``read_series``: the read stages every series they keep, of both versions. On
+        PostgreSQL a network deleted and created again under its name reuses its version
+        ids, so a read of another network than the one compared raises
+        VersionNotFoundError. A url token only one version's framework declares names no
+        series both hold. Raises what ``read_series`` raises."""
+        records = (comparison.from_record, comparison.to_record)
+        kept = _list_tokens_both_or_neither_declare(url_tokens, records)
+        if url_tokens and not kept:
+            return ()
+        reads: list[NetworkSeriesRead] = []
         try:
-            after = self.read_series(
-                name,
-                version_id=to_version_id,
-                url_tokens=url_tokens,
-                attributes=attributes,
-                component_names=component_names,
-            )
+            for record in records:
+                read = self.read_series(
+                    record.key.name,
+                    version_id=record.version.version_id,
+                    url_tokens=kept,
+                    attributes=attributes,
+                    component_names=component_names,
+                )
+                reads.append(read)
+                _validate_same_network(record, read.record)
         except BaseException:
-            before.discard()
+            for read in reads:
+                read.discard()
             raise
+        before, after = reads
         return read_series_value_differences(before, after)
 
     def restore_version(
@@ -1070,13 +1100,17 @@ class Project:
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
+        # Read before the document, because the plan reads the version's measures as it
+        # compiles: a measures write after this makes the answer's own write refuse.
+        revision = self._warehouse.networks.read_run_values_revision(key, version_id=version_id)
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        return read_value_plan(
+        planned = read_value_plan(
             stored, values, query, self._projects.planned_reads, self._projects.read_limits
         )
+        return planned._replace(run_values_revision=revision)
 
     def read_planned_values(self, planned: PlannedValues) -> GroupedValues:
         """Reads the version the plan was made on, whatever a save does meanwhile. Raises
@@ -1085,6 +1119,41 @@ class Project:
         return read_grouped_values(
             planned, lambda plan: self._read_aggregate_of(planned.record, plan)
         )
+
+    def find_stored_values(self, planned: PlannedValues) -> GroupedValues | None:
+        """The answer stored on the planned version under the plan's query and the run
+        values the plan read, or None where the version holds none, or holds one in a form
+        this process cannot read. Raises what ``get_network`` raises."""
+        held = self._warehouse.networks.find_query_answer(
+            planned.record.key,
+            build_answer_key(planned.record, planned.query, planned.run_values_revision),
+            version_id=planned.record.version.version_id,
+        )
+        return None if held is None else parse_stored_grouped_values(held)
+
+    def write_stored_values(self, planned: PlannedValues, grouped: GroupedValues) -> None:
+        """Stores ``grouped`` on the planned version under the plan's query and the run
+        values the plan read, where it holds no more numbers than
+        ``MAX_STORED_ANSWER_NUMBERS``. A storage failure is logged and not raised: a lost
+        answer costs the next reader its read and nothing else.
+
+        ``expected_run_values`` saves a pointless write: no reader of the moved values would
+        find the key this answer goes under."""
+        if not is_storable_answer(grouped):
+            return
+        try:
+            self._warehouse.networks.write_query_answers(
+                planned.record.key,
+                {
+                    build_answer_key(planned.record, planned.query, planned.run_values_revision): (
+                        serialize_grouped_values_for_storage(grouped)
+                    )
+                },
+                version_id=planned.record.version.version_id,
+                expected_run_values=planned.run_values_revision,
+            )
+        except Exception:
+            logger.warning("the answer of a value query was not stored", exc_info=True)
 
     def read_reference_preview(
         self,
@@ -2390,6 +2459,23 @@ class ProjectFactory:
         return self.warehouse.networks.list_summaries(
             order, search=search, limit=limit, offset=offset
         )
+
+
+def _list_tokens_both_or_neither_declare(
+    url_tokens: Collection[str], records: Sequence[NetworkRecord]
+) -> list[str]:
+    """A token neither framework declares stays, so the read refuses it as unknown."""
+    declared = [
+        {component_type.url_token for component_type in spellings.declared_types}
+        if (spellings := ComponentTypeSpellings.find_for_framework(record.framework_name))
+        else set()
+        for record in records
+    ]
+    return [
+        token
+        for token in url_tokens
+        if all(token in held for held in declared) or not any(token in held for held in declared)
+    ]
 
 
 def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:

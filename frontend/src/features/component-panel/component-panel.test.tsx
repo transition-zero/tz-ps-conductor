@@ -262,7 +262,7 @@ test("edit mode needs no add from its host", () => {
 	const panel = show(mode, { withAdd: false });
 
 	// Assert
-	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
+	expect(panel.getByRole("form", { name: "G1" })).toBeVisible();
 });
 
 test("Close shows only where the host gives a way to close", () => {

@@ -268,6 +268,72 @@ def test_update_constraints_adds_a_constraint_one_time(
     assert [held_constraint.name for held_constraint in held] == ["solar_cap"]
 
 
+def test_update_constraints_replaces_a_constraint_named_in_another_case(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        _edit(
+            call_tool,
+            "update_constraints",
+            {**_NETWORK, "set": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}]},
+        )
+    )
+
+    # Act
+    _content(
+        _edit(
+            call_tool,
+            "update_constraints",
+            {**_NETWORK, "set": [{"name": "CAP", "expression": "sum(Generator.p_nom) <= 6"}]},
+        )
+    )
+
+    # Assert
+    held = held_network.get_network_without_series_values("zonal").constraints
+    assert [(constraint.name, constraint.expression) for constraint in held] == [
+        ("CAP", "sum(Generator.p_nom) <= 6")
+    ]
+
+
+def test_update_constraints_removes_a_constraint_named_in_another_case(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        _edit(
+            call_tool,
+            "update_constraints",
+            {**_NETWORK, "set": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}]},
+        )
+    )
+
+    # Act
+    _content(_edit(call_tool, "update_constraints", {**_NETWORK, "remove": ["CAP"]}))
+
+    # Assert
+    assert held_network.get_network_without_series_values("zonal").constraints == ()
+
+
+def test_update_constraints_refuses_one_constraint_named_in_two_cases(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = _edit(
+        call_tool,
+        "update_constraints",
+        {
+            **_NETWORK,
+            "set": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}],
+            "remove": ["CAP"],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "constraint 'cap' is named more than once" in _text(result)
+
+
 def test_list_components_reads_the_values_an_edit_will_change(
     call_tool: CallTool, held_network: Project
 ) -> None:

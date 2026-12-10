@@ -621,3 +621,25 @@ def test_a_file_written_by_pypsa_1_4_0_imports_its_start_up_cost_series() -> Non
     start_up_cost = model.find_value(gas, "start_up_cost")
     assert start_up_cost is not None and not isinstance(start_up_cost, float)
     assert start_up_cost.tolist() == [100.0, 200.0, 400.0]
+
+
+def test_an_objective_the_file_holds_at_another_width_is_still_read(
+    a_pypsa_file: Path, tmp_path: Path
+) -> None:
+    """A NetCDF attribute comes back as a numpy scalar of whatever width the file holds,
+    and only ``float64`` subclasses ``float``, so a narrower objective read as absent."""
+    import numpy as np
+    import xarray as xr
+    from tz_ps_files_pypsa.loader import load_pypsa_network
+
+    with xr.open_dataset(a_pypsa_file) as opened:
+        held = opened.load()
+    held.attrs["network__objective"] = np.float32(1250.5)
+    held.attrs["network__objective_constant"] = np.int64(7)
+    path = tmp_path / "narrow.nc"
+    held.to_netcdf(path)
+
+    read = load_pypsa_network(path)
+
+    assert read.objective == pytest.approx(1250.5)
+    assert read.objective_constant == 7.0

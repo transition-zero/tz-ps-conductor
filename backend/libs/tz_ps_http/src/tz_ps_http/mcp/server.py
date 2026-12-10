@@ -3,9 +3,10 @@ process that holds the storage root."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, TypedDict, TypeVar, cast
 
@@ -15,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
+    ComponentKey,
     ComponentSelection,
     ExtendedFloat,
     Framework,
@@ -48,6 +50,7 @@ from tz_ps_conductor.dependencies import (
     get_import_staging_space,
     get_import_store,
     get_network_file_formats,
+    get_scheduled_job_submitter,
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
@@ -302,7 +305,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
         """Read one network's facts, with no values: the same facts as its list_networks
-        entry, plus its project.
+        entry, plus its project. read_timesteps reads the timestep labels and the snapshot
+        weightings.
 
         ``project`` and ``network`` are exact names. ``version_id`` omitted reads the
         current version.
@@ -387,6 +391,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest. A series' ``total`` is the plain sum of its finite values: it
         ignores the snapshot weightings, so for a power series it is not the energy.
+        read_input_series reads the values of a window of timesteps.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
         of theirs. The series come sorted by type, attribute and component; the page's
@@ -640,7 +645,13 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 network,
                 _build_series_patch(spellings, series)
                 if series is not None
-                else _read_csv_patch(spellings, csv, record.timesteps, settings.import_folder),
+                else _read_csv_patch(
+                    spellings,
+                    csv,
+                    record.timesteps,
+                    settings.import_folder,
+                    partial(_list_held_names, owner, network, before),
+                ),
                 title=title or "write series",
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
@@ -976,13 +987,30 @@ def _read_csv_patch(
     csv: SeriesCsv | None,
     labels: Sequence[str],
     import_folder: Path,
+    list_held_names: Callable[[str, list[str]], Collection[str]],
 ) -> dict[str, dict[str, dict[str, list[ExtendedFloat]]]]:
     assert csv is not None
     declared = get_declared_type(spellings, csv.type)
-    if declared.find_parameter_type(csv.attribute) is None:
+    parameter = declared.find_parameter_type(csv.attribute)
+    if parameter is None:
         raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
     file = validate_path_in_folder(csv.path, import_folder)
-    return {declared.url_token: {csv.attribute: read_series_csv(file, labels, csv.component_names)}}
+    read = read_series_csv(
+        file,
+        labels,
+        csv.component_names,
+        parameter.unit,
+        list_held_names=partial(list_held_names, declared.name),
+    )
+    return {declared.url_token: {csv.attribute: read}}
+
+
+def _list_held_names(
+    owner: Project, network: str, version_id: VersionId, component_type: str, names: list[str]
+) -> set[str]:
+    keys = [ComponentKey(name=name, component_type=component_type) for name in names]
+    held = owner.list_held_component_keys(network, keys, version_id=version_id)
+    return {key.name for key in held}
 
 
 def _build_network_imports() -> NetworkImports:
@@ -991,6 +1019,7 @@ def _build_network_imports() -> NetworkImports:
         get_import_store(),
         get_import_staging_space(),
         get_import_executor(),
+        get_scheduled_job_submitter(),
     )
 
 

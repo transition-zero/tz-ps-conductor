@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import type { RunMeasures } from "@tz-ps-conductor/sdk/generated/model";
+import type { NetworkMeasures } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createContext,
@@ -23,6 +23,7 @@ import {
 	keyLabel,
 	MEASURE_COLUMN,
 	type MeasureSeries,
+	type MeasuresTarget,
 	measureColumnId,
 	measureLabel,
 	type StatisticsFilters,
@@ -37,7 +38,7 @@ const rowId = (row: StatisticsRow) => row.id;
 const NO_FILTERS: StatisticsFilters = {};
 
 interface SeriesSource {
-	runId: string;
+	target: MeasuresTarget;
 	keys: readonly string[];
 	filters: StatisticsFilters | null;
 	measures: ReadonlyMap<string, { at: number; label: string; unit: string }>;
@@ -64,7 +65,7 @@ function seriesOf(
 		return undefined;
 	const named = group as string[];
 	return {
-		runId: source.runId,
+		target: source.target,
 		measure,
 		label: held.label,
 		unit: held.unit,
@@ -123,8 +124,8 @@ function MeasureCell({
 }
 
 export interface BuiltInTableProps {
-	measures: RunMeasures;
-	runId: string;
+	measures: NetworkMeasures;
+	target: MeasuresTarget;
 	// The filters the rows shown were read with, which a row's series is read with too;
 	// null while the table is read again, when they may not be, and rows offer no series.
 	filters?: StatisticsFilters | null;
@@ -141,7 +142,7 @@ export interface BuiltInTableProps {
 
 export function BuiltInTable({
 	measures,
-	runId,
+	target,
 	filters = NO_FILTERS,
 	framework,
 	onSeriesOpen,
@@ -250,7 +251,7 @@ export function BuiltInTable({
 	);
 	const source = useMemo(
 		(): SeriesSource => ({
-			runId,
+			target,
 			keys: table.keys,
 			filters,
 			measures: new Map(
@@ -260,7 +261,7 @@ export function BuiltInTable({
 				]),
 			),
 		}),
-		[runId, table, filters, i18n],
+		[target, table, filters, i18n],
 	);
 	useLayoutEffect(() => {
 		current.current = source;

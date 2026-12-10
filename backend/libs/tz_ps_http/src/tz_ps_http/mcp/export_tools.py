@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import re
 import shutil
 import time
@@ -110,9 +112,12 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         ``component_names`` omitted writes every component that holds a series for the
         attribute; a component named that holds none has an empty column.
         ``version_id`` omitted reads the current version. The server names the file for
-        the network, its version number, the type and the attribute, in a folder for
-        its project, and a later call for the same four replaces the file. write_series
-        reads such a file from the import folder.
+        the network, its version number, the type and the attribute, then an id, in a
+        folder for its project, and a later call for the same four replaces the file.
+        Name the file to the user by the network, version, type and attribute; give the
+        ``path`` only when the user asks where the file is. write_series reads such a
+        file from the import folder. export_network writes a whole network
+        instead.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -134,6 +139,12 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             if not names:
                 raise NoSeriesToExportError(network, declared.name, attribute)
+            name = (
+                f"{_build_safe_name(network)}-v{record.version.version_number}-"
+                f"{declared.url_token}-{_build_safe_name(attribute)}-"
+                f"{_build_network_digest(owner.name, network)}.csv"
+            )
+            file = export_folder / _build_safe_name(owner.name) / name
             written = owner.read_series_csv(
                 network,
                 url_token=declared.url_token,
@@ -141,12 +152,10 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 component_names=names,
                 version_id=record.version.version_id,
             )
-            name = (
-                f"{_build_safe_name(network)}-v{record.version.version_number}-"
-                f"{declared.url_token}-{_build_safe_name(attribute)}.csv"
-            )
-            file = export_folder / _build_safe_name(owner.name) / name
-            _write_file(file, written.iterate_csv())
+            try:
+                _write_file(file, written.iterate_csv())
+            finally:
+                written.discard()
             source = build_named_source(owner, network, record.version)
         return {
             **source,
@@ -175,8 +184,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         number of timesteps, and a curve as ``curve ·`` and its number of points;
         export_series writes the values of an input series. ``columns`` lists the
         header. ``version_id`` omitted reads the current version. The server names the
-        file for the network, its version number and the type, in a folder for its
-        project, and a later call for the same three replaces the file.
+        file for the network, its version number and the type, then an id, in a folder
+        for its project, and a later call for the same three replaces the file.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -204,7 +213,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             name = (
                 f"{_build_safe_name(network)}-v{record.version.version_number}-"
-                f"{declared.url_token}.csv"
+                f"{declared.url_token}-{_build_network_digest(owner.name, network)}.csv"
             )
             file = export_folder / _build_safe_name(owner.name) / name
             _write_file(file, _iterate_csv_lines([header, *rows]))
@@ -238,6 +247,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         extension. get_export then replaces a file of that name in the project's folder,
         so give the name of an earlier export to replace it, and a new name to keep both.
         A network whose framework has no file format that holds results is refused.
+        export_series writes one input series as a CSV.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -384,6 +394,13 @@ def _build_export_file_name(record: NetworkRecord, extension: str, given: str | 
     else:
         stem = _build_safe_name(given.removesuffix(extension))
     return f"{stem}{extension}"
+
+
+def _build_network_digest(project: str, network: str) -> str:
+    """Two networks never share a file: ``_build_safe_name`` gives ``a:b`` and ``a_b`` one
+    name, and a disk that ignores case gives ``Coast`` and ``coast`` one file."""
+    identity = json.dumps([project, network]).encode("utf-8")
+    return hashlib.sha256(identity).hexdigest()[:8]
 
 
 def _build_safe_name(text: str) -> str:

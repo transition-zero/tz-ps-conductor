@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
@@ -362,18 +363,22 @@ def _build_constraints_after_edit(
     to_set: Sequence[ConstraintToWrite],
     to_remove: Sequence[str],
 ) -> list[CustomConstraint]:
+    """Names are compared ignoring case, as ``validate_distinct_constraint_names`` does."""
     written = [CustomConstraint.model_validate(constraint) for constraint in to_set]
     named = [*(constraint.name for constraint in written), *to_remove]
+    name_counts = Counter(name.lower() for name in named)
     for name in named:
-        if named.count(name) > 1:
+        if name_counts[name.lower()] > 1:
             raise ConstraintNamedTwiceError(name)
     held_names = [constraint.name for constraint in held]
+    held_folded = {name.lower() for name in held_names}
     for name in to_remove:
-        if name not in held_names:
+        if name.lower() not in held_folded:
             raise ConstraintToRemoveNotFoundError(network, name, held_names)
-    by_name = {constraint.name: constraint for constraint in written}
-    kept = [by_name.pop(constraint.name, constraint) for constraint in held]
-    return [constraint for constraint in kept if constraint.name not in to_remove] + list(
+    removed = {name.lower() for name in to_remove}
+    by_name = {constraint.name.lower(): constraint for constraint in written}
+    kept = [by_name.pop(constraint.name.lower(), constraint) for constraint in held]
+    return [constraint for constraint in kept if constraint.name.lower() not in removed] + list(
         by_name.values()
     )
 
