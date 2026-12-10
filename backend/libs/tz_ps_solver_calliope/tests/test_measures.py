@@ -5,8 +5,10 @@ its ``total_generation``."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
+import duckdb
 import pandas as pd
 import pytest
 from tz_ps_calliope import CalliopeFramework
@@ -17,9 +19,27 @@ from tz_ps_models import (
     ObjectKey,
     SeriesIdentity,
 )
-from tz_ps_ports import MeasuresRequest, NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_ports import (
+    MeasuresRequest,
+    NetworkHandover,
+    SolveLimits,
+    SolverDependencies,
+    SolveRequest,
+)
 from tz_ps_solver_calliope import CalliopeSolver
-from tz_ps_solver_support import open_connection
+from tz_ps_solver_calliope._measures import (
+    MeasuredOutputs,
+    is_measured_series,
+    read_constants,
+    write_measure_values,
+)
+from tz_ps_solver_support import (
+    HeldSeries,
+    open_connection,
+    open_run_value_parts,
+    read_input_document,
+    read_wide_frames,
+)
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -29,6 +49,13 @@ from tz_ps_conductor.network import Network
 _TIMESTEPS = [str(timestep) for timestep in pd.date_range("2005-01-01", periods=4, freq="h")]
 _DEMAND = [100.0, 80.0, 60.0, 100.0]
 _SUPPLIERS = ("ccgt", "peaker")
+
+_QUERY_LIMIT_BYTES = 256 * 1024**2
+
+_MEASURE_ROWS = (
+    "SELECT name, component_type, component_name, timestep_index, value "
+    "FROM read_parquet('handover://run_values') WHERE kind = 'measure'"
+)
 
 
 def _build_network() -> NetworkModel:
@@ -273,3 +300,57 @@ def test_measures_written_later_are_the_solves_own_and_only_those_asked_for(
         _read_over_time(solved, "opex", "peaker@region1")
     )
     assert _read_totals(version, "capex") == {}
+
+
+def _read_measure_rows(written: NetworkHandover) -> dict[tuple[Any, ...], float]:
+    with open_connection(written, None) as connection:
+        return {row[:-1]: row[-1] for row in connection.execute(_MEASURE_ROWS).fetchall()}
+
+
+def test_measures_read_one_timestep_window_at_a_time_are_the_solves_own(
+    store: InMemoryObjectStore, solved: NetworkHandover, tmp_path: Path
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    # Too little room for one timestep's rows, so each window reads one timestep.
+    limits = SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
+    solver = CalliopeSolver(SolverDependencies(object_store=store, limits=limits))
+    every_measure = frozenset(measure.name for measure in CalliopeFramework().measures)
+
+    # Act
+    solver.write_measures(MeasuresRequest("run-1", every_measure, version))
+
+    # Assert
+    assert _read_measure_rows(version) == pytest.approx(_read_measure_rows(solved))
+
+
+def _write_measure_rows(version: NetworkHandover, series: HeldSeries) -> list[tuple[Any, ...]]:
+    model = read_input_document(version).model
+    with open_run_value_parts(None) as parts:
+        write_measure_values(MeasuredOutputs(model, read_constants(model), series, None), parts)
+        paths = [str(path) for path in parts.paths]
+        return (
+            duckdb.connect()
+            .execute("SELECT * FROM read_parquet(?) ORDER BY ALL", [paths])
+            .fetchall()
+        )
+
+
+def test_the_measures_of_the_declared_series_alone_are_those_of_every_series(
+    store: InMemoryObjectStore, solved: NetworkHandover
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    timesteps = read_input_document(version).timesteps
+    with open_connection(version, None) as connection:
+        every = tuple(read_wide_frames(connection, timesteps))
+    declared = tuple(
+        wide for wide in every if is_measured_series(wide.component_type, wide.attribute)
+    )
+
+    # Act
+    rows = _write_measure_rows(version, HeldSeries(declared))
+
+    # Assert
+    assert len(declared) < len(every)
+    assert rows == _write_measure_rows(version, HeldSeries(every))

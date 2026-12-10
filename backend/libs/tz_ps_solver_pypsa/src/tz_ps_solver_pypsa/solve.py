@@ -8,16 +8,23 @@ import importlib.util
 import logging
 import time
 from collections.abc import Collection, Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import MeasuresRequest, SolveError, SolveLimits, SolveRequest, SolverLog
 from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
-from tz_ps_solver_support import write_output_handover, write_run_values
+from tz_ps_solver_support import (
+    HandoverSeries,
+    open_connection,
+    open_run_value_parts,
+    read_input_document,
+    write_output_handover,
+    write_run_values,
+)
 
 from tz_ps_solver_pypsa._constraint_values import build_constraint_values
 from tz_ps_solver_pypsa._custom_constraints import (
@@ -32,7 +39,13 @@ from tz_ps_solver_pypsa._custom_constraints import (
 from tz_ps_solver_pypsa._fix_methods import list_ticked_fixes, update_with_fixes, write_fix_log
 from tz_ps_solver_pypsa._input_handover import InputNetwork, read_input_handover
 from tz_ps_solver_pypsa._limits_as_bounds import update_limits_as_bounds
-from tz_ps_solver_pypsa._measures import build_measure_values, list_measure_names
+from tz_ps_solver_pypsa._measures import (
+    MeasuredNetwork,
+    is_measured_series,
+    list_measure_names,
+    write_measure_values,
+    write_solved_with_measures,
+)
 from tz_ps_solver_pypsa._optimize_call import (
     build_optimize_arguments,
     build_solver_banner,
@@ -133,12 +146,10 @@ def solve_handover(
     solved = build_solved_network(
         read.model, read.network, outcome, _update_with_ticked_fixes(request, read)
     )
-    if constraint_values is not None:
-        run_values = build_measure_values(read.network)
-        if not constraint_values.empty:
-            run_values = pd.concat([run_values, constraint_values], ignore_index=True)
-        solved = replace(solved, run_values=run_values, measures=list_measure_names())
-    write_output_handover(request.output_handover, solved, limits)
+    if constraint_values is None:
+        write_output_handover(request.output_handover, solved, limits)
+        return
+    write_solved_with_measures(request, solved, read.network, constraint_values, limits)
 
 
 def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> FixedInputs | None:
@@ -152,13 +163,16 @@ def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> Fixe
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
-    read = read_input_handover(request.handover, limits)
-    write_run_values(
-        request.handover,
-        build_measure_values(read.network, request.measures),
-        list_measure_names(request.measures),
-        limits,
-    )
+    """Reads one window of the measured series at a time, never the whole handover."""
+    document = read_input_document(request.handover)
+    network = build_pypsa_network(document.model)
+    with (
+        open_connection(request.handover, limits) as connection,
+        open_run_value_parts(limits) as parts,
+    ):
+        series = HandoverSeries(connection, document.timesteps, is_measured_series)
+        write_measure_values(MeasuredNetwork(network, series, limits), parts, request.measures)
+        write_run_values(request.handover, parts, list_measure_names(request.measures), limits)
 
 
 def _get_objective(pypsa_network: pypsa.Network) -> float:

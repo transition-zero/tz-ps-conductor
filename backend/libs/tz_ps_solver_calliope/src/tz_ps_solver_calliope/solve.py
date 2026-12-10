@@ -40,10 +40,14 @@ from tz_ps_models import (
 )
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
+    HandoverSeries,
+    HeldSeries,
     SolvedNetwork,
     SolvedParameter,
+    WideFrame,
     build_output_document,
     open_connection,
+    open_run_value_parts,
     read_input_document,
     read_wide_frames,
     write_output_handover,
@@ -53,10 +57,11 @@ from tz_ps_solver_support import (
 from tz_ps_solver_calliope._constraint_values import build_constraint_values
 from tz_ps_solver_calliope._fix_capacities import UnfixableCapacitiesError, build_fixed_bounds
 from tz_ps_solver_calliope._measures import (
-    SolvedOutputs,
-    build_measure_values,
+    MeasuredOutputs,
+    is_measured_series,
     list_measure_names,
     read_constants,
+    write_measure_values,
 )
 from tz_ps_solver_calliope._solved_constraints import (
     SolvedConstraint,
@@ -162,28 +167,28 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
         parameters=[*placed.parameters, *fixed.bounds],
     )
     solved_network = SolvedNetwork(output, tuple(placed.frames))
-    if request.output_handover.run_values is not None:
-        outputs = SolvedOutputs(
-            document.model,
-            _build_constants(placed.parameters),
-            {
+    if request.output_handover.run_values is None:
+        write_output_handover(request.output_handover, solved_network, limits)
+        return
+    held = HeldSeries(
+        tuple(
+            WideFrame(component_type, attribute, frame)
+            for (component_type, attribute), frame in {
                 **series,
                 **{(frame.component_type, frame.attribute): frame.frame for frame in placed.frames},
-            },
+            }.items()
+            if is_measured_series(component_type, attribute)
         )
-        measure_values = build_measure_values(outputs)
-        constraint_values = build_constraint_values(
-            document.model, solved.constraints, solved.timesteps
-        )
-        run_values = (
-            measure_values
-            if constraint_values.empty
-            else pd.concat([measure_values, constraint_values], ignore_index=True)
-        )
-        solved_network = replace(
-            solved_network, run_values=run_values, measures=list_measure_names()
-        )
-    write_output_handover(request.output_handover, solved_network, limits)
+    )
+    outputs = MeasuredOutputs(document.model, _build_constants(placed.parameters), held, limits)
+    constraint_values = build_constraint_values(
+        document.model, solved.constraints, solved.timesteps
+    )
+    with open_run_value_parts(limits) as parts:
+        write_measure_values(outputs, parts)
+        parts.write_part(constraint_values)
+        solved_network = replace(solved_network, run_values=parts, measures=list_measure_names())
+        write_output_handover(request.output_handover, solved_network, limits)
 
 
 def _run_capacity_fix(
@@ -212,18 +217,17 @@ def _write_log(request: SolveRequest, text: str) -> None:
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
+    """Reads one window of the measured series at a time, never the whole handover."""
     document = read_input_document(request.handover)
-    outputs = SolvedOutputs(
-        document.model,
-        read_constants(document.model),
-        _read_series(request.handover, document.timesteps, limits),
-    )
-    write_run_values(
-        request.handover,
-        build_measure_values(outputs, request.measures),
-        list_measure_names(request.measures),
-        limits,
-    )
+    constants = read_constants(document.model)
+    with (
+        open_connection(request.handover, limits) as connection,
+        open_run_value_parts(limits) as parts,
+    ):
+        series = HandoverSeries(connection, document.timesteps, is_measured_series)
+        outputs = MeasuredOutputs(document.model, constants, series, limits)
+        write_measure_values(outputs, parts, request.measures)
+        write_run_values(request.handover, parts, list_measure_names(request.measures), limits)
 
 
 def _build_constants(

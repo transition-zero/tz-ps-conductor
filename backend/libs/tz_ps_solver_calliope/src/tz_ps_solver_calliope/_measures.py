@@ -4,7 +4,7 @@ components, which are Calliope's own variables and global expressions."""
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -16,11 +16,15 @@ from tz_ps_calliope.component_types import GLOBAL, TECH, TECH_NODE
 from tz_ps_calliope.constraints import is_transmission, read_carriers
 from tz_ps_calliope.measures import MEASURES
 from tz_ps_calliope.registry import load_registry
-from tz_ps_models import RUN_VALUES_COLUMNS, Measure, NetworkModel, RunValueKind
+from tz_ps_models import Measure, NetworkModel, RunValueKind, TimestepWindow
+from tz_ps_ports import SolveLimits
+from tz_ps_solver_support import RunValueParts, WindowSeries, calculate_measure_windows
 
 FloatArray = NDArray[np.float64]
 Holder = tuple[str, str]
 """A component a measure is stored on, as its type and name."""
+
+_Values = dict[Holder, FloatArray]
 
 _CARRIERS: Final = "carriers"
 _COSTS: Final = "costs"
@@ -28,18 +32,38 @@ _NODES: Final = "nodes"
 _COST_WEIGHTS: Final = "objective_cost_weights"
 _OUTPUT_FLAGS: Final = ("carrier_out",)
 
+_FAMILY_BY_MEASURE: Final = {
+    "supply": "flow_out",
+    "withdrawal": "flow_in",
+    "opex": "cost_operation_variable",
+}
+"""The family of the series each measure over time adds up."""
+
+_COST_WEIGHTED: Final = frozenset({"opex"})
+
 
 @dataclass(frozen=True)
-class SolvedOutputs:
-    """What a solve placed, read the same way from the solve and from a stored version."""
+class MeasuredOutputs:
+    """What a solve placed, read the same way from the solve and from a stored version, one
+    timestep window of its series at a time."""
 
     model: NetworkModel
-    """The network the solve read, for its techs' carriers and its cost weights."""
+    """The network the solve read, for its techs' carriers, its cost weights and its
+    timesteps."""
     constants: Mapping[Holder, Mapping[str, float]]
     """Each component's constant outputs, by attribute."""
-    series: Mapping[tuple[str, str], pd.DataFrame]
-    """Each series, inputs and outputs, by component type and attribute: a column per
-    component and a row per timestep."""
+    series: WindowSeries
+    """The series of each family a measure adds up: a column per component and a row per
+    timestep."""
+    limits: SolveLimits | None
+
+
+def is_measured_series(component_type: str, attribute: str) -> bool:
+    if component_type not in (TECH_NODE, TECH):
+        return False
+    return any(
+        _find_labels(attribute, family) is not None for family in _FAMILY_BY_MEASURE.values()
+    )
 
 
 def read_constants(model: NetworkModel) -> dict[Holder, dict[str, float]]:
@@ -56,38 +80,75 @@ def read_constants(model: NetworkModel) -> dict[Holder, dict[str, float]]:
     return constants
 
 
-def build_measure_values(
-    outputs: SolvedOutputs, names: Collection[str] | None = None
-) -> pd.DataFrame:
+def write_measure_values(
+    outputs: MeasuredOutputs, parts: RunValueParts, names: Collection[str] | None = None
+) -> None:
     """One row per measure, component and timestep, and one more per measure and component
     holding its total over the horizon, in ``RUN_VALUES_COLUMNS``. Calliope weighs every
     timestep 1, so the total adds the timesteps.
 
     A component that holds none of what a measure is built from has no rows for it.
     ``names`` keeps the measures named, and every one Calliope provides by default."""
-    reader = _OutputReader(outputs)
-    frames = [
-        _build_rows(measure, values)
-        for measure in MEASURES
-        if names is None or measure.name in names
-        for values in [_CALCULATIONS[measure.name](reader)]
-        if values
-    ]
-    if not frames:
-        return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
-    return pd.concat(frames, ignore_index=True)[list(RUN_VALUES_COLUMNS)]
+    measures = [measure for measure in MEASURES if names is None or measure.name in names]
+    reader = _OutputReader(outputs.model, outputs.constants)
+    for measure in measures:
+        if measure.name in _STATIC_CALCULATIONS:
+            _write_total_rows(parts, measure.name, _STATIC_CALCULATIONS[measure.name](reader))
+    over_time = [measure for measure in measures if measure.name in _FAMILY_BY_MEASURE]
+    totals: dict[str, dict[Holder, float]] = {measure.name: {} for measure in over_time}
+    for window in _calculate_windows(outputs, reader, over_time):
+        series = {
+            (wide.component_type, wide.attribute): wide.frame
+            for wide in outputs.series.iterate_frames(window)
+        }
+        for measure in over_time:
+            values = _calculate_series_sum(reader, series, measure.name)
+            parts.write_part(_build_timestep_rows(measure.name, values, window.start))
+            _add_totals(totals[measure.name], values)
+    for name, held in totals.items():
+        _write_total_rows(parts, name, held)
 
 
 def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
     return tuple(measure.name for measure in MEASURES if names is None or measure.name in names)
 
 
+def _calculate_windows(
+    outputs: MeasuredOutputs, reader: _OutputReader, over_time: Sequence[Measure]
+) -> list[TimestepWindow]:
+    rows_per_timestep = len(list(reader.iterate_holders())) * len(over_time)
+    return calculate_measure_windows(
+        outputs.limits, len(outputs.model.timesteps), rows_per_timestep
+    )
+
+
+def _calculate_series_sum(
+    reader: _OutputReader, series: Mapping[tuple[str, str], pd.DataFrame], name: str
+) -> _Values:
+    scale = reader.read_cost_weight if name in _COST_WEIGHTED else None
+    return reader.calculate_series_sum(series, _FAMILY_BY_MEASURE[name], scale)
+
+
+def _add_totals(totals: dict[Holder, float], values: _Values) -> None:
+    for holder, window_values in values.items():
+        totals[holder] = totals.get(holder, 0.0) + float(window_values.sum())
+
+
+def _write_total_rows(parts: RunValueParts, name: str, totals: Mapping[Holder, float]) -> None:
+    if totals:
+        holders = sorted(totals)
+        values = np.array([totals[holder] for holder in holders], dtype=np.float64)
+        indexes = pd.array([pd.NA] * len(holders), dtype="Int32")
+        parts.write_part(_build_frame(name, holders, indexes, values))
+
+
 class _OutputReader:
-    def __init__(self, outputs: SolvedOutputs) -> None:
-        self._outputs = outputs
+    def __init__(
+        self, model: NetworkModel, constants: Mapping[Holder, Mapping[str, float]]
+    ) -> None:
+        self._constants = constants
         self._components = {
-            (component.component_type, component.name): component
-            for component in outputs.model.components
+            (component.component_type, component.name): component for component in model.components
         }
         self._cost_weights = self._read_cost_weights()
 
@@ -99,11 +160,14 @@ class _OutputReader:
                 yield component_type, name
 
     def calculate_series_sum(
-        self, family: str, scale: Callable[[Mapping[str, str]], float] | None = None
+        self,
+        series: Mapping[tuple[str, str], pd.DataFrame],
+        family: str,
+        scale: Callable[[Mapping[str, str]], float] | None = None,
     ) -> dict[Holder, FloatArray]:
         """Each holder's series of ``family``, every label of its name added together."""
         summed: dict[Holder, FloatArray] = {}
-        for (component_type, attribute), frame in self._outputs.series.items():
+        for (component_type, attribute), frame in series.items():
             labels = _find_labels(attribute, family)
             if labels is None or component_type not in (TECH_NODE, TECH):
                 continue
@@ -117,7 +181,7 @@ class _OutputReader:
     def read_constants(self, family: str) -> dict[Holder, list[tuple[Mapping[str, str], float]]]:
         found: defaultdict[Holder, list[tuple[Mapping[str, str], float]]] = defaultdict(list)
         for holder in self.iterate_holders():
-            for attribute, value in self._outputs.constants.get(holder, {}).items():
+            for attribute, value in self._constants.get(holder, {}).items():
                 labels = _find_labels(attribute, family)
                 if labels is not None and not np.isnan(value):
                     found[holder].append((labels, value))
@@ -155,32 +219,17 @@ def _find_labels(attribute: str, family: str) -> dict[str, str] | None:
     return dict(parsed.dimensions) if parsed.family == family else None
 
 
-_Values = dict[Holder, FloatArray]
-
-
-def _calculate_supply(reader: _OutputReader) -> _Values:
-    return reader.calculate_series_sum("flow_out")
-
-
-def _calculate_withdrawal(reader: _OutputReader) -> _Values:
-    return reader.calculate_series_sum("flow_in")
-
-
-def _calculate_opex(reader: _OutputReader) -> _Values:
-    return reader.calculate_series_sum("cost_operation_variable", reader.read_cost_weight)
-
-
-def _calculate_capex(reader: _OutputReader) -> _Values:
+def _calculate_capex(reader: _OutputReader) -> dict[Holder, float]:
     totals: dict[Holder, float] = {}
     for family in ("cost_investment_annualised", "cost_operation_fixed"):
         for holder, held in reader.read_constants(family).items():
             totals[holder] = totals.get(holder, 0.0) + sum(
                 reader.read_cost_weight(labels) * value for labels, value in held
             )
-    return {holder: np.array([total]) for holder, total in totals.items()}
+    return totals
 
 
-def _calculate_optimal_capacity(reader: _OutputReader) -> _Values:
+def _calculate_optimal_capacity(reader: _OutputReader) -> dict[Holder, float]:
     """The flow capacity of each carrier the tech puts out. A transmission tech holds one at
     each end, and the larger is its capacity."""
     capacities: dict[Holder, float] = {}
@@ -192,31 +241,27 @@ def _calculate_optimal_capacity(reader: _OutputReader) -> _Values:
                 by_node[labels.get(_NODES, "")] += value
         if by_node:
             capacities[holder] = max(by_node.values())
-    return {holder: np.array([capacity]) for holder, capacity in capacities.items()}
+    return capacities
 
 
-_CALCULATIONS: Final[Mapping[str, Callable[[_OutputReader], _Values]]] = {
+_STATIC_CALCULATIONS: Final[Mapping[str, Callable[[_OutputReader], dict[Holder, float]]]] = {
     "optimal_capacity": _calculate_optimal_capacity,
-    "supply": _calculate_supply,
-    "withdrawal": _calculate_withdrawal,
     "capex": _calculate_capex,
-    "opex": _calculate_opex,
 }
 
 
-def _build_rows(measure: Measure, values: _Values) -> pd.DataFrame:
-    """Built from numpy arrays, so no solved number becomes a Python float."""
+def _build_timestep_rows(name: str, values: _Values, start: int) -> pd.DataFrame:
+    """Built from numpy arrays, so no solved number becomes a Python float. ``start`` is the
+    window's first timestep in the whole horizon."""
+    if not values:
+        return pd.DataFrame()
     holders = sorted(values)
     grid = np.vstack([values[holder] for holder in holders])
-    totals = grid.sum(axis=1) if measure.is_over_time else grid[:, 0]
-    frames = [
-        _build_frame(measure.name, holders, pd.array([pd.NA] * len(holders), dtype="Int32"), totals)
-    ]
-    if measure.is_over_time:
-        count = grid.shape[1]
-        indexes = pd.array(np.tile(np.arange(count, dtype=np.int32), len(holders)), dtype="Int32")
-        frames.append(_build_frame(measure.name, holders, indexes, grid.ravel(), count))
-    return pd.concat(frames, ignore_index=True)
+    count = grid.shape[1]
+    indexes = pd.array(
+        np.tile(np.arange(start, start + count, dtype=np.int32), len(holders)), dtype="Int32"
+    )
+    return _build_frame(name, holders, indexes, grid.ravel(), count)
 
 
 def _build_frame(

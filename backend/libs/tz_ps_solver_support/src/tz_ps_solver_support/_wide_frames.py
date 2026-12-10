@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
 
 import duckdb
 import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import SERIES_URL
+from tz_ps_models import WHOLE_AXIS, TimestepWindow
 
 from tz_ps_solver_support._duckdb import build_out_of_memory_error, encode_sql_literal
 
@@ -33,6 +34,21 @@ class WideFrame:
     frame: DataFrame
 
 
+def _is_every_pair_kept(component_type: str, attribute: str) -> bool:
+    return True
+
+
+@dataclass(frozen=True)
+class FrameSelection:
+    """Which pairs of component type and attribute a read keeps, and which timesteps."""
+
+    is_kept: Callable[[str, str], bool] = field(default=_is_every_pair_kept)
+    window: TimestepWindow = WHOLE_AXIS
+
+
+EVERY_FRAME = FrameSelection()
+
+
 @dataclass(frozen=True)
 class _TypeAndAttribute:
     """The component type and attribute that name one series group in the parquet."""
@@ -41,12 +57,34 @@ class _TypeAndAttribute:
     attribute: str
 
 
+@dataclass(frozen=True)
+class _FrameRange:
+    """The timesteps of one read, as positions in the network's whole horizon."""
+
+    start: int
+    stop: int
+
+    @classmethod
+    def build_from(cls, window: TimestepWindow, timestep_count: int) -> _FrameRange:
+        return cls(window.start, timestep_count if window.stop is None else window.stop)
+
+    @property
+    def length(self) -> int:
+        return self.stop - self.start
+
+
 def read_wide_frames(
-    connection: duckdb.DuckDBPyConnection, timesteps: Sequence[str]
+    connection: duckdb.DuckDBPyConnection,
+    timesteps: Sequence[str],
+    selection: FrameSelection = EVERY_FRAME,
 ) -> Iterator[WideFrame]:
+    """A frame of a window holds the window's timesteps alone, but is checked against the
+    whole horizon, so a series that is short outside the window is still refused."""
+    frame_range = _FrameRange.build_from(selection.window, len(timesteps))
     try:
         for pair in _read_pairs(connection):
-            yield _read_one_frame(connection, pair, timesteps)
+            if selection.is_kept(pair.component_type, pair.attribute):
+                yield _read_one_frame(connection, pair, timesteps, frame_range)
     except duckdb.OutOfMemoryException as error:
         raise build_out_of_memory_error(error) from error
 
@@ -64,13 +102,16 @@ def _read_pairs(connection: duckdb.DuckDBPyConnection) -> list[_TypeAndAttribute
 
 
 def _read_one_frame(
-    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute, timesteps: Sequence[str]
+    connection: duckdb.DuckDBPyConnection,
+    pair: _TypeAndAttribute,
+    timesteps: Sequence[str],
+    frame_range: _FrameRange,
 ) -> WideFrame:
     names = _create_frame_names(connection, pair)
-    rows = _validate_series_is_not_ragged(connection, pair, len(names), len(timesteps))
-    grid = _FrameGrid.build_empty(len(timesteps), len(names))
-    _read_into_grid(connection, pair, len(names), grid)
-    frame = grid.build_frame(pair, rows, timesteps, names)
+    _validate_series_is_not_ragged(connection, pair, len(names), len(timesteps))
+    grid = _FrameGrid.build_empty(frame_range.length, len(names))
+    _read_into_grid(connection, pair, frame_range, grid)
+    frame = grid.build_frame(pair, timesteps[frame_range.start : frame_range.stop], names)
     return WideFrame(pair.component_type, pair.attribute, frame)
 
 
@@ -94,7 +135,7 @@ def _create_frame_names(
 
 def _validate_series_is_not_ragged(
     connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute, names: int, timesteps: int
-) -> int:
+) -> None:
     """The row count and the range of the indexes, which bound every position the read
     computes. The lowest index needs its own check: coordinates -1 and 1 over two timesteps
     are two distinct indexes whose highest is 1, and a negative position would place that
@@ -119,30 +160,38 @@ def _validate_series_is_not_ragged(
     elif lowest != 0 or highest != timesteps - 1:
         detail = f"names timesteps {lowest} to {highest} where the network holds {timesteps}"
     else:
-        return rows
+        return
     raise RaggedSeriesError(pair.component_type, pair.attribute, detail)
 
 
 def _read_into_grid(
     connection: duckdb.DuckDBPyConnection,
     pair: _TypeAndAttribute,
-    name_count: int,
+    frame_range: _FrameRange,
     grid: _FrameGrid,
 ) -> None:
-    """One statement for the whole frame, read out in batches.
+    """One statement for the frame's timesteps, read out in batches.
 
-    Warning: do not read a frame in parts, one statement for each window of rows. Each
-    statement prunes every row group of the object again, and a handover is one large file,
-    so on a solved network of 43,788 components and 8,760 timesteps that measured 9,313
-    statements and 42 minutes against 65 statements and 28 seconds here. The batches, not a
-    second statement, are what bounds the memory.
+    Warning: do not read the timesteps of one frame in several statements. Each statement
+    prunes every row group of the object again, and a handover is one large file, so on a
+    solved network of 43,788 components and 8,760 timesteps that measured 9,313 statements
+    and 42 minutes against 65 statements and 28 seconds here. The batches, not a second
+    statement, are what bounds the memory of the read.
     """
     batches = connection.execute(
-        "SELECT stored.timestep_index::BIGINT * ? + names.name_index AS position, "
+        "SELECT (stored.timestep_index::BIGINT - ?) * ? + names.name_index AS position, "
         f"stored.value FROM read_parquet({encode_sql_literal(SERIES_URL)}) AS stored "
         f"JOIN {_FRAME_NAMES} AS names USING (component_name) "
-        "WHERE stored.component_type = ? AND stored.attribute = ?",
-        [name_count, pair.component_type, pair.attribute],
+        "WHERE stored.component_type = ? AND stored.attribute = ? "
+        "AND stored.timestep_index >= ? AND stored.timestep_index < ?",
+        [
+            frame_range.start,
+            grid.name_count,
+            pair.component_type,
+            pair.attribute,
+            frame_range.start,
+            frame_range.stop,
+        ],
     ).to_arrow_reader(_BATCH_ROW_COUNT)
     for batch in batches:
         grid.set_batch(
@@ -151,31 +200,30 @@ def _read_into_grid(
         )
 
 
-@dataclass(frozen=True)
+@dataclass
 class _FrameGrid:
-    """The frame's numbers as one flat array, timestep by timestep, and a mark for each one
-    the read has placed."""
+    """The frame's numbers as one flat array, timestep by timestep, a mark for each one
+    the read has placed, and how many rows the read gave."""
 
     values: NDArray[np.float64]
     is_placed: NDArray[np.bool_]
+    name_count: int
+    read_count: int = 0
 
     @classmethod
     def build_empty(cls, timesteps: int, names: int) -> _FrameGrid:
         total = timesteps * names
-        return cls(np.empty(total, dtype=np.float64), np.zeros(total, dtype=np.bool_))
+        return cls(np.empty(total, dtype=np.float64), np.zeros(total, dtype=np.bool_), names)
 
     def set_batch(self, positions: NDArray[np.int64], values: NDArray[np.float64]) -> None:
         self.values[positions] = values
         self.is_placed[positions] = True
+        self.read_count += len(positions)
 
     def build_frame(
-        self,
-        pair: _TypeAndAttribute,
-        rows: int,
-        timesteps: Sequence[str],
-        names: Sequence[str],
+        self, pair: _TypeAndAttribute, timesteps: Sequence[str], names: Sequence[str]
     ) -> DataFrame:
-        self._validate_every_coordinate_placed(pair, rows)
+        self._validate_every_coordinate_placed(pair)
         # The frame holds this grid's numbers rather than a copy of them, which halves what
         # one frame costs, so no caller may read a grid again after it builds the frame.
         return DataFrame(
@@ -185,15 +233,15 @@ class _FrameGrid:
             copy=False,
         )
 
-    def _validate_every_coordinate_placed(self, pair: _TypeAndAttribute, rows: int) -> None:
+    def _validate_every_coordinate_placed(self, pair: _TypeAndAttribute) -> None:
         """A duplicate coordinate can stand in for a missing one without changing the row
         count, and the frame would then hold another component's number, or another
         timestep's."""
         placed = int(self.is_placed.sum())
-        if placed == rows:
+        if placed == self.read_count == len(self.values):
             return
         raise RaggedSeriesError(
             pair.component_type,
             pair.attribute,
-            f"holds {rows} value(s) over {placed} distinct coordinate(s)",
+            f"holds {self.read_count} value(s) over {placed} distinct coordinate(s)",
         )

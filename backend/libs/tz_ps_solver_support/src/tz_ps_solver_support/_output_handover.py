@@ -19,6 +19,11 @@ from tz_ps_solver_support._duckdb import (
     open_connection,
 )
 from tz_ps_solver_support._output_document import SolvedFrame, SolvedNetwork
+from tz_ps_solver_support._run_value_parts import (
+    RUN_VALUE_TYPES,
+    RunValueParts,
+    build_run_values_projection,
+)
 
 _TIMESTEP_INDEX = "timestep_index"
 
@@ -29,18 +34,6 @@ _NO_ROWS = (
 )
 """A solve that produced no series still writes the object, because the warehouse groups
 it to discover which series the handover holds and does not ask whether it is there."""
-
-_RUN_VALUE_TYPES = {
-    "kind": "VARCHAR",
-    "name": "VARCHAR",
-    "component_type": "VARCHAR",
-    "component_name": "VARCHAR",
-    "bus": "VARCHAR",
-    "timestep_index": "INTEGER",
-    "value": "DOUBLE",
-}
-
-_REGISTERED_RUN_VALUES = "solved_run_values"
 
 
 def write_output_handover(
@@ -79,7 +72,7 @@ def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFra
 
 def write_run_values(
     handover: NetworkHandover,
-    run_values: DataFrame,
+    run_values: RunValueParts,
     measures: Sequence[str],
     limits: SolveLimits | None,
 ) -> None:
@@ -98,26 +91,27 @@ def write_run_values(
 
 
 def _write_run_values(
-    connection: duckdb.DuckDBPyConnection, run_values: DataFrame | None, measures: Sequence[str]
+    connection: duckdb.DuckDBPyConnection,
+    run_values: RunValueParts | None,
+    measures: Sequence[str],
 ) -> None:
     """Written whether or not the solve computed any, so that a version's empty set of run
     values reads apart from one written before they existed."""
-    if run_values is None:
-        projection = ", ".join(
-            f"NULL::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
-        )
-        query = f"SELECT {projection} WHERE false"
-    else:
-        connection.register(_REGISTERED_RUN_VALUES, run_values)
-        projection = ", ".join(
-            f"{name}::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
-        )
-        query = f"SELECT {projection} FROM {_REGISTERED_RUN_VALUES}"
     metadata = f"KV_METADATA {{{COMPUTED_MEASURES_KEY}: {encode_sql_literal(','.join(measures))}}}"
     connection.execute(
-        f"COPY ({query}) TO {encode_sql_literal(RUN_VALUES_URL)} "
+        f"COPY ({_build_run_values_query(run_values)}) TO {encode_sql_literal(RUN_VALUES_URL)} "
         f"({PARQUET_COPY_OPTIONS}, {metadata})"
     )
+
+
+def _build_run_values_query(run_values: RunValueParts | None) -> str:
+    if run_values is None or not run_values.paths:
+        projection = ", ".join(
+            f"NULL::{RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
+        )
+        return f"SELECT {projection} WHERE false"
+    paths = ", ".join(encode_sql_literal(path) for path in run_values.paths)
+    return f"SELECT {build_run_values_projection()} FROM read_parquet([{paths}])"
 
 
 def _build_every_frame_query(frames: tuple[SolvedFrame, ...]) -> str:

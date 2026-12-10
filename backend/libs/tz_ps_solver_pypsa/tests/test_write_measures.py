@@ -6,13 +6,20 @@ import importlib.util
 import json
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pypsa
 import pytest
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey, SeriesIdentity
-from tz_ps_ports import MeasuresRequest, NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_ports import (
+    MeasuresRequest,
+    NetworkHandover,
+    SolveLimits,
+    SolverDependencies,
+    SolveRequest,
+)
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -24,6 +31,13 @@ requires_pypsa = pytest.mark.skipif(
 )
 
 ASKED = frozenset({"supply", "revenue", "opex"})
+
+_QUERY_LIMIT_BYTES = 256 * 1024**2
+
+_RUN_VALUE_ROWS = (
+    "SELECT name, component_type, component_name, bus, timestep_index, value "
+    "FROM read_parquet('handover://run_values')"
+)
 
 
 def _read(handover: NetworkHandover, query: str) -> list[tuple[Any, ...]]:
@@ -67,23 +81,30 @@ def _write_solved_version(
     return version
 
 
-@pytest.fixture(scope="module")
-def old_run(request: pytest.FixtureRequest) -> tuple[NetworkHandover, pypsa.Network]:
-    """A run whose solve wrote no run values, and PyPSA's own solve of the same network."""
-    build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+def _write_old_version(model: NetworkModel) -> tuple[InMemoryObjectStore, NetworkHandover]:
+    """The stored version of a run whose solve wrote no run values."""
     logging.getLogger("linopy").setLevel(logging.WARNING)
     store = InMemoryObjectStore()
     source = NetworkHandover(
         store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
     )
-    write_input_handover(source, build())
+    write_input_handover(source, model)
     output = NetworkHandover(
         store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
     )
     solver = PyPSASolver(SolverDependencies(object_store=store))
     solver.solve(SolveRequest("run-1", {}, source, output, method="optimize"))
-    version = _write_solved_version(store, build(), output)
-    solver.write_measures(MeasuresRequest("run-1", ASKED, version))
+    return store, _write_solved_version(store, model, output)
+
+
+@pytest.fixture(scope="module")
+def old_run(request: pytest.FixtureRequest) -> tuple[NetworkHandover, pypsa.Network]:
+    """A run whose solve wrote no run values, and PyPSA's own solve of the same network."""
+    build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+    store, version = _write_old_version(build())
+    PyPSASolver(SolverDependencies(object_store=store)).write_measures(
+        MeasuresRequest("run-1", ASKED, version)
+    )
     network = build_pypsa_network(build())
     network.optimize(include_objective_constant=False)
     return version, network
@@ -138,3 +159,24 @@ def test_a_measure_worked_out_from_the_stored_version_matches_pypsa_s_statistics
     assert {(row[0], row[1]): row[2] for row in stored} == pytest.approx(
         {key: float(value) for key, value in expected.items()}
     )
+
+
+@requires_pypsa
+def test_measures_read_one_timestep_window_at_a_time_are_those_read_whole(
+    old_run: tuple[NetworkHandover, pypsa.Network],
+    build_three_node_network: Callable[..., NetworkModel],
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    store, version = _write_old_version(build_three_node_network())
+    # Too little room for one timestep's rows, so each window reads one timestep.
+    limits = SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
+    solver = PyPSASolver(SolverDependencies(object_store=store, limits=limits))
+
+    # Act
+    solver.write_measures(MeasuresRequest("run-1", ASKED, version))
+
+    # Assert
+    whole = {row[:-1]: row[-1] for row in _read(old_run[0], _RUN_VALUE_ROWS)}
+    windowed = {row[:-1]: row[-1] for row in _read(version, _RUN_VALUE_ROWS)}
+    assert windowed == pytest.approx(whole, rel=1e-9, abs=1e-9)

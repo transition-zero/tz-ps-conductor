@@ -5,9 +5,14 @@ from typing import Any, cast
 
 import duckdb
 import pytest
-from tz_ps_models import SERIES_COLUMNS, FailureReason, ObjectKey
+from tz_ps_models import SERIES_COLUMNS, FailureReason, ObjectKey, TimestepWindow
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits
-from tz_ps_solver_support import RaggedSeriesError, open_connection, read_wide_frames
+from tz_ps_solver_support import (
+    FrameSelection,
+    RaggedSeriesError,
+    open_connection,
+    read_wide_frames,
+)
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _TIMESTEPS = ("h0", "h1", "h2")
@@ -156,6 +161,64 @@ def test_a_timestep_index_below_zero_is_refused() -> None:
         pytest.raises(RaggedSeriesError, match="timesteps -1 to 2"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
+
+
+def test_a_window_s_frame_holds_the_window_s_timesteps_alone() -> None:
+    handover = _write_output_handover(_rows_out_of_lexical_order())
+    selection = FrameSelection(window=TimestepWindow(1, 3))
+
+    with open_connection(handover, None) as connection:
+        frame = next(read_wide_frames(connection, _TIMESTEPS, selection)).frame
+
+    assert frame.to_dict(orient="list") | {"index": list(frame.index)} == {
+        "gen_1": [1.0, 2.0],
+        "gen_10": [201.0, 202.0],
+        "gen_2": [101.0, 102.0],
+        "index": ["h1", "h2"],
+    }
+
+
+def test_a_read_keeps_only_the_pairs_its_selection_keeps() -> None:
+    rows: list[Row] = [("Generator", "gen_1", "p", step, 1.0) for step in range(3)]
+    rows += [("Generator", "gen_1", "p_max_pu", step, 2.0) for step in range(3)]
+    selection = FrameSelection(is_kept=lambda component_type, attribute: attribute == "p")
+
+    with open_connection(_write_output_handover(rows), None) as connection:
+        found = [
+            (frame.component_type, frame.attribute)
+            for frame in read_wide_frames(connection, _TIMESTEPS, selection)
+        ]
+
+    assert found == [("Generator", "p")]
+
+
+def test_a_series_short_outside_the_window_is_refused() -> None:
+    rows = [row for row in _rows_out_of_lexical_order() if (row[1], row[3]) != ("gen_2", 2)]
+
+    with (
+        open_connection(_write_output_handover(rows), None) as connection,
+        pytest.raises(RaggedSeriesError, match="Generator"),
+    ):
+        list(read_wide_frames(connection, _TIMESTEPS, FrameSelection(window=TimestepWindow(0, 2))))
+
+
+def test_a_duplicate_in_one_window_standing_in_for_a_missing_one_in_another_is_refused() -> None:
+    # The whole series holds six rows over two components and three timesteps, so only the
+    # window's own count tells the first window's extra row from a sound grid.
+    rows: list[Row] = [
+        ("Generator", "gas", "p", 0, 1.0),
+        ("Generator", "gas", "p", 0, 2.0),
+        ("Generator", "gas", "p", 1, 3.0),
+        ("Generator", "wind", "p", 0, 4.0),
+        ("Generator", "wind", "p", 1, 5.0),
+        ("Generator", "wind", "p", 2, 6.0),
+    ]
+
+    with (
+        open_connection(_write_output_handover(rows), None) as connection,
+        pytest.raises(RaggedSeriesError, match="distinct coordinate"),
+    ):
+        list(read_wide_frames(connection, _TIMESTEPS, FrameSelection(window=TimestepWindow(0, 2))))
 
 
 class _OutOfMemoryConnection:
