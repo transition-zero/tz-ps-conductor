@@ -7,6 +7,11 @@ import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk
 import type { MapRef } from "@vis.gl/react-maplibre";
 import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { draftKey } from "@/features/drafts/store";
+import {
+	type SaveSettled,
+	useSaveVersion,
+} from "@/features/drafts/use-save-version";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
@@ -63,26 +68,70 @@ export function NetworkCard({
 				? keepPreviousData(previous)
 				: undefined,
 	});
+	const drawsBuses =
+		types.data?.items.some((type) => type.url_token === "buses") === true;
 	const draft = useDraftMap(
 		network.project,
 		network.name,
-		version === undefined,
+		version === undefined && drawsBuses,
 	);
 	const { source, drawn } = useDrawnMap(map.data, draft);
-	const drafted = draft.status === "drafted" ? draft.data.map : undefined;
-	const buses = drafted?.buses.name.length ?? savedBuses;
+	const draftedMap = draft.status === "drafted" ? draft.data.map : undefined;
+	const view = `${network.project}/${network.name}/${version ?? ""}`;
+	const saveKey = draftKey(network.project, network.name);
+	const saving = useSaveVersion((state) => state.saving === saveKey);
+	const wrote = useSaveVersion((state) => state.wrote[saveKey]);
+	const [last, setLast] = useState<{
+		view: string;
+		drawn: DrawnNetwork;
+		version: string;
+		buses: number;
+		branches: number;
+		wrote: SaveSettled | undefined;
+	}>();
 	const [noWebGL, setNoWebGL] = useState(false);
+	// Save clears the draft before the network reaches the version it wrote, so the
+	// draft's drawing stays until a map of another version can be drawn.
+	const held =
+		last !== undefined &&
+		last.view === view &&
+		(saving || (wrote !== last.wrote && wrote?.version != null)) &&
+		(source === undefined || source.version_id === last.version);
+	const shown = held
+		? last
+		: {
+				drawn,
+				buses: draftedMap?.buses.name.length ?? savedBuses,
+				branches:
+					draftedMap === undefined
+						? (counts.lines ?? 0) +
+							(counts.links ?? 0) +
+							(counts.transformers ?? 0)
+						: draftedMap.lines.name.length +
+							draftedMap.links.name.length +
+							draftedMap.transformers.name.length,
+			};
 	if (
-		buses === 0 &&
-		!types.data?.items.some((type) => type.url_token === "buses")
+		!held &&
+		draftedMap !== undefined &&
+		drawn !== null &&
+		(last?.view !== view ||
+			last.drawn !== drawn ||
+			last.version !== draftedMap.version_id ||
+			last.buses !== shown.buses ||
+			last.branches !== shown.branches ||
+			last.wrote !== wrote)
 	)
-		return null;
-	const branches =
-		drafted === undefined
-			? (counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0)
-			: drafted.lines.name.length +
-				drafted.links.name.length +
-				drafted.transformers.name.length;
+		setLast({
+			view,
+			drawn,
+			version: draftedMap.version_id,
+			buses: shown.buses,
+			branches: shown.branches,
+			wrote,
+		});
+	const { buses, branches } = shown;
+	if (buses === 0 && !drawsBuses) return null;
 	const tabs = tabLinks(network.project, network.name, version ?? null);
 	const countsText = t`${plural(buses, { one: "# bus", other: "# buses" })} · ${plural(branches, { one: "# branch", other: "# branches" })}`;
 	const countsLine = (
@@ -102,7 +151,9 @@ export function NetworkCard({
 	);
 
 	let body: ReactNode;
-	if (buses === 0 && draft.status !== "pending")
+	if (!held && (map.error !== null || draft.status === "failed"))
+		body = text(countsLine);
+	else if (!held && buses === 0 && draft.status !== "pending")
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
@@ -122,10 +173,9 @@ export function NetworkCard({
 				)}
 			</>,
 		);
-	else if (map.error !== null || draft.status === "failed" || noWebGL)
-		body = text(countsLine);
-	else if (drawn === null) body = skeleton;
-	else if (drawn.bounds === null)
+	else if (noWebGL) body = text(countsLine);
+	else if (shown.drawn === null) body = skeleton;
+	else if (shown.drawn.bounds === null)
 		body = text(
 			<>
 				<p className="text-sm text-foreground">
@@ -142,7 +192,7 @@ export function NetworkCard({
 				<Suspense fallback={skeleton}>
 					<NetworkCardMap
 						key={`${network.project}/${network.name}/${version ?? ""}`}
-						network={drawn}
+						network={shown.drawn}
 						link={tabs.map}
 						counts={countsText}
 						onNoWebGL={() => setNoWebGL(true)}

@@ -1,5 +1,9 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getEditComponentsWithFormDataMockHandler,
+	getEditComponentsWithJsonMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentTypeDisplay,
 	ComponentTypeSummary,
@@ -26,7 +30,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
@@ -930,17 +934,182 @@ test("the Network card of a draft the network has moved past draws the saved map
 test("an earlier version's Network card draws no draft", async () => {
 	// Arrange
 	earlier = { ...earlier, component_counts: { buses: 2, lines: 1 } };
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
 	seedDraft(ADD_EAST);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await waitFor(() =>
+		expect(drawnBusNames()?.sort()).toEqual(["East", "North", "South"]),
+	);
 
 	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+	await act(async () => router.history.push(`${NETWORK}/versions/v1`));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/versions/v1`),
+	);
+	const card = await networkCard();
+	expect(await card.findByText("2 buses · 1 branch")).toBeVisible();
+	expect(drawnBusNames()).toEqual(["North", "South"]);
+});
+
+test("a draft on a framework without buses reads no map", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9 },
+	};
+	types = ["globals", "nodes", "tech_nodes", "techs"];
+	seedDraft([{ op: "create", type: "nodes", name: "N6", body: {} }]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await components()).toContain("Nodes 11 edited in your draft5"),
+	);
+	await act(async () => delay(50));
+	expect(mapAsked).toEqual([]);
+	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
+});
+
+test("the Network card holds its place while the draft's map loads, without offering to add a bus", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	server.use(
+		...mapHandlers(async () => {
+			await new Promise(() => {});
+			return networkMap({});
+		}),
+	);
+	seedDraft([ADD_EAST[0]]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
 	const card = await networkCard();
-	expect(await card.findByTestId("map")).toBeVisible();
-	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
-	expect(drawnBusNames()).toEqual(["North", "South"]);
-	expect(card.getByText("2 buses · 1 branch")).toBeVisible();
+	expect(
+		await card.findByRole("status", { name: "Loading the map" }),
+	).toBeVisible();
+	expect(card.queryByText("No buses yet.")).toBeNull();
+});
+
+test("the Network card of a draft whose map cannot be read shows its counts, without offering to add a bus", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	serveMap(networkMap({}));
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/storage-unavailable", title: "Unavailable" },
+				{ status: 503 },
+			);
+		}),
+	);
+	seedDraft([
+		ADD_EAST[0],
+		{
+			op: "update",
+			type: "carriers",
+			name: "AC",
+			patch: { name: "AC2" },
+			before: { name: "AC" },
+		},
+	]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("0 buses · 0 branches")).toBeVisible();
+	expect(card.queryByText("No buses yet.")).toBeNull();
+});
+
+test("Save from the Overview keeps the draft drawn on the Network card until the saved version's map is", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const asked: (string | null)[] = [];
+	const EAST = networkMap({ buses: [{ name: "East", x: 14, y: 52 }] });
+	server.use(
+		...mapHandlers(async ({ request }) => {
+			const at = new URL(request.url).searchParams.get("version");
+			asked.push(at);
+			if (at !== "v3") return { ...networkMap({}), version_id: "v2" };
+			await held;
+			return { ...EAST, version_id: "v3" };
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			current = {
+				...current,
+				version_id: "v3",
+				component_counts: { buses: 1 },
+			};
+			return { version_id: "v3", components: [], warnings: [], removed: [] };
+		}),
+		getEditComponentsWithFormDataMockHandler(() => {
+			current = {
+				...current,
+				version_id: "v3",
+				component_counts: { buses: 1 },
+			};
+			return { version_id: "v3", components: [], warnings: [], removed: [] };
+		}),
+	);
+	seedDraft([ADD_EAST[0]]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East"]));
+	const drawings: (string[] | undefined)[] = [];
+	const empty: boolean[] = [];
+	const sources = mapDouble.sources;
+	const set = sources.set.bind(sources);
+	sources.set = (id, props) => {
+		if (id === "buses")
+			drawings.push(
+				(
+					props as unknown as {
+						data: { features: { properties: { name: string } }[] };
+					}
+				).data.features.map((each) => each.properties.name),
+			);
+		return set(id, props);
+	};
+	const watch = new MutationObserver(() =>
+		empty.push(card.queryByText("No buses yet.") !== null),
+	);
+	watch.observe(document.body, { childList: true, subtree: true });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+	await waitFor(() => expect(asked).toContain("v3"));
+	await act(async () => delay(50));
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Save version" })).toBeNull(),
+	);
+	await act(async () => delay(50));
+	watch.disconnect();
+	expect(drawnBusNames()).toEqual(["East"]);
+	expect(drawings.filter((each) => !each?.includes("East"))).toEqual([]);
+	expect(empty).not.toContain(true);
+	expect(mapDouble.mounts).toBe(1);
+	expect(card.getByText("1 bus · 0 branches")).toBeVisible();
 });
 
 test("the facts name the project, the version, the time axis and when the network was updated", async () => {
