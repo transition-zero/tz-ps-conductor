@@ -133,6 +133,7 @@ export function writePanel(card: Card, period: readonly string[]): Panel {
 					map: card.map,
 					count: card.count,
 					buses: card.buses,
+					added: card.added,
 					hidden: card.hidden,
 				},
 			};

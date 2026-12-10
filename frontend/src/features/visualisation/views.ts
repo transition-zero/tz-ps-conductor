@@ -282,7 +282,7 @@ const isTexts = (value: unknown): value is string[] =>
 	Array.isArray(value) && value.every(isText);
 
 function readMerit(
-	{ map, count, buses, hidden }: Fields,
+	{ map, count, buses, added, hidden }: Fields,
 	query: PanelQuery | null,
 ) {
 	if (query !== null || !isTextOrNull(map)) return undefined;
@@ -294,6 +294,7 @@ function readMerit(
 				? count
 				: 4,
 		buses: isTexts(buses) ? buses : null,
+		added: isTexts(added) ? added : [],
 		hidden: isTexts(hidden) ? hidden : [],
 	} satisfies Omit<MeritCard, "id" | "cols" | "rows">;
 }

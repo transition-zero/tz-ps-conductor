@@ -11,7 +11,13 @@ import {
 } from "@vis.gl/react-maplibre";
 import type { FitBoundsOptions, Map as MapLibreMap } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type RefObject, useCallback, useEffect, useMemo } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+} from "react";
 import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
@@ -120,6 +126,7 @@ export function MapCanvas({
 	interactive = true,
 	attribution = "bottom-left",
 	results,
+	children,
 }: {
 	map: RefObject<MapRef | null>;
 	basemap: { attempt: number; failed: boolean };
@@ -143,6 +150,8 @@ export function MapCanvas({
 	onResize?: () => void;
 	interactive?: boolean;
 	attribution?: ControlPosition;
+	/** Drawn inside the map, as a marker that moves with it. */
+	children?: ReactNode;
 	/** A map card's results at the step shown. */
 	results?: MapResults;
 }) {
@@ -251,6 +260,7 @@ export function MapCanvas({
 		>
 			<AttributionControl position={attribution} compact />
 			<MapLayers drawn={shown} ink={ink} hovered={live} results={layered} />
+			{children}
 		</MapLibre>
 	);
 }

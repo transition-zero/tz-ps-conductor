@@ -241,6 +241,7 @@ export function newCard(
 				map: null,
 				count: 4,
 				buses: null,
+				added: [],
 				hidden: [],
 			};
 		case "table":

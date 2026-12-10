@@ -1603,6 +1603,24 @@ function VisualisationTabCharts({
 															menu={menu}
 															onEdit={(search) => edit(id, search)}
 															solve={solve}
+															onShowMeritOrder={(bus) =>
+																onChange((held) =>
+																	held.map((each) =>
+																		each.kind === "merit" &&
+																		(each.map ?? firstMap) === id
+																			? {
+																					...each,
+																					added: each.added.includes(bus)
+																						? each.added
+																						: [...each.added, bus],
+																					hidden: each.hidden.filter(
+																						(hidden) => hidden !== bus,
+																					),
+																				}
+																			: each,
+																	),
+																)
+															}
 														/>,
 													);
 												if (card.kind === "merit")

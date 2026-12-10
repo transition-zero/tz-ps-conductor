@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import type { MapData } from "@/features/map/map-reads";
 import type { Network as DrawnNetwork } from "@/features/map/network";
-import { niceTicks, pickMeritBuses } from "@/features/visualisation/merit-card";
+import {
+	niceTicks,
+	pickMeritBuses,
+} from "@/features/visualisation/merit-order";
 import type { MeritCard } from "@/features/visualisation/model";
 import { writePanel } from "@/features/visualisation/saved-views";
 import { readPanel } from "@/features/visualisation/views";
@@ -90,6 +93,7 @@ test("a merit order card is stored with the map it follows and reads back", () =
 		map: "flow",
 		count: 6,
 		buses: ["south"],
+		added: ["east"],
 		hidden: ["idle"],
 	};
 
@@ -108,6 +112,7 @@ test("a merit order card is stored with the map it follows and reads back", () =
 			map: "flow",
 			count: 6,
 			buses: ["south"],
+			added: ["east"],
 			hidden: ["idle"],
 		},
 	});

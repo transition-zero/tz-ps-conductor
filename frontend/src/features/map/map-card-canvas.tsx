@@ -1,7 +1,8 @@
-import type {
-	LngLatBoundsLike,
-	MapLayerMouseEvent,
-	MapRef,
+import {
+	type LngLatBoundsLike,
+	type MapLayerMouseEvent,
+	type MapRef,
+	Marker,
 } from "@vis.gl/react-maplibre";
 import {
 	type ReactNode,
@@ -34,6 +35,21 @@ const NO_RESULTS: MapResults = {
 	dots: false,
 	moving: false,
 };
+const BUS_LAYERS = new Set(["buses", "bus-dots", "bubbles"]);
+// An event inside a marker's panel is the panel's, not the map's.
+const onPanel = (event: MapLayerMouseEvent) => {
+	const target = (event.originalEvent as MouseEvent | undefined)?.target;
+	return (
+		target instanceof Element && target.closest(".maplibregl-marker") !== null
+	);
+};
+
+/** A click on the map: the buses under it, where, or none for empty map. */
+export type MapCardBusClick = {
+	names: readonly string[];
+	at: [number, number];
+} | null;
+
 const HOVERED = new Set([
 	"branch-hits",
 	"link-hits",
@@ -69,6 +85,8 @@ export function MapCardCanvas({
 	onMerging,
 	onNoWebGL,
 	onView,
+	onBusClick,
+	marker,
 }: {
 	network: Network;
 	results: MapResults | undefined;
@@ -79,6 +97,9 @@ export function MapCardCanvas({
 	onNoWebGL: () => void;
 	/** Called with [[west, south], [east, north]] each time the map settles. */
 	onView?: (bounds: [[number, number], [number, number]]) => void;
+	onBusClick?: (click: MapCardBusClick) => void;
+	/** A panel pinned to a place on the map, which moves with it. */
+	marker?: { at: [number, number]; content: ReactNode } | null;
 }) {
 	const map = useRef<MapRef | null>(null);
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -140,7 +161,9 @@ export function MapCardCanvas({
 				};
 	const events = useMemo(
 		() => ({
-			onMouseMove: ({ features, point }: MapLayerMouseEvent) => {
+			onMouseMove: (event: MapLayerMouseEvent) => {
+				if (onPanel(event)) return setHover(null);
+				const { features, point } = event;
 				const hit = features?.find(({ layer }) => HOVERED.has(layer.id));
 				setHover(
 					hit
@@ -164,9 +187,21 @@ export function MapCardCanvas({
 			onMouseDown: () => {},
 			onMouseUp: () => {},
 			onMoveStart: () => setHover(null),
-			onClick: () => {},
+			onClick: (event: MapLayerMouseEvent) => {
+				if (!onBusClick || onPanel(event)) return;
+				const hit = event.features?.find(({ layer }) =>
+					BUS_LAYERS.has(layer.id),
+				);
+				if (!hit) return onBusClick(null);
+				const names =
+					drawn.gatheredNames.get(Number(hit.properties.id)) ??
+					drawn.spotNames(String(hit.properties.name));
+				const spot = network.spotById.get(String(hit.properties.name));
+				const [lng, lat] = spot?.at ?? [event.lngLat.lng, event.lngLat.lat];
+				onBusClick({ names, at: [lng ?? 0, lat ?? 0] });
+			},
 		}),
-		[drawn],
+		[drawn, network, onBusClick],
 	);
 	const shown =
 		hover !== null && holds(drawn, hover.layer, hover.properties)
@@ -202,7 +237,18 @@ export function MapCardCanvas({
 				}}
 				attribution="bottom-right"
 				results={results ?? NO_RESULTS}
-			/>
+			>
+				{marker && (
+					<Marker
+						longitude={marker.at[0]}
+						latitude={marker.at[1]}
+						anchor="bottom"
+						offset={[0, -12]}
+					>
+						{marker.content}
+					</Marker>
+				)}
+			</MapCanvas>
 			<MapControlsZoom
 				inspecting={false}
 				container={pane}

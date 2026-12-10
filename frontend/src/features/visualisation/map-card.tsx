@@ -26,9 +26,12 @@ import {
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { DAY, formatLabel, snapshotStep } from "@/components/chart/time";
 import { TOOLTIP_GAP_PX } from "@/features/map/constants";
-import type { MapCardHover } from "@/features/map/map-card-canvas";
+import type {
+	MapCardBusClick,
+	MapCardHover,
+} from "@/features/map/map-card-canvas";
 import { MapChunkBoundary } from "@/features/map/map-chunk-boundary";
-import { networkMapQueryOptions } from "@/features/map/map-reads";
+import { type MapData, networkMapQueryOptions } from "@/features/map/map-reads";
 import {
 	type Network as DrawnNetwork,
 	drawNetwork,
@@ -56,6 +59,8 @@ import {
 	scaled,
 	valueName,
 } from "@/features/visualisation/map-views";
+import { MeritFacet } from "@/features/visualisation/merit-facet";
+import { type BusUnits, unitsAt } from "@/features/visualisation/merit-order";
 import type {
 	BranchView,
 	BusView,
@@ -63,11 +68,13 @@ import type {
 	MapValue,
 } from "@/features/visualisation/model";
 import {
+	type LinkedMapFrame,
 	type MapBounds,
 	useLinkedMaps,
 } from "@/features/visualisation/use-linked-map";
 import { useMapPlayback } from "@/features/visualisation/use-map-playback";
 import { useMapReads } from "@/features/visualisation/use-map-reads";
+import { useMeritOrder } from "@/features/visualisation/use-merit-order";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
@@ -89,6 +96,7 @@ import {
 	PauseIcon,
 	PlayIcon,
 	SlidersHorizontal,
+	XIcon,
 } from "@/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
@@ -147,6 +155,8 @@ export interface MapCardProps {
 	onEdit?: (search?: CardSearch) => void;
 	/** The way to solve, where the user can: the latest version, with edit access. */
 	solve?: ReactNode;
+	/** Adds a bus to the merit order cards that follow this map. */
+	onShowMeritOrder?: (bus: string) => void;
 }
 
 export function MapCard({
@@ -157,6 +167,7 @@ export function MapCard({
 	menu,
 	onEdit,
 	solve,
+	onShowMeritOrder,
 }: MapCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -333,6 +344,32 @@ export function MapCard({
 		},
 		[publish, cardId],
 	);
+
+	// The bus clicked on the map, and whether its merit order is open.
+	const [clicked, setClicked] = useState<
+		(NonNullable<MapCardBusClick> & { open: boolean }) | null
+	>(null);
+	const onBusClick = useCallback(
+		(click: MapCardBusClick) => setClicked(click && { ...click, open: false }),
+		[],
+	);
+	useEffect(() => {
+		if (!clicked) return;
+		const close = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setClicked(null);
+		};
+		document.addEventListener("keydown", close);
+		return () => document.removeEventListener("keydown", close);
+	}, [clicked]);
+	const shownFrame: LinkedMapFrame = {
+		network: drawnNetwork,
+		bounds: null,
+		window: loadedWindow,
+		resolution,
+		plays: playing !== undefined,
+		step: shownStep,
+		starts,
+	};
 
 	const results = useMemo((): MapResults | undefined => {
 		if (!branchData && !busData) return undefined;
@@ -638,6 +675,27 @@ export function MapCard({
 								onMerging={setMerging}
 								onNoWebGL={() => setNoWebGL(true)}
 								onView={onView}
+								onBusClick={onBusClick}
+								marker={
+									clicked && {
+										at: clicked.at,
+										content: (
+											<MapCardMeritPopup
+												network={network}
+												frame={shownFrame}
+												names={clicked.names}
+												open={clicked.open}
+												mapData={map.data}
+												onOpen={() => {
+													const [bus] = clicked.names;
+													if (bus !== undefined) onShowMeritOrder?.(bus);
+													setClicked((held) => held && { ...held, open: true });
+												}}
+												onClose={() => setClicked(null)}
+											/>
+										),
+									}
+								}
 							/>
 						</div>
 					</Suspense>
@@ -1289,3 +1347,112 @@ const TYPE_TOKENS: Record<
 	StorageUnit: "storage_units",
 	Store: "stores",
 };
+
+function MapCardMeritPopup({
+	network,
+	frame,
+	names,
+	open,
+	mapData,
+	onOpen,
+	onClose,
+}: {
+	network: Network;
+	frame: LinkedMapFrame;
+	names: readonly string[];
+	open: boolean;
+	mapData: MapData | undefined;
+	onOpen: () => void;
+	onClose: () => void;
+}) {
+	const { t } = useLingui();
+	const [bus] = names;
+	const single = names.length === 1 && bus !== undefined;
+	const units = single && mapData ? unitsAt(mapData, bus) : undefined;
+	const solved = network.results_run_id != null;
+	let body: ReactNode;
+	if (!single)
+		body = (
+			<p className="text-muted-foreground">
+				{t`${plural(names.length, { one: "# bus", other: "# buses" })} here: zoom in to one bus to see its merit order`}
+			</p>
+		);
+	else if (!units)
+		body = (
+			<p className="text-muted-foreground">{t`This bus has no generators`}</p>
+		);
+	else if (!solved)
+		body = (
+			<p className="text-muted-foreground">
+				{t`Solve the latest version to see the merit order`}
+			</p>
+		);
+	else if (!open)
+		body = (
+			<Button size="xs" onClick={onOpen}>
+				{t`Show merit order`}
+			</Button>
+		);
+	else
+		body = <MapCardMeritChart network={network} frame={frame} units={units} />;
+	return (
+		<div
+			className={cn(
+				"flex flex-col gap-2 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-float",
+				open && units ? "w-96" : "max-w-64",
+			)}
+		>
+			<div className="flex items-center gap-2">
+				<p className="min-w-0 truncate font-medium text-sm" title={bus}>
+					{single ? bus : t`Several buses`}
+				</p>
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					className="ms-auto"
+					aria-label={t`Close`}
+					onClick={onClose}
+				>
+					<XIcon />
+				</Button>
+			</div>
+			{body}
+		</div>
+	);
+}
+
+function MapCardMeritChart({
+	network,
+	frame,
+	units,
+}: {
+	network: Network;
+	frame: LinkedMapFrame;
+	units: BusUnits;
+}) {
+	const { t } = useLingui();
+	const picked = useMemo(() => [units], [units]);
+	const { failed, loading, scales, facets, colourOf, costUnit, when } =
+		useMeritOrder(network, frame, picked);
+	const [facet] = facets;
+	if (failed)
+		return (
+			<p className="text-muted-foreground">{t`The merit order could not be read`}</p>
+		);
+	if (loading || !scales || !facet)
+		return <p className="text-muted-foreground">{t`Loading…`}</p>;
+	return (
+		<div className="flex flex-col gap-1">
+			<MeritFacet
+				facet={facet}
+				top={scales.top}
+				bottom={scales.bottom}
+				width={scales.widths.get(facet.bus) ?? 1}
+				colourOf={colourOf}
+				costUnit={costUnit}
+				caption={false}
+			/>
+			<p className="text-muted-foreground tabular-nums">{when}</p>
+		</div>
+	);
+}

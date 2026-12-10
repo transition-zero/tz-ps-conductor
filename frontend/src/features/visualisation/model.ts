@@ -145,6 +145,8 @@ export interface MeritCard extends Placed {
 	count: number;
 	/** Buses picked by search, shown in place of the map's; null follows the map. */
 	buses: string[] | null;
+	/** Buses added from the map, shown beside the others whichever way they are picked. */
+	added: string[];
 	hidden: string[];
 }
 
