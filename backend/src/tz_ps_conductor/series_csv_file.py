@@ -285,28 +285,29 @@ def _find_delimiter(records: Sequence[str]) -> str:
 def _read_sample_records(stream: IO[str]) -> list[str]:
     """The header record, then records that are not blank, until there are two and they
     hold ``_SNIFFED_CHARACTERS``. A record runs on while ``_QuoteScan`` finds it quoted,
-    and is read a piece at a time: one that reaches ``_MOST_SNIFFED_CHARACTERS`` ends the
-    sample unread, or refuses the file when it is the header."""
+    and is read a piece at a time into one buffer, never a string for each line: one that
+    reaches ``_MOST_SNIFFED_CHARACTERS`` ends the sample unread, or refuses the file when it
+    is the header."""
     records: list[str] = []
     filled = 0
     held = 0
-    pieces: list[str] = []
+    pieces = io.StringIO()
     record_length = 0
     scan = _QuoteScan()
     while piece := stream.readline(_MOST_SNIFFED_CHARACTERS - record_length):
-        pieces.append(piece)
+        pieces.write(piece)
         record_length += len(piece)
         if record_length >= _MOST_SNIFFED_CHARACTERS:
             if not records:
                 raise csv.Error(f"its header row runs past {_MOST_SNIFFED_CHARACTERS} characters")
-            pieces = []
+            record_length = 0
             break
         for _ in scan.iterate_record_ends(piece):
             pass
         if scan.quoted:
             continue
-        record = "".join(pieces).removesuffix("\n")
-        pieces, record_length = [], 0
+        record = pieces.getvalue().removesuffix("\n")
+        pieces, record_length = io.StringIO(), 0
         if records and not record.strip():
             continue
         records.append(record)
@@ -314,8 +315,8 @@ def _read_sample_records(stream: IO[str]) -> list[str]:
         held += len(record)
         if filled >= 2 and held >= _SNIFFED_CHARACTERS:
             break
-    if pieces:
-        records.append("".join(pieces))
+    if record_length:
+        records.append(pieces.getvalue())
     return records
 
 
