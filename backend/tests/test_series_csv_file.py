@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
@@ -924,3 +925,50 @@ def test_a_quote_inside_a_header_of_a_semicolon_file_is_part_of_the_name(
 
     # Assert
     assert _find_held('Pipe 5"', "pipes") == [1.5, 1.5, 1.5]
+
+
+_COPY_CHUNK_BYTES = 1024 * 1024
+
+_QUOTES_PAST_A_CHUNK = 1024 * 1024
+
+_FAST_SECONDS = 5.0
+"""Well above what each read below takes, and well below the minutes a scan that grows a
+buffer for each quote of the run, or backtracks over each digit, takes."""
+
+
+def test_a_run_of_doubled_quotes_across_the_copys_chunk_is_read_whole_and_quickly(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    pairs = (_COPY_CHUNK_BYTES + _QUOTES_PAST_A_CHUNK) // 2
+    quoted_label = "xy" + '"' * pairs + "\r\nz"
+    timesteps = ("t0", quoted_label, "t2")
+    get_warehouse().networks.add(_build_network("quoted", timesteps), "create network")
+    path = _write_file(tmp_path, f'timestep,gas\nt0,1\n"xy{'""' * pairs}\r\nz",2\nt2,3\n')
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    started = time.monotonic()
+    project.write_series("quoted", [source], title="from a file")
+    elapsed = time.monotonic() - started
+
+    # Assert
+    assert _find_held("gas", "quoted") == [1.0, 2.0, 3.0]
+    assert elapsed < _FAST_SECONDS, f"the write took {elapsed:.1f} s"
+
+
+def test_a_long_run_of_digits_in_the_sniffed_sample_is_read_quickly(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = _write_file(tmp_path, "Time, UTC;gas\n" + "1" * 24_000 + "x,a;1\n")
+
+    # Act
+    started = time.monotonic()
+    with pytest.raises(SeriesFileTimestepsMismatchError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+    elapsed = time.monotonic() - started
+
+    # Assert
+    assert "is not a timestep of this network" in str(refused.value)
+    assert elapsed < _FAST_SECONDS, f"the refusal took {elapsed:.1f} s"

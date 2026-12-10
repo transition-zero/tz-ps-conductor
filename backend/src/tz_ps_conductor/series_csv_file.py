@@ -31,6 +31,8 @@ _PREFERRED_DELIMITERS = ",\t|;"
 
 _QUOTE_OR_LINE_END = re.compile('["\r\n]')
 
+_QUOTE_RUN = re.compile('"+')
+
 _LINE_ENDS = "\r\n"
 
 _COPY = "series.csv"
@@ -40,10 +42,10 @@ _COPY_CHUNK_BYTES = 1024 * 1024
 _DUCKDB_MAX_LINE_SIZE = 2_000_000
 """DuckDB's own ``max_line_size``, kept as the floor."""
 
-_NUMBER = r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?"
+_NUMBER = r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?"
 """As ``NUMBER`` in ``frontend/src/lib/csv.ts``, which ``readValue`` reads a cell by."""
 
-_DECIMAL_COMMA = r"[+-]?(\d+,?\d*|,\d+)([eE][+-]?\d+)?"
+_DECIMAL_COMMA = r"[+-]?(\d+(,\d*)?|,\d+)([eE][+-]?\d+)?"
 
 _GUARDED = re.compile(r"^'+[=+\-@\t\r\n]")
 """As ``GUARDED`` in ``frontend/src/lib/formula-guard.ts``."""
@@ -170,15 +172,17 @@ class _QuoteScan:
     """Where a record ends, read a piece of text at a time. A quote opens a field only at
     the start of a record or straight after a delimiter the file may use. Inside one, a
     doubled quote is a quote, and a quote before a delimiter, a line end or the end of the
-    text closes it; any other quote is text. A piece ends in a quote or a carriage return
-    only where the text ends."""
+    text closes it; any other quote is text. A run of quotes is read whole, and one left
+    unpaired at the end of a piece waits for the next."""
 
     quoted: bool = False
     previous: str = "\n"
+    has_pending_quote: bool = False
 
     def iterate_record_ends(self, text: str) -> Iterator[tuple[int, int]]:
-        """The start and end of each line end outside quotes, ``\r\n`` as one."""
-        position = 0
+        """The start and end of each line end outside quotes, ``\r\n`` as one when the
+        piece holds both."""
+        position = self._read_pending_quote(text)
         while (found := _QUOTE_OR_LINE_END.search(text, position)) is not None:
             index = found.start()
             if text[index] == '"':
@@ -191,17 +195,32 @@ class _QuoteScan:
         if text:
             self.previous = text[-1]
 
+    def _read_pending_quote(self, text: str) -> int:
+        if not (self.has_pending_quote and text):
+            return 0
+        self.has_pending_quote = False
+        if text[0] == '"':
+            return 1
+        self._read_closing_quote(text[0])
+        return 0
+
     def _read_quote(self, text: str, index: int) -> int:
-        before = text[index - 1] if index else self.previous
-        after = text[index + 1 : index + 2]
         if not self.quoted:
+            before = text[index - 1] if index else self.previous
             self.quoted = before in _LINE_ENDS or before in _PREFERRED_DELIMITERS
             return index + 1
-        if after == '"':
-            return index + 2
-        if not after or after in _LINE_ENDS or after in _PREFERRED_DELIMITERS:
+        run = _QUOTE_RUN.match(text, index)
+        end = run.end() if run else index + 1
+        if (end - index) % 2:
+            if end == len(text):
+                self.has_pending_quote = True
+            else:
+                self._read_closing_quote(text[end])
+        return end
+
+    def _read_closing_quote(self, after: str) -> None:
+        if after in _LINE_ENDS or after in _PREFERRED_DELIMITERS:
             self.quoted = False
-        return index + 1
 
 
 def _copy_file(path: Path, copy: Path) -> int:
@@ -212,18 +231,20 @@ def _copy_file(path: Path, copy: Path) -> int:
     scan = _QuoteScan()
     longest = 0
     length = 0
+    ended_on_carriage_return = False
     try:
         with path.open("rb") as source, copy.open("wb") as target:
             while chunk := source.read(_COPY_CHUNK_BYTES):
-                while chunk.endswith((b'"', b"\r")) and (following := source.read(1)):
-                    chunk += following
                 text = chunk.decode("latin-1")
+                if ended_on_carriage_return and text.startswith("\n"):
+                    text = text[1:]
                 start = 0
                 for index, end in scan.iterate_record_ends(text):
                     target.write(text[start:index].encode("latin-1") + b"\n")
                     longest = max(longest, length + index - start)
                     length = 0
                     start = end
+                ended_on_carriage_return = start == len(text) > 0 and text.endswith("\r")
                 target.write(text[start:].encode("latin-1"))
                 length += len(text) - start
     except OSError as unopened:
