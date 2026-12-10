@@ -31,6 +31,11 @@ class InvalidComponentAttributesError(ConductorError):
         self.failures = failures
 
 
+class SourceNameRefusedError(ConductorError):
+    """Raised when an import takes its name from the source, and no network can hold that
+    name."""
+
+
 class DuplicateComponentError(ConductorError): ...
 
 
