@@ -156,4 +156,4 @@ and the blanks it accepts. Those rules must accept what the UI writes: `Infinity
 | A file the UI's `series:csv` read exports reads back as unchanged (decision 11) | `backend/tests`: `read_series_csv`, then the reader writes no version |
 | A wide file of about ten million values holds no Python float per value | a memory test like `tests/test_series_patch_memory.py` |
 | A component CSV adds its rows in one version with the inline components, and a cell that does not convert is refused, naming its row and column | conductor reader tests, and `test_build_networks.py` |
-| The instructions and the prompt tell a client to write files, or use a pattern | `libs/tz_ps_http/tests/test_mcp_reference.py` and `test_mcp_tools.py` |
+| The instructions and the prompt tell a client to write a file with a script, or pass the user's own file, otherwise send values inline, and to use a pattern only for values that repeat | `libs/tz_ps_http/tests/test_mcp_reference.py` and `test_mcp_tools.py` |
