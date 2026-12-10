@@ -441,8 +441,9 @@ def test_a_curve_placeholder_is_refused(tmp_path: Path, cell: str) -> None:
 
     # Assert
     assert isinstance(refused, ComponentFileInvalidCellError)
-    assert (
-        refused.reason == "row 2, column 2 ('capital_cost') holds a curve, which a cell cannot hold"
+    assert refused.reason == (
+        "row 2, column 2 ('capital_cost') holds no finite number (a series or curve "
+        "placeholder is not read from a file)"
     )
 
 
@@ -672,7 +673,7 @@ def test_a_blank_first_row_is_refused_as_the_missing_header(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize("cell", ["{pending}", "curve · 3 points"])
-def test_a_curve_placeholder_in_an_attribute_that_takes_no_curve_is_no_number(
+def test_a_curve_placeholder_in_an_attribute_that_takes_no_curve_is_refused_alike(
     tmp_path: Path, cell: str
 ) -> None:
     # Act
@@ -680,4 +681,7 @@ def test_a_curve_placeholder_in_an_attribute_that_takes_no_curve_is_no_number(
 
     # Assert
     assert isinstance(refused, ComponentFileInvalidCellError)
-    assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"
+    assert refused.reason == (
+        "row 2, column 2 ('p_nom') holds no finite number (a series or curve placeholder is "
+        "not read from a file)"
+    )

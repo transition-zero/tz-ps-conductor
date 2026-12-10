@@ -59,6 +59,8 @@ _NON_FINITE_DEFAULTS = frozenset({"Infinity", "-Infinity", "NaN"})
 """A float whose default is one of these takes NaN and the infinities, as the UI's
 ``takesNonFinite`` reads an ``ExtendedFloat``."""
 
+_NUMERIC_VALUE_TYPES = (ValueType.INT, ValueType.FLOAT)
+
 _SERIES_LABEL = re.compile(r"series · \S+", re.IGNORECASE)
 """What the UI's grid export writes for a series."""
 
@@ -267,14 +269,19 @@ def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any
 
 
 def _validate_no_placeholder(text: str, parameter_type: ParameterType) -> None:
-    """``ParameterType.curve`` only words the refusal: a curve in any other attribute is
-    still refused, as a cell that does not convert."""
+    """A curve is looked for in every numeric attribute, and refused in words true of one
+    that takes no curve too: a write path reads which attributes take a curve from the
+    framework's model, never from the type."""
     if parameter_type.series_support is not SeriesSupport.NONE and (
         _SERIES_LABEL.fullmatch(text) or text.startswith("[")
     ):
         raise _CellNotParsedError("a series, which is written apart from its component")
-    if parameter_type.curve is not None and (_CURVE_LABEL.fullmatch(text) or text.startswith("{")):
-        raise _CellNotParsedError("a curve, which a cell cannot hold")
+    if parameter_type.value_type in _NUMERIC_VALUE_TYPES and (
+        _CURVE_LABEL.fullmatch(text) or text.startswith("{")
+    ):
+        raise _CellNotParsedError(
+            "no finite number (a series or curve placeholder is not read from a file)"
+        )
 
 
 def _parse_bool(text: str) -> bool:
