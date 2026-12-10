@@ -125,7 +125,7 @@ export function MeritFacet({
 					))}
 					{blocks.map((block) => {
 						const imported = block.carrier === IMPORTS;
-						const colour = imported ? undefined : colourOf(block.carrier);
+						const colour = colourOf(block.carrier);
 						const floor = Math.min(zero, y(block.cost));
 						const height = Math.abs(y(block.cost) - zero);
 						const label = imported
@@ -147,7 +147,6 @@ export function MeritFacet({
 								onBlur={() => setHover(undefined)}
 								className={cn(
 									"absolute min-h-0.5 min-w-px cursor-default overflow-hidden border outline-none focus-visible:ring-2 focus-visible:ring-ring",
-									imported && "border-muted-foreground bg-muted-foreground/50",
 									hover !== undefined &&
 										hover.name !== block.name &&
 										"opacity-50",
@@ -157,26 +156,22 @@ export function MeritFacet({
 									width: percent(x(block.available)),
 									bottom: percent(floor),
 									height: percent(height),
-									...(colour && {
-										borderColor: colour,
-										backgroundColor: `color-mix(in srgb, ${colour} 25%, transparent)`,
-									}),
+									borderColor: colour,
+									backgroundColor: `color-mix(in srgb, ${colour} 25%, transparent)`,
 								}}
 							>
-								{!imported && (
-									<span
-										aria-hidden
-										className="absolute inset-y-0 start-0"
-										style={{
-											width: percent(
-												(Math.min(block.dispatch, block.available) /
-													(block.available || 1)) *
-													100,
-											),
-											backgroundColor: colour,
-										}}
-									/>
-								)}
+								<span
+									aria-hidden
+									className="absolute inset-y-0 start-0"
+									style={{
+										width: percent(
+											(Math.min(block.dispatch, block.available) /
+												(block.available || 1)) *
+												100,
+										),
+										backgroundColor: colour,
+									}}
+								/>
 							</button>
 						);
 					})}
@@ -198,7 +193,7 @@ export function MeritFacet({
 					{facet.load !== null && facet.load > 0 && (
 						<div
 							aria-hidden
-							className="pointer-events-none absolute inset-y-0 border-foreground border-s-3 border-dashed"
+							className="pointer-events-none absolute inset-y-0 border-foreground border-s-4 border-dashed"
 							style={{ left: percent(x(facet.load)) }}
 						/>
 					)}
@@ -319,13 +314,8 @@ function MeritFacetTooltip({
 			<p className="flex items-center gap-1.5 font-medium">
 				<span
 					aria-hidden
-					className={cn(
-						"size-2.5 shrink-0 rounded-xs",
-						imported && "bg-muted-foreground/50",
-					)}
-					style={
-						imported ? undefined : { backgroundColor: colourOf(block.carrier) }
-					}
+					className="size-2.5 shrink-0 rounded-xs"
+					style={{ backgroundColor: colourOf(block.carrier) }}
 				/>
 				{imported ? t`Imports into ${facet.bus}` : block.name}
 			</p>

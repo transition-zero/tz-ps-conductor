@@ -17,6 +17,7 @@ import { MeritFacet } from "@/features/visualisation/merit-facet";
 import {
 	type BusUnits,
 	busesWithUnits,
+	IMPORTS,
 	MAX_PINNED,
 	MERIT_COLUMNS,
 	MERIT_LEAST_ROWS,
@@ -384,7 +385,8 @@ function MeritFacets({
 					<span className="flex items-center gap-1">
 						<span
 							aria-hidden
-							className="size-2.5 rounded-xs bg-muted-foreground/50"
+							className="size-2.5 rounded-xs"
+							style={{ backgroundColor: colourOf(IMPORTS) }}
 						/>
 						{t`Imports`}
 					</span>
@@ -396,7 +398,7 @@ function MeritFacets({
 				<span className="flex items-center gap-1">
 					<span
 						aria-hidden
-						className="h-3 w-0 border-foreground border-s-3 border-dashed"
+						className="h-4 w-0 border-foreground border-s-4 border-dashed"
 					/>
 					{t`Demand`}
 				</span>

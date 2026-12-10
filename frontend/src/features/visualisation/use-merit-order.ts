@@ -14,9 +14,11 @@ import {
 	at,
 	type Block,
 	type BusUnits,
+	CARRIER_COLOURS,
 	FALLBACK_COLOURS,
 	type Facet,
 	IMPORTS,
+	IMPORTS_COLOUR,
 } from "@/features/visualisation/merit-order";
 import type { LinkedMapFrame } from "@/features/visualisation/use-linked-map";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
@@ -46,7 +48,9 @@ export function useMeritOrder(
 		});
 		let next = 0;
 		return (carrier: string) => {
-			let colour = colours.get(carrier);
+			if (carrier === IMPORTS) return IMPORTS_COLOUR;
+			let colour =
+				CARRIER_COLOURS[carrier.toLocaleLowerCase()] ?? colours.get(carrier);
 			if (!colour) {
 				colour = FALLBACK_COLOURS[next % FALLBACK_COLOURS.length] ?? "#888";
 				next += 1;

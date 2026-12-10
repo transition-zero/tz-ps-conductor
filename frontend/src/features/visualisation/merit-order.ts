@@ -12,15 +12,19 @@ export const MAX_PINNED = 48;
 export const PAN_PAUSE = 400;
 // Not a carrier name a network can hold, so imports never take a carrier's colour.
 export const IMPORTS = "\u0000imports";
+// Over a network's own carrier colours, by lower-cased carrier name.
+export const CARRIER_COLOURS: Readonly<Record<string, string>> = {
+	geothermal: "#8b5a2b",
+	biomass: "#d4a017",
+};
+export const IMPORTS_COLOUR = "#f28c28";
+// Kept clear of brown, gold and orange, so no other carrier reads as one of those.
 export const FALLBACK_COLOURS = [
 	"#4e79a7",
-	"#f28e2b",
 	"#76b7b2",
 	"#59a14f",
-	"#edc948",
 	"#b07aa1",
 	"#ff9da7",
-	"#9c755f",
 	"#bab0ac",
 ];
 
