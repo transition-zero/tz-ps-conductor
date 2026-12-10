@@ -165,6 +165,18 @@ const plain = ({
 	values: isComparison(operator) ? [typedNumber(values[0]) ?? ""] : [...values],
 });
 
+/**
+ * A stored filter as a panel saves it: each applied row as the request sends it, each
+ * row the card does not apply as the user left it.
+ */
+export const savedFilter = (filter: ValueFilter | null): ValueFilter | null =>
+	filter && {
+		...filter,
+		conditions: (filter.conditions ?? []).map((condition) =>
+			isApplied(condition) ? plain(condition) : condition,
+		),
+	};
+
 /** A stored filter as a request sends it: its applied rows only, numbers made plain. */
 export function sentFilter(
 	filter: ValueFilter | null,

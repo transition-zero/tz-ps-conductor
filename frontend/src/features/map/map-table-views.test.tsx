@@ -7,11 +7,13 @@ import type {
 	FieldDescription,
 	FrameworkMeasures,
 	MeasureQuery,
-	RunMeasures,
+	NetworkMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getQueryNetworkMeasuresMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import {
 	afterEach,
@@ -93,8 +95,8 @@ const MEASURES: FrameworkMeasures = {
 	built_ins: [],
 };
 
-const runMeasures = (names: readonly string[]): RunMeasures => ({
-	run_id: "run-1",
+const runMeasures = (names: readonly string[]): NetworkMeasures => ({
+	version_id: "v1",
 	timesteps: [],
 	group_by: ["component_type", "component"],
 	measures: names.map((name) => ({
@@ -174,7 +176,7 @@ function arrangeNetwork(outputs: ComponentOutputs) {
 			version_id: new URL(request.url).searchParams.get("version") ?? "v7",
 		})),
 		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
 			return runMeasures(body.measures ?? []);
 		}),

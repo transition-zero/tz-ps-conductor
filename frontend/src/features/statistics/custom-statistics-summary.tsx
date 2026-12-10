@@ -8,6 +8,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReactNode } from "react";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { FieldHelp } from "@/features/forms/field-help";
 import {
 	OverviewList,
@@ -39,13 +40,16 @@ export function CustomStatisticsSummary({
 		computing: measuresComputing,
 		refreshing,
 		probeFailed,
-	} = useDerivedValueResults(network);
+	} = useDerivedValueResults(
+		network,
+		earlier ? (network.version_id ?? undefined) : undefined,
+	);
 	const computing = measuresComputing || refreshing || probeFailed;
 	if (earlier && results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
 				<p className="text-sm text-muted-foreground">
-					{t`No solve wrote this version's results.`}
+					{t`This version holds no results.`}
 				</p>
 			);
 		if (results.error)
@@ -92,7 +96,7 @@ export function CustomStatisticsSummary({
 		notice = (
 			<p className="text-sm text-muted-foreground">
 				{earlier
-					? t`No solve wrote this version's results.`
+					? t`This version holds no results.`
 					: t`Solve the network to see its value.`}
 			</p>
 		);
@@ -139,7 +143,13 @@ export function CustomStatisticsSummary({
 							)
 						}
 						help={
-							<FieldHelp label={statistic.name}>
+							<FieldHelp
+								label={statistic.name}
+								link={{
+									href: EXPRESSION_LANGUAGE_URL,
+									text: t`The expression language`,
+								}}
+							>
 								<code className="font-mono text-xs whitespace-pre-wrap">
 									{statistic.expression}
 								</code>

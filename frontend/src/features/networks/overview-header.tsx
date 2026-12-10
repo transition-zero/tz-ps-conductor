@@ -38,6 +38,7 @@ import { renameInLists } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	Editable,
@@ -268,7 +269,7 @@ export function OverviewHeader({
 				aria-label={t`Network name`}
 				className="-ms-2"
 			>
-				<h1 className="text-2xl/tight font-semibold tracking-tight">
+				<h1 className="text-title leading-tight font-semibold">
 					<EditablePreview className="truncate whitespace-nowrap" />
 					<EditableInput
 						aria-invalid={titleRefusal !== undefined}
@@ -412,9 +413,12 @@ function OverviewDescription({
 			}}
 			onCancel={onCancel}
 			aria-label={t`Description`}
-			className="-ms-2 max-w-190 text-sm/snug text-foreground-secondary data-empty:text-foreground-faint"
+			className="-ms-2 max-w-190 text-lead text-foreground-secondary data-empty:text-foreground-faint"
 		>
-			<EditablePreview ref={preview} className={open ? "" : "line-clamp-2"} />
+			<EditablePreview
+				ref={preview}
+				className={cn("hover:bg-transparent", !open && "line-clamp-2")}
+			/>
 			<EditableTextarea
 				aria-invalid={refusal !== undefined}
 				aria-describedby={refusal ? "overview-description-refusal" : undefined}

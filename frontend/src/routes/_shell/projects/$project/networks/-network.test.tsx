@@ -352,3 +352,33 @@ test("a reset of a network's path while the route waits still shows the network"
 		"/projects/gb/networks/fresh/map",
 	);
 });
+
+test("a network that fails to load keeps its tabs above the error page", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					title: "Internal Server Error",
+					status: 500,
+					detail: "The warehouse is down.",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(tabs().getByRole("link", { name: "Map" })).toBeVisible();
+});

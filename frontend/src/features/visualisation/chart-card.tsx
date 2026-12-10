@@ -29,7 +29,6 @@ import {
 	createChartStore,
 	formatWindow,
 	HEIGHT,
-	openingWindow,
 	type PlotRect,
 	POSITION_LABEL_ROOM,
 	sameWindow,
@@ -96,6 +95,7 @@ import {
 	dataTable,
 	limitTexts,
 	nameOf,
+	openingChartWindow,
 	shapeOf,
 	titleOf,
 	typesRead,
@@ -339,11 +339,8 @@ export function ChartCard({
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
 	const firstWeek = useMemo(
-		() =>
-			overTime && settings.resolution === "as-modelled"
-				? openingWindow(period)
-				: null,
-		[overTime, settings.resolution, period],
+		() => openingChartWindow(settings, period),
+		[settings, period],
 	);
 	const opening =
 		overTime && pageWindow
@@ -892,7 +889,7 @@ export function ChartCard({
 			data-slot="chart-card"
 			aria-labelledby={titleId}
 			className={cn(
-				"@container flex min-w-0 flex-col rounded-lg border border-transparent bg-card",
+				"@container flex min-w-0 flex-col rounded-xl border border-transparent bg-card",
 				inGrid && "h-full",
 			)}
 			style={inGrid ? undefined : { minHeight: fullHeight }}

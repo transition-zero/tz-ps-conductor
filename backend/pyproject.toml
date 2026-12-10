@@ -78,6 +78,8 @@ dev = [
     "types-pyyaml>=6.0.12.20260724",
     "pandas-stubs>=3.1.0",
     "import-linter>=2",
+    # `make release-metadata-check` checks the built files' metadata with it.
+    "twine>=6.1",
     # The tests' one HTTP client. starlette's TestClient answers httpx2 responses whenever
     # httpx2 is installed, as mcp installs it, so the tests use httpx2 and not httpx.
     "httpx2>=2.16",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import unicodedata
 from dataclasses import dataclass
@@ -14,10 +15,12 @@ from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    NetworkKey,
     NetworkStatus,
     ObjectKey,
     RunInput,
     RunTarget,
+    VersionId,
 )
 from tz_ps_models.run_result import RESULTS_RUN_ID
 from tz_ps_models.values import MetadataValue
@@ -31,7 +34,7 @@ HANDOVER_PREFIX = "handover"
 
 MEASURES_PREFIX = "measures"
 """Apart from ``HANDOVER_PREFIX``, so the start-up sweep of jobs' handovers never takes a
-run's measures handover, which belongs to no job."""
+version's measures handover, which belongs to no job."""
 
 _SEPARATOR = "/"
 
@@ -42,6 +45,8 @@ _TOPOLOGY = "topology.json"
 _SERIES = "series.parquet"
 
 _RUN_VALUES = "run_values.parquet"
+
+_WORK_ID_LENGTH = 32
 
 
 @dataclass(frozen=True)
@@ -67,10 +72,10 @@ class HandoverSpace:
             prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         )
 
-    def build_measures_handover(self, run_id: str) -> NetworkHandover:
-        """Where a run's stored version is put to work out its measures. Derived from the
-        run alone, so a repeated attempt writes the same objects again."""
-        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{run_id}"
+    def build_measures_handover(self, work_id: str) -> NetworkHandover:
+        """Where a stored version is put to work out its measures. Derived from
+        ``work_id`` alone, so a repeated attempt writes the same objects again."""
+        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}"
         return self._build_handover_under(
             prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         )
@@ -148,6 +153,14 @@ class HandoverSpace:
 
 def _build_job_prefix(job_id: str) -> str:
     return f"{HANDOVER_PREFIX}{_SEPARATOR}{job_id}"
+
+
+def build_measures_work_id(key: NetworkKey, version: VersionId) -> str:
+    """Names the work of filling one stored version's measures, as a run id names a solve.
+    A digest, because a network name may hold the key separator and the work id also names
+    a folder in the solve process."""
+    encoded = "\0".join((key.project, key.name, version))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:_WORK_ID_LENGTH]
 
 
 def validate_unreserved_keys(input: RunInput, target: RunTarget) -> None:

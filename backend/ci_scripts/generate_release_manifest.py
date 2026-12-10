@@ -40,6 +40,37 @@ PyPSA.
 
 DISTRIBUTION = "tz-ps-conductor"
 DESCRIPTION = "Conductor: the app, its API, and the frameworks and solvers it ships with."
+README = BACKEND_DIR / "release" / "README.md"
+"""The page PyPI shows, which ``--stage`` keeps beside the packages. PyPI renders no path
+that is relative to the repository, so every link and image in it is a whole URL."""
+
+_REPOSITORY_URL = "https://github.com/transition-zero/tz-ps-conductor"
+AUTHORS = [{"name": "TransitionZero", "email": "info@transitionzero.org"}]
+KEYWORDS = [
+    "energy",
+    "energy-system-modelling",
+    "power-systems",
+    "pypsa",
+    "optimisation",
+]
+CLASSIFIERS = [
+    # A pre-release carries it too, so a release candidate uploads the metadata its
+    # release will: PyPI refuses a classifier it does not know, and a release's upload
+    # cannot be made again.
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+]
+URLS = {
+    "Homepage": _REPOSITORY_URL,
+    "Repository": _REPOSITORY_URL,
+    "Documentation": f"{_REPOSITORY_URL}/wiki",
+    "Issues": f"{_REPOSITORY_URL}/issues",
+    "Discussions": f"{_REPOSITORY_URL}/discussions",
+    "Releases": f"{_REPOSITORY_URL}/releases",
+}
 ROOT_DISTRIBUTION = "tz-ps-conductor-backend"
 PUBLISHED_EXTRAS = ("postgresql",)
 """The root package's extras the wheel offers as its own; every other extra is folded in."""
@@ -166,9 +197,14 @@ def build_manifest(backend: Path) -> dict[str, Any]:
         "project": {
             "name": DISTRIBUTION,
             "description": DESCRIPTION,
+            "readme": README.name,
             "requires-python": root["project"]["requires-python"],
             "license": LICENCE,
             "license-files": list(LICENCE_FILES),
+            "authors": AUTHORS,
+            "keywords": KEYWORDS,
+            "classifiers": CLASSIFIERS,
+            "urls": URLS,
             "dependencies": _dependencies(members, shipped),
             "optional-dependencies": _optional_dependencies(members),
             "scripts": _scripts(shipped),
@@ -184,10 +220,16 @@ def _key(key: str) -> str:
     return key if _BARE_KEY.fullmatch(key) else json.dumps(key)
 
 
-def _value(value: str | list[str]) -> str:
+def _item(item: str | dict[str, str]) -> str:
+    if isinstance(item, str):
+        return json.dumps(item)
+    return "{ " + ", ".join(f"{_key(k)} = {json.dumps(v)}" for k, v in item.items()) + " }"
+
+
+def _value(value: str | list[str] | list[dict[str, str]]) -> str:
     if isinstance(value, str):
         return json.dumps(value)
-    return "[\n" + "".join(f"    {json.dumps(item)},\n" for item in value) + "]"
+    return "[\n" + "".join(f"    {_item(item)},\n" for item in value) + "]"
 
 
 def _table(path: tuple[str, ...], table: dict[str, Any]) -> Iterator[str]:
@@ -222,6 +264,7 @@ def stage(destination: Path, version: str) -> None:
         raise FileExistsError(f"stage destination is not empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "pyproject.toml").write_text(render(manifest), encoding="utf-8")
+    shutil.copy(README, destination / README.name)
     for name in LICENCE_FILES:
         (destination / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPOSITORY_DIR / name, destination / name)

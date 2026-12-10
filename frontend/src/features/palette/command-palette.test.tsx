@@ -2433,6 +2433,37 @@ test("picking a component opens its type's table with its name cell focused and 
 	expect(cell.closest("[data-grid]")).not.toHaveAttribute("data-revealed");
 });
 
+test.each([
+	["keeps a column filter that shows it", ["Scotland"], ["Scotland"]],
+	["clears a column filter that hides it", ["NI South"], undefined],
+])("picking a component of the type already open %s", async (_, not, left) => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/buses?filter=${encodeURIComponent(JSON.stringify({ name: { not } }))}`,
+	});
+	await screen.findByRole("button", { name: "Remove the name filter" });
+	const dialog = await openWithKeys();
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+
+	// Act
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("NI South", "name")),
+		).toHaveFocus(),
+	);
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(router.state.location.search).toEqual(
+		left === undefined ? {} : { filter: { name: { not: left } } },
+	);
+});
+
 test("in a network, the search finds the names the draft gives, not the saved ones, and opens the row the table shows", async () => {
 	// Arrange
 	arrangeComponents();
@@ -2485,6 +2516,34 @@ test("in a network, the search finds the names the draft gives, not the saved on
 		expect(
 			screen.getByTestId(gridTestId.cell("NI South", "name")),
 		).toHaveFocus(),
+	);
+});
+
+test("in a network, a stale draft's create sharing a saved name is one result", async () => {
+	// Arrange
+	arrangeComponents();
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI North", id: "n", body: {} },
+		],
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "NI North");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI NorthBuses"]),
 	);
 });
 

@@ -1,25 +1,26 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Ref } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
-import { Maximize2Icon, Minimize2Icon } from "@/ui/icons";
+import { Maximize2Icon } from "@/ui/icons";
 
 export function FullViewButton({
-	full,
-	onToggle,
+	ref,
+	onEnter,
 }: {
-	full: boolean;
-	onToggle: () => void;
+	ref?: Ref<HTMLButtonElement>;
+	onEnter: () => void;
 }) {
 	const { t } = useLingui();
 	return (
 		<TooltipButton
 			variant="ghost"
 			size="icon-sm"
-			label={full ? t`Exit full view (Esc)` : t`Full view`}
-			aria-label={full ? t`Exit full view` : t`Full view`}
+			ref={ref}
+			label={t`Full view`}
 			side="bottom"
-			onClick={onToggle}
+			onClick={onEnter}
 		>
-			{full ? <Minimize2Icon /> : <Maximize2Icon />}
+			<Maximize2Icon />
 		</TooltipButton>
 	);
 }

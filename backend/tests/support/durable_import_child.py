@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_durable_runner import (
     DbosExecutor,
     DbosImportExecutor,
+    DbosScheduledJobSubmitter,
     DurableConfig,
     DurableRuntime,
     build_workflows_url,
@@ -87,6 +88,7 @@ def build_network_imports(storage: StorageConfig) -> NetworkImports:
         store=store,
         staging=ImportStagingSpace(storage.resolved_root_path / "imports"),
         executor=DbosImportExecutor(store),
+        jobs=DbosScheduledJobSubmitter(),
     )
 
 

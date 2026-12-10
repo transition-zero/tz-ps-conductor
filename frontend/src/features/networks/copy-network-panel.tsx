@@ -17,6 +17,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useId, useState } from "react";
+import { FLOATING_SELECT } from "@/features/forms/constants";
+import { FloatingField } from "@/features/forms/floating-field";
 import {
 	NewNetworkFields,
 	NewNetworkFieldsInfo,
@@ -29,10 +31,15 @@ import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { DialogFooter } from "@/ui/dialog";
-import { CheckIcon, SearchIcon } from "@/ui/icons";
+import {
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
+import { FieldDescription } from "@/ui/field";
+import { CheckIcon, ChevronLeftIcon, SearchIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
@@ -54,12 +61,14 @@ export function CopyNetworkPanel({
 	active,
 	autoFocus,
 	onBusyChange,
+	onMakingChange,
 	onDone,
 }: {
 	fields: NewNetworkFieldsState;
 	active: boolean;
 	autoFocus: boolean;
 	onBusyChange: (busy: boolean) => void;
+	onMakingChange: (making: boolean) => void;
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
@@ -69,11 +78,21 @@ export function CopyNetworkPanel({
 	const copyNetwork = useCopyNetwork();
 	const { destination } = fields;
 	const [problem, setProblem] = useState<string>();
+	const [search, setSearch] = useState("");
+	const [making, setMaking] = useState(false);
+	const [backed, setBacked] = useState(false);
 
 	useEffect(() => {
 		if (active) return;
 		setProblem(undefined);
 	}, [active]);
+
+	const step = (next: boolean) => {
+		setProblem(undefined);
+		setMaking(next);
+		onMakingChange(next);
+		if (!next) setBacked(true);
+	};
 
 	const form = useForm({
 		defaultValues: {
@@ -139,6 +158,42 @@ export function CopyNetworkPanel({
 	const version = useStore(form.store, (state) => state.values.version);
 	const ready = source !== undefined && version !== undefined && fields.ready;
 
+	if (!making || source === undefined)
+		return (
+			<div className="grid grid-cols-1 gap-4">
+				<div className="grid grid-cols-1 gap-2">
+					<CopyNetworkPanelSources
+						chosen={source}
+						search={search}
+						autoFocus={autoFocus || backed}
+						onSearchChange={setSearch}
+						onChoose={(chosen) => {
+							if (
+								chosen.project === source?.project &&
+								chosen.name === source?.name
+							)
+								return;
+							form.setFieldValue("source", chosen);
+							form.setFieldValue("version", undefined);
+						}}
+					/>
+				</div>
+				<DialogFooter>
+					<Button type="button" variant="outline" size="lg" onClick={onDone}>
+						{t`Cancel`}
+					</Button>
+					<Button
+						type="button"
+						size="lg"
+						disabled={source === undefined}
+						onClick={() => step(true)}
+					>
+						{t`Next`}
+					</Button>
+				</DialogFooter>
+			</div>
+		);
+
 	return (
 		<form
 			noValidate
@@ -148,41 +203,45 @@ export function CopyNetworkPanel({
 			}}
 			className="grid grid-cols-1 gap-4"
 		>
-			<div className="grid grid-cols-1 gap-2">
-				<CopyNetworkPanelSources
-					chosen={source}
-					autoFocus={autoFocus}
-					onChoose={(chosen) => {
-						if (
-							chosen.project === source?.project &&
-							chosen.name === source?.name
-						)
-							return;
-						form.setFieldValue("source", chosen);
-						form.setFieldValue("version", undefined);
-					}}
-				/>
-				{source && (
-					<CopyNetworkPanelVersion
-						key={`${source.project}/${source.name}`}
-						source={source}
-						value={version}
-						onChange={(next) => form.setFieldValue("version", next)}
-					/>
-				)}
-			</div>
+			<DialogHeader className="flex-row items-start gap-1.5">
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					aria-label={t`Back`}
+					className="-ms-1.5 -mt-0.5"
+					disabled={isSubmitting}
+					onClick={() => step(false)}
+				>
+					<ChevronLeftIcon />
+				</Button>
+				<div className="grid min-w-0 gap-1">
+					<DialogTitle>{t`Make a copy`}</DialogTitle>
+					<DialogDescription className="wrap-anywhere">
+						{source.name}
+					</DialogDescription>
+				</div>
+			</DialogHeader>
 			{shownProblem !== undefined && (
 				<NewNetworkFieldsProblem>{shownProblem}</NewNetworkFieldsProblem>
 			)}
 			<NewNetworkFields
 				fields={fields}
 				active={active}
+				autoFocus
+				projectFirst
 				framework={false}
 				suggestion={
-					source && networksSettled
+					networksSettled
 						? fields.freeName(t`Copy of ${source.name}`)
 						: undefined
 				}
+			/>
+			<CopyNetworkPanelVersion
+				key={`${source.project}/${source.name}`}
+				source={source}
+				value={version}
+				onChange={(next) => form.setFieldValue("version", next)}
 			/>
 			<NewNetworkFieldsInfo>
 				{t`The copy keeps the source’s framework and time axis.`}
@@ -198,7 +257,7 @@ export function CopyNetworkPanel({
 					{t`Cancel`}
 				</Button>
 				<Button type="submit" size="lg" disabled={!ready || isSubmitting}>
-					{t`Copy network`}
+					{t`Make a copy`}
 				</Button>
 			</DialogFooter>
 		</form>
@@ -207,15 +266,18 @@ export function CopyNetworkPanel({
 
 function CopyNetworkPanelSources({
 	chosen,
+	search,
 	autoFocus,
+	onSearchChange,
 	onChoose,
 }: {
 	chosen?: Source;
+	search: string;
 	autoFocus: boolean;
+	onSearchChange: (search: string) => void;
 	onChoose: (source: Source) => void;
 }) {
 	const { t } = useLingui();
-	const [search, setSearch] = useState("");
 
 	const params = { sort: "-updated_at", limit: PAGE_SIZE } as const;
 	const networks = useInfiniteQuery({
@@ -262,11 +324,7 @@ function CopyNetworkPanelSources({
 					placeholder={t`Search networks`}
 					aria-label={t`Search networks`}
 					className="h-10 rounded-lg border-transparent bg-background ps-9 focus-visible:border-transparent focus-visible:ring-0"
-					onChange={(event) => setSearch(event.target.value)}
-					onKeyDown={(event) => {
-						// Enter filters; it must not submit the copy around it.
-						if (event.key === "Enter") event.preventDefault();
-					}}
+					onChange={(event) => onSearchChange(event.target.value)}
 				/>
 			</div>
 			{networks.error && (
@@ -276,7 +334,7 @@ function CopyNetworkPanelSources({
 				</p>
 			)}
 			{networks.data !== undefined || !networks.error ? (
-				<ScrollArea className="flex max-h-47 min-h-0 flex-col">
+				<ScrollArea className="flex max-h-70 min-h-0 flex-col">
 					<fieldset
 						aria-label={t`Network to copy`}
 						aria-busy={!loaded && !networks.error}
@@ -374,15 +432,16 @@ function CopyNetworkPanelVersion({
 			: t`v${i18n.number(version.version_number)} · ${version.title}`;
 
 	return (
-		<div className="mt-1 flex items-center gap-3">
-			<div className="grid min-w-0 shrink-0 basis-2/5">
-				<Label htmlFor={`${id}-version`} className="text-foreground-secondary">
-					{t`Version to copy`}
-				</Label>
-				<span className="truncate font-medium">
-					{source.name} · {source.project}
-				</span>
-			</div>
+		<FloatingField
+			htmlFor={`${id}-version`}
+			label={t`From version`}
+			invalid={false}
+			below={
+				<FieldDescription id={`${id}-version-hint`} className="text-xs">
+					{t`Copies that version's inputs. Drafts, results and History stay with the original.`}
+				</FieldDescription>
+			}
+		>
 			{versions.data && network.data ? (
 				<Select
 					value={value ?? current}
@@ -392,7 +451,11 @@ function CopyNetworkPanelVersion({
 						label: label(version),
 					}))}
 				>
-					<SelectTrigger id={`${id}-version`} className="min-w-0 flex-1">
+					<SelectTrigger
+						id={`${id}-version`}
+						aria-describedby={`${id}-version-hint`}
+						className={FLOATING_SELECT}
+					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -404,8 +467,8 @@ function CopyNetworkPanelVersion({
 					</SelectContent>
 				</Select>
 			) : (
-				<Skeleton className="h-8 flex-1 rounded-md" />
+				<Skeleton className="h-11.5 rounded-lg" />
 			)}
-		</div>
+		</FloatingField>
 	);
 }

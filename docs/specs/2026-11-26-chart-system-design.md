@@ -40,6 +40,7 @@ Added for the series chart:
 - **`zeroRows`** on `Chart`: an entry at zero takes a readout row of its own rather than a place in "N more at 0", for a chart of a few named lines.
 - **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
 - **`compactReadout`** on `Chart`: the readout is one line, 176px wide, of the position and the first entry's value there, with no label, swatch or unit, for a chart of one series in a narrow place. A dashed entry gives the value only where every other entry is dashed, so a gap an edit makes reads as "—".
+- **`shade`** on `Chart`: a time chart shades snapshots `from` up to `to`, indexes into the period, behind its lines, the plot's height, in the brand colour at 8%, from the first snapshot to the one after the last, as the series page's design draws a selection of the values grid. A shade that runs past a point scale's last position, which sits on the plot's edge, moves back to end there with its width; one outside the window draws nothing. `DataGrid`'s `onCellRangeChange` reports the range, or else the focused cell, and nothing after Escape until the focus moves.
 
 The card, its settings and its request are part 2.
 
