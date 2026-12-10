@@ -679,3 +679,99 @@ def test_an_empty_label_whose_row_is_blank_across_a_whole_batch_is_refused(
     # Assert
     assert "the cell at timestep '' in column 2 ('gen_0') holds no number" in str(refused.value)
     assert _read_current_version_id("unnamed") == before
+
+
+def test_a_semicolon_file_whose_header_alone_fills_the_sample_is_read_on_semicolons(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    names = tuple(f"plant_{index:04d}" for index in range(400))
+    get_warehouse().networks.add(_build_network("wide", _TIMESTEPS, names), "create network")
+    cells = ";" + ";".join(["1,5"] * len(names))
+    path = _write_file(
+        tmp_path,
+        ";".join(("Time, UTC", *names)) + "".join(f"\n{label}{cells}" for label in _TIMESTEPS),
+    )
+    assert len(path.read_text(encoding="utf-8").splitlines()[0]) > 4_096
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    project.write_series("wide", [source], title="from a file")
+
+    # Assert
+    assert _find_held(names[-1], "wide") == [1.5, 1.5, 1.5]
+
+
+def test_a_row_longer_than_duckdbs_default_line_size_is_read(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    long_cell = "0." + "3" * 1_100_000
+    path = _write_file(tmp_path, f"timestep,gas,wind\nt0,{long_cell},{long_cell}\nt1,1,2\nt2,3,4\n")
+    assert len(path.read_bytes().splitlines()[1]) > 2_000_000
+
+    # Act
+    project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert _find_held("gas") == [1 / 3, 1.0, 3.0]
+    assert _find_held("wind") == [1 / 3, 2.0, 4.0]
+
+
+def test_the_ui_template_of_an_axis_with_the_empty_timestep_names_no_series(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    get_warehouse().networks.add(_build_network("unnamed", timesteps), "create network")
+    path = _write_file(tmp_path, "timestep,gas\n,\nt1,\n")
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    with pytest.raises(MalformedSeriesChangeError) as malformed:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert str(malformed.value).endswith("it names no series to write or remove")
+
+
+@pytest.mark.parametrize(
+    ("timesteps", "text", "reason"),
+    [
+        (("", "t1"), "timestep,gas\n,\nt1,2\n", "the cell at timestep '' in column 2 ('gas')"),
+        (
+            ("", "t1", "t2"),
+            "timestep,gas\n,\nt1,\nt2,3\n",
+            "the cell at timestep 't1' in column 2 ('gas')",
+        ),
+    ],
+    ids=["empty-label-blank", "after-a-blank-empty-label"],
+)
+def test_a_blank_cell_is_named_by_its_own_timestep(
+    project: Project, tmp_path: Path, timesteps: tuple[str, ...], text: str, reason: str
+) -> None:
+    # Arrange
+    get_warehouse().networks.add(_build_network("unnamed", timesteps), "create network")
+    path = _write_file(tmp_path, text)
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert reason in str(refused.value)
+
+
+def test_a_header_with_a_quote_that_is_never_closed_is_refused(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = _write_file(tmp_path, 'timestep,"gas\nt0,1\nt1,2\nt2,3\n')
+
+    # Act
+    with pytest.raises(UnreadableSeriesFileError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "p_max_pu.csv" in str(refused.value)

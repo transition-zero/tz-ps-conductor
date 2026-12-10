@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import csv
+import io
 import re
-import shutil
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -50,6 +50,11 @@ _PREFERRED_DELIMITERS = ",\t|;"
 
 _COPY = "series.csv"
 
+_COPY_CHUNK_BYTES = 1024 * 1024
+
+_DUCKDB_MAX_LINE_SIZE = 2_000_000
+"""DuckDB's own ``max_line_size``, kept as the floor."""
+
 _NUMBER = r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?"
 """As ``NUMBER`` in ``frontend/src/lib/csv.ts``, which ``readValue`` reads a cell by."""
 
@@ -95,10 +100,15 @@ class SeriesCsvFile(SeriesSource):
         """Every read is of one copy under ``table.scratch``, so the file cannot change
         between them, and DuckDB never reads the caller's name as a glob."""
         with TemporaryDirectory(dir=table.scratch) as folder:
-            copy = _copy_file(self.path, Path(folder) / _COPY)
-            delimiter = _read_delimiter(self.path, copy)
-            headers = _read_headers(self.path, copy, delimiter)
-            file = _CsvFile(self.path, copy, delimiter, len(headers), "" in self.timesteps)
+            copy = Path(folder) / _COPY
+            longest_record = _copy_file(self.path, copy)
+            with _open_text(self.path, copy) as stream:
+                records = _read_sample_records(stream)
+            delimiter = _find_delimiter(records)
+            headers = _parse_headers(self.path, records, delimiter)
+            file = _CsvFile(
+                self.path, copy, delimiter, len(headers), longest_record, "" in self.timesteps
+            )
             columns = _list_named_columns(self.path, headers, frozenset(self.component_names))
             try:
                 self._write_columns(table, file, columns)
@@ -129,6 +139,10 @@ class _CsvFile:
     copy: Path
     delimiter: str
     width: int
+    longest_record: int
+    """In bytes. DuckDB refuses a row longer than its ``max_line_size``, and holds a buffer
+    of sixteen times that for each thread."""
+
     has_empty_label: bool
     """Whether the axis holds ``""``, which a row with a blank label and a value is then."""
 
@@ -138,7 +152,7 @@ class _CsvFile:
 
     def build_read(self, columns: Sequence[_Column]) -> str:
         """The label, then ``columns``, every cell as text. The header row is skipped by
-        position: its names are ``_read_headers``' to read, keeping their case. Given an
+        position: its names are ``_parse_headers``' to read, keeping their case. Given an
         axis that holds ``""``, a blank label is ``""`` on a row that holds a value in
         ``columns``, and NULL on any other.
 
@@ -149,7 +163,8 @@ class _CsvFile:
             f"read_csv({_encode_literal(self.copy.as_posix())}, header = true, "
             f"columns = {{{types}}}, delim = {_encode_literal(self.delimiter)}, "
             "quote = '\"', escape = '\"', "
-            "auto_detect = false, strict_mode = true, null_padding = false)"
+            "auto_detect = false, strict_mode = true, null_padding = false, "
+            f"max_line_size = {max(_DUCKDB_MAX_LINE_SIZE, self.longest_record)})"
         )
         kept = "".join(f", {column.sql_name}" for column in columns)
         return f"(SELECT {self._build_label(columns)} AS label{kept} FROM {read})"
@@ -179,14 +194,31 @@ class _Column:
         return f"column {self.position + 1} ({self.header!r})"
 
 
-def _copy_file(path: Path, copy: Path) -> Path:
+def _copy_file(path: Path, copy: Path) -> int:
+    """Answers the length of the longest record in bytes, a record running on past a
+    newline while it holds an odd number of quotes."""
+    longest = 0
+    length = 0
+    quoted = False
     try:
-        shutil.copyfile(path, copy)
+        with path.open("rb") as source, copy.open("wb") as target:
+            while chunk := source.read(_COPY_CHUNK_BYTES):
+                target.write(chunk)
+                start = 0
+                while (end := chunk.find(b"\n", start)) >= 0:
+                    length += end - start
+                    quoted ^= chunk.count(b'"', start, end) % 2 == 1
+                    if not quoted:
+                        longest = max(longest, length)
+                        length = 0
+                    start = end + 1
+                length += len(chunk) - start
+                quoted ^= chunk.count(b'"', start) % 2 == 1
     except OSError as unopened:
         raise UnreadableSeriesFileError(
             path, f"it cannot be opened: {unopened.strerror}"
         ) from unopened
-    return copy
+    return max(longest, length)
 
 
 @contextmanager
@@ -204,36 +236,52 @@ def _open_text(path: Path, copy: Path) -> Iterator[IO[str]]:
         ) from unopened
 
 
-def _read_delimiter(path: Path, copy: Path) -> str:
+def _find_delimiter(records: Sequence[str]) -> str:
     """Sniffed from the first complete records: a delimiter fits when it splits each into
     the same number of cells, two or more. As ``set_timesteps`` reads a timestep file, a
     semicolon wins over a comma that also fits only when a cell reads as a number on it.
     Cells are counted outside quotes, so no delimiter's probe reads a long record as one
     cell."""
-    with _open_text(path, copy) as stream:
-        records = _read_sample_records(stream)
-    fitting = [delimiter for delimiter in _PREFERRED_DELIMITERS if _is_even_on(records, delimiter)]
-    if "," in fitting and ";" in fitting and _holds_a_semicolon_number(records):
+    filled = [record for record in records if record.strip()]
+    fitting = [delimiter for delimiter in _PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
+    if "," in fitting and ";" in fitting and _holds_a_semicolon_number(filled):
         return ";"
     return fitting[0] if fitting else ","
 
 
 def _read_sample_records(stream: IO[str]) -> list[str]:
-    """Whole records that are not blank, the header's among them, until they hold
-    ``_SNIFFED_CHARACTERS``. A record runs on while it holds an odd number of quotes."""
+    """The header record, then records that are not blank, until there are two and they
+    hold ``_SNIFFED_CHARACTERS``. A record runs on while it holds an odd number of quotes,
+    and is read a piece at a time: one that reaches ``_MOST_SNIFFED_CHARACTERS`` ends the
+    sample unread, or refuses the file when it is the header."""
     records: list[str] = []
+    filled = 0
     held = 0
-    record = ""
-    for line in stream:
-        record += line
-        if record.count('"') % 2 and len(record) < _MOST_SNIFFED_CHARACTERS:
-            continue
-        if record.strip():
-            records.append(record.rstrip("\r\n"))
-            held += len(record)
-        record = ""
-        if held >= _SNIFFED_CHARACTERS:
+    pieces: list[str] = []
+    record_length = 0
+    quotes = 0
+    while piece := stream.readline(_MOST_SNIFFED_CHARACTERS - record_length):
+        pieces.append(piece)
+        record_length += len(piece)
+        quotes += piece.count('"')
+        if record_length >= _MOST_SNIFFED_CHARACTERS:
+            if not records:
+                raise csv.Error(f"its header row runs past {_MOST_SNIFFED_CHARACTERS} characters")
+            pieces = []
             break
+        if quotes % 2 and piece.endswith("\n"):
+            continue
+        record = "".join(pieces).rstrip("\r\n")
+        pieces, record_length, quotes = [], 0, 0
+        if records and not record.strip():
+            continue
+        records.append(record)
+        filled += 1
+        held += len(record)
+        if filled >= 2 and held >= _SNIFFED_CHARACTERS:
+            break
+    if pieces:
+        records.append("".join(pieces))
     return records
 
 
@@ -255,12 +303,17 @@ def _holds_a_semicolon_number(records: Sequence[str]) -> bool:
     )
 
 
-def _read_headers(path: Path, copy: Path, delimiter: str) -> list[str]:
-    with _open_text(path, copy) as stream:
-        headers = next(csv.reader(stream, delimiter=delimiter), [])
-    if not headers:
+def _parse_headers(path: Path, records: Sequence[str], delimiter: str) -> list[str]:
+    if not records or not records[0]:
         raise UnreadableSeriesFileError(path, "it holds no header row")
-    return headers
+    try:
+        return next(
+            csv.reader(io.StringIO(records[0], newline=""), delimiter=delimiter, strict=True)
+        )
+    except csv.Error as malformed:
+        raise UnreadableSeriesFileError(
+            path, f"its header row cannot be read as CSV: {malformed}"
+        ) from None
 
 
 def _list_named_columns(
@@ -360,12 +413,13 @@ def _create_axis(connection: DuckDBPyConnection, timesteps: Sequence[str]) -> No
 
 
 def _create_labels(connection: DuckDBPyConnection, file: _CsvFile) -> None:
-    """Every label but a blank one. A row with a blank label may only be blank, which each
-    batch checks for its own columns, unless the axis holds ``""``."""
+    """Every label, a blank one as NULL. A row with a blank label may only be blank, which
+    each batch checks for its own columns, unless the axis holds ``""``."""
     with _locate_unreadable_file(file.path):
         connection.execute(
-            f"CREATE OR REPLACE TABLE {_LABELS} AS SELECT label FROM {file.build_read(())} "
-            f"WHERE NOT {_build_blank('label')}"
+            f"CREATE OR REPLACE TABLE {_LABELS} AS "
+            f"SELECT CASE WHEN NOT {_build_blank('label')} THEN label END AS label "
+            f"FROM {file.build_read(())}"
         )
 
 
@@ -376,14 +430,16 @@ def _validate_labels(
     path = file.path
     if found := _find_one(
         connection,
-        f"SELECT label FROM {_LABELS} ANTI JOIN {_AXIS} USING (label) ORDER BY label",
+        f"SELECT label FROM {_LABELS} ANTI JOIN {_AXIS} USING (label) "
+        "WHERE label IS NOT NULL ORDER BY label",
     ):
         raise SeriesFileTimestepsMismatchError(
             path, f"{found[0]!r} is not a timestep of this network"
         )
     if found := _find_one(
         connection,
-        f"SELECT label, count(*) FROM {_LABELS} GROUP BY label HAVING count(*) > 1 ORDER BY label",
+        f"SELECT label, count(*) FROM {_LABELS} WHERE label IS NOT NULL GROUP BY label "
+        "HAVING count(*) > 1 ORDER BY label",
     ):
         raise SeriesFileTimestepsMismatchError(path, f"{found[0]!r} is on {found[1]} rows")
     if found := _find_one(
@@ -400,7 +456,9 @@ def _validate_empty_label(
     connection: DuckDBPyConnection, file: _CsvFile, columns: Sequence[_Column]
 ) -> None:
     """A row with a blank label is the timestep ``""`` when it holds a value, and padding
-    when it does not, so this reads every column at once."""
+    when it does not, so this reads every column at once. A file whose only rows with a
+    blank label are padding leaves each column's ``""`` cell blank, which a batch refuses
+    for a column that holds values elsewhere."""
     count = 0
     if columns:
         with _locate_unreadable_file(file.path):
@@ -408,7 +466,7 @@ def _validate_empty_label(
                 f"SELECT count(*) FROM {file.build_read(columns)} WHERE label = ''"
             ).fetchone()
         count = int(str(found[0])) if found else 0
-    if count == 0:
+    if count == 0 and not _find_one(connection, f"SELECT 1 FROM {_LABELS} WHERE label IS NULL"):
         raise SeriesFileTimestepsMismatchError(file.path, "no row holds the timestep ''")
     if count > 1:
         raise SeriesFileTimestepsMismatchError(file.path, f"'' is on {count} rows")
@@ -465,7 +523,9 @@ def _write_batch(
                    bool_or(axis.position IS NULL AND NOT {_build_blank("cells.text")})
                        AS holds_unlabelled_values,
                    list({number} ORDER BY axis.position) FILTER (axis.position IS NOT NULL)
-                       AS numbers
+                       AS numbers,
+                   arg_min(axis.label, axis.position) FILTER ({number} IS NULL)
+                       AS first_blank_label
             FROM cells
             JOIN {_COLUMNS} AS columns USING (column_name)
             LEFT JOIN {_AXIS} AS axis USING (label)
@@ -492,9 +552,8 @@ def _validate_batch(connection: DuckDBPyConnection, path: Path, length: int) -> 
         )
     if found := _find_one(
         connection,
-        f"SELECT batch.position, batch.header, axis.label FROM {_BATCH} AS batch "
-        f"JOIN {_AXIS} AS axis ON axis.position = list_position(batch.numbers, NULL) - 1 "
-        "WHERE batch.holds_values ORDER BY batch.position",
+        f"SELECT position, header, first_blank_label FROM {_BATCH} "
+        "WHERE holds_values AND first_blank_label IS NOT NULL ORDER BY position",
     ):
         position, header, label = found
         column = _Column(int(str(position)), str(header), None)

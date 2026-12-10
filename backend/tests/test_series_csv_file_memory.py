@@ -19,6 +19,7 @@ from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel,
 
 from tz_ps_conductor import Project, SeriesStagingSpace
 from tz_ps_conductor.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor.errors import UnreadableSeriesFileError
 from tz_ps_conductor.series_csv_file import SeriesCsvFile
 
 pytestmark = pytest.mark.slow
@@ -44,6 +45,12 @@ LIMITED_SERIES_COUNT = 240
 staging limit; on the short one, more than twice the columns one aggregate fits in it."""
 
 _VALUE = "0.25"
+
+_OPEN_QUOTE_CHARACTERS = 64 * 1024 * 1024
+"""A malformed line four times the 16 MiB the sniff reads of one record."""
+
+_OPEN_QUOTE_PEAK_BYTES = 48 * 1024 * 1024
+"""Above what the sniff holds of one record and below the line it never reads whole."""
 
 _PROJECT = "acme"
 
@@ -180,3 +187,32 @@ def test_a_file_of_many_short_columns_is_written_within_the_staging_limit(
     # Assert
     assert len(written.changed) == LIMITED_SERIES_COUNT
     assert _read_last_series("day", LIMITED_SERIES_COUNT) == [0.25] * SHORT_TIMESTEP_COUNT
+
+
+@pytest.mark.memory
+def test_a_line_with_a_quote_that_is_never_closed_is_not_read_whole(tmp_path: Path) -> None:
+    # Arrange
+    get_warehouse().projects.create(ProjectModel(name=_PROJECT))
+    _create_network("open", 1, SHORT_TIMESTEP_COUNT)
+    path = tmp_path / "open.csv"
+    with path.open("w", encoding="utf-8") as stream:
+        stream.write('timestep,"gen_0')
+        for _ in range(_OPEN_QUOTE_CHARACTERS // (1024 * 1024)):
+            stream.write("x" * 1024 * 1024)
+    names = _build_names(1)
+    source = SeriesCsvFile(
+        path, "generators", _ATTRIBUTE, _build_timesteps(SHORT_TIMESTEP_COUNT), frozenset(names)
+    )
+    project = Project.get(_PROJECT)
+
+    # Act
+    tracemalloc.start()
+    try:
+        with pytest.raises(UnreadableSeriesFileError):
+            project.write_series("open", [source], title="from a file")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    # Assert
+    assert peak < _OPEN_QUOTE_PEAK_BYTES, f"the refusal peaked at {peak} bytes"
