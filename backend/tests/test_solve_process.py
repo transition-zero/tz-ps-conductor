@@ -33,7 +33,10 @@ from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import dependencies, solve_process
 from tz_ps_conductor.dependencies import ENV_VAR
 from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
-from tz_ps_conductor.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
+from tz_ps_conductor.solve_process import (
+    MEASURES_NICENESS,
+    SOLVE_RUNTIME_ENTRY_POINT_GROUP,
+)
 
 _POLL_SECONDS = 0.05
 
@@ -396,3 +399,30 @@ def test_a_gurobipy_that_cannot_be_imported_does_not_stop_the_pypsa_solve_runtim
 
     # Assert
     assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False False")
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="this platform has no setpriority")
+class TestTheMeasuresProcessPriority:
+    def test_it_takes_the_lowest_priority_on_linux(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        asked: list[tuple[int, int, int]] = []
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(os, "setpriority", lambda *given: asked.append(tuple(given)))
+
+        # Act
+        solve_process.set_low_process_priority()
+
+        # Assert
+        assert asked == [(os.PRIO_PROCESS, 0, MEASURES_NICENESS)]
+
+    def test_it_leaves_another_platform_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        asked: list[tuple[int, int, int]] = []
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(os, "setpriority", lambda *given: asked.append(tuple(given)))
+
+        # Act
+        solve_process.set_low_process_priority()
+
+        # Assert
+        assert asked == []

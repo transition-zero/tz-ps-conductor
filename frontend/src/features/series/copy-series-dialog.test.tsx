@@ -319,7 +319,7 @@ test("a source with no unit says so in a whole message", async () => {
 	expect(await dialog.findByText("No unit into p.u.")).toBeVisible();
 });
 
-test("Copy stays off until the source field is read, and Retry reads it again", async () => {
+test("Copy stays off until the source field is read, and Try again reads it again", async () => {
 	// Arrange
 	let down = true;
 	server.use(
@@ -345,7 +345,7 @@ test("Copy stays off until the source field is read, and Retry reads it again", 
 	// Act
 	await user.click(dialog.getByRole("combobox", { name: "Network" }));
 	await user.click(await screen.findByRole("option", { name: /^iberia/ }));
-	const retry = await dialog.findByRole("button", { name: "Retry" });
+	const retry = await dialog.findByRole("button", { name: "Try again" });
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"The framework is not answering.",
 	);
@@ -571,7 +571,7 @@ const down = (detail: string) =>
 		{ status: 503, headers: { "content-type": "application/problem+json" } },
 	);
 
-test("a source network whose series list cannot be read says why, and Retry reads it again", async () => {
+test("a source network whose series list cannot be read says why, and Try again reads it again", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -587,7 +587,7 @@ test("a source network whose series list cannot be read says why, and Retry read
 	const alert = await dialog.findByRole("alert");
 	expect(alert).toHaveTextContent("The series list is not answering.");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	await waitFor(() => expect(alert).not.toBeInTheDocument());
@@ -596,7 +596,7 @@ test("a source network whose series list cannot be read says why, and Retry read
 	).toHaveTextContent("Iberia wind");
 });
 
-test("a project whose network list cannot be read says why, and Retry offers the other networks", async () => {
+test("a project whose network list cannot be read says why, and Try again offers the other networks", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -610,7 +610,7 @@ test("a project whose network list cannot be read says why, and Retry offers the
 	const alert = await dialog.findByRole("alert");
 	expect(alert).toHaveTextContent("The network list is not answering.");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 	await waitFor(() => expect(alert).not.toBeInTheDocument());
 	await user.click(dialog.getByRole("combobox", { name: "Network" }));
 
@@ -618,7 +618,7 @@ test("a project whose network list cannot be read says why, and Retry offers the
 	expect(await screen.findByRole("option", { name: /^iberia/ })).toBeVisible();
 });
 
-test("a source series that cannot be read says why, and Retry reads it again", async () => {
+test("a source series that cannot be read says why, and Try again reads it again", async () => {
 	// Arrange
 	let failing = false;
 	server.use(
@@ -642,7 +642,9 @@ test("a source series that cannot be read says why, and Retry reads it again", a
 	const alert = await dialog.findByRole("alert");
 	expect(alert).toHaveTextContent("The series is not answering.");
 	failing = false;
-	await opened.user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await opened.user.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
 
 	// Assert
 	await waitFor(() => expect(alert).not.toBeInTheDocument());

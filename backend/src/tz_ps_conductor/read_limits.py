@@ -13,7 +13,7 @@ import anyio.to_thread
 from tz_ps_datawarehouse.config import DEFAULT_READ_MEMORY_BUDGET_BYTES
 from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
 
-from tz_ps_conductor.errors import QueryTooLargeError
+from tz_ps_conductor.errors import QueryTooLargeError, ReadBudgetFullError
 
 BYTES_PER_HELD_NUMBER = 150
 """What the process holds for each number a value query reads, above DuckDB's own cap.
@@ -43,6 +43,17 @@ class ReadLimits:
         which its statements may fill, and the arrays this process holds."""
         return self.duckdb_memory_limit_bytes + numbers * BYTES_PER_HELD_NUMBER
 
+    def calculate_held_bytes(self, numbers: int) -> int:
+        """What a read that opens no DuckDB connection takes from the budget while it runs:
+        the arrays or the stored text this process holds, and no cap for DuckDB."""
+        return numbers * BYTES_PER_HELD_NUMBER
+
+    def calculate_bounded_held_bytes(self, numbers: int) -> int:
+        """The held bytes of a read whose size the caller cannot lower, never more than the
+        whole budget. A reservation above the budget can never be granted, so the read would
+        raise rather than run, and a budget this small bounds the process anyway."""
+        return min(self.calculate_held_bytes(numbers), self.budget_bytes)
+
     def validate_read_size(self, numbers: int) -> None:
         """Refuses a read that needs more than the whole budget, before it reads anything.
 
@@ -57,10 +68,18 @@ class ReadLimits:
             )
 
 
-@dataclass(eq=False)
 class _Waiter:
-    size_bytes: int
-    granted: anyio.Event
+    def __init__(self, size_bytes: int) -> None:
+        self.size_bytes = size_bytes
+        self.is_granted = False
+        self.granted = anyio.Event()
+        self._loop = asyncio.get_running_loop()
+
+    def set_granted(self) -> None:
+        # Through its own loop, because a read on another thread may free the bytes, and
+        # ``is_granted`` beside it, because the event reaches that loop later.
+        self.is_granted = True
+        self._loop.call_soon_threadsafe(self.granted.set)
 
 
 class ReadBudget:
@@ -68,13 +87,15 @@ class ReadBudget:
 
     A read waits until its bytes are free, with no time limit and holding no thread. Reads
     start in the order they asked, so a small read never starts ahead of a large one that
-    waits, and the large one is never starved. Use it from one ``asyncio`` event loop only.
-    A cancelled read gives its bytes back only when its thread ends."""
+    waits, and the large one is never starved. A cancelled read gives its bytes back only
+    when its thread ends. ``run_read`` is for one ``asyncio`` event loop, and
+    ``run_read_in_this_thread`` for a caller with no loop; a budget may serve both."""
 
     def __init__(self, total_bytes: int) -> None:
         self._total_bytes = total_bytes
         self._free_bytes = total_bytes
         self._waiting: deque[_Waiter] = deque()
+        self._lock = threading.Lock()
 
     @property
     def waiting_reads(self) -> int:
@@ -99,6 +120,26 @@ class ReadBudget:
             abandoned.set()
             raise
 
+    def run_read_in_this_thread[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        """Runs ``read`` on the calling thread under the same bytes as ``run_read``, and
+        frees them when it ends. Raises ReadBudgetFullError when the bytes are not free at
+        once: the caller holds a queue slot, so it must not wait here."""
+        assert size_bytes <= self._total_bytes, "a read larger than the budget never starts"
+        self._add_reservation_if_free(size_bytes)
+        try:
+            return read()
+        finally:
+            self._remove_reservation(size_bytes)
+
+    def _add_reservation_if_free(self, size_bytes: int) -> None:
+        with self._lock:
+            if self._waiting or size_bytes > self._free_bytes:
+                raise ReadBudgetFullError(
+                    f"the read asks for {size_bytes:,} bytes and the budget holds "
+                    f"{self._free_bytes:,} free"
+                )
+            self._free_bytes -= size_bytes
+
     def _remove_finished_read(self, size_bytes: int, running: asyncio.Future[object]) -> None:
         if not running.cancelled():
             # Taken here, so the error of a read whose caller left is not logged as lost.
@@ -106,11 +147,12 @@ class ReadBudget:
         self._remove_reservation(size_bytes)
 
     async def _add_reservation(self, size_bytes: int) -> None:
-        if not self._waiting and size_bytes <= self._free_bytes:
-            self._free_bytes -= size_bytes
-            return
-        waiter = _Waiter(size_bytes, anyio.Event())
-        self._waiting.append(waiter)
+        with self._lock:
+            if not self._waiting and size_bytes <= self._free_bytes:
+                self._free_bytes -= size_bytes
+                return
+            waiter = _Waiter(size_bytes)
+            self._waiting.append(waiter)
         try:
             await waiter.granted.wait()
         except BaseException:
@@ -118,23 +160,26 @@ class ReadBudget:
             raise
 
     def _remove_waiter(self, waiter: _Waiter) -> None:
-        # A waiter cancelled after its grant holds bytes; one cancelled before may have held
-        # back the waiters behind it.
-        if waiter.granted.is_set():
-            self._remove_reservation(waiter.size_bytes)
-            return
-        self._waiting.remove(waiter)
-        self._update_waiters()
+        with self._lock:
+            # A waiter cancelled after its grant holds bytes; one cancelled before may have
+            # held back the waiters behind it.
+            if waiter.is_granted:
+                self._free_bytes += waiter.size_bytes
+            else:
+                self._waiting.remove(waiter)
+            self._update_waiters()
 
     def _remove_reservation(self, size_bytes: int) -> None:
-        self._free_bytes += size_bytes
-        self._update_waiters()
+        with self._lock:
+            self._free_bytes += size_bytes
+            self._update_waiters()
 
     def _update_waiters(self) -> None:
+        """The caller holds the lock."""
         while self._waiting and self._waiting[0].size_bytes <= self._free_bytes:
             waiter = self._waiting.popleft()
             self._free_bytes -= waiter.size_bytes
-            waiter.granted.set()
+            waiter.set_granted()
 
 
 class _AbandonedReadError(Exception):

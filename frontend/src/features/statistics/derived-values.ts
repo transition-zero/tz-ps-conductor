@@ -4,6 +4,7 @@ import type {
 	DerivedValueCellRow,
 	DerivedValueCells,
 	ExtendedFloat,
+	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsQueryKey,
@@ -19,6 +20,16 @@ type Cell = ExtendedFloat | null | undefined;
 
 export const isNotSolved = (error: unknown) =>
 	problemOf(error)?.type === "/problems/network-not-solved";
+
+/**
+ * Whether the version the network names holds results, read from the network alone.
+ *
+ * The server's refusal is the better answer, so this is for the reads that never happen:
+ * a server that keeps no measures makes none of them. An imported version holds results
+ * and no run, and a version solved here holds both.
+ */
+export const holdsResults = (network: Network) =>
+	network.status === "succeeded" || network.results_run_id != null;
 
 export function derivedValuesQueryOptions(
 	project: string,

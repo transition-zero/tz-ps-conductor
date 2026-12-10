@@ -7,12 +7,12 @@ import type {
 	DerivedValue,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	calculateRunDerivedValues,
-	getGetRunQueryKey,
-	getGetRunQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/runs/runs";
+	calculateNetworkDerivedValues,
+	getCalculateNetworkDerivedValuesMutationKey,
+	getGetNetworkQueryKey,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	type ReactNode,
 	useCallback,
@@ -523,20 +523,19 @@ function CustomStatisticForm({
 		!submitting;
 
 	let saves: string;
-	if (base.runId === undefined) {
+	if (!base.hasResults) {
 		if (unversioned) saves = t`Saves the network`;
 		else
 			saves =
 				number === undefined
 					? t`Saves a new version`
 					: t`Saves v${i18n.number(number + 1)}`;
-	} else if (unversioned)
-		saves = t`Saves the network; the solve's results are kept`;
+	} else if (unversioned) saves = t`Saves the network; the results are kept`;
 	else
 		saves =
 			number === undefined
-				? t`Saves a new version; the solve's results are kept`
-				: t`Saves v${i18n.number(number + 1)}; the solve's results are kept`;
+				? t`Saves a new version; the results are kept`
+				: t`Saves v${i18n.number(number + 1)}; the results are kept`;
 
 	return (
 		<form
@@ -730,6 +729,7 @@ function CustomStatisticForm({
 						networkName={networkName}
 						version={base.version}
 						runId={base.runId}
+						hasResults={base.hasResults}
 						name={values.name.trim()}
 						unit={values.unit.trim()}
 						expression={values.expression}
@@ -762,6 +762,7 @@ function CustomStatisticPreview({
 	networkName,
 	version,
 	runId,
+	hasResults,
 	name,
 	unit,
 	expression,
@@ -771,13 +772,14 @@ function CustomStatisticPreview({
 	networkName: string;
 	version: string | undefined;
 	runId: string | undefined;
+	hasResults: boolean;
 	name: string;
 	unit: string;
 	expression: string;
 	checked: boolean;
 }) {
 	const { t, i18n } = useLingui();
-	const readable = runId !== undefined;
+	const readable = hasResults;
 	const saved = useQuery({
 		...derivedValuesQueryOptions(project, networkName, version, runId, {
 			computing: false,
@@ -787,35 +789,43 @@ function CustomStatisticPreview({
 	});
 	const solve = useQuery({
 		...getGetRunQueryOptions(runId ?? ""),
-		enabled: readable,
+		enabled: runId !== undefined,
 	});
 	const versions = useNetworkVersions(project, networkName);
 	const solveNumber = versions.data?.items.find(
 		(each) => each.version_id === solve.data?.output_version_id,
 	)?.version_number;
+	// The run as well as the version: a warehouse that keeps no versions gives a new
+	// solve the version it already had, so the version alone would show the old value.
+	const results = runId ?? version;
 	const [previewed, setPreviewed] = useState<{
 		expression: string;
-		runId: string | undefined;
 		version: string | undefined;
+		results: string | undefined;
 	}>();
 	const isPreviewed =
 		previewed?.expression === expression &&
-		previewed.runId === runId &&
-		previewed.version === version;
+		previewed.version === version &&
+		previewed.results === results;
 	// A failed read leaves the value to Preview.
 	const sized = saved.data !== undefined || saved.isError;
 	const live = saved.data?.is_live === true;
 	const asked = checked && sized && (live || isPreviewed);
 	const calculation = useQuery({
 		queryKey: [
-			`${getGetRunQueryKey(runId ?? "")[0]}/derived-values:calculate`,
+			...getCalculateNetworkDerivedValuesMutationKey(),
+			project,
+			networkName,
 			version,
+			{ results },
 			expression,
 		],
 		queryFn: ({ signal }) =>
-			calculateRunDerivedValues(
-				runId ?? "",
+			calculateNetworkDerivedValues(
+				project,
+				networkName,
 				{ derived_values: [{ name: PREVIEW_NAME, expression }] },
+				version === undefined ? undefined : { version },
 				{ signal },
 			),
 		enabled: readable && asked,
@@ -830,7 +840,8 @@ function CustomStatisticPreview({
 		<p className="text-foreground-secondary text-sm">{text}</p>
 	);
 	let body: ReactNode;
-	if (runId === undefined) body = quiet(t`The value shows after a solve.`);
+	if (!hasResults)
+		body = quiet(t`The value shows once the network has results.`);
 	else if (!asked) body = quiet("—");
 	else if (calculation.error)
 		body = (
@@ -905,7 +916,7 @@ function CustomStatisticPreview({
 							}
 							onClick={() => {
 								if (isPreviewed) void calculation.refetch();
-								else setPreviewed({ expression, runId, version });
+								else setPreviewed({ expression, version, results });
 							}}
 						>
 							{t`Preview`}

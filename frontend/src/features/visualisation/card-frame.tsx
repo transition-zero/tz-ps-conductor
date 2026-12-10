@@ -8,9 +8,15 @@ import {
 	useState,
 } from "react";
 import type { ResizeHandleAxis } from "react-grid-layout";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { widthName } from "@/features/visualisation/grid";
 import type { ChartCardCols } from "@/features/visualisation/model";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 
 // While a card is resized its content lays out again once the card is this many pixels
 // from the size it was last laid out at, or once the pointer rests this many ms.
@@ -57,7 +63,23 @@ export interface CardFrameProps {
 	/** Where a card hands the grid its `onFit`, for the bottom edge it does not draw. */
 	fits: Map<string, () => void>;
 	id: string;
+	/** What a card that throws while drawing still shows, so it can be moved, edited or removed. */
+	broken: {
+		/** The card's settings: a change draws the card again. */
+		card: unknown;
+		title: string;
+		handle: ReactNode;
+		menu: ReactNode;
+		onEdit?: () => void;
+	};
 	children: () => ReactNode;
+}
+
+// Not drawn again per pointer move: during a resize only what measures its own size
+// lays out again, at the size `laid` gives it. Called here, under the boundary, so a
+// throw while building the card is caught too.
+function CardFrameContent({ children }: { children: () => ReactNode }) {
+	return useMemo(() => children(), [children]);
 }
 
 export function CardFrame({
@@ -66,12 +88,10 @@ export function CardFrame({
 	onFit,
 	fits,
 	id,
+	broken,
 	children,
 }: CardFrameProps) {
 	const { t, i18n } = useLingui();
-	// Not drawn again per pointer move: during a resize only what measures its own size
-	// lays out again, at the size `laid` gives it.
-	const content = useMemo(() => children(), [children]);
 	const [frame, setFrame] = useState<HTMLDivElement | null>(null);
 	useLayoutEffect(() => {
 		if (!onFit) return;
@@ -118,7 +138,7 @@ export function CardFrame({
 			className={cn(
 				"relative size-full",
 				resizing &&
-					"pointer-events-none select-none overflow-hidden rounded-lg",
+					"pointer-events-none select-none overflow-hidden rounded-xl",
 			)}
 			data-stored-cols={cols}
 		>
@@ -127,12 +147,49 @@ export function CardFrame({
 				// Off screen, the browser skips the card's style, layout and paint.
 				style={laid ?? { contentVisibility: "auto" }}
 			>
-				{content}
+				<ErrorBoundary
+					resetKey={broken.card}
+					fallback={(error, reset) => (
+						<section className="flex size-full min-w-0 flex-col rounded-lg bg-card">
+							<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+								{broken.handle}
+								<h2 className="truncate font-medium">{broken.title}</h2>
+								<div className="ms-auto flex shrink-0 items-center">
+									{broken.menu}
+								</div>
+							</header>
+							<ScrollArea
+								className="min-h-0 flex-1"
+								viewportClassName="*:flex *:min-h-full"
+							>
+								<ErrorBoundaryFallback
+									title={t`This card could not be drawn`}
+									hint={t`The other cards are fine. Try it again, change its settings, or remove it.`}
+									error={error}
+									onRetry={reset}
+									className="h-auto flex-1"
+								>
+									{broken.onEdit && (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => broken.onEdit?.()}
+										>
+											{t`Customise`}
+										</Button>
+									)}
+								</ErrorBoundaryFallback>
+							</ScrollArea>
+						</section>
+					)}
+				>
+					<CardFrameContent>{children}</CardFrameContent>
+				</ErrorBoundary>
 			</div>
 			<div
 				aria-hidden
 				className={cn(
-					"pointer-events-none absolute inset-0 rounded-lg ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
+					"pointer-events-none absolute inset-0 rounded-xl ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
 					sizing && "opacity-100",
 				)}
 			/>

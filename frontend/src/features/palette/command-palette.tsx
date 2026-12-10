@@ -27,9 +27,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { overlayRows } from "@/features/drafts/draft";
+import { overlayRows, withoutShadowed } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
-import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { useGoToCell } from "@/features/drafts/use-go-to-cell";
 import { recentProjectsQueryOptions } from "@/features/home/recent-projects";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
@@ -165,6 +165,7 @@ function CommandPaletteBody({
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
+	const goToCell = useGoToCell();
 	const { project, name: networkName } = useParams({ strict: false });
 	const inNetwork = project !== undefined && networkName !== undefined;
 	const [query, setQuery] = useState("");
@@ -315,14 +316,16 @@ function CommandPaletteBody({
 			names.data &&
 			searchable?.map((type) => ({
 				type,
-				names: overlayRows(
-					draft,
-					type.url_token,
-					type.component_type,
-					(names.data.types[type.url_token]?.name ?? []).map((name) => ({
-						component_type: type.component_type,
-						name,
-					})),
+				names: withoutShadowed(
+					overlayRows(
+						draft,
+						type.url_token,
+						type.component_type,
+						(names.data.types[type.url_token]?.name ?? []).map((name) => ({
+							component_type: type.component_type,
+							name,
+						})),
+					),
 				)
 					.filter((row) => row.status !== "deleted")
 					.map(({ key, body: { name } }) => ({
@@ -389,18 +392,14 @@ function CommandPaletteBody({
 				</span>
 			</>
 		),
-		run: () => {
-			const params = {
+		run: () =>
+			goToCell({
 				project: project ?? "",
 				name: networkName ?? "",
 				type: type.url_token,
-			};
-			useSaveVersion.getState().goTo({ ...params, key, field: "name" });
-			navigate({
-				to: "/projects/$project/networks/$name/components/$type",
-				params,
-			});
-		},
+				key,
+				field: "name",
+			}),
 	});
 	const searchFailed = t`Search failed. Keep typing to retry.`;
 	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {

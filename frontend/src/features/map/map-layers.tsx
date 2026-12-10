@@ -230,6 +230,33 @@ export const MapLayers = memo(function MapLayers({
 		"text-halo-width": 1.5,
 		"text-opacity": FADE,
 	};
+	const busRingRadius = [
+		"interpolate",
+		["linear"],
+		["zoom"],
+		...[
+			...new Set([
+				...DOT_PX_BY_ZOOM.map(([zoom]) => zoom),
+				...GROW_BY_ZOOM.map((stop) => stop.zoom),
+			]),
+		]
+			.sort((a, b) => a - b)
+			.flatMap((zoom) => [
+				zoom,
+				[
+					"case",
+					["get", "full"],
+					(valueAt(
+						GROW_BY_ZOOM.map((stop) => [stop.zoom, stop.size]),
+						zoom,
+					) *
+						BUS_PX) /
+						2 +
+						RING_PX,
+					valueAt(DOT_PX_BY_ZOOM, zoom) / 2 + RING_PX,
+				],
+			]),
+	] as ExpressionSpecification;
 	const busSize = grow(({ size }) => (size * BUS_PX) / GLYPH_PX);
 	const busLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": [
@@ -245,7 +272,10 @@ export const MapLayers = memo(function MapLayers({
 		"text-font": FONT,
 		"text-size": 11,
 		"text-anchor": "top",
-		"text-offset": grow(({ size }) => ["literal", [0, 0.9 * size]]),
+		"text-offset": grow(({ size }) => [
+			"literal",
+			[0, (0.9 * size * BUS_PX) / GLYPH_PX],
+		]),
 		"text-optional": true,
 	};
 	const busPaint: SymbolLayerSpecification["paint"] = {
@@ -564,40 +594,32 @@ export const MapLayers = memo(function MapLayers({
 			/>
 			<Layer
 				source="buses"
+				id={LAYER["bus-hover"]}
+				type="circle"
+				filter={["all", ["get", "shown"], NOT_SELECTED, hoveredBus]}
+				paint={{
+					"circle-radius": busRingRadius,
+					"circle-opacity": 0,
+					"circle-stroke-color": ink.halo,
+					"circle-stroke-opacity": FADE,
+					"circle-stroke-width": 4,
+				}}
+			/>
+			<Layer
+				source="buses"
 				id={LAYER["bus-selection"]}
 				type="circle"
 				filter={["all", ["get", "shown"], ["any", SELECTED, hoveredBus]]}
 				paint={{
-					"circle-radius": [
-						"interpolate",
-						["linear"],
-						["zoom"],
-						...[
-							...new Set([
-								...DOT_PX_BY_ZOOM.map(([zoom]) => zoom),
-								...GROW_BY_ZOOM.map((stop) => stop.zoom),
-							]),
-						]
-							.sort((a, b) => a - b)
-							.flatMap((zoom) => [
-								zoom,
-								[
-									"case",
-									["get", "full"],
-									(valueAt(
-										GROW_BY_ZOOM.map((stop) => [stop.zoom, stop.size]),
-										zoom,
-									) *
-										BUS_PX) /
-										2 +
-										RING_PX,
-									valueAt(DOT_PX_BY_ZOOM, zoom) / 2 + RING_PX,
-								],
-							]),
-					] as ExpressionSpecification,
+					"circle-radius": busRingRadius,
 					"circle-opacity": 0,
-					"circle-stroke-color": ink.selected,
-					"circle-stroke-opacity": ["*", lit, HIGHLIGHT_FADE],
+					"circle-stroke-color": [
+						"case",
+						SELECTED,
+						ink.selected,
+						ink.foreground,
+					],
+					"circle-stroke-opacity": HIGHLIGHT_FADE,
 					"circle-stroke-width": 2,
 				}}
 			/>

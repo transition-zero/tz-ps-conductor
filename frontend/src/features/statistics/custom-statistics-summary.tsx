@@ -39,13 +39,16 @@ export function CustomStatisticsSummary({
 		computing: measuresComputing,
 		refreshing,
 		probeFailed,
-	} = useDerivedValueResults(network);
+	} = useDerivedValueResults(
+		network,
+		earlier ? (network.version_id ?? undefined) : undefined,
+	);
 	const computing = measuresComputing || refreshing || probeFailed;
 	if (earlier && results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
 				<p className="text-sm text-muted-foreground">
-					{t`No solve wrote this version's results.`}
+					{t`This version holds no results.`}
 				</p>
 			);
 		if (results.error)
@@ -92,7 +95,7 @@ export function CustomStatisticsSummary({
 		notice = (
 			<p className="text-sm text-muted-foreground">
 				{earlier
-					? t`No solve wrote this version's results.`
+					? t`This version holds no results.`
 					: t`Solve the network to see its value.`}
 			</p>
 		);

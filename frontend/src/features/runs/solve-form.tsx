@@ -28,6 +28,8 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { BOXED } from "@/features/component-panel/constants";
+import { PanelRow } from "@/features/component-panel/panel-row";
 import {
 	holdHandover,
 	writeRefusal,
@@ -35,7 +37,7 @@ import {
 } from "@/features/drafts/draft-lock";
 import { useWritesNetwork } from "@/features/drafts/use-writes-network";
 import { FieldHelp } from "@/features/forms/field-help";
-import { FloatingField } from "@/features/forms/floating-field";
+import { hasFieldHelp } from "@/features/forms/utils";
 import {
 	claimRunEnd,
 	runEndProperties,
@@ -68,6 +70,7 @@ import {
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	DialogDescription,
@@ -84,8 +87,6 @@ import {
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-
-const METHOD_KEY = "method";
 
 // How long a set point notice waits for the save's own notice to land above it, whose read
 // may never settle.
@@ -151,7 +152,7 @@ export interface SaveFirst {
 }
 
 // The page's form solves the network's current version, whichever it is, where a
-// dialog's solves the version it named when it opened.
+// dialog's solves the version it opened on.
 export interface OnPage {
 	// The open draft, which Save and solve saves before it solves with the page's options;
 	// without them, as when the page could not read the methods, it asks for them.
@@ -187,7 +188,6 @@ export function SolveForm({
 	saveFirst,
 	chosen,
 	onPage,
-	secondary = false,
 }: {
 	project: string;
 	name: string;
@@ -198,9 +198,8 @@ export function SolveForm({
 	// Shown as a summary and solved as they are, in place of the form.
 	chosen?: Chosen;
 	onPage?: OnPage;
-	secondary?: boolean;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const [pinned, setPinned] = useState(
@@ -237,15 +236,8 @@ export function SolveForm({
 			{onPage === undefined && (
 				<DialogHeader>
 					<DialogTitle>{saveFirst?.heading ?? t`Solve ${name}?`}</DialogTitle>
-					{saveFirst === undefined ? (
-						<DialogDescription>
-							{n !== undefined &&
-								t`This solves v${i18n.number(n)}, the current version of ${name}.`}
-						</DialogDescription>
-					) : (
-						saveFirst.description !== undefined && (
-							<DialogDescription>{saveFirst.description}</DialogDescription>
-						)
+					{saveFirst?.description !== undefined && (
+						<DialogDescription>{saveFirst.description}</DialogDescription>
 					)}
 				</DialogHeader>
 			)}
@@ -300,7 +292,6 @@ export function SolveForm({
 					saveFirst={saveFirst}
 					chosen={chosen}
 					onPage={onPage}
-					secondary={secondary}
 					versionNumber={n}
 				/>
 			)}
@@ -323,7 +314,6 @@ function OptionsForm({
 	saveFirst,
 	chosen,
 	onPage,
-	secondary,
 	versionNumber,
 }: {
 	project: string;
@@ -340,7 +330,6 @@ function OptionsForm({
 	saveFirst: SaveFirst | undefined;
 	chosen: Chosen | undefined;
 	onPage: OnPage | undefined;
-	secondary: boolean;
 	versionNumber: number | undefined;
 }) {
 	const { t, i18n } = useLingui();
@@ -1143,65 +1132,72 @@ function OptionsForm({
 					</>
 				) : (
 					<FieldGroup className="gap-4">
-						<FloatingField
-							htmlFor={`${uid}-method`}
-							label={t`Method`}
-							end={
-								<>
-									<span className="truncate font-mono text-foreground-faint text-xs">
-										{METHOD_KEY}
-									</span>
-									<FieldHelp
-										label={t`Method`}
-										attribute={METHOD_KEY}
-										description={method?.description}
-									/>
-								</>
-							}
-							invalid={unavailable !== undefined}
-							below={
-								<>
-									{unavailable !== undefined && (
-										<FieldError id={`${uid}-method-error`}>
-											{unavailable}
-										</FieldError>
-									)}
-									{warningLines}
-								</>
-							}
-						>
-							<ItemsSelect
+						<div className="flex flex-col gap-2">
+							<PanelRow
 								id={`${uid}-method`}
-								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
-								value={values.method}
+								label={t`Method`}
+								error={unavailable}
 								disabled={locked}
-								items={offered.map((each) => ({
-									value: each.name,
-									label: each.label,
-								}))}
-								aria-invalid={unavailable !== undefined}
-								aria-describedby={
-									[
-										unavailable === undefined
-											? undefined
-											: `${uid}-method-error`,
-										warnings.length > 0 ? `${uid}-method-warnings` : undefined,
-									]
-										.filter((id) => id !== undefined)
-										.join(" ") || undefined
-								}
-								onChange={(next) => {
-									post.key = crypto.randomUUID();
-									post.unconfirmed = false;
-									setRefused(undefined);
-									setRefusals({});
-									form.reset(
-										{ method: next, params: choiceOf(next) },
-										{ keepDefaultValues: true },
-									);
-								}}
-							/>
-						</FloatingField>
+							>
+								<div className="relative">
+									<ItemsSelect
+										id={`${uid}-method`}
+										className={cn(
+											BOXED,
+											"w-full px-3 data-[size=default]:h-11.5",
+											// The ⓘ's 24px target and its gap, beside which the name truncates.
+											hasFieldHelp({ description: method?.description }) &&
+												"*:data-[slot=select-value]:pe-7",
+										)}
+										value={values.method}
+										disabled={locked}
+										items={offered.map((each) => ({
+											value: each.name,
+											label: each.label,
+										}))}
+										aria-invalid={unavailable !== undefined}
+										aria-describedby={
+											[
+												unavailable === undefined
+													? undefined
+													: `${uid}-method-error`,
+												warnings.length > 0
+													? `${uid}-method-warnings`
+													: undefined,
+											]
+												.filter((id) => id !== undefined)
+												.join(" ") || undefined
+										}
+										onChange={(next) => {
+											post.key = crypto.randomUUID();
+											post.unconfirmed = false;
+											setRefused(undefined);
+											setRefusals({});
+											form.reset(
+												{ method: next, params: choiceOf(next) },
+												{ keepDefaultValues: true },
+											);
+										}}
+									/>
+									{method !== undefined && (
+										// Beside the trigger, not in it: a button cannot hold another. The
+										// hidden copy of the name puts the ⓘ just after it.
+										// end-8: the trigger's end padding, gap and chevron.
+										<span className="pointer-events-none absolute inset-y-0 start-0 end-8 flex items-center gap-1 border border-transparent ps-3 text-md">
+											<span className="invisible truncate">{method.label}</span>
+											<span className="pointer-events-auto flex">
+												<FieldHelp
+													label={method.label}
+													attribute={method.name}
+													description={method.description}
+												/>
+											</span>
+										</span>
+									)}
+								</div>
+							</PanelRow>
+							{warningLines}
+						</div>
 						{layout.top.map((option) => optionField(option, "top"))}
 					</FieldGroup>
 				)}
@@ -1285,11 +1281,7 @@ function OptionsForm({
 					<Button
 						type="submit"
 						size="lg"
-						variant={
-							draft?.stale === true || (draft === undefined && secondary)
-								? "outline"
-								: "default"
-						}
+						variant={draft?.stale === true ? "outline" : "default"}
 						className="w-full"
 						disabled={submitting || live || cannotSolve}
 						aria-describedby={drafting ? `${uid}-draft` : repeatedBy}

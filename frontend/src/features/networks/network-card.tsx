@@ -6,7 +6,6 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { MapRef } from "@vis.gl/react-maplibre";
 import {
-	Component,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -14,6 +13,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
@@ -142,7 +142,7 @@ export function NetworkCard({
 		);
 	else
 		body = (
-			<MapChunkBoundary fallback={text(countsLine)}>
+			<ErrorBoundary fallback={() => text(countsLine)}>
 				<Suspense fallback={skeleton}>
 					<NetworkCardMap
 						key={`${network.project}/${network.name}/${version ?? ""}`}
@@ -152,7 +152,7 @@ export function NetworkCard({
 						onNoWebGL={() => setNoWebGL(true)}
 					/>
 				</Suspense>
-			</MapChunkBoundary>
+			</ErrorBoundary>
 		);
 
 	return (
@@ -172,19 +172,6 @@ export function NetworkCard({
 			{body}
 		</Card>
 	);
-}
-
-class MapChunkBoundary extends Component<
-	{ fallback: ReactNode; children: ReactNode },
-	{ failed: boolean }
-> {
-	state = { failed: false };
-	static getDerivedStateFromError() {
-		return { failed: true };
-	}
-	render() {
-		return this.state.failed ? this.props.fallback : this.props.children;
-	}
 }
 
 function NetworkCardMap({
@@ -243,7 +230,7 @@ function NetworkCardMap({
 				aria-label={t`Open the map`}
 				className="absolute inset-0 z-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 			/>
-			<span className="pointer-events-none absolute start-3 bottom-2.5 z-2 rounded-md bg-card/85 px-2 py-0.5 text-xs text-foreground-secondary tabular-nums backdrop-blur">
+			<span className="pointer-events-none absolute start-3 bottom-2.5 z-2 rounded-sm bg-card/85 px-2 py-0.5 text-xs text-foreground-secondary tabular-nums backdrop-blur">
 				{counts}
 			</span>
 		</div>

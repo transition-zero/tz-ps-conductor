@@ -11,7 +11,6 @@ import {
 import axe from "axe-core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { stubPlotRect } from "@/components/chart/testing";
-import { gridTestId } from "@/components/data-grid/testing";
 import { editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -22,6 +21,7 @@ import {
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	holdIndexedDbWrites,
@@ -101,13 +101,12 @@ afterEach(() => {
 
 async function open(location = `${NETWORK}/components/generators`) {
 	const shown = await renderWithRouter({ initialLocation: location });
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	return shown;
 }
 
-const cell = (row: string, column = "p_max_pu") =>
-	screen.getByTestId(gridTestId.cell(row, column));
+const cell = (row: string, column = "p_max_pu") => cellOf(row, column);
 
 const chip = (row: string) =>
 	within(cell(row)).getByRole("button", { name: /^Series · \d+ steps?$/ });

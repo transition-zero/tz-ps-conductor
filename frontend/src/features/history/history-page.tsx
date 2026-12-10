@@ -116,9 +116,6 @@ export function HistoryPage({
 			orderByAge(pickVersion(pair, aged[0] ?? null, id, draftBase), steps),
 			id,
 		);
-	const swap = () => {
-		void show({ from: pair.to, to: pair.from }, aged);
-	};
 	// A version the step kept counts as picked before the one it stepped onto.
 	const step = (by: -1 | 1) => {
 		const next = stepPair(pair, steps, draftBase, by);
@@ -273,7 +270,6 @@ export function HistoryPage({
 					void versions.refetch();
 				}}
 				listFailed={versions.isError}
-				onSwap={swap}
 				newer={step(-1)}
 				older={step(1)}
 				onClose={close}
@@ -326,7 +322,6 @@ export function HistoryPageSkeleton() {
 				onRetry={() => {}}
 				onPickAgain={() => {}}
 				listFailed={false}
-				onSwap={() => {}}
 				newer={null}
 				older={null}
 			/>
