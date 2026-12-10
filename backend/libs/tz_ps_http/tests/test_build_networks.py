@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+import duckdb
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
@@ -19,7 +20,7 @@ from tz_ps_http.mcp import server as server_module
 from tz_ps_models import ComponentKey
 from tz_ps_testing.paths import BACKEND
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import InlineSeriesPatch, Project
 from tz_ps_conductor.dependencies import discover_frameworks
 
 _NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
@@ -699,8 +700,9 @@ def test_write_series_hands_a_non_finite_scaled_value_on_as_its_spelling(
 
     # Assert
     _content(result)
-    [patch] = handed_on
-    assert '"NaN"' in json.dumps(patch, allow_nan=False)
+    [[inline]] = handed_on
+    assert isinstance(inline, InlineSeriesPatch)
+    assert '"NaN"' in json.dumps(inline.content, allow_nan=False)
     held = _read_demand()
     assert held is not None
     assert held[:4] == [2.0, 4.0, 6.0, 8.0]
@@ -763,3 +765,267 @@ def test_write_series_still_removes_a_series_with_null_values(call_tool: CallToo
     # Assert
     _content(result)
     assert _read_demand() is None
+
+
+def _add_industry(call_tool: CallTool) -> None:
+    _content(
+        _edit(
+            call_tool,
+            "add_components",
+            {
+                "project": "iberia",
+                "network": "zonal",
+                "components": [
+                    {"type": "Load", "name": "industry", "attributes": {"bus": "madrid"}}
+                ],
+            },
+        )
+    )
+
+
+def _read_load(name: str) -> list[float] | None:
+    load = (
+        Project.get("iberia").get_network("zonal").model.find_component(ComponentKey(name, "Load"))
+    )
+    assert load is not None
+    held = getattr(load, "p_set")  # noqa: B009
+    return None if held is None else list(held)
+
+
+def _read_axis() -> list[str]:
+    return list(Project.get("iberia").get_network_record("zonal").timesteps)
+
+
+def _read_version_number() -> int:
+    return Project.get("iberia").get_network_record("zonal").version.version_number
+
+
+def _write_wide_csv(
+    folder: Path, name: str, columns: dict[str, list[float]], labels: list[str] | None = None
+) -> str:
+    lines = [",".join(["timestep", *columns])]
+    for position, label in enumerate(labels or _read_axis()):
+        lines.append(",".join([label, *(str(values[position]) for values in columns.values())]))
+    (folder / name).write_text("\n".join(lines) + "\n")
+    return name
+
+
+def _write_wide_parquet(
+    folder: Path, name: str, columns: dict[str, list[float]], labels: list[str] | None = None
+) -> str:
+    connection = duckdb.connect()
+    try:
+        connection.execute("CREATE TABLE wide (timestep VARCHAR)")
+        for column in columns:
+            connection.execute(f'ALTER TABLE wide ADD COLUMN "{column}" DOUBLE')
+        for position, label in enumerate(labels or _read_axis()):
+            marks = ", ".join("?" for _ in range(len(columns) + 1))
+            connection.execute(
+                f"INSERT INTO wide VALUES ({marks})",
+                [label, *(values[position] for values in columns.values())],
+            )
+        connection.execute(f"COPY wide TO '{(folder / name).as_posix()}' (FORMAT parquet)")
+    finally:
+        connection.close()
+    return name
+
+
+_WRITERS = {"csv": _write_wide_csv, "parquet": _write_wide_parquet}
+
+
+def _write_files(call_tool: CallTool, files: list[dict[str, str]], **more: Any) -> CallToolResult:
+    return _edit(
+        call_tool, "write_series", {"project": "iberia", "network": "zonal", "files": files, **more}
+    )
+
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_write_series_reads_each_column_of_a_file_as_a_components_series_in_one_version(
+    call_tool: CallTool, import_folder: Path, file_format: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    _add_industry(call_tool)
+    name = _WRITERS[file_format](
+        import_folder,
+        f"p_set.{file_format}",
+        {"demand": [1.0, 2.0, 3.0], "industry": [4.0, 5.0, 6.0]},
+    )
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(call_tool, [{"path": name, "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _read_load("demand") == [1.0, 2.0, 3.0]
+    assert _read_load("industry") == [4.0, 5.0, 6.0]
+    assert _read_version_number() == before + 1
+
+
+def test_write_series_writes_a_file_and_inline_entries_as_one_version(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    _add_industry(call_tool)
+    name = _write_wide_csv(import_folder, "p_set.csv", {"demand": [1.0, 2.0, 3.0]})
+    before = _read_version_number()
+    inline = [{"type": "Load", "attribute": "p_set", "component": "industry", "pattern": [7.0]}]
+
+    # Act
+    result = _write_files(
+        call_tool, [{"path": name, "type": "Load", "attribute": "p_set"}], series=inline
+    )
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _read_load("demand") == [1.0, 2.0, 3.0]
+    assert _read_load("industry") == [7.0, 7.0, 7.0]
+    assert _read_version_number() == before + 1
+
+
+@pytest.mark.parametrize("relative", ["../p_set.csv", "linked.csv"])
+def test_write_series_refuses_a_path_outside_the_import_folder_without_reading_it(
+    call_tool: CallTool, import_folder: Path, relative: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    outside = import_folder.parent / "p_set.csv"
+    _write_wide_csv(import_folder.parent, outside.name, {"demand": [1.0, 2.0, 3.0]})
+    outside.chmod(0)
+    (import_folder / "linked.csv").symlink_to(outside)
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(
+        call_tool, [{"path": str(import_folder / relative), "type": "Load", "attribute": "p_set"}]
+    )
+
+    # Assert
+    assert result.is_error
+    assert "not inside the import folder" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_write_series_refuses_a_series_named_in_both_series_and_a_file(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    name = _write_wide_csv(import_folder, "p_set.csv", {"demand": [1.0, 2.0, 3.0]})
+    inline = [{"type": "Load", "attribute": "p_set", "component": "demand", "values": [9.0] * 3}]
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(
+        call_tool, [{"path": name, "type": "Load", "attribute": "p_set"}], series=inline
+    )
+
+    # Assert
+    assert result.is_error
+    assert "demand" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_write_series_refuses_a_series_two_files_name(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    first = _write_wide_csv(import_folder, "first.csv", {"demand": [1.0, 2.0, 3.0]})
+    second = _write_wide_parquet(import_folder, "second.parquet", {"demand": [4.0, 5.0, 6.0]})
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(
+        call_tool,
+        [
+            {"path": first, "type": "Load", "attribute": "p_set"},
+            {"path": second, "type": "Load", "attribute": "p_set"},
+        ],
+    )
+
+    # Assert
+    assert result.is_error
+    assert "demand" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_write_series_refuses_a_file_it_cannot_read_by_its_extension(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    (import_folder / "p_set.xlsx").write_text("timestep,demand\n")
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(call_tool, [{"path": "p_set.xlsx", "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    assert result.is_error
+    assert ".csv" in _text(result)
+    assert ".parquet" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_write_series_refuses_a_call_that_gives_neither_series_nor_files(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    before = _read_version_number()
+
+    # Act
+    result = _edit(call_tool, "write_series", {"project": "iberia", "network": "zonal"})
+
+    # Assert
+    assert result.is_error
+    assert "series or files" in _text(result)
+    assert _read_version_number() == before
+
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_write_series_refuses_a_file_whose_timesteps_miss_the_axis_and_writes_nothing(
+    call_tool: CallTool, import_folder: Path, file_format: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _add_demand(call_tool)
+    wrong = [_read_axis()[0], "not-a-timestep", _read_axis()[2]]
+    name = _WRITERS[file_format](
+        import_folder, f"p_set.{file_format}", {"demand": [1.0, 2.0, 3.0]}, wrong
+    )
+    before = _read_version_number()
+
+    # Act
+    result = _write_files(call_tool, [{"path": name, "type": "Load", "attribute": "p_set"}])
+
+    # Assert
+    assert result.is_error
+    assert name in _text(result)
+    assert _read_version_number() == before
+
+
+def test_write_series_publishes_its_files_and_describes_them(tools: dict[str, Tool]) -> None:
+    # Arrange
+    tool = tools["write_series"]
+
+    # Act
+    description = tool.description or ""
+    schema = tool.input_schema
+
+    # Assert
+    assert ".csv" in description
+    assert ".parquet" in description
+    assert "with a script" in description
+    assert set(schema["$defs"]["SeriesFileToRead"]["properties"]) == {"path", "type", "attribute"}
+    assert set(schema["required"]) == {"project", "network", "expected_version_id"}

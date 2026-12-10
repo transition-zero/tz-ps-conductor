@@ -332,3 +332,31 @@ def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: As
     # Assert
     assert named
     assert [uri for uri in named if not any(pattern.match(uri) for pattern in served)] == []
+
+
+def test_the_instructions_send_a_client_to_series_files_and_patterns(ask_mcp: Ask) -> None:
+    # Arrange
+    async def read(client: Client) -> str:
+        return client.instructions or ""
+
+    # Act
+    instructions = ask_mcp(read)
+
+    # Assert
+    assert "write_series reads series from files" in instructions
+    assert "with a script" in instructions
+    assert "otherwise a pattern" in instructions
+
+
+def test_the_build_prompt_sends_a_client_to_series_files_and_patterns(ask_mcp: Ask) -> None:
+    # Arrange
+    arguments = {"files": "a.csv", "framework": "PyPSA"}
+
+    # Act
+    prompt = _render(ask_mcp, "build_network_from_csvs", arguments)
+
+    # Assert
+    assert "write_series" in prompt
+    assert "with a script" in prompt
+    assert "files" in prompt.split("write_series", 1)[1]
+    assert "otherwise a pattern" in prompt

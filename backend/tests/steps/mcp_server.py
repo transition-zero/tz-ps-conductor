@@ -6,12 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+import duckdb
 import pytest
 import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_models import ComponentKey
 from tz_ps_testing.paths import BACKEND
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
@@ -34,6 +36,7 @@ class McpContext:
     refusal: str = ""
     read_version_id: str = ""
     run: dict[str, Any] = field(default_factory=dict)
+    file_columns: dict[str, list[float]] = field(default_factory=dict)
 
 
 @pytest.fixture
@@ -71,6 +74,26 @@ def _(mcp_context: McpContext) -> None:
     outside = mcp_context.settings.import_folder.parent / "outside.nc"
     shutil.copyfile(_NETCDF, outside)
     outside.chmod(0)
+
+
+@given("a series file beside the MCP import folder that cannot be read")
+def _(mcp_context: McpContext) -> None:
+    outside = mcp_context.settings.import_folder.parent / "outside.csv"
+    outside.write_text("timestep,vic_wind\nt0,0.5\n")
+    outside.chmod(0)
+
+
+@given(
+    parsers.parse(
+        'the MCP import folder holds the {file_type} file "{file_name}" giving generators '
+        '"{first}" and "{second}" a value for each timestep'
+    )
+)
+def _(mcp_context: McpContext, file_type: str, file_name: str, first: str, second: str) -> None:
+    mcp_context.file_columns = {first: [0.2, 0.4, 0.6], second: [0.1, 0.3, 0.5]}
+    _write_series_file(
+        mcp_context.settings.import_folder / file_name, file_type, mcp_context.file_columns
+    )
 
 
 @given(parsers.parse('an MCP client has read network "{network}" of "{project}"'))
@@ -159,6 +182,29 @@ def _(mcp_context: McpContext, path: str, network: str, project: str) -> None:
     assert result.is_error, result.structured_content
     mcp_context.refusal = " ".join(
         block.text for block in result.content if isinstance(block, TextContent)
+    )
+
+
+@when(
+    parsers.parse(
+        'an MCP client writes the series file "{file_name}" of "{attribute}" for generators of '
+        'network "{network}" of "{project}"'
+    )
+)
+def _(mcp_context: McpContext, file_name: str, attribute: str, network: str, project: str) -> None:
+    result = _call_tool(
+        mcp_context,
+        "write_series",
+        {
+            "project": project,
+            "network": network,
+            "files": [{"path": file_name, "type": "Generator", "attribute": attribute}],
+        },
+    )
+    mcp_context.refusal = (
+        " ".join(block.text for block in result.content if isinstance(block, TextContent))
+        if result.is_error
+        else ""
     )
 
 
@@ -262,6 +308,23 @@ def _(mcp_context: McpContext) -> None:
 def _(network: str, project: str, number: int) -> None:
     record = Project.get(project).get_network_record(network)
     assert record.version.version_number == number
+
+
+@then(
+    parsers.parse(
+        'generators "{first}" and "{second}" of network "{network}" of "{project}" hold the '
+        '"{attribute}" the file gave them'
+    )
+)
+def _(
+    mcp_context: McpContext, first: str, second: str, network: str, project: str, attribute: str
+) -> None:
+    assert not mcp_context.refusal, mcp_context.refusal
+    held = Project.get(project).get_network(network).model
+    for name in (first, second):
+        generator = held.find_component(ComponentKey(name, "Generator"))
+        assert generator is not None
+        assert list(getattr(generator, attribute)) == mcp_context.file_columns[name]
 
 
 @then(parsers.parse('the MCP call is refused because the file "{reason}"'))
@@ -380,6 +443,32 @@ def _(mcp_context: McpContext) -> None:
     folder = mcp_context.settings.export_folder
     assert [str(held) for held in folder.rglob("*") if held.is_file()] == [exported["path"]]
     assert exported["size_bytes"] > 0
+
+
+def _write_series_file(path: Path, file_type: str, columns: dict[str, list[float]]) -> None:
+    labels = list(THREE_NODE_TIMESTEPS)
+    if file_type == "CSV":
+        rows = [",".join(["timestep", *columns])]
+        for position, label in enumerate(labels):
+            rows.append(",".join([label, *(str(values[position]) for values in columns.values())]))
+        path.write_text("\n".join(rows) + "\n")
+        return
+    assert file_type == "Parquet"
+    connection = duckdb.connect()
+    try:
+        names = ", ".join(f'"{name}"' for name in columns)
+        connection.execute(
+            f"CREATE TABLE wide (timestep VARCHAR, {', '.join(f'"{n}" DOUBLE' for n in columns)})"
+        )
+        for position, label in enumerate(labels):
+            marks = ", ".join("?" for _ in range(len(columns) + 1))
+            connection.execute(
+                f"INSERT INTO wide (timestep, {names}) VALUES ({marks})",
+                [label, *(values[position] for values in columns.values())],
+            )
+        connection.execute(f"COPY wide TO '{path.as_posix()}' (FORMAT parquet)")
+    finally:
+        connection.close()
 
 
 def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

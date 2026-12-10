@@ -79,6 +79,19 @@ class PatternLongerThanAxisError(McpError):
         )
 
 
+class NoSeriesGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give series or files: this call names no series to write")
+
+
+class UnknownSeriesFileTypeError(McpError):
+    def __init__(self, path: str, extensions: Sequence[str]) -> None:
+        super().__init__(
+            f"{path} is not a series file this server can read; the file's extension must be "
+            f"{' or '.join(extensions)}"
+        )
+
+
 class UnknownImportFileTypeError(McpError):
     def __init__(self, path: Path, framework: str, extensions: list[str]) -> None:
         super().__init__(

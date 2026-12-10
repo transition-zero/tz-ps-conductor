@@ -74,3 +74,22 @@ Feature: Reading and building networks through the MCP server
     And an MCP client solves network "grid" of "aus" and waits for the run
     And an MCP client exports the version the run wrote and waits for the file
     Then the MCP export folder holds that file and no other
+
+  Scenario Outline: An AI client writes a network's series from a <file_type> file and reads them back
+    Given the MCP import folder holds the <file_type> file "<file>" giving generators "vic_wind" and "sa_solar" a value for each timestep
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client writes the series file "<file>" of "p_max_pu" for generators of network "grid" of "aus"
+    Then network "grid" of "aus" is at version 4
+    And generators "vic_wind" and "sa_solar" of network "grid" of "aus" hold the "p_max_pu" the file gave them
+
+    Examples:
+      | file_type | file             |
+      | CSV       | p_max_pu.csv     |
+      | Parquet   | p_max_pu.parquet |
+
+  Scenario: An AI client cannot write a series from a file outside the import folder
+    Given a series file beside the MCP import folder that cannot be read
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client writes the series file "../outside.csv" of "p_max_pu" for generators of network "grid" of "aus"
+    Then the MCP call is refused because the file "is not inside the import folder"
+    And network "grid" of "aus" is at version 3
