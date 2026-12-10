@@ -40,7 +40,7 @@ _KEY = NetworkKey(project=_PROJECT, name=_NETWORK)
 
 _TIMESTEPS = ("t0", "t1", "t2")
 
-_GENERATORS = ("gas", "wind", "Gas", "load", "load [MW]")
+_GENERATORS = ("gas", "wind", "Gas", "load", "load [MW]", "solar", "hydro")
 
 _LABELS = "(VALUES ('t0', 0), ('t1', 1), ('t2', 2)) AS rows(timestep, position)"
 
@@ -126,7 +126,8 @@ def test_a_parquet_file_writes_the_version_the_matching_csv_wrote(
     # Arrange
     csv = tmp_path / "p_max_pu.csv"
     csv.write_text(
-        "timestep,gas,wind [MW],load\nt0,0.1,1,NaN\nt1,0.2,2,Infinity\nt2,0.3,3,-Infinity\n",
+        "timestep,gas,wind [MW],load,solar,hydro\n"
+        "t0,0.1,1,NaN,0.1,1.0131\nt1,0.2,2,Infinity,0.1,1.0131\nt2,0.3,3,-Infinity,0.1,1.0131\n",
         encoding="utf-8",
     )
     csv_source = SeriesCsvFile(csv, "generators", "p_max_pu", _TIMESTEPS, frozenset(_GENERATORS))
@@ -136,7 +137,8 @@ def test_a_parquet_file_writes_the_version_the_matching_csv_wrote(
         tmp_path,
         "timestep, [0.1, 0.2, 0.3][position + 1]::DOUBLE AS gas, "
         '[1, 2, 3][position + 1]::DOUBLE AS "wind [MW]", '
-        "['nan'::DOUBLE, 'inf'::DOUBLE, '-inf'::DOUBLE][position + 1] AS load",
+        "['nan'::DOUBLE, 'inf'::DOUBLE, '-inf'::DOUBLE][position + 1] AS load, "
+        "0.1::FLOAT AS solar, 1.0131::DECIMAL(38, 18) AS hydro",
     )
 
     # Act
@@ -145,7 +147,13 @@ def test_a_parquet_file_writes_the_version_the_matching_csv_wrote(
     # Assert
     assert not summary.created
     assert summary.changed == ()
-    assert {item.component_name for item in summary.unchanged} == {"gas", "wind", "load"}
+    assert {item.component_name for item in summary.unchanged} == {
+        "gas",
+        "wind",
+        "load",
+        "solar",
+        "hydro",
+    }
     assert _read_current_version_id() == before
     held = _find_held("load")
     assert held is not None
@@ -579,3 +587,28 @@ def test_a_file_corrupt_past_its_footer_is_refused(project: Project, tmp_path: P
     assert "p_max_pu.parquet" in str(refused.value)
     assert "/" not in str(refused.value)
     assert _read_current_version_id() == before
+
+
+def test_a_nested_column_is_named_as_not_numeric_beside_names_that_differ_by_case(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = tmp_path / "p_max_pu.parquet"
+    pyarrow.parquet.write_table(
+        pyarrow.table(
+            {
+                "timestep": list(_TIMESTEPS),
+                "Gas": [1.0, 2.0, 3.0],
+                "gas": [4.0, 5.0, 6.0],
+                "wind": [[1.0], [2.0], [3.0]],
+            }
+        ),
+        path,
+    )
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "column 4 ('wind')" in str(refused.value)

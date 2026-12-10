@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any, override
 
 from tz_ps_conductor.errors import (
     SeriesFileNotANumberError,
@@ -75,7 +75,12 @@ class SeriesParquetFile(SeriesSource):
                 self.path, [field.name for field in fields], frozenset(self.component_names)
             )
             _validate_numeric_fields(file, fields, columns)
-            write_columns(table, self, file, columns)
+            as_text = frozenset(
+                position
+                for position, field in enumerate(fields)
+                if field.type == "FLOAT" or field.type.startswith("DECIMAL(")
+            )
+            write_columns(table, self, replace(file, as_text=as_text), columns)
 
 
 @dataclass(frozen=True)
@@ -85,13 +90,23 @@ class _ParquetFile:
     has_empty_label: bool = False
     """A NULL label is padding and ``""`` a label like any other."""
 
+    as_text: frozenset[int] = frozenset()
+    """The positions of the FLOAT and DECIMAL columns, which are read through their text:
+    a CSV of the same frame holds the shortest text that reads back as the number, and a
+    direct cast writes ``0.1`` held as a FLOAT as ``0.10000000149011612``."""
+
     def build_read(self, columns: Sequence[Column]) -> str:
         """The label, then ``columns`` as DOUBLE, each selected by its position because
         DuckDB renames a column whose name repeats another's but for case."""
         kept = "".join(
-            f", CAST(#{column.position + 1} AS DOUBLE) AS {column.sql_name}" for column in columns
+            f", CAST({self._build_cell(column)} AS DOUBLE) AS {column.sql_name}"
+            for column in columns
         )
         return f"(SELECT #1 AS label{kept} FROM {_build_read_parquet(self.copy)})"
+
+    def _build_cell(self, column: Column) -> str:
+        cell = f"#{column.position + 1}"
+        return f"CAST({cell} AS VARCHAR)" if column.position in self.as_text else cell
 
     def build_blank_label(self, label: str) -> str:
         return f"{label} IS NULL"
@@ -122,27 +137,44 @@ def _build_read_parquet(copy: Path) -> str:
 
 def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Field]:
     """The names are the file's own, which DuckDB's ``DESCRIBE`` is not for a repeat
-    apart from case. A nested column adds rows to the schema, and the file is then
-    refused for it, whatever it is named."""
+    apart from case, and a nested column is one field, as it is in ``DESCRIBE``."""
     with file.locate_unreadable():
         described = connection.execute(
             f"DESCRIBE SELECT * FROM {_build_read_parquet(file.copy)}"
         ).fetchall()
-        raw = connection.execute(
-            "SELECT name, precision, scale FROM "
+        schema = connection.execute(
+            "SELECT name, num_children, precision, scale FROM "
             f"parquet_schema({encode_literal(file.copy.as_posix())}) OFFSET 1"
         ).fetchall()
     if not described:
         raise UnreadableSeriesFileError(file.path, "it holds no columns")
-    if len(raw) != len(described):
+    top_level = _list_top_level(schema)
+    if len(top_level) != len(described):
         return [_Field(str(row[0]), str(row[1])) for row in described]
     return [
-        _Field(str(name), str(row[1]), _to_int(precision), _to_int(scale))
-        for (name, precision, scale), row in zip(raw, described, strict=True)
+        _Field(str(name), str(row[1]), _parse_optional_int(precision), _parse_optional_int(scale))
+        for (name, _, precision, scale), row in zip(top_level, described, strict=True)
     ]
 
 
-def _to_int(value: object) -> int | None:
+def _list_top_level(schema: Sequence[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    """The schema's rows less the root, and less each nested field's descendants."""
+    fields: list[tuple[Any, ...]] = []
+    index = 0
+    while index < len(schema):
+        fields.append(schema[index])
+        index = _find_end_of_field(schema, index)
+    return fields
+
+
+def _find_end_of_field(schema: Sequence[tuple[Any, ...]], index: int) -> int:
+    end = index + 1
+    for _ in range(int(schema[index][1] or 0)):
+        end = _find_end_of_field(schema, end)
+    return end
+
+
+def _parse_optional_int(value: object) -> int | None:
     return None if value is None else int(str(value))
 
 

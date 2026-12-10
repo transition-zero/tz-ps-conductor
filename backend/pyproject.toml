@@ -224,7 +224,7 @@ module = ["jsonschema.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
-# pyarrow ships no py.typed marker; only the Parquet series reader's test imports it.
+# pyarrow ships no py.typed marker.
 [[tool.mypy.overrides]]
 module = ["pyarrow.*"]
 ignore_missing_imports = true

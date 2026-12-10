@@ -33,10 +33,6 @@ _QUOTE_OR_LINE_END = re.compile('["\r\n]')
 
 _LINE_ENDS = "\r\n"
 
-_QUOTE_OR_LINE_END = re.compile('["\r\n]')
-
-_LINE_ENDS = "\r\n"
-
 _COPY = "series.csv"
 
 _COPY_CHUNK_BYTES = 1024 * 1024
