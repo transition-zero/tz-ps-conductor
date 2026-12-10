@@ -15,10 +15,6 @@ from tz_ps_pypsa.statics import import_pypsa_network
 
 _SNAPSHOTS = pd.Index(["s0", "s1", "s2"])
 _DEFAULTS = {"bus": "", "p_nom": 0.0, "p_nom_max": float("inf"), "marginal_cost": 0.0}
-_RESULTS_LEFT_OUT = (
-    "The file holds the results of a solve, and the import left them out. Solve the "
-    "network to get its results."
-)
 
 
 def _build_generators(
@@ -48,7 +44,7 @@ def _import(
     return model, [(warning.location, warning.message) for warning in found if warning is not None]
 
 
-def test_a_file_that_holds_solved_series_says_that_its_results_are_left_out(
+def test_a_file_that_holds_solved_series_keeps_its_results_and_says_nothing_of_them(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Arrange
@@ -58,8 +54,8 @@ def test_a_file_that_holds_solved_series_says_that_its_results_are_left_out(
     model, warnings = _import(_build_generators({"gas": {}}, {"p": solved}), caplog)
 
     # Assert
-    assert warnings == [("results", _RESULTS_LEFT_OUT)]
-    assert model.components[0].find_parameter("p") is None
+    assert warnings == []
+    assert model.components[0].find_parameter("p") is not None
 
 
 def test_a_file_whose_output_frames_hold_no_column_says_nothing_of_results(

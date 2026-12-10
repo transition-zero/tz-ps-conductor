@@ -653,7 +653,7 @@ def _import_file(call_tool: CallTool, call_until_ended: CallTool, path: str) -> 
     return _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
 
-def test_the_import_of_a_solved_file_says_that_its_results_are_left_out(
+def test_the_import_of_a_solved_file_keeps_its_results_and_warns_of_nothing(
     call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
 ) -> None:
     # Arrange
@@ -674,14 +674,8 @@ def test_the_import_of_a_solved_file_says_that_its_results_are_left_out(
 
     # Assert
     assert ended["status"] == "succeeded", ended["detail"]
-    assert [(warning["component_type"], warning["message"]) for warning in ended["warnings"]] == [
-        (
-            "results",
-            "The file holds the results of a solve, and the import left them out. Solve the "
-            "network to get its results.",
-        )
-    ]
-    assert not Project.get("iberia").has_results("imported")
+    assert ended["warnings"] == []
+    assert Project.get("iberia").has_results("imported")
 
 
 def test_the_import_of_values_that_are_not_finite_keeps_them_and_counts_them(

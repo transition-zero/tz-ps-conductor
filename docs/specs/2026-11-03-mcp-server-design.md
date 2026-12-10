@@ -609,10 +609,11 @@ investment period.
   write no file until the user answers. After an import, they tell the user each warning.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
 - An import says what it left out and what it kept (#3253). The PyPSA reader gives one
-  warning, located at `results`, for a file that holds the results of a solve, which the
-  import leaves out. It gives one warning for each type and attribute that holds a value
-  that is not finite, with the count, and keeps each value. Both reach the UI's import
-  too. A value the framework's models accept, such as an unknown `control`, is kept and
+  warning for each type and attribute that holds a value that is not finite, with the
+  count, and keeps each value. The warning reaches the UI's import too. A file that holds
+  the results of a solve gives no warning: the import keeps the results (#3334), and
+  reports a result it cannot place, as
+  `docs/specs/2026-12-08-import-a-solved-pypsa-network-design.md` decides. A value the framework's models accept, such as an unknown `control`, is kept and
   not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
   import leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
