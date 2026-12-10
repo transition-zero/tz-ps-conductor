@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import decimal
 import math
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 import duckdb
+import pyarrow
+import pyarrow.parquet
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
@@ -57,8 +60,9 @@ def _build_network(timesteps: tuple[str, ...] = _TIMESTEPS, name: str = _NETWORK
     return network
 
 
-def _read_current_version_id() -> VersionId:
-    return get_warehouse().networks.get_record(_KEY).version.version_id
+def _read_current_version_id(network: str = _NETWORK) -> VersionId:
+    key = NetworkKey(project=_PROJECT, name=network)
+    return get_warehouse().networks.get_record(key).version.version_id
 
 
 def _find_held(name: str, network: str = _NETWORK) -> list[float] | None:
@@ -475,18 +479,12 @@ def test_an_empty_label_is_the_empty_timestep_and_a_null_label_is_padding(
 
 
 @pytest.mark.parametrize(
-    ("rows", "reason"),
-    [
-        ("('t1', 2.0)", "no row holds the timestep ''"),
-        (
-            "('t1', 2.0), (NULL, NULL)",
-            "the cell at timestep '' in column 2 ('gas') holds no number",
-        ),
-    ],
-    ids=["no-row", "padding-only"],
+    "rows",
+    ["('t1', 2.0)", "('t1', 2.0), (NULL, NULL)"],
+    ids=["no-row", "null-padding-only"],
 )
 def test_an_empty_timestep_that_no_row_holds_is_refused(
-    project: Project, tmp_path: Path, rows: str, reason: str
+    project: Project, tmp_path: Path, rows: str
 ) -> None:
     # Arrange
     timesteps = ("", "t1")
@@ -496,21 +494,88 @@ def test_an_empty_timestep_that_no_row_holds_is_refused(
         f"SELECT * FROM (VALUES {rows}) AS rows(timestep, gas)",
     )
     source = SeriesParquetFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
-    before = (
-        get_warehouse()
-        .networks.get_record(NetworkKey(project=_PROJECT, name="unnamed"))
-        .version.version_id
-    )
+    before = _read_current_version_id("unnamed")
 
     # Act
-    with pytest.raises((SeriesFileTimestepsMismatchError, SeriesFileNotANumberError)) as refused:
+    with pytest.raises(SeriesFileTimestepsMismatchError) as refused:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert "no row holds the timestep ''" in str(refused.value)
+    assert _read_current_version_id("unnamed") == before
+
+
+@pytest.mark.parametrize(
+    ("timesteps", "rows", "reason"),
+    [
+        (("t1",), "('t1', 2.0), ('', NULL)", "'' is not a timestep of this network"),
+        (("", "t1"), "('', 1.0), ('', 2.0), ('t1', 3.0)", "'' is on 2 rows"),
+    ],
+    ids=["not-on-the-axis", "repeated"],
+)
+def test_an_explicit_empty_label_is_a_label_like_any_other(
+    project: Project, tmp_path: Path, timesteps: tuple[str, ...], rows: str, reason: str
+) -> None:
+    # Arrange
+    get_warehouse().networks.add(_build_network(timesteps, "unnamed"), "create network")
+    path = _write_query(
+        tmp_path / "p_max_pu.parquet",
+        f"SELECT * FROM (VALUES {rows}) AS rows(timestep, gas)",
+    )
+    source = SeriesParquetFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+    before = _read_current_version_id("unnamed")
+
+    # Act
+    with pytest.raises(SeriesFileTimestepsMismatchError) as refused:
         project.write_series("unnamed", [source], title="from a file")
 
     # Assert
     assert reason in str(refused.value)
-    assert (
-        get_warehouse()
-        .networks.get_record(NetworkKey(project=_PROJECT, name="unnamed"))
-        .version.version_id
-        == before
+    assert _read_current_version_id("unnamed") == before
+
+
+def test_a_decimal_past_the_precision_duckdb_reads_is_refused(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    before = _read_current_version_id()
+    path = tmp_path / "p_max_pu.parquet"
+    pyarrow.parquet.write_table(
+        pyarrow.table(
+            {
+                "timestep": list(_TIMESTEPS),
+                "gas": pyarrow.array(
+                    [decimal.Decimal("1.2"), decimal.Decimal("-1.2"), decimal.Decimal("2.5")],
+                    type=pyarrow.decimal256(50, 1),
+                ),
+            }
+        ),
+        path,
     )
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "column 2 ('gas')" in str(refused.value)
+    assert "50" in str(refused.value)
+    assert _read_current_version_id() == before
+
+
+def test_a_file_corrupt_past_its_footer_is_refused(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    before = _read_current_version_id()
+    path = _write_parquet(tmp_path, "timestep, 1.0 AS gas")
+    corrupt = bytearray(path.read_bytes())
+    corrupt[4] = 0xFF
+    path.write_bytes(corrupt)
+
+    # Act
+    with pytest.raises(UnreadableSeriesFileError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "p_max_pu.parquet" in str(refused.value)
+    assert "/" not in str(refused.value)
+    assert _read_current_version_id() == before

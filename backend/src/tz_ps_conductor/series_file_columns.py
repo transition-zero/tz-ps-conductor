@@ -81,9 +81,10 @@ class SeriesFile(Protocol):
     """A file read as a column of timestep labels, then a column for each component.
 
     ``build_read`` answers a subquery of ``label`` (VARCHAR) and the cell of each column
-    given, under its ``sql_name``, every cell of one type. ``build_cell`` is the value a
-    cell of that read holds, NULL for a blank one, and ``build_number`` is a DOUBLE, or
-    NULL where that value is not a number.
+    given, under its ``sql_name``, every cell of one type. ``build_blank_label`` is true of
+    a label that is none, which is padding unless ``has_empty_label``. ``build_cell`` is
+    the value a cell of that read holds, NULL for a blank one, and ``build_number`` is a
+    DOUBLE, or NULL where that value is not a number.
     """
 
     @property
@@ -93,10 +94,12 @@ class SeriesFile(Protocol):
 
     @property
     def has_empty_label(self) -> bool:
-        """Whether the axis holds ``""``."""
+        """Whether a blank label that holds a value is the timestep ``""``."""
         ...
 
     def build_read(self, columns: Sequence[Column]) -> str: ...
+
+    def build_blank_label(self, label: str) -> str: ...
 
     def build_cell(self, cell: str) -> str: ...
 
@@ -123,11 +126,13 @@ def locate_unreadable_file(path: Path, copy: Path, kind: str) -> Iterator[None]:
 
     try:
         yield
-    except (
-        duckdb.InvalidInputException,
-        duckdb.ConversionException,
-        duckdb.IOException,
-    ) as malformed:
+    except duckdb.Error as malformed:
+        # DuckDB raises a corrupt Parquet's Thrift errors as the base class, so the
+        # subclasses that mean something else, such as a full disk, are left out.
+        if not isinstance(
+            malformed, duckdb.InvalidInputException | duckdb.ConversionException
+        ) and (type(malformed) is not duckdb.Error):
+            raise
         reason = build_reason(malformed).replace(copy.as_posix(), path.name)
         raise UnreadableSeriesFileError(path, f"it cannot be read as {kind}: {reason}") from None
 
@@ -229,7 +234,7 @@ def _create_labels(connection: DuckDBPyConnection, file: SeriesFile) -> None:
     with file.locate_unreadable():
         connection.execute(
             f"CREATE OR REPLACE TABLE {_LABELS} AS "
-            f"SELECT CASE WHEN NOT {build_blank('label')} THEN label END AS label "
+            f"SELECT CASE WHEN NOT {file.build_blank_label('label')} THEN label END AS label "
             f"FROM {file.build_read(())}"
         )
 
@@ -253,10 +258,10 @@ def _validate_labels(
         "HAVING count(*) > 1 ORDER BY label",
     ):
         raise SeriesFileTimestepsMismatchError(path, f"{found[0]!r} is on {found[1]} rows")
+    unmatched = "WHERE label <> '' " if file.has_empty_label else ""
     if found := _find_one(
         connection,
-        f"SELECT label FROM {_AXIS} ANTI JOIN {_LABELS} USING (label) WHERE label <> '' "
-        "ORDER BY position",
+        f"SELECT label FROM {_AXIS} ANTI JOIN {_LABELS} USING (label) {unmatched}ORDER BY position",
     ):
         raise SeriesFileTimestepsMismatchError(path, f"no row holds the timestep {found[0]!r}")
     if file.has_empty_label:

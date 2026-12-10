@@ -89,8 +89,6 @@ class SeriesCsvFile(SeriesSource):
 @dataclass(frozen=True)
 class _CsvFile:
     path: Path
-    """The caller's file, which a refusal names."""
-
     copy: Path
     delimiter: str
     width: int
@@ -104,6 +102,9 @@ class _CsvFile:
     @property
     def has_decimal_comma(self) -> bool:
         return self.delimiter == ";"
+
+    def build_blank_label(self, label: str) -> str:
+        return build_blank(label)
 
     def build_cell(self, cell: str) -> str:
         return f"nullif(trim({cell}, {_WHITESPACE}), '')"
@@ -128,6 +129,7 @@ class _CsvFile:
             f"columns = {{{types}}}, delim = {encode_literal(self.delimiter)}, "
             "quote = '\"', escape = '\"', "
             "auto_detect = false, strict_mode = true, null_padding = false, "
+            "hive_partitioning = false, "
             f"max_line_size = {max(_DUCKDB_MAX_LINE_SIZE, self.longest_record)})"
         )
         kept = "".join(f", {column.sql_name}" for column in columns)

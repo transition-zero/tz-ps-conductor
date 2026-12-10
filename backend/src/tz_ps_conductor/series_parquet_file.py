@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
 _COPY = "series.parquet"
 
+_MOST_PRECISE_DECIMAL = 38
+"""DuckDB's own limit. A column declared past it is read as a DOUBLE of the wrong number."""
+
 _NUMERIC_TYPES = frozenset(
     {
         "TINYINT",
@@ -65,7 +68,7 @@ class SeriesParquetFile(SeriesSource):
     def write_into(self, table: SeriesChangeTable) -> None:
         with TemporaryDirectory(dir=table.scratch) as folder:
             copy = copy_file(self.path, Path(folder) / _COPY)
-            file = _ParquetFile(self.path, copy, "" in self.timesteps)
+            file = _ParquetFile(self.path, copy)
             fields = _read_fields(table.connection, file)
             _validate_label_field(file, fields[0])
             columns = list_named_columns(
@@ -78,10 +81,9 @@ class SeriesParquetFile(SeriesSource):
 @dataclass(frozen=True)
 class _ParquetFile:
     path: Path
-    """The caller's file, which a refusal names."""
-
     copy: Path
-    has_empty_label: bool
+    has_empty_label: bool = False
+    """A NULL label is padding and ``""`` a label like any other."""
 
     def build_read(self, columns: Sequence[Column]) -> str:
         """The label, then ``columns`` as DOUBLE, each selected by its position because
@@ -89,8 +91,10 @@ class _ParquetFile:
         kept = "".join(
             f", CAST(#{column.position + 1} AS DOUBLE) AS {column.sql_name}" for column in columns
         )
-        read = f"read_parquet({encode_literal(self.copy.as_posix())})"
-        return f"(SELECT #1 AS label{kept} FROM {read})"
+        return f"(SELECT #1 AS label{kept} FROM {_build_read_parquet(self.copy)})"
+
+    def build_blank_label(self, label: str) -> str:
+        return f"{label} IS NULL"
 
     def build_cell(self, cell: str) -> str:
         return cell
@@ -106,20 +110,40 @@ class _ParquetFile:
 class _Field:
     name: str
     type: str
+    precision: int | None = None
+    scale: int | None = None
+
+
+def _build_read_parquet(copy: Path) -> str:
+    """Not read as a partition of the folder it lies in, whose name DuckDB would take for a
+    column."""
+    return f"read_parquet({encode_literal(copy.as_posix())}, hive_partitioning = false)"
 
 
 def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Field]:
     """The names are the file's own, which DuckDB's ``DESCRIBE`` is not for a repeat
     apart from case. A nested column adds rows to the schema, and the file is then
     refused for it, whatever it is named."""
-    source = encode_literal(file.copy.as_posix())
     with file.locate_unreadable():
-        described = connection.execute(f"DESCRIBE SELECT * FROM read_parquet({source})").fetchall()
-        raw = connection.execute(f"SELECT name FROM parquet_schema({source}) OFFSET 1").fetchall()
+        described = connection.execute(
+            f"DESCRIBE SELECT * FROM {_build_read_parquet(file.copy)}"
+        ).fetchall()
+        raw = connection.execute(
+            "SELECT name, precision, scale FROM "
+            f"parquet_schema({encode_literal(file.copy.as_posix())}) OFFSET 1"
+        ).fetchall()
     if not described:
         raise UnreadableSeriesFileError(file.path, "it holds no columns")
-    names = raw if len(raw) == len(described) else described
-    return [_Field(str(name[0]), str(row[1])) for name, row in zip(names, described, strict=True)]
+    if len(raw) != len(described):
+        return [_Field(str(row[0]), str(row[1])) for row in described]
+    return [
+        _Field(str(name), str(row[1]), _to_int(precision), _to_int(scale))
+        for (name, precision, scale), row in zip(raw, described, strict=True)
+    ]
+
+
+def _to_int(value: object) -> int | None:
+    return None if value is None else int(str(value))
 
 
 def _validate_label_field(file: _ParquetFile, field: _Field) -> None:
@@ -133,6 +157,12 @@ def _validate_numeric_fields(
     file: _ParquetFile, fields: Sequence[_Field], columns: Sequence[Column]
 ) -> None:
     for field, column in zip(fields[1:], columns, strict=True):
+        if field.precision is not None and field.precision > _MOST_PRECISE_DECIMAL:
+            raise SeriesFileNotANumberError(
+                file.path,
+                f"{column.location} holds DECIMAL({field.precision}, {field.scale}) values, "
+                f"past the precision of {_MOST_PRECISE_DECIMAL} that is read",
+            )
         if field.type not in _NUMERIC_TYPES and not field.type.startswith("DECIMAL("):
             raise SeriesFileNotANumberError(
                 file.path, f"{column.location} holds {field.type} values, not numbers"
