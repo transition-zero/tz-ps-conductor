@@ -33,6 +33,9 @@ const SHOWN_RUNS = 4;
 // and the next run takes its place.
 const READ_RUNS = 40;
 
+const listShownRuns = (items: Run[] = []) =>
+	items.filter((run) => !isWithoutItsNetwork(run)).slice(0, SHOWN_RUNS);
+
 export const recentRunsQueryOptions = () =>
 	getListRunsQueryOptions(
 		{ limit: READ_RUNS },
@@ -47,8 +50,10 @@ export const recentRunsQueryOptions = () =>
 					return page;
 				},
 				retryOnMount: false,
+				// Only the runs drawn below, so an unseen queued run does not poll.
 				refetchInterval: ({ state }) =>
-					state.data?.items.some(isInFlight) && !isClientError(state.error)
+					listShownRuns(state.data?.items).some(isInFlight) &&
+					!isClientError(state.error)
 						? RUN_POLL_MS
 						: false,
 			},
@@ -60,9 +65,7 @@ const PLACEHOLDERS = Array.from({ length: SHOWN_RUNS }, (_, i) => `run-${i}`);
 export function RecentRuns() {
 	const { t } = useLingui();
 	const { data, error, refetch } = useQuery(recentRunsQueryOptions());
-	const shown = data?.items
-		.filter((run) => !isWithoutItsNetwork(run))
-		.slice(0, SHOWN_RUNS);
+	const shown = data && listShownRuns(data.items);
 	if (shown?.length === 0) return null;
 	return (
 		<HomeSection>

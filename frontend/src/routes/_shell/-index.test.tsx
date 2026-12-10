@@ -352,6 +352,33 @@ test("Recent runs leaves out a run of a deleted network and fills its place", as
 	]);
 });
 
+test("Recent runs does not poll for a queued run it read but does not draw", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	// Arrange
+	let reads = 0;
+	const listed = [
+		...["r1", "r2", "r3", "r4"].map((id, at) => run(id, "succeeded", at + 2)),
+		run("queued-but-unseen", "queued", 1),
+	];
+	// Only Home's own read: the tray keys its list on a different limit, and it polls for
+	// the queued run by design.
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "40") reads += 1;
+			return page(listed);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
+	const stopped = reads;
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(stopped);
+});
+
 test("Recent runs is not drawn when every run it read names a deleted network", async () => {
 	// Arrange
 	server.use(
@@ -523,7 +550,13 @@ test("a run with no stored network reads Workflow run and does not link", async 
 	// Arrange
 	server.use(
 		getListRunsMockHandler(
-			page([getGetRunResponseMock({ status: "succeeded", network: null })]),
+			page([
+				getGetRunResponseMock({
+					status: "succeeded",
+					network: null,
+					is_network_absent: false,
+				}),
+			]),
 		),
 	);
 

@@ -5171,7 +5171,7 @@ def _build_one_run_resource(runner: Runner, view: RunView) -> schemas.Run:
     )
 
 
-def _build_run_resource(run: Run, attempt: Job, *, is_network_absent: bool = False) -> schemas.Run:
+def _build_run_resource(run: Run, attempt: Job, *, is_network_absent: bool) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],

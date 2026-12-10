@@ -2503,22 +2503,27 @@ test("Delete reads the run list the Activity tray keys on a limit alone", async 
 		items: [],
 		total: 0,
 	});
-	let trayReads = 0;
+	const order: string[] = [];
 	server.use(
-		getDeleteNetworkMockHandler(),
+		http.delete("*/projects/:project/networks/:name", () => {
+			order.push("delete");
+			return new HttpResponse(null, { status: 204 });
+		}),
 		http.get("*/runs", ({ request }) => {
-			if (new URL(request.url).searchParams.get("limit") === "200") trayReads++;
+			if (new URL(request.url).searchParams.get("limit") === "200")
+				order.push("tray");
 			return HttpResponse.json({ items: [], total: 0, limit: 200, offset: 0 });
 		}),
 	);
-	const before = trayReads;
 
 	// Act
 	await confirmDelete();
 
 	// Assert
 	expect(await screen.findByText("Deleted zonal")).toBeVisible();
-	await waitFor(() => expect(trayReads).toBeGreaterThan(before));
+	// After the delete, so the tray cannot answer from what it cached before it.
+	await waitFor(() => expect(order).toContain("tray"));
+	expect(order.indexOf("tray")).toBeGreaterThan(order.indexOf("delete"));
 });
 
 test("a network reopened while its delete is in flight draws Not found once the delete lands", async () => {

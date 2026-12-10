@@ -4234,10 +4234,13 @@ components:
           type: boolean
           description: >-
             Whether the stored network this run names is no longer held, so the run
-            cannot be opened and its results answer 409 `results-expired`. False for
-            a run that reads a handover, which names no stored network. A network made
-            again under a freed name does not hold the earlier runs, so a run submitted
-            before that network was created reads as absent.
+            cannot be opened. Its results then answer 409, with the type that fits the
+            run: `results-expired` for one that succeeded. False for a run that reads a
+            handover, which names no stored network, and false whenever the server could
+            not read the network, since a failed read is no evidence that the network is
+            gone. A network made again under a freed name does not hold the earlier runs,
+            nor does one renamed into that name, so a run submitted before the current
+            holder took the name reads as absent.
         method:
           type: string
           description: >-

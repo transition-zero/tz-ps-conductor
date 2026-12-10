@@ -38,6 +38,7 @@ from tz_ps_models import (
     OBJECTIVE,
     HandoverInput,
     HandoverTarget,
+    NetworkAlias,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -734,6 +735,36 @@ class TestARunWhoseNetworkIsAbsent:
         # Assert
         assert _read_absent_run_ids(runner, run_id) == {run_id}
 
+    def test_a_run_of_a_network_whose_project_was_renamed_is_not_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == set()
+
+    def test_a_rename_read_failure_leaves_the_run_as_it_was(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+
+        def refuse(*_: object, **__: object) -> list[NetworkAlias]:
+            raise CorruptRecordError("the warehouse cannot read the aliases")
+
+        monkeypatch.setattr(runner.networks, "list_aliases", refuse)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
     def test_a_network_made_again_under_the_name_leaves_the_earlier_run_absent(
         self, runner: Runner, backend: _Backend
     ) -> None:
@@ -796,7 +827,7 @@ class TestARunWhoseNetworkIsAbsent:
         # Assert
         assert absent == set()
 
-    def test_a_storage_failure_raises_rather_than_reading_as_absent(
+    def test_a_storage_failure_leaves_the_run_as_it_was(
         self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
@@ -807,6 +838,34 @@ class TestARunWhoseNetworkIsAbsent:
 
         monkeypatch.setattr(runner.networks, "get_record", refuse)
 
-        # Act & Assert
-        with pytest.raises(CorruptRecordError):
-            _read_absent_run_ids(runner, run_id)
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_network_renamed_into_a_freed_name_leaves_the_earlier_run_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # The replacement is made before the run, so its creation time alone says nothing:
+        # only the window in which it held the name tells the two networks apart.
+        # Arrange
+        backend.warehouse.projects.create(ProjectModel(name="acme"))
+        backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="central", framework_name="faux"),
+            "create network",
+        )
+        version = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        old_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=version.version_id)
+        )
+        backend.warehouse.networks.delete(OLD_KEY)
+
+        # Act
+        backend.warehouse.networks.rename(NetworkKey(project="acme", name="central"), "baseline")
+
+        # Assert
+        assert _read_absent_run_ids(runner, old_run) == {old_run}

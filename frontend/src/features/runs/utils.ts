@@ -37,8 +37,8 @@ export function isInFlight(
 
 /**
  * Whether a run is left over from a network the server no longer holds, so nothing it
- * points at still exists. A run that is still solving is not one: the tray keeps showing
- * it, so its Cancel stays reachable while the solve runs on.
+ * points at still exists. A run that is still solving is not one, so a user watching a
+ * solve still sees it end.
  */
 export const isWithoutItsNetwork = (run: Run) =>
 	run.is_network_absent && !isInFlight(run);

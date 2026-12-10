@@ -33,12 +33,14 @@ from tz_ps_models import (
     Framework,
     Job,
     JobStatus,
+    NetworkAlias,
     NetworkKey,
     NetworkRecord,
     NetworkRef,
     NetworkStatus,
     NetworkSummary,
     Outcome,
+    ProjectAlias,
     RecordResult,
     Run,
     RunMeasurements,
@@ -83,11 +85,29 @@ logger = logging.getLogger(__name__)
 
 
 class _SubmittedRun(NamedTuple):
-    """A run that named a stored network, under the name that network has now."""
+    """A run that named a stored network. ``key`` is the name that network has now, and
+    ``submitted_under`` the one the run itself carries."""
 
     run_id: str
-    network: NetworkKey
+    key: NetworkKey
+    submitted_under: NetworkKey
     submitted_at: datetime
+
+
+class _NetworkHolding(NamedTuple):
+    """What a warehouse read found at one key. ``spans`` are the windows of submission
+    time in which each earlier name addressed what the key holds now."""
+
+    created_at: datetime | None
+    spans: tuple[RunNameSpan, ...]
+    is_readable: bool
+
+    def is_absent_for(self, submitted_under: NetworkKey, submitted_at: datetime) -> bool:
+        if not self.is_readable:
+            return False
+        if self.created_at is None or submitted_at < self.created_at:
+            return True
+        return not any(_is_inside_span(span, submitted_under, submitted_at) for span in self.spans)
 
 
 class AttemptCompletion(NamedTuple):
@@ -282,44 +302,43 @@ class Runner:
 
     def read_run_ids_with_an_absent_network(self, views: Sequence[RunView]) -> set[str]:
         """Which of ``views`` name a stored network the warehouse no longer holds, so the
-        run can no longer be opened.
-
-        A run that read a handover names no stored network, so it is never one of these. A
-        network made again under a freed name does not adopt the earlier runs, which is why
-        a run submitted before its network was created counts here.
-        """
-        submitted = self._list_submitted_runs(views)
-        networks = {run.network for run in submitted}
-        created_at = {key: self._find_network_created_at(key) for key in networks}
+        run can no longer be opened. A run that read a handover names no stored network, so
+        it is never one of these."""
+        named = _list_runs_naming_a_network(views)
+        if not named:
+            return set()
+        try:
+            aliases = (self.projects.list_aliases(), self.networks.list_aliases())
+        except Exception:
+            # Read once for the whole page: a rename landing between two reads would move
+            # one run's key and not another's.
+            logger.warning("could not read the renames, so no run reads as absent", exc_info=True)
+            return set()
+        timeline = build_rename_timeline(*aliases)
+        submitted = [_build_submitted_run(timeline, run, network) for run, network in named]
+        held = {
+            key: self._read_network_holding(aliases, key) for key in {run.key for run in submitted}
+        }
         return {
             run.run_id
             for run in submitted
-            if _is_network_absent(created_at[run.network], run.submitted_at)
+            if held[run.key].is_absent_for(run.submitted_under, run.submitted_at)
         }
 
-    def _list_submitted_runs(self, views: Sequence[RunView]) -> list[_SubmittedRun]:
-        named = [
-            (view.run, view.run.input.network)
-            for view in views
-            if isinstance(view.run.input, StoredVersionInput)
-        ]
-        if not named:
-            return []
-        timeline = build_rename_timeline(self.projects.list_aliases(), self.networks.list_aliases())
-        return [
-            _SubmittedRun(
-                run.run_id, _find_current_key(timeline, network, run.created_at), run.created_at
-            )
-            for run, network in named
-        ]
-
-    def _find_network_created_at(self, key: NetworkKey) -> datetime | None:
-        """None when the warehouse holds no such network. A storage failure raises instead,
-        so a fault never reads as absence and hides a run whose network is there."""
+    def _read_network_holding(
+        self, aliases: tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]], key: NetworkKey
+    ) -> _NetworkHolding:
+        spans = tuple(list_name_spans(*aliases, key.project, key.name))
         try:
-            return self.networks.get_record(key).created_at
+            record = self.networks.get_record(key)
         except (NetworkNotFoundError, ProjectNotFoundError):
-            return None
+            return _NetworkHolding(created_at=None, spans=spans, is_readable=True)
+        except Exception:
+            # A fault proves nothing, so the run reads as it did before rather than
+            # breaking the page that lists it or failing a cancel that already happened.
+            logger.warning("could not read network %r, so its runs stay as they are", key)
+            return _NetworkHolding(created_at=None, spans=spans, is_readable=False)
+        return _NetworkHolding(created_at=record.created_at, spans=spans, is_readable=True)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -525,15 +544,31 @@ class Runner:
         return record_result
 
 
-def _is_network_absent(created_at: datetime | None, submitted_at: datetime) -> bool:
-    return created_at is None or submitted_at < created_at
+def _is_inside_span(span: RunNameSpan, key: NetworkKey, submitted_at: datetime) -> bool:
+    if (span.project, span.network) != (key.project, key.name):
+        return False
+    if span.created_from is not None and submitted_at < span.created_from:
+        return False
+    return span.created_before is None or submitted_at < span.created_before
 
 
-def _find_current_key(
-    timeline: RenameTimeline, network: NetworkRef, submitted_at: datetime
-) -> NetworkKey:
-    key = NetworkKey(project=network.project, name=network.name)
-    return timeline.find_current_key(key, as_of=submitted_at) or key
+def _list_runs_naming_a_network(views: Sequence[RunView]) -> list[tuple[Run, NetworkRef]]:
+    return [
+        (view.run, view.run.input.network)
+        for view in views
+        if isinstance(view.run.input, StoredVersionInput)
+    ]
+
+
+def _build_submitted_run(timeline: RenameTimeline, run: Run, network: NetworkRef) -> _SubmittedRun:
+    submitted_under = NetworkKey(project=network.project, name=network.name)
+    current = timeline.find_current_key(submitted_under, as_of=run.created_at)
+    return _SubmittedRun(
+        run_id=run.run_id,
+        key=current or submitted_under,
+        submitted_under=submitted_under,
+        submitted_at=run.created_at,
+    )
 
 
 def _validate_run_request(request: RunRequest) -> None:
