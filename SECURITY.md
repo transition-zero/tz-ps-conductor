@@ -34,6 +34,10 @@ after the file it describes with `.cdx.json` added, such as
   packages of the bundled web app.
 - An installer's SBOM lists the Python and the Python packages the installer carries, the
   npm packages of the web app and the desktop shell, and Electron.
+- The installer's HiGHS solver is TZ-HiGHS, TransitionZero's build of HiGHS from
+  [its GitHub release](https://github.com/transition-zero/TZ-HiGHS/releases), so it is
+  named `pkg:generic/transition-zero/tz-highspy`. The SBOM lists the upstream HiGHS
+  release it is built from as a component within it.
 
 Each entry names the package's version and its package URL (purl), so a scanner such as
 Grype or OSV-Scanner can check a release without rebuilding it.

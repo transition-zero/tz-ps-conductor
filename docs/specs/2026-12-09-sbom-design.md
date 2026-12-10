@@ -32,12 +32,21 @@ The owner made these decisions on 2026-12-09.
   (`desktop/scripts/payload.ts`, step 3b), so the lock names packages the installer does
   not carry. The script runs with the payload's own Python and reads what it has
   installed.
+- **TZ-HiGHS is named for where it comes from.** Its wheels come from the TZ-HiGHS
+  GitHub release, not from PyPI, so each gets the purl
+  `pkg:generic/transition-zero/<name>@<version>`, TransitionZero as supplier, and a `vcs`
+  reference to the repository. The upstream package it replaces, `highspy` or
+  `highspy-extras` at the HiGHS release that the local version label names
+  (`1.0.0+highs1.16.0`), is a nested component, which Dependency-Track matches advisories
+  against, and the `pedigree.ancestors` entry. The script fails when the version names no
+  HiGHS release.
 - **The repository's own packages are left out.** The SBOM's `metadata.component` stands
   for them: the `tz-ps-*` Python distributions, and an npm package that pnpm reports
   with a `file:`, `link:` or `workspace:` version.
 - **Each component carries its type, name, version and purl, and a `bom-ref` equal to
-  its purl.** The dependency graph is not kept. uv and pnpm each write one, but the two
-  graphs do not join, and the issue asks only for each locked dependency's version.
+  its purl.** A TZ-HiGHS component also carries the fields above. The dependency graph
+  is not kept. uv and pnpm each write one, but the two graphs do not join, and the issue
+  asks only for each locked dependency's version.
 - **The npm lists follow each `package.json`'s `dependencies`, as installed on the
   build machine.** So a list can name a build tool that the bundle does not contain, and
   names only the platform packages that the machine installed. `--lockfile-only` would
