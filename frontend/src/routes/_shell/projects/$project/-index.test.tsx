@@ -486,6 +486,39 @@ test("a rename that shifts a network across a page boundary is read again, so no
 	expect(starts.filter((offset) => offset === "0")).toHaveLength(2);
 });
 
+test("a last page that repeats a name already read still settles the listing", async () => {
+	// Arrange
+	const held = Array.from({ length: 201 }, (_, place) =>
+		network(`n${String(place).padStart(3, "0")}`, place),
+	);
+	let reads = 0;
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const from = Number(asked.get("offset") ?? 0);
+			reads += 1;
+			if (reads > 12) throw new Error(`the page asked ${reads} times`);
+			// A rename moves the last network to the front of the name order, so the
+			// second page answers one row the first page already gave, and no new name.
+			const order =
+				reads > 1 ? [...held.slice(200), ...held.slice(0, 200)] : held;
+			return {
+				...empty,
+				items: order.slice(from, from + 200).map(summary),
+				total: held.length,
+				offset: from,
+			};
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(201));
+	expect(rowNames()).toContain("n200");
+});
+
 test("a listing that never stands still still holds every network it answered", async () => {
 	// Arrange
 	const held = Array.from({ length: 220 }, (_, place) =>

@@ -92,20 +92,24 @@ const readEveryPage = async (
 	signal: AbortSignal,
 ): Promise<ProjectListing> => {
 	const held = new Map<string, NetworkSummary>();
+	let rowsRead = 0;
 	let total = 0;
 	let isWhole = true;
 	for (;;) {
+		// The offset counts the rows the pages answered, not the names held, so a page
+		// that repeats a name still moves the read on to the next page.
 		const page = await listAllNetworks(
-			{ project, limit: WHOLE_PROJECT_PAGE_SIZE, offset: held.size },
+			{ project, limit: WHOLE_PROJECT_PAGE_SIZE, offset: rowsRead },
 			{ signal },
 		);
-		if (held.size > 0 && page.total !== total) isWhole = false;
+		if (rowsRead > 0 && page.total !== total) isWhole = false;
 		total = page.total;
+		rowsRead += page.items.length;
 		for (const network of page.items) {
 			if (held.has(network.name)) isWhole = false;
 			held.set(network.name, network);
 		}
-		if (held.size >= total || page.items.length === 0)
+		if (rowsRead >= total || page.items.length === 0)
 			return { items: [...held.values()], isWhole };
 	}
 };
