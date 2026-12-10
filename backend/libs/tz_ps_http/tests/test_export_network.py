@@ -211,7 +211,7 @@ def test_an_export_whose_file_is_gone_is_refused_and_says_to_export_again(
     assert "export the version again" in _text(result)
 
 
-def _find_export_file(export_folder: Path, export_id: str) -> Path:
+def _build_export_file_path(export_folder: Path, export_id: str) -> Path:
     request = export_tools._build_network_exports().get(export_id).request
     return export_folder / request.project / request.file_name
 
@@ -242,7 +242,9 @@ def test_a_call_made_while_another_writes_the_file_answers_writing_and_writes_no
             {"project": "aus", "network": "grid", "version_id": save_solved_network()},
         )
     )
-    being_written = _find_export_file(export_folder, started["export_id"]).with_suffix(".nc.part")
+    being_written = _build_export_file_path(export_folder, started["export_id"]).with_suffix(
+        ".nc.part"
+    )
     being_written.parent.mkdir()
     being_written.write_bytes(b"")
 
@@ -268,7 +270,9 @@ def test_a_call_waits_for_the_file_for_the_part_of_its_wait_the_export_left_unus
             {"project": "aus", "network": "grid", "version_id": save_solved_network()},
         )
     )
-    being_written = _find_export_file(export_folder, started["export_id"]).with_suffix(".nc.part")
+    being_written = _build_export_file_path(export_folder, started["export_id"]).with_suffix(
+        ".nc.part"
+    )
     being_written.parent.mkdir()
     being_written.write_bytes(b"")
     _call_until_written(call_tool, started["export_id"], status="writing")
@@ -342,7 +346,7 @@ def test_a_file_another_call_wrote_meanwhile_is_answered_and_not_copied_again(
             {"project": "aus", "network": "grid", "version_id": save_solved_network()},
         )
     )
-    file = _find_export_file(export_folder, started["export_id"])
+    file = _build_export_file_path(export_folder, started["export_id"])
     open_file = Path.open
     copied: list[Path] = []
 

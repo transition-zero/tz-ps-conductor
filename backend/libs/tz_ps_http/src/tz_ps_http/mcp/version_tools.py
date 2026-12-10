@@ -244,13 +244,15 @@ def _build_listed_version(info: VersionInfo, history: Sequence[VersionInfo]) -> 
         "authoring_run_id": info.authoring_run_id,
         "copied_from": None
         if info.copied_from is None
-        else _build_copied_version(info.copied_from),
+        else _build_copied_version(info.copied_from, info),
     }
 
 
-def _build_copied_version(copied: CopiedFrom) -> CopiedVersion:
+def _build_copied_version(copied: CopiedFrom, copy: VersionInfo) -> CopiedVersion:
     version = build_version_name(
-        list_versions_if_held(copied.project, copied.network), copied.version_id
+        list_versions_if_held(copied.project, copied.network),
+        copied.version_id,
+        lambda info: info.created_at <= copy.created_at,
     )
     return {
         "project": copied.project,

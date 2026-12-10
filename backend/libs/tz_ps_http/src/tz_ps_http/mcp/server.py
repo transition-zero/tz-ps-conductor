@@ -1051,7 +1051,9 @@ def _build_import_state(current: NetworkImport) -> ImportState:
     request = current.request
     written = None if outcome is None else outcome.version_id
     version = build_version_name(
-        [] if written is None else list_versions_if_held(request.project, request.name), written
+        [] if written is None else list_versions_if_held(request.project, request.name),
+        written,
+        lambda info: info.authoring_import_id == current.import_id,
     )
     return {
         "import_id": current.import_id,

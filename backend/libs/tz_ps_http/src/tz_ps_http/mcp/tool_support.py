@@ -198,9 +198,16 @@ def build_named_source(owner: Project, network: str, version: VersionInfo) -> Na
     }
 
 
-def build_version_name(history: Sequence[VersionInfo], version_id: VersionId | None) -> VersionName:
+def build_version_name(
+    history: Sequence[VersionInfo],
+    version_id: VersionId | None,
+    is_the_version: Callable[[VersionInfo], bool] = lambda _: True,
+) -> VersionName:
+    """``is_the_version`` tells the version a record names from one of a network created
+    again under its name, because a PostgreSQL warehouse gives the new network the version
+    ids of the network before it."""
     info = next((info for info in history if info.version_id == version_id), None)
-    if info is None:
+    if info is None or not is_the_version(info):
         return VersionName(None, None, None)
     return VersionName(info.version_number, info.title, is_version_number_shared(info, history))
 

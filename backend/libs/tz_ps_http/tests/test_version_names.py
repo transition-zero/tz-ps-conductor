@@ -605,6 +605,43 @@ def test_an_export_names_its_version_until_its_names_reach_no_network(
     assert renamed["path"] == ended["path"]
 
 
+def test_an_export_names_no_version_of_a_network_created_again_under_its_name(
+    call_tool: CallTool,
+    call_until_ended: CallTool,
+    save_solved_network: Callable[..., str],
+    list_as_created_again: Callable[[str], None],
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    started = _content(
+        call_tool("export_network", {"project": "aus", "network": "grid", "version_id": solved})
+    )
+    _content(call_until_ended("get_export", {"export_id": started["export_id"]}))
+    list_as_created_again("grid")
+
+    # Act
+    read = _content(call_tool("get_export", {"export_id": started["export_id"]}))
+
+    # Assert
+    assert _names(read, "") == (None, None, None)
+
+
+def test_a_copy_names_no_version_of_a_source_created_again_under_its_name(
+    call_tool: CallTool, held_series: Project, list_as_created_again: Callable[[str], None]
+) -> None:
+    # Arrange
+    _content(call_tool("copy_network", {"project": "iberia", "name": "zonal", "to_name": "nodal"}))
+    list_as_created_again("zonal")
+
+    # Act
+    [copied] = _content(call_tool("list_versions", {"project": "iberia", "network": "nodal"}))[
+        "versions"
+    ]
+
+    # Assert
+    assert _names(copied["copied_from"], "") == (None, None, None)
+
+
 def test_list_versions_names_the_parent_the_restored_and_the_copied_version(
     call_tool: CallTool, held_series: Project
 ) -> None:

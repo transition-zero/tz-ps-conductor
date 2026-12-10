@@ -238,6 +238,38 @@ def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(
     assert started["version_number"] is None
 
 
+def test_an_import_names_no_version_of_a_network_created_again_under_its_name(
+    call_tool: CallTool, import_folder: Path, list_as_created_again: Callable[[str], None]
+) -> None:
+    # Arrange
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    file = import_folder / "baseline.nc"
+    shutil.copyfile(_NETCDF, file)
+    started = _content(
+        call_tool(
+            "import_network_file",
+            {"project": "iberia", "name": "baseline", "path": str(file), "framework": "PyPSA"},
+        )
+    )
+    ended = started
+    for _ in range(10):
+        ended = _content(
+            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
+        )
+        if ended["status"] not in ("queued", "running"):
+            break
+    assert ended["status"] == "succeeded", ended["detail"]
+    list_as_created_again("baseline")
+
+    # Act
+    read = _content(call_tool("get_import", {"import_id": started["import_id"]}))
+
+    # Assert
+    assert (read["version_number"], read["version_title"]) == (None, None)
+    assert read["version_id"] == ended["version_id"]
+
+
 @pytest.mark.parametrize("relative", ["../baseline.nc", "linked.nc"])
 def test_a_path_outside_the_import_folder_is_refused_and_not_read(
     call_tool: CallTool, import_folder: Path, relative: str

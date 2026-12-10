@@ -291,9 +291,13 @@ def _build_run_state(view: RunView, histories: _Histories) -> RunState:
     reason = None if failure is None or failure.failure_reason is None else failure.failure_reason
     network = _find_network(view)
     history = _list_history(network, histories)
-    read, written = (
-        build_version_name(history, version_id)
-        for version_id in (None if network is None else network.version_id, run.output_version_id)
+    read = build_version_name(
+        history,
+        None if network is None else network.version_id,
+        lambda info: info.created_at <= run.created_at,
+    )
+    written = build_version_name(
+        history, run.output_version_id, lambda info: info.authoring_run_id == run.run_id
     )
     now = attempt.finished_at or datetime.now(run.created_at.tzinfo)
     return {

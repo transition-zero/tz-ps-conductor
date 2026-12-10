@@ -421,7 +421,9 @@ def _build_export_state(exported: NetworkExport, file: Path | None) -> ExportSta
     is_unwritten = exported.status is ExportStatus.SUCCEEDED and file is None
     request = exported.request
     version = build_version_name(
-        list_versions_if_held(request.project, request.name), request.version_id
+        list_versions_if_held(request.project, request.name),
+        request.version_id,
+        lambda info: info.created_at <= exported.created_at,
     )
     return {
         "export_id": exported.export_id,
