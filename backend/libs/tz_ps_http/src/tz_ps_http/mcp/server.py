@@ -580,14 +580,14 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         cannot. Each ``files`` entry names a ``path`` in the import folder, the ``type`` and
         the ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
         extension (``.csv`` or ``.parquet``), of the shape the UI imports: a first column of
-        timestep labels, then one column for each component, headed by its exact name. A
-        CSV takes a comma, or a semicolon with a decimal comma. Each label must equal one of
-        the network's timesteps, once each, in any order. A column that is blank from top
-        to bottom writes nothing. A CSV is split by a comma, semicolon, tab or pipe, which
-        the first lines show, and takes a decimal comma with a semicolon. A Parquet file's
-        labels are text and its other columns numbers: from pandas, ``reset_index()``, put
-        the timestep labels first and write them as strings, since ``to_parquet()`` writes
-        the index as the last column and as a timestamp for a PyPSA frame.
+        timestep labels, then one column for each component, headed by its exact name. Each
+        label must equal one of the network's timesteps, once each, in any order. A column
+        that is blank from top to bottom writes nothing. A blank cell in any other column is
+        refused. A CSV is split by a comma, semicolon, tab or pipe, which the first lines
+        show, and a semicolon file takes a decimal comma. A Parquet file's labels are text
+        and its other columns numbers: from pandas, ``reset_index()`` and make the network's
+        exact timestep labels the first column, as text, since ``to_parquet()`` writes the
+        index as the last column. A gap in a frame is a null in the file, and refused.
 
         A series named twice, in one entry list or across ``series`` and ``files``, is
         refused. A write that changes nothing writes no version.
@@ -922,8 +922,7 @@ _SERIES_FILE_SOURCES: dict[str, type[SeriesCsvFile] | type[SeriesParquetFile]] =
 def _validate_series_files(
     files: list[SeriesFileToRead], folder: Path
 ) -> list[tuple[SeriesFileToRead, Path, type[SeriesCsvFile] | type[SeriesParquetFile]]]:
-    """Checks every path and extension before a file is read. The extension is the resolved
-    path's, as ``import_network_file`` reads it."""
+    """The extension is the resolved path's, as ``import_network_file`` reads it."""
     located = []
     for entry in files:
         path = validate_path_in_folder(entry["path"], folder)
@@ -937,8 +936,6 @@ def _validate_series_files(
 def _read_component_names(
     owner: Project, network: str, version_id: VersionId, declared_types: Sequence[ComponentType]
 ) -> dict[str, frozenset[str]]:
-    """The names of the components of each type, by the type's url token, from one read that
-    holds no attribute."""
     if not declared_types:
         return {}
     request = ColumnsRequest(

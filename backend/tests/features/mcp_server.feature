@@ -75,7 +75,7 @@ Feature: Reading and building networks through the MCP server
     And an MCP client exports the version the run wrote and waits for the file
     Then the MCP export folder holds that file and no other
 
-  Scenario Outline: An AI client writes a network's series from a <file_type> file and reads them back
+  Scenario Outline: An AI client writes a network's series from a <file_type> file and the network holds them
     Given the MCP import folder holds the <file_type> file "<file>" giving generators "vic_wind" and "sa_solar" a value for each timestep
     When an MCP client builds the three-node network "grid" in project "aus"
     And an MCP client writes the series file "<file>" of "p_max_pu" for generators of network "grid" of "aus"

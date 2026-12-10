@@ -1021,7 +1021,7 @@ def test_write_series_publishes_its_files_and_describes_them(tools: dict[str, To
     tool = tools["write_series"]
 
     # Act
-    description = tool.description or ""
+    description = " ".join((tool.description or "").split())
     schema = tool.input_schema
 
     # Assert
@@ -1032,7 +1032,10 @@ def test_write_series_publishes_its_files_and_describes_them(tools: dict[str, To
         assert delimiter in description
     assert "decimal comma" in description
     assert "reset_index()" in description
-    assert "timestep labels first and write them as strings" in description
+    assert "exact timestep labels the first column, as text" in description
+    assert "PyPSA" not in description
+    assert "A blank cell in any other column is refused" in description
+    assert description.count("decimal comma") == 1
     assert set(schema["$defs"]["SeriesFileToRead"]["properties"]) == {"path", "type", "attribute"}
     assert set(schema["required"]) == {"project", "network", "expected_version_id"}
 
