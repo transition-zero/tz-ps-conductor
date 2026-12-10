@@ -59,7 +59,10 @@ tz-ps-conductor serve
 
 `uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
 fetches a supported Python when the machine has none. `uv tool upgrade tz-ps-conductor`
-moves it to the latest release. `pip install tz-ps-conductor` into a virtualenv works too.
+moves it to the latest release. An install made from a downloaded wheel keeps that wheel
+as its source, so `uv tool upgrade` does not move it to PyPI; run
+`uv tool install tz-ps-conductor` once to switch it. `pip install tz-ps-conductor` into a
+virtualenv works too.
 
 The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
 `postgresql` extra, which adds the driver, and follow
