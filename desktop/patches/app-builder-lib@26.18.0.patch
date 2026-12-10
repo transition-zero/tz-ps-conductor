@@ -1,58 +1,20 @@
 diff --git a/templates/nsis/include/extractAppPackage.nsh b/templates/nsis/include/extractAppPackage.nsh
-index f5470bf52e923dc47266cea4684c76ef78ced451..2ad648a1f7791d5c87a5f502d93e07158fa9f7bd 100644
+index f5470bf52e923dc47266cea4684c76ef78ced451..004d7d7f98b3589175398e8f04db44da9925a4f6 100644
 --- a/templates/nsis/include/extractAppPackage.nsh
 +++ b/templates/nsis/include/extractAppPackage.nsh
-@@ -90,49 +90,9 @@
+@@ -90,6 +90,15 @@
  !macroend
  
  !macro extractUsing7za FILE
--  Push $OUTDIR
--  CreateDirectory "$PLUGINSDIR\7z-out"
--  ClearErrors
--  SetOutPath "$PLUGINSDIR\7z-out"
-+  # Conductor: extract straight into $OUTDIR rather than to a temp folder that is then
-+  # copied into place, which wrote each of the payload's files twice and took two-thirds
-+  # of an install. Nothing in $OUTDIR can be locked by now: on an update the old
-+  # uninstaller has moved every file out, and the install quits if one was busy.
-   Nsis7z::Extract "${FILE}"
--  Pop $R0
--  SetOutPath $R0
--
--  # Retry counter
--  StrCpy $R1 0
--
--  LoopExtract7za:
--    IntOp $R1 $R1 + 1
--
--    # Attempt to copy files in atomic way
--    CopyFiles /SILENT "$PLUGINSDIR\7z-out\*" $OUTDIR
--    IfErrors 0 DoneExtract7za
--
--    DetailPrint `Can't modify "${PRODUCT_NAME}"'s files.`
--    ${if} $R1 < 5
--      # Try copying a few times before asking for a user action.
--      Goto RetryExtract7za
--    ${else}
--      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDRETRY IDCANCEL AbortExtract7za
--    ${endIf}
--
--    # As an absolutely last resort after a few automatic attempts and user
--    # intervention - we will just overwrite everything with `Nsis7z::Extract`
--    # even though it is not atomic and will ignore errors.
--
--    # Clear the temporary folder first to make sure we don't use twice as
--    # much disk space.
--    RMDir /r "$PLUGINSDIR\7z-out"
--
--    Nsis7z::Extract "${FILE}"
--    Goto DoneExtract7za
--
--  AbortExtract7za:
--    Quit
--
--  RetryExtract7za:
--    Sleep 1000
--    Goto LoopExtract7za
--
--  DoneExtract7za:
- !macroend
++  # Conductor: with no app in $OUTDIR (a first install, or an update whose old
++  # uninstaller moved every file out) nothing there can be locked, so extract into it
++  # directly rather than writing every file twice. When the old app is still there,
++  # as when its uninstaller could not run, keep the copy, which retries a locked file.
++  IfFileExists "$OUTDIR\${APP_EXECUTABLE_FILENAME}" CopyExtract7za
++  Nsis7z::Extract "${FILE}"
++  Goto DoneExtract7za
++
++  CopyExtract7za:
+   Push $OUTDIR
+   CreateDirectory "$PLUGINSDIR\7z-out"
+   ClearErrors

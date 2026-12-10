@@ -210,6 +210,8 @@ test("removes the stdlib extras, and only named packages' tests and sources", ()
 		mkdirSync(path.dirname(file), { recursive: true });
 		writeFileSync(file, "");
 	}
+	const unlistedEmpty = path.join(sitePackages, "psycopg", "empty");
+	mkdirSync(unlistedEmpty);
 
 	// Act
 	trimPayload(root, library);
@@ -220,4 +222,5 @@ test("removes the stdlib extras, and only named packages' tests and sources", ()
 	expect(existsSync(path.join(sitePackages, "numpy", "_core", "include"))).toBe(
 		false,
 	);
+	expect(existsSync(unlistedEmpty)).toBe(true);
 });

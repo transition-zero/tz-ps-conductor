@@ -305,6 +305,13 @@ const TRIMMED_PACKAGES = [
 	"shapely",
 	"xarray",
 ];
+// The backend imports most of TRIMMED_PACKAGES only when it solves, so the app's own
+// import cannot show that one still loads without its tests.
+const LOADS_TRIMMED = `
+import tz_ps_app.__main__
+import dask.dataframe, geopandas, matplotlib, networkx, numpy, pandas, pyarrow.parquet
+import pypsa, scipy.optimize, scipy.sparse, shapely, xarray
+`;
 const UNUSED_STDLIB = ["ensurepip", "idlelib", "test", "tkinter", "turtledemo"];
 const UNLOADED_SUFFIXES = new Set([
 	".c",
@@ -448,7 +455,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 
 	// 3c. Without what the backend never loads
 	trimPayload(path.join(output, "python"), libraryIn(output));
-	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
+	run(python, ["-I", "-c", LOADS_TRIMMED]);
 
 	// 4. DuckDB's postgres extension, into the folder the backend loads it from
 	run(python, [
