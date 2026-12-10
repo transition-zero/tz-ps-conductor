@@ -381,6 +381,23 @@ class _KeepingMeasuresWriter:
         self._kept.write_bytes(pickle.dumps((os.getpid(), request.solve_id, request.measures)))
 
 
+class _HoldingMeasuresWriter:
+    """Touches ``touched_bytes`` and holds it, in place of any measure."""
+
+    measures_revision = "stand-in"
+
+    def __init__(self, touched_bytes: int, hold_seconds: float) -> None:
+        self._touched_bytes = touched_bytes
+        self._hold_seconds = hold_seconds
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        held = [
+            b"\x01" * _TOUCH_BLOCK_BYTES for _ in range(self._touched_bytes // _TOUCH_BLOCK_BYTES)
+        ]
+        time.sleep(self._hold_seconds)
+        del held
+
+
 class _RefusingMeasuresWriter:
     measures_revision = "stand-in"
 
@@ -396,6 +413,19 @@ def build_measures_that_keep_their_request(
 ) -> PreparedMeasures:
     return PreparedMeasures(
         _KeepingMeasuresWriter(kept),
+        MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
+    )
+
+
+def build_measures_that_hold_a_footprint(
+    touched_bytes: int,
+    hold_seconds: float,
+    request: MeasuresRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedMeasures:
+    return PreparedMeasures(
+        _HoldingMeasuresWriter(touched_bytes, hold_seconds),
         MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
     )
 

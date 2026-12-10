@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import os
 import pickle
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,13 @@ from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _POLL_SECONDS = 0.01
+_SMALL_LIMIT_BYTES = 256 * 1024**2
+_HOLD_SECONDS = 15.0
+"""Long enough for the parent's watch to see the footprint, and the parent kills the child
+before it ends."""
+_WATCHED_HOLD_SECONDS = 1.0
+"""Ten times the parent's footprint poll, so a watch against the wrong limit sees the
+footprint, and a solve under the right limit still ends quickly."""
 
 
 class _Inner:
@@ -39,6 +47,7 @@ def _solver(
     tmp_path: Path,
     build_prepared_measures: PreparedMeasuresFactory | None,
     inner: _Inner | None = None,
+    measures_memory_limit_bytes: int = stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
 ) -> LocalProcessSolver:
     settings = SolveProcessSettings(
         stand_ins.build_a_success,
@@ -46,6 +55,7 @@ def _solver(
         stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
         _POLL_SECONDS,
         build_prepared_measures,
+        measures_memory_limit_bytes=measures_memory_limit_bytes,
     )
     return LocalProcessSolver(inner or _InnerWritingMeasures(), settings)
 
@@ -60,6 +70,24 @@ def _request() -> MeasuresRequest:
             series=ObjectKey("measures/series.parquet"),
             run_values=ObjectKey("measures/run_values.parquet"),
         ),
+    )
+
+
+def _solve_request() -> SolveRequest:
+    return SolveRequest(
+        method="optimize",
+        solve_id="run-1",
+        params={},
+        input_handover=_handover("input"),
+        output_handover=_handover("output"),
+    )
+
+
+def _handover(name: str) -> NetworkHandover:
+    return NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey(f"{name}/topology.json"),
+        series=ObjectKey(f"{name}/series.parquet"),
     )
 
 
@@ -106,6 +134,47 @@ def test_a_solver_that_cannot_work_out_measures_is_refused_before_any_process_st
         solver.write_measures(_request())
 
     assert not kept.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_measures_that_use_more_than_the_measures_limit_are_out_of_memory(
+    tmp_path: Path,
+) -> None:
+    """The solve limit is roomy, so only the measures limit can stop this write."""
+    hold = functools.partial(
+        stand_ins.build_measures_that_hold_a_footprint,
+        3 * _SMALL_LIMIT_BYTES // 2,
+        _HOLD_SECONDS,
+    )
+
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, hold, measures_memory_limit_bytes=_SMALL_LIMIT_BYTES).write_measures(
+            _request()
+        )
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 256.0 MiB",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_is_not_held_to_the_measures_limit(tmp_path: Path) -> None:
+    request = _solve_request()
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_held_footprint, 3 * _SMALL_LIMIT_BYTES // 2, _WATCHED_HOLD_SECONDS
+    )
+    settings = SolveProcessSettings(
+        build_prepared_solve,
+        tmp_path / "work",
+        stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
+        _POLL_SECONDS,
+        measures_memory_limit_bytes=_SMALL_LIMIT_BYTES,
+    )
+
+    handover = LocalProcessSolver(_InnerWritingMeasures(), settings).solve(request)
+
+    assert handover is request.output_handover
 
 
 def test_the_measures_revision_is_the_wrapped_solvers(tmp_path: Path) -> None:

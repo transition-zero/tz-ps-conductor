@@ -5,7 +5,9 @@ solve authored is."""
 
 from __future__ import annotations
 
+import json
 import logging
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -35,6 +37,8 @@ from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolve
 from tests.support.waits import wait_until
 from tz_ps_conductor import measures_backfill
 from tz_ps_conductor.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
     get_config,
     get_measures_retry_token,
     get_object_store,
@@ -627,6 +631,46 @@ def test_a_version_whose_measures_could_not_be_worked_out_records_why_for_each(
     assert [(failure.measure, failure.reason) for failure in failed] == [
         (measure, FAILURE) for measure in sorted(EVERY_MEASURE)
     ]
+
+
+_TINY_MEASURES_LIMIT_BYTES = 4 * 1024**2
+"""Below what any measures process of this suite can work in, and well above the four
+bytes the config accepts, so the process is stopped and nothing else is."""
+
+
+@pytest.fixture
+def tiny_measures_limit(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> None:
+    """Request it before the runner, which reads the config once."""
+    sections: dict[str, object] = {
+        "compute": {"measures_memory_limit_bytes": _TINY_MEASURES_LIMIT_BYTES}
+    }
+    if default_storage:
+        sections["storage"] = default_storage
+    monkeypatch.setenv(ENV_VAR, json.dumps(sections))
+    clear_dependencies()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_version_whose_measures_do_not_fit_the_limit_records_each_as_failed(
+    tiny_measures_limit: None,
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    old_run: str,
+) -> None:
+    """The solve of ``old_run`` ran under the solve limit and succeeded, so only the
+    measures limit can stop the job that follows it."""
+    # Act
+    _run_the_job(backfill)
+
+    # Assert
+    key, version = runner.get_authored_version(old_run)
+    failed = list_failed_measures(
+        runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+    )
+    assert [failure.measure for failure in failed] == sorted(EVERY_MEASURE)
+    assert failed[0].reason == "SolveError: the solve went over its memory limit of 4.0 MiB"
 
 
 def test_a_version_whose_failure_is_recorded_is_not_found_again(

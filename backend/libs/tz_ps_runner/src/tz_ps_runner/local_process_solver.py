@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -94,7 +94,7 @@ class SolveProcessSettings:
     """Holds one directory for each solve that runs now, and nothing else."""
 
     memory_limit_bytes: int | None
-    """Applies to the solve process once the solve is prepared. ``None`` applies none."""
+    """Applies to the process once its work is prepared. ``None`` applies none."""
 
     poll_seconds: float
     """How often a running solve asks ``SolveRequest.cancellation``."""
@@ -104,6 +104,10 @@ class SolveProcessSettings:
 
     build_prepared_export: PreparedExportFactory | None = None
     """None where no export file is written in a process of its own."""
+
+    measures_memory_limit_bytes: int | None = None
+    """Applies in place of ``memory_limit_bytes`` to a process that works out measures,
+    which runs when nobody asked for it. ``None`` applies none."""
 
 
 class _ProcessRequest(Protocol):
@@ -137,7 +141,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         return declared
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        self._run_in_a_process(request)
+        self._run_in_a_process(request, self._settings)
         return request.output_handover
 
     def write_measures(self, request: MeasuresRequest) -> None:
@@ -150,10 +154,19 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
                 FailureReason.SOLVER_ERROR,
                 f"the {self.framework} solver cannot work out the measures of a solved network",
             )
-        self._run_in_a_process(request)
+        self._run_in_a_process(request, self._build_measures_settings())
 
-    def _run_in_a_process(self, request: SolveRequest | MeasuresRequest) -> None:
-        _ProcessRun(self._settings).run(request, request.build_record(self.framework))
+    def _build_measures_settings(self) -> SolveProcessSettings:
+        """The measures limit stands as the process limit, so the parent's watch, the
+        child's own limit and the failure's detail all read the one field."""
+        return replace(
+            self._settings, memory_limit_bytes=self._settings.measures_memory_limit_bytes
+        )
+
+    def _run_in_a_process(
+        self, request: SolveRequest | MeasuresRequest, settings: SolveProcessSettings
+    ) -> None:
+        _ProcessRun(settings).run(request, request.build_record(self.framework))
 
 
 class LocalProcessExporter:

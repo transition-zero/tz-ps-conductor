@@ -711,12 +711,14 @@ framework now declares and the version does not hold, such as a measure an updat
 It works out only what a version lacks, from that stored version, in a process of its own
 as a solve does, and adds it to the version. One firing of the schedule fills one version
 at a time, so a version imported while the server runs is filled within the next few
-minutes without a restart. The process takes the solve memory limit, and the schedule's
-queue runs one part at a time across every process, so one such process runs beside the
-solves. When the backfill cannot work out a version's measures, it records the reason on
-the version and does not try that version again until a release of the service changes how
-measures are worked out. A PostgreSQL warehouse keeps no measures, so there the job finds
-nothing to do.
+minutes without a restart. The process takes `compute.measures_memory_limit_bytes` and not
+the solve limit, and the schedule's queue runs one part at a time across every process, so
+one such process runs beside the solves. When the backfill cannot work out a version's
+measures, it records the reason on the version and does not try that version again until a
+release of the service changes how measures are worked out. A version whose statistics do
+not fit that limit therefore reports every measure as unavailable, and the job leaves the
+machine's memory to the user's own work. A PostgreSQL warehouse keeps no measures, so
+there the job finds nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -740,7 +742,9 @@ when the solve starts. Left out, the limit is worked out when the service starts
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
 [measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
-queue and therefore run one solve-sized process between them beside the solves. The memory the process can see is
+queue and therefore run one solve-sized process between them beside the solves. The
+backfill uses less than that slot, because it takes
+`compute.measures_memory_limit_bytes` below. The memory the process can see is
 the container's cgroup limit when one is set (v2 `memory.max`, v1
 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
@@ -754,12 +758,20 @@ refused, since a quarter of it would leave the queries no memory.
 `compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
 disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 
-| Memory the process can see | Each solve (2 at once) | Its queries |
-| --- | --- | --- |
-| 2 GiB container | 1.6 GiB | 409.6 MiB |
-| 8 GiB machine | 4 GiB | 1 GiB |
-| 16 GiB machine | 4.27 GiB | 1 GiB |
-| 32 GiB machine | 8.53 GiB | 1 GiB |
+`compute.measures_memory_limit_bytes` is the memory the process of the
+[measures backfill](#the-measures-backfill) may use, which is not the solve limit. Left
+out, it is the lower of 2 GiB and 80% of the memory the process can see. It is a fixed
+figure and not a share of the machine, because the user starts that job and waits for
+nothing, so a large machine does not give it more. Its queries get a quarter of it, never
+more than 1 GiB, and `compute.memory_limit_bytes` does not change that. The limit is always
+set: `compute.solve_memory_unlimited` leaves it as it is.
+
+| Memory the process can see | Each solve (2 at once) | Its queries | The measures job | Its queries |
+| --- | --- | --- | --- | --- |
+| 2 GiB container | 1.6 GiB | 409.6 MiB | 1.6 GiB | 409.6 MiB |
+| 8 GiB machine | 4 GiB | 1 GiB | 2 GiB | 512 MiB |
+| 16 GiB machine | 4.27 GiB | 1 GiB | 2 GiB | 512 MiB |
+| 32 GiB machine | 8.53 GiB | 1 GiB | 2 GiB | 512 MiB |
 
 A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
 goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
@@ -778,7 +790,8 @@ container: `durable.worker_concurrency` plus one, for the measures backfill or a
 container's limit.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
-and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
+and `solve_memory_fraction` is then ignored; the measures job keeps its own limit. A solve
+larger than the machine then uses swap,
 where the machine has it, and can take a long time; without swap, or inside a container
 whose own limit it reaches, the solve is killed and fails as `solver_error` (below).
 The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory

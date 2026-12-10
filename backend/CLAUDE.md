@@ -330,11 +330,21 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   are separate settings.
 - **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit. The one is a measures part's process, which takes the solve limit
-  (`MEASURES_BACKFILL_PROCESSES`). **Every solve-sized process outside a solve runs on the
-  scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
-  too), and that queue runs one part at a time across every process, so a measures part
-  and an export never run at once. Work that spawns such a process goes on that queue.
+  limit. The one is the slot a measures part or an export takes
+  (`MEASURES_BACKFILL_PROCESSES`), and a measures part uses less than that slot: it takes
+  `compute.measures_memory_limit_bytes` instead of the solve limit. **Every solve-sized
+  process outside a solve runs on the scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`,
+  which `EXPORT_QUEUE_NAME` names too), and that queue runs one part at a time across every
+  process, so a measures part and an export never run at once. Work that spawns such a
+  process goes on that queue.
+- **The measures job's memory is its own setting, and is always set** (owner, 2026-12-10,
+  issue 3387). `compute.measures_memory_limit_bytes` limits the process that works out a
+  stored version's statistics, and its queries get a quarter of it, the rule
+  `QUERY_LIMITS_PER_SOLVE_LIMIT` states. Left unset it is the lower of 2 GiB and 80% of the
+  visible memory: a fixed figure, so a large machine does not give background work more.
+  `compute.solve_memory_unlimited` does not remove it, and there is no second flag that
+  does. The solve limit's own derivation does not change, so the slot it reserves stays
+  larger than what the job may use.
 - **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
   the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
   `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at
