@@ -70,9 +70,10 @@ export function NetworkOverview({
 					<VersionHistory network={network} version={version} />
 				</div>
 				<div className="w-full shrink-0 lg:w-96 lg:self-stretch">
+					{/* top-16 clears the 3rem top bar, the only part of the shell that sticks here. */}
 					<aside
 						aria-label={t`Network at a glance`}
-						className="flex flex-col rounded-xl border border-transparent bg-card p-3 lg:sticky lg:top-4"
+						className="flex flex-col rounded-xl border border-transparent bg-card p-3 lg:sticky lg:top-16"
 					>
 						<NetworkFacts
 							key={`${project}/${name}/${version ?? ""}`}
