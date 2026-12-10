@@ -42,10 +42,10 @@ _GENERATORS = ("gas", "wind", "Gas", "load", "load [MW]")
 _LABELS = "(VALUES ('t0', 0), ('t1', 1), ('t2', 2)) AS rows(timestep, position)"
 
 
-def _build_network(timesteps: tuple[str, ...] = _TIMESTEPS) -> NetworkModel:
+def _build_network(timesteps: tuple[str, ...] = _TIMESTEPS, name: str = _NETWORK) -> NetworkModel:
     network = NetworkModel(
         project_name=_PROJECT,
-        name=_NETWORK,
+        name=name,
         framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
         timesteps=timesteps,
     )
@@ -61,8 +61,8 @@ def _read_current_version_id() -> VersionId:
     return get_warehouse().networks.get_record(_KEY).version.version_id
 
 
-def _find_held(name: str) -> list[float] | None:
-    held = get_warehouse().networks.get_version(_KEY)
+def _find_held(name: str, network: str = _NETWORK) -> list[float] | None:
+    held = get_warehouse().networks.get_version(NetworkKey(project=_PROJECT, name=network))
     component = held.network.find_component(ComponentKey(name=name, component_type="Generator"))
     assert component is not None
     parameter = component.find_parameter("p_max_pu")
@@ -226,6 +226,23 @@ def test_a_null_cell_among_values_is_refused_naming_its_timestep_and_column(
     assert "column 3 ('wind')" in str(refused.value)
     assert _read_current_version_id() == before
     assert _find_held("gas") is None
+
+
+def test_the_first_null_cell_by_timestep_names_the_refusal(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = _write_query(
+        tmp_path / "p_max_pu.parquet",
+        "SELECT * FROM (VALUES ('t2', NULL), ('t0', NULL), ('t1', 5.0)) AS rows(timestep, gas)",
+    )
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "timestep 't0'" in str(refused.value)
 
 
 def test_a_column_of_nulls_writes_nothing(project: Project, tmp_path: Path) -> None:
@@ -409,3 +426,91 @@ def test_a_file_that_does_not_exist_is_refused(project: Project, tmp_path: Path)
         project.write_series(
             _NETWORK, [_build_source(tmp_path / "missing.parquet")], title="from a file"
         )
+
+
+@pytest.mark.parametrize(
+    ("header", "held_name"),
+    [("load [MW] [kW]", "load [MW]"), ("wind [MW]", "wind")],
+    ids=["only-the-final-unit", "a-unit"],
+)
+def test_only_a_final_unit_is_dropped_from_a_header(
+    project: Project, tmp_path: Path, header: str, held_name: str
+) -> None:
+    # Arrange
+    path = _write_parquet(tmp_path, f'timestep, 1.0 AS "{header}"')
+
+    # Act
+    project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert _find_held(held_name) == [1.0, 1.0, 1.0]
+
+
+def test_a_unit_with_no_space_before_it_is_not_dropped(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    path = _write_parquet(tmp_path, 'timestep, 1.0 AS "wind[MW]"')
+
+    # Act
+    with pytest.raises(SeriesFileComponentNotFoundError):
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+
+def test_an_empty_label_is_the_empty_timestep_and_a_null_label_is_padding(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    get_warehouse().networks.add(_build_network(timesteps, "unnamed"), "create network")
+    path = _write_query(
+        tmp_path / "p_max_pu.parquet",
+        "SELECT * FROM (VALUES ('', 1.0), ('t1', 2.0), (NULL, NULL)) AS rows(timestep, gas)",
+    )
+    source = SeriesParquetFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert _find_held("gas", "unnamed") == [1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("rows", "reason"),
+    [
+        ("('t1', 2.0)", "no row holds the timestep ''"),
+        (
+            "('t1', 2.0), (NULL, NULL)",
+            "the cell at timestep '' in column 2 ('gas') holds no number",
+        ),
+    ],
+    ids=["no-row", "padding-only"],
+)
+def test_an_empty_timestep_that_no_row_holds_is_refused(
+    project: Project, tmp_path: Path, rows: str, reason: str
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    get_warehouse().networks.add(_build_network(timesteps, "unnamed"), "create network")
+    path = _write_query(
+        tmp_path / "p_max_pu.parquet",
+        f"SELECT * FROM (VALUES {rows}) AS rows(timestep, gas)",
+    )
+    source = SeriesParquetFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+    before = (
+        get_warehouse()
+        .networks.get_record(NetworkKey(project=_PROJECT, name="unnamed"))
+        .version.version_id
+    )
+
+    # Act
+    with pytest.raises((SeriesFileTimestepsMismatchError, SeriesFileNotANumberError)) as refused:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert reason in str(refused.value)
+    assert (
+        get_warehouse()
+        .networks.get_record(NetworkKey(project=_PROJECT, name="unnamed"))
+        .version.version_id
+        == before
+    )

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import SeriesChangeRefusedError
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -19,8 +20,13 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tz_ps_conductor import InlineSeriesPatch, MalformedSeriesChangeError, Project
-from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor import (
+    InlineSeriesPatch,
+    MalformedSeriesChangeError,
+    Project,
+    SeriesStagingSpace,
+)
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_conductor.errors import (
     SeriesFileComponentNotFoundError,
     SeriesFileNotANumberError,
@@ -38,10 +44,19 @@ _KEY = NetworkKey(project=_PROJECT, name=_NETWORK)
 
 _TIMESTEPS = ("t0", "t1", "t2")
 
-_GENERATORS = ("gas", "wind", "Gas", "load", "load [MW]", "=peak")
+_GENERATORS = ("gas", "wind", "Gas", "load", "load [MW]", "load[", "=peak")
+
+_SMALL_STAGING_LIMIT_BYTES = 128 * 1024 * 1024
+
+_COLUMNS_PAST_A_BATCH = 100
+"""More than one batch of columns under ``_SMALL_STAGING_LIMIT_BYTES``, which takes 63."""
 
 
-def _build_network(name: str = _NETWORK, timesteps: tuple[str, ...] = _TIMESTEPS) -> NetworkModel:
+def _build_network(
+    name: str = _NETWORK,
+    timesteps: tuple[str, ...] = _TIMESTEPS,
+    generators: Collection[str] = _GENERATORS,
+) -> NetworkModel:
     network = NetworkModel(
         project_name=_PROJECT,
         name=name,
@@ -49,19 +64,24 @@ def _build_network(name: str = _NETWORK, timesteps: tuple[str, ...] = _TIMESTEPS
         timesteps=timesteps,
     )
     network.add_or_replace(ComponentModel(component_type="Bus", name="zone_1"))
-    for name in _GENERATORS:
+    for generator in generators:
         # Splatted: ComponentModel carries its attributes as extras.
-        attributes: dict[str, Any] = {"component_type": "Generator", "name": name, "bus": "zone_1"}
+        attributes: dict[str, Any] = {
+            "component_type": "Generator",
+            "name": generator,
+            "bus": "zone_1",
+        }
         network.add_or_replace(ComponentModel(**attributes))
     return network
 
 
-def _read_current_version_id() -> VersionId:
-    return get_warehouse().networks.get_record(_KEY).version.version_id
+def _read_current_version_id(network: str = _NETWORK) -> VersionId:
+    key = NetworkKey(project=_PROJECT, name=network)
+    return get_warehouse().networks.get_record(key).version.version_id
 
 
-def _find_held(name: str) -> list[float] | None:
-    held = get_warehouse().networks.get_version(_KEY)
+def _find_held(name: str, network: str = _NETWORK) -> list[float] | None:
+    held = get_warehouse().networks.get_version(NetworkKey(project=_PROJECT, name=network))
     component = held.network.find_component(ComponentKey(name=name, component_type="Generator"))
     assert component is not None
     parameter = component.find_parameter("p_max_pu")
@@ -354,7 +374,7 @@ def test_the_delimiter_is_sniffed_and_a_semicolon_file_reads_a_decimal_comma(
     assert _find_held("wind") == [2.0, 3.0, 10.0]
 
 
-def test_a_file_that_splits_evenly_on_semicolons_is_read_on_them_whatever_the_sniffer_guesses(
+def test_a_semicolon_file_that_also_splits_evenly_on_commas_is_read_on_semicolons(
     project: Project, tmp_path: Path
 ) -> None:
     # Arrange
@@ -397,16 +417,19 @@ def test_a_file_whose_columns_are_all_empty_names_no_series(
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "reason"),
     [
-        "timestep,gas,wind\nt0,1,1\nt1,2\nt2,3,3\n",
-        'timestep,gas\nt0,1\nt1,"2\nt2,3\n',
-        "",
+        (
+            "timestep,gas,wind\nt0,1,1\nt1,2\nt2,3,3\n",
+            "Line: 3: Expected Number of Columns: 3 Found: 2",
+        ),
+        ('timestep,gas\nt0,1\nt1,"2\nt2,3\n', "Line: 3: Value with unterminated quote found."),
+        ("", "it holds no header row"),
     ],
     ids=["short-row", "open-quote", "empty"],
 )
 def test_a_file_that_cannot_be_read_as_csv_is_refused(
-    project: Project, tmp_path: Path, text: str
+    project: Project, tmp_path: Path, text: str, reason: str
 ) -> None:
     # Arrange
     before = _read_current_version_id()
@@ -417,6 +440,7 @@ def test_a_file_that_cannot_be_read_as_csv_is_refused(
         project.write_series(_NETWORK, [_build_source(path)], title="from a file")
 
     # Assert
+    assert str(refused.value).endswith(reason)
     assert "p_max_pu.csv" in str(refused.value)
     assert _read_current_version_id() == before
 
@@ -459,3 +483,295 @@ def test_a_file_the_ui_exports_reads_back_as_unchanged(project: Project, tmp_pat
     assert summary.changed == ()
     assert {item.component_name for item in summary.unchanged} == {"gas", "=peak", "load [MW]"}
     assert _read_current_version_id() == before
+
+
+def test_a_file_name_that_reads_as_a_glob_is_read_as_itself(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    _write_file(tmp_path, "timestep,gas\nt0,9\nt1,9\nt2,9\n", "d.csv")
+    path = _write_file(tmp_path, "timestep,gas\nt0,1\nt1,2\nt2,3\n", "[data].csv")
+
+    # Act
+    project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert _find_held("gas") == [1.0, 2.0, 3.0]
+
+
+def test_a_unit_is_dropped_only_from_the_end_of_a_header(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    held: dict[str, list[ExtendedFloat]] = {"load[": [1.0, 2.0, 3.0], "load": [4.0, 5.0, 6.0]}
+    project.write_series(_NETWORK, {"generators": {"p_max_pu": held}}, title="set")
+    before = _read_current_version_id()
+    exported = project.read_series_csv(
+        _NETWORK,
+        url_token="generators",
+        attribute="p_max_pu",
+        component_names=("load[", "load"),
+        version_id=before,
+    )
+    path = tmp_path / "p_max_pu.csv"
+    path.write_bytes(b"".join(exported.iterate_csv()))
+    assert path.read_text(encoding="utf-8").startswith("timestep,load[ [")
+
+    # Act
+    summary = project.write_series(_NETWORK, [_build_source(path)], title="read back")
+
+    # Assert
+    assert not summary.created
+    assert {item.component_name for item in summary.unchanged} == {"load[", "load"}
+
+
+def _add_long_network(name: str, timesteps: int) -> tuple[str, ...]:
+    labels = tuple(f"t{index}" for index in range(timesteps))
+    get_warehouse().networks.add(_build_network(name, labels), "create network")
+    return labels
+
+
+@pytest.mark.parametrize(
+    ("column", "reason"),
+    [(0, "not utf-8 encoded"), (1, "not utf-8 encoded")],
+    ids=["label", "value"],
+)
+def test_a_byte_that_is_not_utf_8_past_the_sniffed_text_is_refused_without_the_folder(
+    project: Project, tmp_path: Path, column: int, reason: str
+) -> None:
+    # Arrange
+    labels = _add_long_network("long", 3_000)
+    rows = [b"timestep,gas,wind"] + [f"{label},1,2".encode() for label in labels]
+    cells = rows[2_500].split(b",")
+    cells[column] += b"\xff"
+    rows[2_500] = b",".join(cells)
+    folder = tmp_path / "import-folder"
+    folder.mkdir()
+    path = folder / "p_max_pu.csv"
+    path.write_bytes(b"\n".join(rows) + b"\n")
+    source = SeriesCsvFile(path, "generators", "p_max_pu", labels, frozenset(_GENERATORS))
+    before = _read_current_version_id("long")
+
+    # Act
+    with pytest.raises(UnreadableSeriesFileError) as refused:
+        project.write_series("long", [source], title="from a file")
+
+    # Assert
+    message = str(refused.value)
+    assert reason in message
+    assert "import-folder" not in message
+    assert "=" not in message.split(": ", 1)[1]
+    assert _read_current_version_id("long") == before
+
+
+def _write_wide_file(path: Path, delimiter: str, names: Collection[str], value: str) -> Path:
+    cells = delimiter + delimiter.join([value] * len(names))
+    path.write_text(
+        delimiter.join(("timestep", *names)) + "".join(f"\n{label}{cells}" for label in _TIMESTEPS),
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("delimiter", "names"),
+    [
+        ("|", tuple(f"gen_{index}" for index in range(400))),
+        (",", tuple(f"generator_{index:04d}_" + "x" * 60 for index in range(2_000))),
+    ],
+    ids=["record-past-the-sample", "header-past-the-field-limit"],
+)
+def test_the_delimiter_of_a_wide_file_is_found(
+    project: Project, tmp_path: Path, delimiter: str, names: tuple[str, ...]
+) -> None:
+    # Arrange
+    get_warehouse().networks.add(_build_network("wide", _TIMESTEPS, names), "create network")
+    path = _write_wide_file(tmp_path / "wide.csv", delimiter, names, "0.25")
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    summary = project.write_series("wide", [source], title="from a file")
+
+    # Assert
+    assert len(summary.changed) == len(names)
+    assert _find_held(names[-1], "wide") == [0.25, 0.25, 0.25]
+
+
+def test_an_empty_label_reads_as_the_empty_timestep_and_a_blank_row_as_padding(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    get_warehouse().networks.add(_build_network("unnamed", timesteps), "create network")
+    path = _write_file(tmp_path, "timestep,gas\n,1\nt1,2\n,\n")
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert _find_held("gas", "unnamed") == [1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("timestep,gas\nt1,2\n", "no row holds the timestep ''"),
+        ("timestep,gas,wind\n,1,\n,,2\nt1,2,3\n", "'' is on 2 rows"),
+        ("timestep,gas,wind\n,1,\nt1,2,3\n", "the cell at timestep '' in column 3 ('wind')"),
+    ],
+    ids=["missing", "repeated", "blank-cell"],
+)
+def test_an_empty_label_that_does_not_fit_the_axis_is_refused(
+    project: Project, tmp_path: Path, text: str, reason: str
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    get_warehouse().networks.add(_build_network("unnamed", timesteps), "create network")
+    path = _write_file(tmp_path, text)
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+    before = _read_current_version_id("unnamed")
+
+    # Act
+    with pytest.raises((SeriesFileTimestepsMismatchError, SeriesFileNotANumberError)) as refused:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert reason in str(refused.value)
+    assert _read_current_version_id("unnamed") == before
+
+
+def test_a_column_with_values_but_no_header_is_refused(project: Project, tmp_path: Path) -> None:
+    # Arrange
+    before = _read_current_version_id()
+    path = _write_file(tmp_path, "timestep,gas,\nt0,1,5\nt1,2,\nt2,3,\n")
+
+    # Act
+    with pytest.raises(SeriesFileComponentNotFoundError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "column 3 holds values but no header" in str(refused.value)
+    assert _read_current_version_id() == before
+
+
+def test_an_empty_label_whose_row_is_blank_across_a_whole_batch_is_refused(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    names = tuple(f"gen_{index}" for index in range(_COLUMNS_PAST_A_BATCH))
+    get_warehouse().networks.add(_build_network("unnamed", timesteps, names), "create network")
+    blank = "," * (len(names) - 1)
+    path = _write_file(
+        tmp_path,
+        ",".join(("timestep", *names)) + f"\n{blank},1\nt1," + ",".join(["2"] * len(names)),
+    )
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(names))
+    staging_space = SeriesStagingSpace(
+        get_object_store(), DuckdbLimits(_SMALL_STAGING_LIMIT_BYTES, tmp_path / "duckdb-temp")
+    )
+    bounded = Project.build_factory(get_warehouse(), staging_space).get(_PROJECT)
+    before = _read_current_version_id("unnamed")
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        bounded.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert "the cell at timestep '' in column 2 ('gen_0') holds no number" in str(refused.value)
+    assert _read_current_version_id("unnamed") == before
+
+
+def test_a_semicolon_file_whose_header_alone_fills_the_sample_is_read_on_semicolons(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    names = tuple(f"plant_{index:04d}" for index in range(400))
+    get_warehouse().networks.add(_build_network("wide", _TIMESTEPS, names), "create network")
+    cells = ";" + ";".join(["1,5"] * len(names))
+    path = _write_file(
+        tmp_path,
+        ";".join(("Time, UTC", *names)) + "".join(f"\n{label}{cells}" for label in _TIMESTEPS),
+    )
+    assert len(path.read_text(encoding="utf-8").splitlines()[0]) > 4_096
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    project.write_series("wide", [source], title="from a file")
+
+    # Assert
+    assert _find_held(names[-1], "wide") == [1.5, 1.5, 1.5]
+
+
+def test_a_row_longer_than_duckdbs_default_line_size_is_read(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    long_cell = "0." + "3" * 1_100_000
+    path = _write_file(tmp_path, f"timestep,gas,wind\nt0,{long_cell},{long_cell}\nt1,1,2\nt2,3,4\n")
+    assert len(path.read_bytes().splitlines()[1]) > 2_000_000
+
+    # Act
+    project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert _find_held("gas") == [1 / 3, 1.0, 3.0]
+    assert _find_held("wind") == [1 / 3, 2.0, 4.0]
+
+
+def test_the_ui_template_of_an_axis_with_the_empty_timestep_names_no_series(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    timesteps = ("", "t1")
+    get_warehouse().networks.add(_build_network("unnamed", timesteps), "create network")
+    path = _write_file(tmp_path, "timestep,gas\n,\nt1,\n")
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    with pytest.raises(MalformedSeriesChangeError) as malformed:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert str(malformed.value).endswith("it names no series to write or remove")
+
+
+@pytest.mark.parametrize(
+    ("timesteps", "text", "reason"),
+    [
+        (("", "t1"), "timestep,gas\n,\nt1,2\n", "the cell at timestep '' in column 2 ('gas')"),
+        (
+            ("", "t1", "t2"),
+            "timestep,gas\n,\nt1,\nt2,3\n",
+            "the cell at timestep 't1' in column 2 ('gas')",
+        ),
+    ],
+    ids=["empty-label-blank", "after-a-blank-empty-label"],
+)
+def test_a_blank_cell_is_named_by_its_own_timestep(
+    project: Project, tmp_path: Path, timesteps: tuple[str, ...], text: str, reason: str
+) -> None:
+    # Arrange
+    get_warehouse().networks.add(_build_network("unnamed", timesteps), "create network")
+    path = _write_file(tmp_path, text)
+    source = SeriesCsvFile(path, "generators", "p_max_pu", timesteps, frozenset(_GENERATORS))
+
+    # Act
+    with pytest.raises(SeriesFileNotANumberError) as refused:
+        project.write_series("unnamed", [source], title="from a file")
+
+    # Assert
+    assert reason in str(refused.value)
+
+
+def test_a_header_with_a_quote_that_is_never_closed_is_refused(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    path = _write_file(tmp_path, 'timestep,"gas\nt0,1\nt1,2\nt2,3\n')
+
+    # Act
+    with pytest.raises(UnreadableSeriesFileError) as refused:
+        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
+
+    # Assert
+    assert "p_max_pu.csv" in str(refused.value)

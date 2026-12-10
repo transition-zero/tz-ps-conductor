@@ -74,8 +74,9 @@ staged series lines, or as one well-formed body, but not as bodies joined end to
   the file (decision 8).
 
 **DuckDB matches column names without regard to case.** A file read with its first row as
-the header could therefore mix up `Load` and `load`. Reading the header as a data row, and
-keeping each name by its column position, avoids this (decision 9).
+the header could therefore mix up `Load` and `load`. The reader avoids this (decision 9):
+it reads the header with Python's `csv` from its own copy of the file, DuckDB skips that
+row, and each name is kept by its column position.
 
 **A wide file runs the other way from a series.** A wide file holds one row per
 timestep, and a series line holds one series. Turning one into the other in Python holds
