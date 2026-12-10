@@ -6,6 +6,7 @@ import { DevTools } from "@/devtools";
 import { i18n } from "@/i18n";
 import { createQueryClient } from "@/lib/query-client";
 import { getRouter } from "@/router";
+import { LucideProvider } from "@/ui/icons";
 import { Toaster } from "@/ui/toast";
 
 await registerGridModules();
@@ -22,9 +23,11 @@ if (!rootElement.innerHTML) {
 	const root = ReactDOM.createRoot(rootElement);
 	root.render(
 		<I18nProvider i18n={i18n}>
-			<Toaster>
-				<RouterProvider router={router} />
-			</Toaster>
+			<LucideProvider strokeWidth={1.75}>
+				<Toaster>
+					<RouterProvider router={router} />
+				</Toaster>
+			</LucideProvider>
 			<DevTools queryClient={queryClient} router={router} />
 		</I18nProvider>,
 	);

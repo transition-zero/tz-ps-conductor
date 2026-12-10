@@ -192,6 +192,32 @@ def test_a_component_named_timestep_index_does_not_collide_with_the_position_col
     assert found == [("timestep_index", 0, 500.0), ("timestep_index", 1, 400.0)]
 
 
+def test_two_components_whose_names_differ_only_in_letter_case_each_keep_their_name() -> None:
+    handover = _handover()
+    frame = DataFrame({"bus A": [1.0, 2.0], "bus a": [3.0, 4.0]})
+    solved = SolvedNetwork(_DOCUMENT, (SolvedFrame("Bus", "marginal_price", frame),))
+
+    write_output_handover(handover, solved, None)
+
+    assert [(row[1], row[3], row[4]) for row in _rows_in(handover)] == [
+        ("bus A", 0, 1.0),
+        ("bus A", 1, 2.0),
+        ("bus a", 0, 3.0),
+        ("bus a", 1, 4.0),
+    ]
+
+
+def test_the_write_leaves_the_solved_frame_s_columns_as_they_were() -> None:
+    handover = _handover()
+    frame = DataFrame({"gen_1": [500.0, 400.0]})
+
+    write_output_handover(
+        handover, SolvedNetwork(_DOCUMENT, (SolvedFrame("Generator", "p", frame),)), None
+    )
+
+    assert list(frame.columns) == ["gen_1"]
+
+
 class _FailingSeriesStream(InMemoryObjectStore):
     """Commits the topology object, then fails the first write of the series object."""
 

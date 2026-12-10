@@ -9,7 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/exports/exports";
 import { useEffect, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
-import { TrayRow } from "@/components/tray-row";
+import { TrayRow, TrayRowAction, TrayRowSpinner } from "@/components/tray-row";
 import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { useExportNetwork } from "@/features/networks/use-export-network";
 import {
@@ -20,12 +20,11 @@ import { exportFailureWords } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { downloadFile } from "@/lib/save-file";
-import { Button } from "@/ui/button";
 import {
+	CircleAlertIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
-	CircleXIcon,
-	Loader2Icon,
+	CircleSlashIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
@@ -83,23 +82,21 @@ function RunningRow({ entry }: { entry: ExportEntry }) {
 				queued ? (
 					<CircleDashedIcon className="text-muted-foreground" />
 				) : (
-					<Loader2Icon className="animate-spin text-brand" />
+					<TrayRowSpinner />
 				)
 			}
 			title={entry.name}
 			note={t`Exporting ${title}`}
 			action={
-				<Button
-					variant="outline"
-					size="sm"
+				<TrayRowAction
 					disabled={cancel.isPending}
 					onClick={() => void cancelExport()}
 				>
 					{t`Cancel`}
-				</Button>
+				</TrayRowAction>
 			}
 		>
-			<span className="text-foreground-secondary tabular-nums">
+			<span className="truncate tabular-nums">
 				{queued ? t`Waiting` : t`Exporting`} ·{" "}
 				<Elapsed since={entry.started_at ?? entry.submitted_at} />
 			</span>
@@ -113,22 +110,19 @@ function LostRow({ entry }: { entry: ExportEntry }) {
 	const title = entry.title;
 	return (
 		<TrayRow
-			className="bg-warning/10"
 			icon={<TriangleAlertIcon className="text-warning-text" />}
 			title={entry.name}
 			note={t`Exporting ${title}`}
 			action={
-				<Button
-					variant="outline"
-					size="sm"
+				<TrayRowAction
 					onClick={() => useExportTray.getState().forget(entry.id)}
 				>
 					{t`Stop following`}
-				</Button>
+				</TrayRowAction>
 			}
 		>
 			<span className="text-warning-text">{t`Can't check on this export. Trying again.`}</span>
-			<span className="text-muted-foreground">
+			<span className="truncate">
 				{entry.status === "queued"
 					? t`Last seen waiting, ${ago}`
 					: t`Last seen exporting, ${ago}`}
@@ -151,7 +145,7 @@ function SavedRow({ entry }: { entry: ExportEntry }) {
 			note={entry.file_name}
 			action={<ExportAgain entry={entry} />}
 		>
-			<span className="text-foreground-secondary">
+			<span className="truncate">
 				{[
 					t`Exported`,
 					number === undefined ? undefined : t`version ${number}`,
@@ -201,17 +195,18 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 			title={entry.name}
 			note={entry.file_name}
 			action={
-				<Button
-					variant="outline"
-					size="sm"
+				<TrayRowAction
 					disabled={!checked || read.isFetching}
 					onClick={() => void download()}
 				>
 					{t`Download`}
-				</Button>
+				</TrayRowAction>
 			}
 		>
-			<span className="text-foreground-secondary">
+			<span
+				className="truncate"
+				title={t`Ready · finished while this tab was closed`}
+			>
 				{t`Ready · finished while this tab was closed`}
 			</span>
 		</TrayRow>
@@ -237,14 +232,9 @@ function ExportAgain({ entry }: { entry: ExportEntry }) {
 	};
 
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={starting}
-			onClick={() => void exportAgain()}
-		>
+		<TrayRowAction disabled={starting} onClick={() => void exportAgain()}>
 			{t`Export again`}
-		</Button>
+		</TrayRowAction>
 	);
 }
 
@@ -252,14 +242,12 @@ function GoneRow({ entry }: { entry: ExportEntry }) {
 	const { t } = useLingui();
 	return (
 		<TrayRow
-			icon={<TriangleAlertIcon className="text-destructive" />}
+			icon={<CircleSlashIcon className="text-muted-foreground" />}
 			title={entry.name}
 			note={entry.file_name}
 			action={<ExportAgain entry={entry} />}
 		>
-			<span className="text-destructive">
-				{t`The file is no longer on the server.`}
-			</span>
+			<span className="truncate">{t`The file is no longer on the server.`}</span>
 		</TrayRow>
 	);
 }
@@ -269,7 +257,8 @@ function FailedRow({ entry }: { entry: ExportEntry }) {
 	const title = entry.title;
 	return (
 		<TrayRow
-			icon={<TriangleAlertIcon className="text-destructive" />}
+			failed
+			icon={<CircleAlertIcon className="text-destructive" />}
 			title={entry.name}
 			note={t`Exporting ${title}`}
 			action={<ExportAgain entry={entry} />}
@@ -284,11 +273,11 @@ function CancelledRow({ entry }: { entry: ExportEntry }) {
 	const title = entry.title;
 	return (
 		<TrayRow
-			icon={<CircleXIcon className="text-muted-foreground" />}
+			icon={<CircleSlashIcon className="text-muted-foreground" />}
 			title={entry.name}
 			note={t`Exporting ${title}`}
 		>
-			<span className="text-foreground-secondary">{t`Cancelled`}</span>
+			<span className="truncate">{t`Cancelled`}</span>
 		</TrayRow>
 	);
 }

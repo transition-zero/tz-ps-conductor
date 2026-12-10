@@ -16,14 +16,23 @@ Feature: The methods a run of a network may take
       | fix_optimal_dispatch   |
     And method "optimize" is labelled "Optimize", needs nothing, writes "results" and has an objective
 
-  Scenario: PyPSA's fix methods need results, write inputs, have no objective and take no options
+  Scenario: PyPSA's fix methods need results, write inputs, have no objective, take no options and are not offered
     Given a running API against an empty warehouse
     When the methods of framework "pypsa" are read asking for descriptions
     Then the API answers 200
     And method "fix_optimal_capacities" is labelled "Fix optimal capacities", needs "has_results", writes "inputs", has no objective and takes no options
     And method "fix_optimal_capacities" is described as "Each extendable capacity takes the optimum that run found, and stops being extendable, on a new version with no results."
+    And method "fix_optimal_capacities" is not offered
     And method "fix_optimal_dispatch" is labelled "Fix optimal dispatch", needs "has_results", writes "inputs", has no objective and takes no options
     And method "fix_optimal_dispatch" is described as "Each set-point takes the dispatch that run found, on a new version with no results, ready for a power flow."
+    And method "fix_optimal_dispatch" is not offered
+
+  Scenario: PyPSA's optimize is offered with the fixes after the solve, which write inputs, and power flow is offered with none
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read
+    Then the API answers 200
+    And method "optimize" is offered, and its options that write inputs are fix_optimal_capacities and fix_optimal_dispatch, each a boolean defaulting to false under the group "after-solve" labelled "After the solve"
+    And method "pf" is offered, and none of its options writes inputs
 
   Scenario: PyPSA's power flow needs nothing, writes results, has no objective and takes its own options
     Given a running API against an empty warehouse
@@ -46,29 +55,38 @@ Feature: The methods a run of a network may take
     And method "plan" is labelled "Plan", needs nothing, writes "results" and has an objective
 
   @calliope
-  Scenario: Calliope's fix needs results and writes inputs, and operate needs fixed capacities and no cyclic storage
+  Scenario: Calliope's fix needs results, writes inputs and is not offered, and operate needs fixed capacities and no cyclic storage
     Given a running API against an empty warehouse
     When the methods of framework "calliope" are read asking for descriptions
     Then the API answers 200
     And method "fix_optimal_capacities" is labelled "Fix optimal capacities", needs "has_results", writes "inputs", has no objective and takes no options
     And method "fix_optimal_capacities" is described as "Each capacity takes the optimum that run found as both its minimum and its maximum, on a new version with no results, ready to operate."
+    And method "fix_optimal_capacities" is not offered
     And method "operate" is labelled "Operate", needs "fixed_capacities" and "no_cyclic_storage", writes "results" and has an objective
     And method "operate" offers the options backend, solver_options, zero_threshold, postprocessing_active, window and horizon
     And method "operate" is described as "Finds the dispatch that meets demand at the least operating cost with the capacities as they are fixed, one rolling window at a time, and writes the results onto a new version."
 
-  Scenario: PyPSA's optimize splits its options between HiGHS and PyPSA, and power flow's are one group
+  Scenario: PyPSA's optimize splits its options between HiGHS, PyPSA and after the solve, and power flow's are one group
     Given a running API against an empty warehouse
     When the methods of framework "pypsa" are read
     Then the API answers 200
-    And method "optimize" lists its options under the groups "highs" labelled "HiGHS" and "pypsa" labelled "PyPSA"
+    And method "optimize" lists its options under the groups "highs" labelled "HiGHS", "pypsa" labelled "PyPSA" and "after-solve" labelled "After the solve"
     And method "pf" lists every option under the group "pypsa" labelled "PyPSA"
 
   @calliope
-  Scenario: Each Calliope method lists its options under the one Calliope group
+  Scenario: Calliope's plan is offered with the capacities fix after the solve, which writes inputs, and operate is offered with none
     Given a running API against an empty warehouse
     When the methods of framework "calliope" are read
     Then the API answers 200
-    And method "plan" lists every option under the group "calliope" labelled "Calliope"
+    And method "plan" is offered, and its one option that writes inputs is fix_optimal_capacities, a boolean defaulting to false under the group "after-solve" labelled "After the solve"
+    And method "operate" is offered, and none of its options writes inputs
+
+  @calliope
+  Scenario: Calliope's plan splits its options between Calliope and after the solve, and operate's are one group
+    Given a running API against an empty warehouse
+    When the methods of framework "calliope" are read
+    Then the API answers 200
+    And method "plan" lists its options under two groups, "calliope" labelled "Calliope" and "after-solve" labelled "After the solve"
     And method "operate" lists every option under the group "calliope" labelled "Calliope"
 
   Scenario: The default method offers the solve options this deployment can honour
@@ -103,6 +121,14 @@ Feature: The methods a run of a network may take
     And the methods of framework "stub-fw" are read again with the ETag they were served
     Then the API answers 200
     And the ETag is not the one the methods were first served
+
+  Scenario: A method may be left out of the list to choose from, and an option may write inputs
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring method "solve" with option "fix_it" that writes inputs, and method "fix" that is not offered
+    When the methods of framework "stub-fw" are read
+    Then the API answers 200
+    And method "solve" is offered, and its option "fix_it" writes inputs
+    And method "fix" is not offered
 
   Scenario: The methods of a framework this deployment lacks are not found
     Given a running API against an empty warehouse

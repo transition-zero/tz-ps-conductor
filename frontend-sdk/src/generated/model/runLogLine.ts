@@ -57,7 +57,7 @@ export interface RunLogLine {
   /** Rises with every line the run's attempts write, so it is the cursor `after` takes. The cap's marker is the one line that changes: it takes the `seq` of the first line it dropped and its count is updated in place, so a reader already past it does not see the final count. */
   seq: number;
   at: string;
-  /** What wrote the line. `solver` is the solver's own output. `conductor` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped. Any other is the library that wrote the line, as the framework's solver names it, such as `pypsa` or `linopy`. */
+  /** What wrote the line. `solver` is the solver's own output. `conductor` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped. Any other is the library that wrote the line, as the framework's solver names it. */
   source: string;
   text: string;
 }

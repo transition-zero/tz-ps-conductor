@@ -21,7 +21,7 @@ from tz_ps_testing.paths import BACKEND
 
 from tests.support.solved_values import values_of
 from tests.support.waits import wait_until
-from tz_ps_conductor.dependencies import get_runner
+from tz_ps_conductor.dependencies import get_measures_retry_token, get_runner
 from tz_ps_conductor.measures_backfill import list_missing_measures
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
@@ -187,7 +187,16 @@ def test_a_power_flow_writes_its_measures() -> None:
     runner = job.runner
     key, version = runner.get_authored_version(job.run_id)
     assert runner.networks.keeps_run_values
-    assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
+    assert (
+        list_missing_measures(
+            runner.networks,
+            key,
+            version,
+            runner.solvers,
+            retry_token=get_measures_retry_token(),
+        )
+        == []
+    )
 
 
 def test_the_power_flow_is_listed_writing_results_with_no_objective_and_its_options() -> None:

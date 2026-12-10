@@ -18,6 +18,7 @@ from tz_ps_ports import (
 )
 
 from tests.steps.network_file_uploads import read_upload
+from tests.support.job_submitters import RecordingJobSubmitter
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_import_staging_space
 from tz_ps_conductor.network_imports import NetworkImports
@@ -73,6 +74,7 @@ def _build_imports(monkeypatch: pytest.MonkeyPatch, root: Path, file_format: str
         store=SimpleNamespace(get=lambda _: SimpleNamespace(request=request)),
         staging=staging,
         executor=SimpleNamespace(),
+        jobs=RecordingJobSubmitter(),
     )
 
 

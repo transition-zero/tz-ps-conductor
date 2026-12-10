@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -34,7 +34,7 @@ jobs:
           version: 12
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -67,6 +67,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: make -C backend release VERSION="$VERSION"
+
+      # A nightly and a dry run upload nothing, so this is where they learn that PyPI
+      # would refuse a release's metadata.
+      - name: Check the wheel and sdist metadata for PyPI
+        run: make -C backend release-metadata-check
 
       - name: Smoke-test the wheel in a fresh virtualenv
         run: make -C backend release-smoke

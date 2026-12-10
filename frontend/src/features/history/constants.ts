@@ -15,5 +15,9 @@ export const CHANGES_REVEAL =
 
 export const CHANGES_SLOT = "w-18 shrink-0";
 
+export const RESTORE_SLOT = "w-21 shrink-0";
+
+export const ROW_ACTIONS_SLOT = "w-39 shrink-0";
+
 // Compare's pick of the network's draft, in `?to=`; it never names a saved version.
 export const DRAFT_PICK = "~draft";

@@ -617,6 +617,12 @@ export const getCreateWorkflowRunUrl = (project: string,
  *
  * One workflow has one run in progress. A second start while a run is queued or
  * running is refused with 409, and the problem names the live run.
+ *
+ * `up_to` names the step, the pass or the loop to stop after, and the run then ends
+ * `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+ * from a step of an earlier run of this workflow: each recorded step before that
+ * step is reused, and a variable the body leaves out takes the value the earlier run
+ * gave it, where a start with no `from_run_id` takes the workflow's default.
  * @summary Start a run of the workflow's current version.
  */
 export const createWorkflowRun = async (project: string,
@@ -689,6 +695,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * One workflow has one run in progress. A second start while a run is queued or
  * running is refused with 409, and the problem names the live run.
+ *
+ * `up_to` names the step, the pass or the loop to stop after, and the run then ends
+ * `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+ * from a step of an earlier run of this workflow: each recorded step before that
+ * step is reused, and a variable the body leaves out takes the value the earlier run
+ * gave it, where a start with no `from_run_id` takes the workflow's default.
  * @summary Start a run of the workflow's current version.
  */
 export const useCreateWorkflowRun = <TError = ErrorType<Error>,
@@ -1223,8 +1235,9 @@ export const useCancelWorkflowRun = <TError = ErrorType<Error>,
 }
 
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1278,8 +1291,9 @@ export type ListWorkflowRunStepsQueryError = ErrorType<void | Error>
 
 
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1297,8 +1311,9 @@ export function useListWorkflowRunSteps<TData = Awaited<ReturnType<typeof listWo
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1316,8 +1331,9 @@ export function useListWorkflowRunSteps<TData = Awaited<ReturnType<typeof listWo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1329,8 +1345,9 @@ export function useListWorkflowRunSteps<TData = Awaited<ReturnType<typeof listWo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1378,8 +1395,9 @@ export type ListWorkflowRunStepsSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1391,8 +1409,9 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1404,8 +1423,9 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -1417,8 +1437,9 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One page of the steps and the loops that the run started, in the order that the
- * run first recorded each. A step that did not start is not in the list. The run
+ * One page of the steps, the loops and the passes that the run started, in the
+ * order that the run first recorded each. A step that did not start is not in the
+ * list. The run
  * records the status of a fast step late, so a step can go from absent to
  * `succeeded` between two polls. The ETag is a digest of the page, so poll with
  * `If-None-Match`, which answers 304 while nothing on the page changed.

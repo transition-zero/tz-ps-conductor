@@ -5,6 +5,11 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
+import {
+	isAutoColour,
+	recordAutoColour,
+} from "@/features/components/auto-colour";
+import { colourFor } from "@/features/components/colour-sequence";
 import type {
 	EditScope,
 	ImportLeft,
@@ -220,6 +225,30 @@ export function useTypeEditScope({
 			)
 				lastTaken = { draft, key, names: taken(draft, key) };
 			return lastTaken.names;
+		};
+		const coloursOf = (draft: Draft | undefined, except?: string) =>
+			new Set(
+				overlayRows(draft, type, componentType, items)
+					.filter((each) => each.status !== "deleted" && each.key !== except)
+					.flatMap((each) =>
+						typeof each.body.color === "string"
+							? [each.body.color.trim().toLowerCase()]
+							: [],
+					),
+			);
+		const followColour = (draft: Draft, from: string, to: string) => {
+			const create = findCreate(draft, { type, name: to }, undefined);
+			const id = create?.id;
+			const colour = create?.body.color;
+			if (
+				id === undefined ||
+				typeof colour !== "string" ||
+				!isAutoColour(id, from, colour)
+			)
+				return draft;
+			const next = colourFor(to, coloursOf(draft, to));
+			recordAutoColour(id, to, next);
+			return editField(draft, { type, name: to }, "color", next, undefined);
 		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
@@ -598,12 +627,16 @@ export function useTypeEditScope({
 								? refuse(
 										t`${to} is already in use, so the rename of ${from} was not kept.`,
 									)
-								: renameComponent(
-										current,
-										{ type, name: row.key },
+								: followColour(
+										renameComponent(
+											current,
+											{ type, name: row.key },
+											to,
+											row.saved,
+											scope,
+										),
+										from,
 										to,
-										row.saved,
-										scope,
 									),
 					);
 				},
@@ -628,27 +661,23 @@ export function useTypeEditScope({
 			},
 			nameKey: (text) => text.trim(),
 			editable: () => true,
-			coloursInUse: (draft = readDraft(project, name)) =>
-				new Set(
-					overlayRows(draft, type, componentType, items)
-						.filter((each) => each.status !== "deleted")
-						.flatMap((each) =>
-							typeof each.body.color === "string"
-								? [each.body.color.trim().toLowerCase()]
-								: [],
-						),
-				),
+			coloursInUse: (draft = readDraft(project, name)) => coloursOf(draft),
 			// The store applies an edit to the draft it shows before writing it, so the
 			// name is known, and the row drawn, at once.
 			addRow: (base, start) => {
 				let added: string | undefined;
 				void write((record) => {
 					const name = nextFreeName(base, taken(record, ""));
-					const next = createComponent(record, type, {
-						...start?.(name, record),
-						name,
-					});
+					const values = start?.(name, record);
+					const next = createComponent(record, type, { ...values, name });
 					added = next === record ? undefined : name;
+					const id = findCreate(next, { type, name }, undefined)?.id;
+					if (
+						added !== undefined &&
+						id !== undefined &&
+						typeof values?.color === "string"
+					)
+						recordAutoColour(id, name, values.color);
 					return next;
 				});
 				return added;
@@ -733,12 +762,16 @@ export function useTypeEditScope({
 							return refuse(
 								t`${to} is already in use, so the rename of ${from} was not kept.`,
 							);
-						const renamed = renameComponent(
-							current,
-							{ type, name: row.key },
+						const renamed = followColour(
+							renameComponent(
+								current,
+								{ type, name: row.key },
+								to,
+								row.saved,
+								scope,
+							),
+							from,
 							to,
-							row.saved,
-							scope,
 						);
 						return fields(renamed, row.status === "created" ? to : row.key);
 					},

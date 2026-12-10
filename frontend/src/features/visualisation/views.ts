@@ -2,9 +2,9 @@ import { t } from "@lingui/core/macro";
 import type {
 	Panel,
 	PanelQuery,
+	StartingView,
 	View,
 	ViewPreset,
-	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import {
@@ -25,15 +25,14 @@ import {
 	type TableCard,
 	type TableRowCondition,
 } from "@/features/visualisation/model";
-import LAYOUTS from "@/features/visualisation/starting-layouts.json";
 
 // The version of the display this build writes. A display of another version is not
 // read: a card shows that it needs a newer build, and a save writes it back unchanged.
-const DISPLAY = 1;
+export const DISPLAY = 1;
 
 type Fields = Record<string, unknown>;
 
-const isFields = (value: unknown): value is Fields =>
+export const isFields = (value: unknown): value is Fields =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown): value is string | null =>
@@ -101,7 +100,11 @@ const isNamed = (value: unknown): value is Named =>
 	isText(value.name) &&
 	isTextOrNull(value.unit);
 
-const named = ({ id, name, unit }: Formula): Named => ({ id, name, unit });
+export const named = ({ id, name, unit }: Formula): Named => ({
+	id,
+	name,
+	unit,
+});
 
 function readChart(display: Fields, query: PanelQuery | null) {
 	const { preset, result, type, resolution, x_limit, x, colour, facet } =
@@ -274,9 +277,6 @@ function readMap(display: Fields, query: PanelQuery | null) {
 	} satisfies Omit<MapCard, "id" | "cols" | "rows">;
 }
 
-const writeMapValue = <V>(value: MapValue<V>) =>
-	"view" in value ? { view: value.view } : { formula: { ...value.formula } };
-
 const labelOf = (display: Fields) =>
 	[display.title, display.label, display.heading].find(isText) ?? "";
 
@@ -328,120 +328,6 @@ export function readPanel(panel: Panel): Card {
 			};
 }
 
-const groupBy = (...keys: (string | null)[]) =>
-	keys.filter((key): key is string => key !== null && key !== "");
-
-/** The panel a card is stored as, which reads back as that card. */
-export function writePanel(card: Card): Panel {
-	const { id, cols, rows, cell } = card;
-	const placed = {
-		v: DISPLAY,
-		kind: card.kind,
-		cols,
-		rows,
-		...(cell && { cell }),
-	};
-	switch (card.kind) {
-		case "unreadable":
-			return cell && isFields(card.panel.display)
-				? { ...card.panel, id, display: { ...card.panel.display, cell } }
-				: { ...card.panel, id };
-		case "chart":
-			return {
-				id,
-				query: {
-					component_type: card.component_type || null,
-					...(card.value && { expression: card.value.expression }),
-					group_by: groupBy(card.x, card.colour, card.facet),
-					aggregate: card.aggregate,
-					filter: card.filter,
-				},
-				display: {
-					...placed,
-					preset: card.preset,
-					result: card.result,
-					type: card.type,
-					resolution: card.resolution,
-					x_limit: card.x_limit,
-					x: card.x,
-					colour: card.colour,
-					facet: card.facet,
-					formula: card.value && named(card.value),
-				},
-			};
-		case "table": {
-			const expressions = card.columns.map(({ expression }) => expression);
-			return {
-				id,
-				query: {
-					component_type: card.component_type || null,
-					...(expressions.length === 1
-						? { expression: expressions[0] }
-						: expressions.length > 1 && { expressions }),
-					group_by: groupBy(card.group_by),
-					...(card.aggregate && { aggregate: card.aggregate }),
-					filter: card.filter,
-				},
-				display: {
-					...placed,
-					title: card.title,
-					columns: card.columns.map(named),
-					sort: card.sort,
-					total: card.total,
-					...(card.row_filter !== undefined && {
-						row_filter: card.row_filter,
-					}),
-				},
-			};
-		}
-		case "metric": {
-			const { label, trend, source } = card;
-			return source.kind === "run_fact"
-				? {
-						id,
-						query: null,
-						display: { ...placed, label, trend, fact: source.name },
-					}
-				: {
-						id,
-						query: {
-							component_type: source.component_type,
-							expression: source.value.expression,
-							aggregate: source.aggregate,
-							filter: source.filter,
-						},
-						display: {
-							...placed,
-							label,
-							trend,
-							formula: named(source.value),
-						},
-					};
-		}
-		case "markdown":
-			return {
-				id,
-				query: null,
-				display: { ...placed, markdown: card.markdown },
-			};
-		case "map":
-			return {
-				id,
-				query: null,
-				display: {
-					...placed,
-					title: card.title,
-					branches: card.branches && writeMapValue(card.branches),
-					buses: card.buses && {
-						component_type: card.buses.component_type,
-						...writeMapValue(card.buses.value),
-						aggregate: card.buses.aggregate,
-					},
-				},
-			};
-	}
-}
-
 export function readView(view: View): Dashboard {
 	const { display } = view;
 	const read = isFields(display) && display.v === DISPLAY;
@@ -453,23 +339,6 @@ export function readView(view: View): Dashboard {
 		layout: read && isText(display.layout) ? display.layout : null,
 		...(isFields(display) && !read && { unread: display }),
 		cards: view.panels.map(readPanel),
-	};
-}
-
-export function writeView(
-	dashboard: Pick<
-		Dashboard,
-		"name" | "needs_results" | "layout" | "cards" | "unread"
-	>,
-): ViewWrite {
-	return {
-		name: dashboard.name,
-		display: dashboard.unread ?? {
-			v: DISPLAY,
-			needs_results: dashboard.needs_results,
-			layout: dashboard.layout,
-		},
-		panels: dashboard.cards.map(writePanel),
 	};
 }
 
@@ -497,7 +366,8 @@ const column = (id: string, name: string, unit: string | null = null) => ({
 
 const PRESET_LOOKS: Record<string, PresetLook> = {
 	dispatch: { type: "stacked-area", result: true },
-	"generation-share": { type: "pie", result: true },
+	"storage-dispatch": { type: "stacked-area", result: true },
+	"generation-share": { type: "treemap", result: true },
 	"nodal-prices": { type: "line", result: true },
 	"state-of-charge": { type: "line", result: true },
 	curtailment: { type: "column", result: true },
@@ -519,8 +389,8 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 	"operating-cost": { type: "column", result: true },
 	"installed-capacity": { type: "column", result: false },
 	"capacity-by-bus": { type: "stacked-column", result: false },
-	demand: { type: "line", result: false },
-	availability: { type: "line", result: false, resolution: "daily" },
+	demand: { type: "area", result: false },
+	availability: { type: "line", result: false },
 	"line-capacity": { type: "bar", result: false },
 	"link-capacity": { type: "bar", result: false },
 	"storage-power": { type: "column", result: false },
@@ -535,6 +405,15 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 	},
 	"marginal-cost": { type: "column", result: false },
 	"capital-cost": { type: "column", result: false },
+	"input-investment-cost": {
+		type: "column",
+		result: false,
+		formula: {
+			id: "calculated:input-investment-cost",
+			name: "Planned investment cost",
+			unit: "currency",
+		},
+	},
 	co2: {
 		kind: "metric",
 		result: true,
@@ -564,6 +443,15 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 		formula: {
 			id: "calculated:total-capacity",
 			name: "Installed capacity",
+			unit: "MW",
+		},
+	},
+	"total-optimal-capacity": {
+		kind: "metric",
+		result: true,
+		formula: {
+			id: "calculated:total-optimal-capacity",
+			name: "Optimal capacity",
 			unit: "MW",
 		},
 	},
@@ -627,8 +515,9 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 		},
 	},
 	"curtailment-by-bus": {
-		type: "stacked-column",
+		type: "column",
 		result: true,
+		facetSecond: true,
 		formula: {
 			id: "calculated:curtailment-by-bus",
 			name: "Curtailed power",
@@ -768,104 +657,62 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 	};
 }
 
-/** A card of a starting layout, and what the layout draws differently from its default. */
-interface LayoutEntry {
-	preset?: string;
-	fact?: string;
-	[drawn: string]: unknown;
-}
-type Layouts = Record<string, Record<string, LayoutEntry[]>>;
-
-const FACTS: Record<string, { id: string; label: string }> = {
-	objective: { id: "objective", label: "Objective" },
-	solve_seconds: { id: "solve-time", label: "Solve time" },
-};
-
 /** The ids of the views a network starts with, which are also their layouts'. */
 export const STARTING_IDS = ["default", "results"] as const;
 
-const startingName = (id: (typeof STARTING_IDS)[number]) =>
-	id === "default" ? t`Overview` : t`Results`;
+const startingName = (id: string) =>
+	id === "default" ? t`Overview` : id === "results" ? t`Results` : undefined;
 
-function layoutCards(
-	entries: readonly LayoutEntry[],
-	presets: readonly ViewPreset[],
-): Card[] {
-	return entries.flatMap((entry): Card[] => {
-		const { preset: id, fact: name, ...drawn } = entry;
-		if (name !== undefined) {
-			const fact = FACTS[name];
-			return fact
-				? [
-						{
-							kind: "metric",
-							cols: 3,
-							rows: 2,
-							label: fact.label,
-							source: { kind: "run_fact", name },
-							trend: false,
-							...drawn,
-							id: fact.id,
-						} as Card,
-					]
-				: [];
-		}
-		const preset = presets.find((each) => each.id === id);
-		const content = preset && presetContent(preset);
-		return content ? [{ ...content, ...drawn, id } as Card] : [];
+const STARTING = new WeakMap<readonly StartingView[], Dashboard[]>();
+
+/**
+ * The views a network shows before anything is saved, as the server answers them: the
+ * same objects for the same answer, as a card's chart settings are held against its
+ * object. A view this build knows takes its own name, so the tab reads in the person's
+ * language.
+ */
+export function readStartingViews(views: readonly StartingView[]): Dashboard[] {
+	let read = STARTING.get(views);
+	if (!read) {
+		read = identifyStartingViews(
+			views.map((view) => readView({ ...view, id: "", revision: "" })),
+		);
+		STARTING.set(views, read);
+	}
+	return read;
+}
+
+/** Each view under its layout, and a view that saves none under an index. */
+function identifyStartingViews(read: readonly Dashboard[]): Dashboard[] {
+	const layouts = new Set(
+		read.flatMap((view) => (view.layout === null ? [] : [view.layout])),
+	);
+	return read.map((view, at) => {
+		const id = view.layout ?? unusedId(`${at}`, layouts);
+		return { ...view, id, name: startingName(id) ?? view.name };
 	});
 }
 
-const STARTING = new WeakMap<readonly ViewPreset[], Map<string, Dashboard[]>>();
+/**
+ * Another view's layout may be "1", and two views under one id leave the second
+ * unselectable, so an index is moved until no layout holds it.
+ */
+function unusedId(at: string, layouts: ReadonlySet<string>): string {
+	let id = at;
+	while (layouts.has(id)) id = `${id}-`;
+	return id;
+}
 
 /**
- * The views a network of `framework` starts with, before anything is saved: the same
- * objects for the same presets, as a card's chart settings are held against its object.
- * A preset the server does not offer is left out.
+ * The cards "Restore default" puts back on a view, from the starting view of the same
+ * layout. Undefined where no starting view has that layout, which is a view there is no
+ * default to put back on: two starting views can read the same data, so the first of those
+ * is another view's default and not this one's.
  */
-export function startingViews(
-	framework: string,
-	presets: readonly ViewPreset[],
-): Dashboard[] {
-	let byFramework = STARTING.get(presets);
-	if (!byFramework) {
-		byFramework = new Map();
-		STARTING.set(presets, byFramework);
-	}
-	const key = framework.toLowerCase();
-	let views = byFramework.get(key);
-	if (!views) {
-		const layouts = (LAYOUTS as Layouts)[key] ?? {};
-		views = STARTING_IDS.map((id) => ({
-			id,
-			name: startingName(id),
-			revision: "",
-			needs_results: id === "results",
-			layout: id,
-			cards: layoutCards(layouts[id] ?? [], presets),
-		}));
-		byFramework.set(key, views);
-	}
-	return views;
+export function startingCards(
+	starting: readonly Dashboard[],
+	layout: string | null,
+): Card[] | undefined {
+	if (layout === null) return undefined;
+	return starting.find((view) => view.layout === layout)?.cards;
 }
-
-/** The cards "Restore default" puts back on a view, from the starting view it matches. */
-export function defaultCards(
-	framework: string,
-	presets: readonly ViewPreset[],
-	needsResults: boolean,
-): Card[] {
-	const layouts = (LAYOUTS as Layouts)[framework.toLowerCase()] ?? {};
-	return layoutCards(
-		layouts[needsResults ? "results" : "default"] ?? [],
-		presets,
-	);
-}
-
-/** Whether `cards` are the ones "Restore default" would put back. */
-export const holdsDefault = (
-	cards: readonly Card[],
-	restored: readonly Card[],
-) =>
-	JSON.stringify(cards.map(writePanel)) ===
-	JSON.stringify(restored.map(writePanel));

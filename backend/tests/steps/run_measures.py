@@ -22,8 +22,18 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_config, get_object_store, get_runner
-from tz_ps_conductor.measures_backfill import MeasuresBackfill
+from tz_ps_conductor.dependencies import (
+    get_config,
+    get_measures_retry_token,
+    get_object_store,
+    get_runner,
+    get_warehouse,
+)
+from tz_ps_conductor.measures_backfill import (
+    MEASURES_JOB,
+    MeasuresBackfill,
+    list_failed_measures,
+)
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "north"},
@@ -130,6 +140,12 @@ def _(
         run_two_bus_network(lifecycle_context, project, network)
 
 
+def _run_the_measures_job(backfill: MeasuresBackfill) -> None:
+    """Every part of one firing, as the engine runs them."""
+    while backfill.run_scheduled_job(MEASURES_JOB.name):
+        pass
+
+
 def _build_handovers() -> HandoverSpace:
     return HandoverSpace(get_object_store(), build_solved_network_writer(get_config(StorageConfig)))
 
@@ -140,17 +156,24 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
         raise RuntimeError("the solve process ran out of memory")
 
     runner = get_runner()
-    backfill = MeasuresBackfill(runner, runner.solvers, _build_handovers())
+    backfill = MeasuresBackfill(
+        get_warehouse(), runner.solvers, _build_handovers(), get_measures_retry_token()
+    )
+    key, version = runner.get_authored_version(lifecycle_context.run_id)
     with monkeypatch.context() as patched:
         patched.setattr(LocalProcessSolver, "write_measures", fail)
-        written = backfill.write_missing_measures(lifecycle_context.run_id)
-    assert written.failure is not None, written
+        _run_the_measures_job(backfill)
+    assert list_failed_measures(
+        runner.networks, key, version, runner.solvers, retry_token=get_measures_retry_token()
+    )
 
 
 @given("a backfill that works out the run's measures while the results are read")
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = get_runner()
-    backfill = MeasuresBackfill(runner, runner.solvers, _build_handovers())
+    backfill = MeasuresBackfill(
+        get_warehouse(), runner.solvers, _build_handovers(), get_measures_retry_token()
+    )
     read_run_values = type(runner).read_run_values
     calculate_derived_values = Project.calculate_derived_values
     published: list[bool] = []
@@ -158,7 +181,7 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     def publish_once() -> None:
         if not published:
             published.append(True)
-            assert backfill.write_missing_measures(lifecycle_context.run_id).failure is None
+            _run_the_measures_job(backfill)
 
     def read_then_publish(self: Any, *args: Any, **kwargs: Any) -> Any:
         result = read_run_values(self, *args, **kwargs)
@@ -378,6 +401,11 @@ def _(lifecycle_context: LifecycleContext, measure: str, key: str, value: str) -
 @then(parsers.parse('the measures still being computed are "{measures}"'))
 def _(lifecycle_context: LifecycleContext, measures: str) -> None:
     assert _body(lifecycle_context)["measures_computing"] == _parse_names(measures)
+
+
+@then("no measure is unavailable")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["measures_unavailable"] == []
 
 
 @then("no measure is still being computed")

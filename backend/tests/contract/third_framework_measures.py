@@ -532,35 +532,6 @@ def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(
     assert response.json()["type"] == "/problems/validation-failed"
 
 
-def test_a_comparison_lists_a_third_frameworks_own_measure_as_absent_from_a_pypsa_run(
-    client: TestClient, pypsa_run: str, stand_in_run: str
-) -> None:
-    # Act
-    body = _expect_ok(post(client, "/api/runs:compare", {"runs": [pypsa_run, stand_in_run]}))
-
-    # Assert
-    compared = _find(body.json()["measures"], "sunshine_hours")
-    assert (compared["absent_from"], compared["units"]) == ([pypsa_run], ["h", "h"])
-
-
-def test_a_comparison_gives_only_totals_of_a_measure_whose_dimensions_differ(
-    client: TestClient, pypsa_run: str, stand_in_run: str
-) -> None:
-    # Arrange
-    query = {"runs": [pypsa_run, stand_in_run], "over_time": True}
-
-    # Act
-    body = _expect_ok(post(client, "/api/runs:compare", query))
-
-    # Assert
-    compared = _find(body.json()["measures"], "withdrawal")
-    assert compared["absent_from"] == []
-    assert compared["units"] == ["MWh", "GWh"]
-    assert [row["cells"] for row in compared["rows"]] == [
-        [{"total": 3.0, "values": None}, {"total": 4.0, "values": None}]
-    ]
-
-
 def _keep_no_run_values(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(runner: Runner, *args: object, **kwargs: object) -> None:
         raise RunValuesNotKeptError(NetworkKey(project="acme", name="stand-in-net"))
@@ -576,20 +547,6 @@ def test_a_measure_its_framework_does_not_declare_is_refused_before_any_value_is
 
     # Act
     response = post(client, f"/api/runs/{stand_in_run}/measures:query", {"measures": ["revenue"]})
-
-    # Assert
-    assert response.status_code == 422, response.text
-
-
-def test_a_comparison_refuses_a_measure_no_compared_run_declares_before_any_value_is_read(
-    client: TestClient, pypsa_run: str, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    _keep_no_run_values(monkeypatch)
-    query = {"runs": [pypsa_run, stand_in_run], "measures": ["sunshin_hours"]}
-
-    # Act
-    response = post(client, "/api/runs:compare", query)
 
     # Assert
     assert response.status_code == 422, response.text

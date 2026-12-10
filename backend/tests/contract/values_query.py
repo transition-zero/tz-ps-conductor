@@ -49,6 +49,7 @@ from tz_ps_models import (
     ValueFilter,
     ValueKind,
     ValueQuery,
+    json_numbers,
 )
 from tz_ps_models.expressions import FilterOperator
 from tz_ps_ports import NetworkHandover
@@ -120,6 +121,15 @@ class _SolvedTemplate:
     run_id: str = ""
 
 
+@pytest.fixture(autouse=True)
+def no_stored_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """This module compares the ways one answer is worked out, and several tests ask one
+    request twice with the engine switched between them, so a stored answer would answer the
+    second request and the comparison would prove nothing. The store itself is covered by
+    ``tests/contract/test_stored_query_answers.py``, and a request here still fills it."""
+    monkeypatch.setattr(Project, "find_stored_values", lambda self, planned: None)
+
+
 @pytest.fixture(scope="session")
 def solved_template() -> _SolvedTemplate:
     return _SolvedTemplate()
@@ -136,7 +146,7 @@ def client(
     if "solved" in request.fixturenames:
         request.getfixturevalue("seeded_run_id")
     use_storage(monkeypatch, default_storage)
-    _start_runner_without_backfills()
+    start_runner()
     with ExitStack() as stack:
         yield build_client(stack)
 
@@ -158,7 +168,7 @@ def seeded_run_id(
             template_patch.setenv("HOME", str(template_home))
             template_patch.setenv("USERPROFILE", str(template_home))
             clear_dependencies()
-            _start_runner_without_backfills()
+            start_runner()
             with ExitStack() as stack:
                 solved_template.run_id = _build_solved(build_client(stack))
                 # A workflow still pending in the copied system database would run again
@@ -168,14 +178,6 @@ def seeded_run_id(
         solved_template.root = template_home / _ROOT_FOLDER
     shutil.copytree(solved_template.root, isolated_home / _ROOT_FOLDER)
     return solved_template.run_id
-
-
-def _start_runner_without_backfills() -> None:
-    # A fresh solve holds every measure and figure, so the start-up's backfills would only
-    # read the warehouse to find that, which takes minutes on a loaded Windows runner. One
-    # still running when its test ends outlives the runner's stop, and builds storage again
-    # under the next test's home, where a seeded root is then copied.
-    start_runner(submits_the_backfills=False)
 
 
 def _has_no_unfinished_workflow() -> bool:
@@ -4894,9 +4896,13 @@ def test_a_value_query_writes_its_numbers_without_a_python_object_for_each(
         return dumps(content, **options)
 
     monkeypatch.setattr(
-        grouped_values_json,
+        json_numbers,
         "orjson",
-        SimpleNamespace(dumps=record_dumps, OPT_SERIALIZE_NUMPY=orjson.OPT_SERIALIZE_NUMPY),
+        SimpleNamespace(
+            dumps=record_dumps,
+            Fragment=orjson.Fragment,
+            OPT_SERIALIZE_NUMPY=orjson.OPT_SERIALIZE_NUMPY,
+        ),
     )
     body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
 

@@ -31,7 +31,7 @@ export function NameEditor({
 				}
 				if (rename === undefined) return undefined;
 				rename(row, name);
-				return { landed: (each) => each.body.name === name, rowId: name };
+				return { landed: (each) => each.body.name === name };
 			}}
 			onKeep={retry}
 			close={close}

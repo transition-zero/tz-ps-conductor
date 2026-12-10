@@ -21,6 +21,7 @@ import {
 	renamesOf,
 	seriesPart,
 	valueCount,
+	withCreateIds,
 	withoutSaved,
 } from "@/features/drafts/record";
 import {
@@ -379,7 +380,7 @@ function lifeOf(value: unknown): string | undefined {
 
 function storedOf(value: unknown): Stored {
 	return {
-		record: isDraftRecord(value) ? value : undefined,
+		record: isDraftRecord(value) ? withCreateIds(value) : undefined,
 		stamp: stampOf(value),
 		present: value !== undefined,
 		life: lifeOf(value),

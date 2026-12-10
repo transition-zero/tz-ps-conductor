@@ -265,6 +265,10 @@ class RunValuesNotHeldError(ConductorError): ...
 class QueryTooLargeError(ConductorError): ...
 
 
+class ReadBudgetFullError(ConductorError):
+    """The bytes a read asked for are not free, and the caller cannot wait for them."""
+
+
 class InvalidValueQueryError(ConductorError):
     """A query the body's schema admits and the network refuses, such as a key its
     components do not hold. ``field`` is the body field at fault."""

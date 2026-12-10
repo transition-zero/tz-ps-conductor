@@ -203,7 +203,7 @@ test("the Current row and the first version have no Changes", async () => {
 	).toBeNull();
 });
 
-test("Tab reaches an Overview row's Changes, right after its row", async () => {
+test("Tab reaches an Overview row's Restore and then its Changes, right after its row", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	const row = within(await overviewRow(6));
@@ -214,6 +214,8 @@ test("Tab reaches an Overview row's Changes, right after its row", async () => {
 	await userEvent.tab();
 
 	// Assert
+	expect(row.getByRole("button", { name: "Restore v6, Edit 6" })).toHaveFocus();
+	await userEvent.tab();
 	expect(
 		row.getByRole("link", { name: "Changes in v6, Edit 6" }),
 	).toHaveFocus();
@@ -249,7 +251,7 @@ test.each([
 	},
 );
 
-test("a compare opened from the Overview keeps Back after Swap and the stepper", async () => {
+test("a compare opened from the Overview keeps Back after the stepper", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
@@ -258,12 +260,8 @@ test("a compare opened from the Overview keeps Back after Swap and the stepper",
 		}),
 	);
 	await expectComparing("v5", "v6");
-	await userEvent.click(
-		screen.getByRole("button", { name: "Swap Base and Compare" }),
-	);
-	await expectComparing("v6", "v5");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v5", "v4");
+	await expectComparing("v4", "v6");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Back" }));

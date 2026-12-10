@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { MethodPrecondition } from './methodPrecondition.ts';
+import type { MethodWarning } from './methodWarning.ts';
 
 export interface NetworkMethod {
   /** The name a run's `method` names this method by. */
@@ -63,4 +64,6 @@ export interface NetworkMethod {
   reason: MethodPrecondition | null;
   /** A sentence a client may show a user, chiefly as the remedy when the method cannot run. It may be reworded, so do not match on it. */
   detail: string;
+  /** What a run of the method on this version may not do as a user expects, though it can run. Empty when there is nothing to warn of. */
+  warnings: MethodWarning[];
 }
