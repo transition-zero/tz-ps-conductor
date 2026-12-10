@@ -738,6 +738,19 @@ def test_write_series_refuses_a_pattern_it_cannot_expand(
     assert Project.get("iberia").get_network_record("zonal").version.version_id == before
 
 
+def test_write_series_publishes_scale_as_a_plain_number(tools: dict[str, Tool]) -> None:
+    # Arrange
+    schema = tools["write_series"].input_schema
+
+    # Act
+    scale = schema["$defs"]["SeriesToWrite"]["properties"]["scale"]
+
+    # Assert
+    assert scale["type"] == "number"
+    assert "anyOf" not in scale
+    assert "enum" not in scale
+
+
 def test_write_series_still_removes_a_series_with_null_values(call_tool: CallTool) -> None:
     # Arrange
     _create_network(call_tool, hours=3)
