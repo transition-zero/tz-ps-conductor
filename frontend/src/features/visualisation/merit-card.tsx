@@ -390,14 +390,14 @@ function MeritFacets({
 					</span>
 				)}
 				<span className="flex items-center gap-1">
-					<span
-						aria-hidden
-						className="h-0 w-3 border-foreground border-t border-dashed"
-					/>
+					<span aria-hidden className="h-0 w-3 border-foreground border-t" />
 					{t`Price`}
 				</span>
 				<span className="flex items-center gap-1">
-					<span aria-hidden className="h-3 w-0 border-foreground border-s-2" />
+					<span
+						aria-hidden
+						className="h-3 w-0 border-foreground border-s-3 border-dashed"
+					/>
 					{t`Demand`}
 				</span>
 			</div>

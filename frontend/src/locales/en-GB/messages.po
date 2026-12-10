@@ -6961,6 +6961,10 @@ msgstr "Moved to {on}"
 msgid "Moving copies them onto {on}; where both changed the same field, yours wins."
 msgstr "Moving copies them onto {on}; where both changed the same field, yours wins."
 
+#: src/features/visualisation/merit-facet.tsx
+msgid "MW"
+msgstr "MW"
+
 #: src/features/map/map-tooltip.tsx
 msgid "MW installed"
 msgstr "MW installed"

@@ -348,12 +348,15 @@ export function MapCard({
 	);
 
 	// The dot clicked on the map, the bus picked from it, and whether its merit order is open.
-	const clicked = useLinkedMaps((state) => state.picks[cardId] ?? null);
+	// Keyed by the network rather than the card, so a card drawn again under a new id, as
+	// when its dashboard is first saved, still finds the bus picked on it.
+	const pickKey = `${project}/${name}`;
+	const clicked = useLinkedMaps((state) => state.picks[pickKey] ?? null);
 	const setPick = useLinkedMaps((state) => state.setPick);
 	const setClicked = useCallback(
 		(pick: MapPick | null | ((held: MapPick | null) => MapPick | null)) =>
-			setPick(cardId, pick),
-		[setPick, cardId],
+			setPick(pickKey, pick),
+		[setPick, pickKey],
 	);
 	const onBusClick = useCallback(
 		(click: MapCardBusClick) =>

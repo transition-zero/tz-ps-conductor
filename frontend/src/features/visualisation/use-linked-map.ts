@@ -30,7 +30,7 @@ export interface MapPick {
 
 interface LinkedMaps {
 	frames: Record<string, LinkedMapFrame>;
-	/** Held apart from the card, so a dashboard change that draws the card again keeps it. */
+	/** By network: held apart from the card, so a dashboard change that draws it again keeps it. */
 	picks: Record<string, MapPick | null>;
 	publish: (id: string, frame: Partial<LinkedMapFrame>) => void;
 	drop: (id: string) => void;

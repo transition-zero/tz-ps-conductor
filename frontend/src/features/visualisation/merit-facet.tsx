@@ -4,6 +4,7 @@ import {
 	type Facet,
 	IMPORTS,
 	niceTicks,
+	tickDigits,
 } from "@/features/visualisation/merit-order";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -32,20 +33,28 @@ export function MeritFacet({
 	caption?: boolean;
 }) {
 	const { t, i18n } = useLingui();
+	// Three significant figures, so a price of 0.046 does not read as 0.
 	const number = (value: number) =>
-		i18n.number(value, {
-			maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 1,
-		});
+		i18n.number(
+			value,
+			Math.abs(value) >= 100
+				? { maximumFractionDigits: 0 }
+				: { maximumSignificantDigits: 3 },
+		);
 	// Each is a share of the plot: across from its left edge, up from its floor.
 	const x = (mw: number) => (mw / width) * 100;
 	const y = (cost: number) => ((cost - bottom) / (top - bottom || 1)) * 100;
 	const zero = y(0);
 	const ticks = niceTicks(bottom, top);
+	const digits = tickDigits(ticks);
 	const axisNumber = (value: number) =>
 		i18n.number(value, {
 			notation: Math.abs(value) >= 10_000 ? "compact" : "standard",
-			maximumFractionDigits: 1,
+			minimumFractionDigits: digits,
+			maximumFractionDigits: digits,
 		});
+	const mwTicks = niceTicks(0, width, 4);
+	const mwDigits = tickDigits(mwTicks);
 	const [hover, setHover] = useState<{ name: string; x: number; y: number }>();
 	const plot = useRef<HTMLDivElement>(null);
 	const show = (name: string, clientX: number, clientY: number) => {
@@ -59,7 +68,7 @@ export function MeritFacet({
 		return { ...block, from };
 	});
 	return (
-		<figure className="relative flex h-48 min-w-0 flex-col gap-1">
+		<figure className="relative flex h-56 min-w-0 flex-col gap-1">
 			<figcaption className="flex min-w-0 items-center justify-between gap-2 text-xs">
 				{caption && (
 					<span className="truncate font-medium" title={facet.bus}>
@@ -81,10 +90,13 @@ export function MeritFacet({
 					</Button>
 				)}
 			</figcaption>
+			{costUnit && (
+				<span className="text-muted-foreground text-xs">{costUnit}</span>
+			)}
 			<div className="flex min-h-0 flex-1 gap-1.5">
 				<div
 					aria-hidden
-					className="relative w-9 shrink-0 text-end text-muted-foreground text-xs tabular-nums"
+					className="relative w-12 shrink-0 text-end text-muted-foreground text-xs tabular-nums"
 				>
 					{ticks.map((tick) => (
 						<span
@@ -168,17 +180,25 @@ export function MeritFacet({
 							</button>
 						);
 					})}
+					{blocks.map((block) => (
+						<div
+							key={block.name}
+							aria-hidden
+							className="pointer-events-none absolute bottom-0 h-2 border-foreground/70 border-s"
+							style={{ left: percent(x(block.from + block.available)) }}
+						/>
+					))}
 					{facet.price !== null && (
 						<div
 							aria-hidden
-							className="pointer-events-none absolute inset-x-0 border-foreground border-t border-dashed"
+							className="pointer-events-none absolute inset-x-0 border-foreground border-t"
 							style={{ bottom: percent(y(facet.price)) }}
 						/>
 					)}
 					{facet.load !== null && facet.load > 0 && (
 						<div
 							aria-hidden
-							className="pointer-events-none absolute inset-y-0 border-foreground border-s-2"
+							className="pointer-events-none absolute inset-y-0 border-foreground border-s-3 border-dashed"
 							style={{ left: percent(x(facet.load)) }}
 						/>
 					)}
@@ -196,7 +216,24 @@ export function MeritFacet({
 					)}
 				</div>
 			</div>
-			<div className="flex justify-between gap-2 ps-10.5 text-muted-foreground text-xs tabular-nums">
+			<div
+				aria-hidden
+				className="relative ms-13.5 h-3.5 shrink-0 text-muted-foreground text-xs tabular-nums"
+			>
+				{mwTicks.map((tick) => (
+					<span
+						key={tick}
+						className="absolute top-0 -translate-x-1/2 leading-none"
+						style={{ left: percent(x(tick)) }}
+					>
+						{i18n.number(tick, {
+							minimumFractionDigits: mwDigits,
+							maximumFractionDigits: mwDigits,
+						})}
+					</span>
+				))}
+			</div>
+			<div className="flex justify-between gap-2 ps-13.5 text-muted-foreground text-xs tabular-nums">
 				<span className="truncate">
 					{[
 						facet.load === null ? "" : t`Demand ${number(facet.load)} MW`,
@@ -205,7 +242,7 @@ export function MeritFacet({
 						.filter(Boolean)
 						.join(" · ")}
 				</span>
-				<span className="shrink-0">{t`${number(width)} MW`}</span>
+				<span className="shrink-0">{t`MW`}</span>
 			</div>
 		</figure>
 	);

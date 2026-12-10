@@ -144,6 +144,20 @@ export function niceTicks(low: number, high: number, count = 4): number[] {
 		tick <= high + step * 1e-9;
 		tick += step
 	)
-		ticks.push(Math.round(tick / step) * step);
+		ticks.push(Number((Math.round(tick / step) * step).toPrecision(12)));
 	return ticks;
+}
+
+/** The fewest decimal places that tell `ticks` apart, as the axis prints them. */
+export function tickDigits(ticks: readonly number[]): number {
+	for (let digits = 0; digits < 8; digits += 1) {
+		const scale = 10 ** digits;
+		if (
+			ticks.every(
+				(tick) => Math.abs(tick * scale - Math.round(tick * scale)) < 1e-6,
+			)
+		)
+			return digits;
+	}
+	return 8;
 }

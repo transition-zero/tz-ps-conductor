@@ -4,6 +4,7 @@ import type { Network as DrawnNetwork } from "@/features/map/network";
 import {
 	niceTicks,
 	pickMeritBuses,
+	tickDigits,
 } from "@/features/visualisation/merit-order";
 import type { MeritCard } from "@/features/visualisation/model";
 import { writePanel } from "@/features/visualisation/saved-views";
@@ -129,4 +130,16 @@ test.each([
 
 	// Assert
 	expect(read).toEqual(ticks);
+});
+
+test("the price axis prints each tick with the decimals that tell it apart", () => {
+	// Arrange
+	const ticks = niceTicks(0, 0.135);
+
+	// Act
+	const digits = tickDigits(ticks);
+
+	// Assert
+	expect(ticks).toEqual([0, 0.025, 0.05, 0.075, 0.1, 0.125]);
+	expect(digits).toBe(3);
 });
