@@ -57,8 +57,10 @@ restart `make dev`.
 When `TZ_PS_CONDUCTOR_CONFIG` is set, `make dev` uses that config alone, data folder
 included.
 
-MCP shares the API's host and port. If you change `http_server.host` or
-`http_server.port`, use those values in the MCP address.
+By default, MCP shares the API's loopback host and port. If `http_server.port` is
+`0`, the OS selects the port. Use the API address from the backend startup log and
+append `/api/mcp`. If `mcp.own_port` is true, use port 8081 on `mcp.own_host`
+instead. Its default address is `http://127.0.0.1:8081/api/mcp`.
 
 ### `tz-ps-conductor serve`
 
@@ -71,11 +73,16 @@ restart `serve`:
 }
 ```
 
-By default, `serve` uses `http://127.0.0.1:8080/api/mcp`. If you set
-`http_server.host` or `http_server.port`, use that host or port in the address.
-The `--port` option overrides `http_server.port`. MCP is served only on a loopback host (`127.0.0.1`,
-`localhost` or `::1`). With any other `http_server.host`, MCP stays off and the server logs
-a warning at start-up. If MCP cannot start, for example because `enabled` is the string
+By default, MCP shares the API address at `http://127.0.0.1:8080/api/mcp`.
+`http_server.host` and `http_server.port` set the API address. The `--port` option
+overrides `http_server.port`. If the port is `0`, use the URL that `serve` prints
+after `Serving Conductor at` and append `api/mcp` after its final slash.
+
+The shared listener serves MCP only on a loopback host (`127.0.0.1`, `localhost` or
+`::1`). With `mcp.own_port` set to true, MCP uses `mcp.own_host` and port 8081,
+independent of the API address. The default is `http://127.0.0.1:8081/api/mcp`.
+
+If MCP cannot start, for example because `enabled` is the string
 `"true"` and not `true`, the server starts without it and logs the error.
 
 ### Docker image
@@ -147,14 +154,21 @@ In the desktop app, open **Settings… → AI Agents** and select **Copy** under
 **Prompt your agent:**. Paste the prompt into your AI client.
 
 For `make dev`, `tz-ps-conductor serve` or Docker, replace `<address>` in this prompt
-with the MCP address from step 1. For example, if `serve` uses `127.0.0.1` and port
+with the MCP address from step 1. For example, if MCP shares the API at `127.0.0.1` and port
 `9000`, use `http://127.0.0.1:9000/api/mcp`:
 
 > Add an MCP server named `conductor` that uses the Streamable HTTP transport at `<address>`, then list my Conductor projects.
 
 ### Clients that start a local command
 
-If you installed Conductor with `pip` or `uv`, the client can use its command as a bridge.
+The client can use the `tz-ps-conductor` command as a bridge. If you installed only
+the desktop app, install the bridge with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```bash
+uv tool install tz-ps-conductor
+```
+
+For the desktop app, copy the MCP address from **Settings… → AI Agents**.
 For example, add this server to Claude Desktop's `claude_desktop_config.json`,
 replace `<address>` with the MCP address from step 1, and restart the client:
 
@@ -172,7 +186,7 @@ replace `<address>` with the MCP address from step 1, and restart the client:
 Without `--url`, the bridge can find the address that Conductor records in its data folder.
 Use `["mcp", "--root", "<folder>"]` for a different data folder. `make dev` and the backend's
 `make serve` record no address. The bridge then uses its configured host and port.
-Pass `--url` if the server uses a different address.
+Pass `--url` with the actual MCP address if the OS selects the API port or the server uses a different address.
 
 ## 3. Check it works
 
@@ -195,10 +209,11 @@ not take that setting from `/data/config.json`.
 
 ## When it does not connect
 
-- **The client cannot reach the address.** Check that Conductor is running. Compare the client's
-  address with the desktop app's AI Agents tab, the API host and port for `make dev`
-  or `serve`, or the host port published for Docker's container port 8081.
-- **`/api/mcp` answers 404.** MCP is off, or the address points to Docker's API port. Turn
+- **The client cannot reach the address.** Check that Conductor is running. For the desktop app, check
+  the address in the AI Agents tab. For `make dev` or `serve`, check the API address
+  from startup when MCP shares the API port. If `mcp.own_port` is true, use
+  `mcp.own_host` and port 8081. For Docker, use the host port mapped to container port 8081.
+- **`/api/mcp` answers 404.** MCP is off, or the address points to the API while MCP uses a separate port. Turn
   MCP on as in step 1, restart, and use the MCP address from step 1.
 - **`serve` logs "is not a loopback host".** `http_server.host` is not a loopback
   address, so MCP is off. Set it to `127.0.0.1`.
