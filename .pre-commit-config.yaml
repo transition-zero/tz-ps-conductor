@@ -37,7 +37,7 @@ repos:
       # drift check (the SDK's `make drift`, the backend's `make grammar-check`)
       # compares the two byte for byte.
       - id: trailing-whitespace
-        exclude: ^(frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(desktop/patches/|frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
         exclude: ^(frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: check-yaml

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -15,6 +16,7 @@ import {
 	fetchPinned,
 	fetchReleaseAsset,
 	type ReleaseAsset,
+	trimPayload,
 } from "../scripts/payload.ts";
 
 let cache: string;
@@ -169,4 +171,50 @@ test.describe("fetchReleaseAsset", () => {
 		await expect(fetched).rejects.toThrow(/SHA-256/);
 		expect(existsSync(path.join(cache, "a.whl"))).toBe(false);
 	});
+});
+
+test("trims what the backend never loads, and keeps what it may", () => {
+	// Arrange
+	const root = path.join(cache, "python");
+	const library = path.join(root, "Lib");
+	const sitePackages = path.join(library, "site-packages");
+	const removed = [
+		path.join(root, "include", "Python.h"),
+		path.join(root, "tcl", "tk8.6", "tk.tcl"),
+		path.join(library, "tkinter", "__init__.py"),
+		path.join(library, "test", "__init__.py"),
+		path.join(sitePackages, "pandas", "tests", "test_frame.py"),
+		path.join(sitePackages, "scipy", "linalg", "tests", "test_basic.py"),
+		path.join(
+			sitePackages,
+			"numpy",
+			"_core",
+			"include",
+			"numpy",
+			"ndarrayobject.h",
+		),
+		path.join(sitePackages, "shapely", "lib.pyx"),
+		path.join(sitePackages, "polars", "dataframe.pyi"),
+	];
+	const kept = [
+		path.join(library, "json", "__init__.py"),
+		path.join(sitePackages, "pandas", "core", "frame.py"),
+		path.join(sitePackages, "bottleneck", "tests", "util.py"),
+		path.join(sitePackages, "jinja2", "tests.py"),
+		path.join(sitePackages, "shapely", "lib.cp313-win_amd64.pyd"),
+	];
+	for (const file of [...removed, ...kept]) {
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, "");
+	}
+
+	// Act
+	trimPayload(root, library);
+
+	// Assert
+	expect(removed.filter((file) => existsSync(file))).toEqual([]);
+	expect(kept.filter((file) => !existsSync(file))).toEqual([]);
+	expect(existsSync(path.join(sitePackages, "numpy", "_core", "include"))).toBe(
+		false,
+	);
 });

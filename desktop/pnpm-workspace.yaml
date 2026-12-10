@@ -13,3 +13,10 @@ overrides:
   # 8.x. node-gyp's streaming extract breaks under 8, but runs only to rebuild native
   # modules, which this app has none of. Remove once every parent allows 8.0.2 or later.
   "tar@<8.0.2": 8.0.5
+
+# The NSIS installer extracts the app into its folder directly, rather than to a temp
+# folder it then copies from: on Windows each of the payload's files costs milliseconds,
+# so the copy took two-thirds of an install. pnpm refuses a patch that no longer
+# applies, so a new electron-builder needs it remade with `pnpm patch`.
+patchedDependencies:
+  app-builder-lib@26.18.0: patches/app-builder-lib@26.18.0.patch
