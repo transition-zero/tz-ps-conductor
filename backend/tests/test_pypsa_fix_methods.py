@@ -6,10 +6,10 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
+    HAS_RESULTS,
     RESULTS_RUN_ID,
     ComponentKey,
     MethodNotApplicableError,
-    MethodPrecondition,
     MethodWrites,
     NetworkStatus,
     Run,
@@ -135,7 +135,7 @@ def test_fixing_dispatch_sets_each_set_point_to_the_dispatch_the_solve_found(
     # Assert
     assert _read_values(written, "gas", "p_set") == _read_values(solved, "gas", "p")
     assert _read_values(written, "wind", "p_set") == _read_values(solved, "wind", "p")
-    assert _read_values(written, "demand", "p_set") == [60.0, 60.0]
+    assert _read_values(written, "demand", "p_set") == [60.0]
     assert _read_values(written, "wind", "p_nom_extendable") == [1.0]
 
 
@@ -148,11 +148,11 @@ def test_a_fix_is_refused_on_a_version_holding_no_results(network: Network, meth
     # Assert
     assert (refused.value.method, refused.value.reason) == (
         method,
-        MethodPrecondition.HAS_RESULTS,
+        HAS_RESULTS,
     )
 
 
-def test_the_fix_methods_are_listed_needing_results_and_writing_inputs() -> None:
+def test_the_fix_methods_are_listed_needing_results_writing_inputs_and_not_offered() -> None:
     # Act
     methods = {method.name: method for method in get_runner().list_methods("pypsa")}
 
@@ -160,8 +160,9 @@ def test_the_fix_methods_are_listed_needing_results_and_writing_inputs() -> None
     assert list(methods) == ["optimize", "pf", FIX_CAPACITIES, FIX_DISPATCH]
     for name in (FIX_CAPACITIES, FIX_DISPATCH):
         method = methods[name]
-        assert method.preconditions == (MethodPrecondition.HAS_RESULTS,)
+        assert method.preconditions == (HAS_RESULTS,)
         assert method.writes is MethodWrites.INPUTS
         assert method.has_objective is False
         assert method.options.options == ()
         assert method.description
+        assert method.is_offered is False

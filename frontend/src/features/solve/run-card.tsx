@@ -3,19 +3,23 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
+import { useAppliedFixes } from "@/features/runs/use-applied-fixes";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import { useRunMethod } from "@/features/runs/use-run-method";
 import type { useRunNextStep } from "@/features/runs/use-run-next-step";
 import {
+	findSolverOption,
 	fullNumber,
 	isInFlight,
 	isPartlyConverged,
 	shortId,
+	valueLabelOf,
 } from "@/features/runs/utils";
+import { andList } from "@/features/series/list";
 import { tabLinks } from "@/features/shell/tab-links";
 import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
@@ -82,38 +86,79 @@ function RunCardOptions({
 }) {
 	const { t, i18n } = useLingui();
 	const method = useRunMethod(run, project, name);
-	const valueLabel = useOptionValueLabel();
-	const solver = method?.options.find((option) => option.name === "solver");
-	const solverValue = run.solve_params.solver ?? solver?.default;
-	const namesSolver = solver !== undefined && solverValue != null;
-	const chosen = Object.entries(run.solve_params).filter(
-		([key]) => !namesSolver || key !== "solver",
+	const { fixed, unapplied, pending } = useAppliedFixes(
+		run,
+		method,
+		project,
+		name,
 	);
+	const solver = findSolverOption(method?.options ?? []);
+	const solverValue =
+		solver && (run.solve_params[solver.name] ?? solver.default);
+	const namesSolver = solver !== undefined && solverValue != null;
+	const named = fixed.map(({ option }) => option);
+	const isUnapplied = (key: string) =>
+		unapplied.some((option) => option.name === key);
+	const chosen = [
+		...Object.entries(run.solve_params)
+			.filter(
+				([key]) =>
+					(!namesSolver || key !== solver?.name) &&
+					!named.some((option) => option.name === key),
+			)
+			.map(([key, value]) => [key, isUnapplied(key) ? true : value] as const),
+		...unapplied
+			.filter((option) => !(option.name in run.solve_params))
+			.map((option) => [option.name, true] as const),
+	];
+	const kinds = andList(fixed.map(({ noun }) => noun));
 	return (
 		<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
 			<span>{method?.label ?? run.method}</span>
 			{namesSolver && (
 				<>
 					<span aria-hidden>·</span>
-					<span>{valueLabel(String(solverValue))}</span>
+					<span>{valueLabelOf(solver, String(solverValue))}</span>
 				</>
 			)}
-			<span aria-hidden>·</span>
-			<span>
-				{chosen.length === 0 ? t`Solve options: Defaults` : t`Solve options:`}
-			</span>
-			{chosen.length > 0 && (
-				<ul aria-label={t`Solve options`} className="contents">
-					{chosen.map(([key, value]) => (
-						<li
-							key={key}
-							className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
-						>
-							<span className="text-muted-foreground">{key}</span>{" "}
-							{solveParamText(value, i18n)}
-						</li>
-					))}
-				</ul>
+			{pending ? (
+				<>
+					<span aria-hidden>·</span>
+					<Skeleton className="h-4 w-48" />
+				</>
+			) : (
+				<>
+					{kinds !== "" && (
+						<>
+							<span aria-hidden>·</span>
+							<span>
+								{t({
+									message: `Fix optimal ${kinds}`,
+									context: "the kinds of input a run's fixes changed",
+								})}
+							</span>
+						</>
+					)}
+					<span aria-hidden>·</span>
+					<span>
+						{chosen.length === 0
+							? t`Solve options: Defaults`
+							: t`Solve options:`}
+					</span>
+					{chosen.length > 0 && (
+						<ul aria-label={t`Solve options`} className="contents">
+							{chosen.map(([key, value]) => (
+								<li
+									key={key}
+									className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+								>
+									<span className="text-muted-foreground">{key}</span>{" "}
+									{solveParamText(value, i18n)}
+								</li>
+							))}
+						</ul>
+					)}
+				</>
 			)}
 		</div>
 	);
@@ -145,6 +190,7 @@ function RunCardBody({
 	const { t, i18n } = useLingui();
 	const logSlot = useRef<HTMLDivElement>(null);
 	const failed = run.status === "failed";
+	const writes = useDraftAccess() === "writer";
 	return (
 		<>
 			<div className="flex flex-col gap-1">
@@ -166,6 +212,7 @@ function RunCardBody({
 						<Button
 							variant="outline"
 							size="sm"
+							disabled={!writes}
 							onClick={() =>
 								useCancelSolve.getState().open({ project, name, runId: run.id })
 							}
@@ -175,7 +222,7 @@ function RunCardBody({
 					) : next?.kind === "open" ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).overview}
-							className={buttonVariants()}
+							className={buttonVariants({ variant: "outline" })}
 						>
 							{next.number === undefined
 								? t`Open the version it wrote`
@@ -185,7 +232,7 @@ function RunCardBody({
 					) : next !== undefined ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).components}
-							className={buttonVariants()}
+							className={buttonVariants({ variant: "outline" })}
 						>
 							<CustomResults />
 							{t`View results`}
@@ -247,7 +294,7 @@ export function RunCard({
 		return (
 			<section
 				aria-label={t`Run`}
-				className="flex flex-col gap-4 rounded-xl border bg-card px-4 py-16"
+				className="flex flex-col gap-4 rounded-xl border border-transparent bg-card px-4 py-16"
 			>
 				{read.isRefetchError && <RunCardStale />}
 				<Empty className="p-0">

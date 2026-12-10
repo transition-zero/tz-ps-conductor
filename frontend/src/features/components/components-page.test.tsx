@@ -22,6 +22,7 @@ import {
 	PYPSA,
 	type,
 } from "@/test/components";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -43,6 +44,7 @@ const G1 = {
 };
 
 beforeEach(() => {
+	overviewReads();
 	arrange();
 });
 
@@ -135,6 +137,26 @@ test("the type list draws the sections in order, each type with its count", asyn
 		"Carriers6",
 		"Global constraints0",
 	]);
+});
+
+test("Clear filter empties the row filter and goes away", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	expect(
+		screen.queryByRole("button", { name: "Clear filter" }),
+	).not.toBeInTheDocument();
+	await userEvent.type(filter, "bus");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+
+	// Assert
+	expect(filter).toHaveValue("");
+	expect(
+		screen.queryByRole("button", { name: "Clear filter" }),
+	).not.toBeInTheDocument();
 });
 
 test("Show advanced types lists every type, a standard-type table indented after its parent", async () => {
@@ -327,8 +349,8 @@ test("Hide components list folds the list away until Show components list, and i
 	).toBeNull();
 
 	// Act
-	await act(() => router.navigate({ href: NETWORK }));
-	await act(() =>
+	await act(async () => router.navigate({ href: NETWORK }));
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 
@@ -747,7 +769,7 @@ const G2 = {
 };
 
 const moveNetworkTo = (queryClient: QueryClient, version: string) =>
-	act(() => {
+	act(async () => {
 		queryClient.setQueryData<Network>(
 			getGetNetworkQueryKey("gb", "zonal"),
 			(was) => was && { ...was, version_id: version },
@@ -892,12 +914,12 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),
@@ -943,7 +965,7 @@ test("rows read at a version newer than the network read the network again, and 
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),

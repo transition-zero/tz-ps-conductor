@@ -45,6 +45,7 @@ const OPTIMISE = {
 	preconditions: [],
 	writes: "results",
 	has_objective: true,
+	is_offered: true,
 	options: [],
 } as RunMethod;
 
@@ -174,6 +175,7 @@ beforeEach(() => {
 					name: "optimize",
 					is_available: true,
 					reason: null,
+					warnings: [],
 					detail: "This method can run on this version.",
 				},
 			],
@@ -208,7 +210,7 @@ function shownLines() {
 }
 
 async function tick(ms: number) {
-	await act(() => vi.advanceTimersByTimeAsync(ms));
+	await act(async () => vi.advanceTimersByTimeAsync(ms));
 }
 
 test("a live log polls every 2 s from its cursor until it is complete, under Streaming", async () => {
@@ -511,7 +513,7 @@ test("a new solve's log starts with its filter and search cleared", async () => 
 
 	// Act
 	shown = run("running", { id: "r2" });
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	await waitFor(() => expect(card().getByText("Streaming")).toBeVisible());

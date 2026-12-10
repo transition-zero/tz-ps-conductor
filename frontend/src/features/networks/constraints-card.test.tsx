@@ -4,9 +4,11 @@ import type {
 	ComponentBody,
 	ComponentTypeSummary,
 	Constraint,
+	ConstraintCheckRequest,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -19,6 +21,7 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -27,6 +30,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	renderWithRouter,
 	screen,
@@ -98,6 +102,7 @@ function typeSummary(url_token: string): ComponentTypeSummary {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -198,6 +203,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		})),
 	);
@@ -452,6 +458,23 @@ test("a custom constraint's row opens Components › Custom constraints focused 
 		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
 		custom("Minimum wind share", "Generator.p >= 0.4 * Load.p"),
 	];
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+	);
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	const row = (await section("Custom")).getByRole("link", {
 		name: "Minimum wind share",
@@ -558,7 +581,11 @@ test("when the framework fails to load and there are no custom constraints, the 
 	await userEvent.click(body.getByRole("button", { name: "Try again" }));
 
 	// Assert
-	expect(await body.findByText("No custom constraints.")).toBeVisible();
+	await waitFor(() =>
+		expect(body.queryByRole("heading", { name: "Custom" })).toBeNull(),
+	);
+	expect(body.getByRole("list", { name: "Global" })).toBeVisible();
+	expect(body.queryByText("No custom constraints.")).toBeNull();
 });
 
 test("7 global constraints read 5, show them, then All 7 to the table", async () => {
@@ -637,7 +664,7 @@ test("with neither kind the card reads No constraints.", async () => {
 	expect(body.queryByRole("list")).not.toBeInTheDocument();
 });
 
-test("with only global constraints the custom section reads No custom constraints.", async () => {
+test("with only global constraints the card shows no Custom section", async () => {
 	// Arrange
 	globals = [global("CO2 cap")];
 
@@ -647,11 +674,12 @@ test("with only global constraints the custom section reads No custom constraint
 	// Assert
 	await section("Global");
 	const body = await card();
-	expect(body.getByText("No custom constraints.")).toBeVisible();
+	expect(body.queryByRole("heading", { name: "Custom" })).toBeNull();
+	expect(body.queryByText("No custom constraints.")).toBeNull();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
 });
 
-test("with only custom constraints the global section reads No global constraints.", async () => {
+test("with only custom constraints the card shows no Global section", async () => {
 	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 
@@ -660,8 +688,12 @@ test("with only custom constraints the global section reads No global constraint
 
 	// Assert
 	const body = await card();
-	expect(await body.findByText("No global constraints.")).toBeVisible();
-	expect(body.getByText("Limit")).toBeVisible();
+	expect(await body.findByText("Limit")).toBeVisible();
+	await waitFor(() =>
+		expect(body.queryByRole("status", { name: /Loading/ })).toBeNull(),
+	);
+	expect(body.queryByRole("heading", { name: "Global" })).toBeNull();
+	expect(body.queryByText("No global constraints.")).toBeNull();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
 });
 

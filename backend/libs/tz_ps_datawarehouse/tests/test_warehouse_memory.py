@@ -56,16 +56,17 @@ _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 20
 """Raise it only with a new measurement in ``_MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
 _MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 13.5
-"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes.
-The model's own copy is 8 of them. Before the read placed each part of DuckDB's answer
-straight into an array, it measured about 140."""
+"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes
+under the 32 MB group target; no Linux run measured the 6 MB target. The model's own copy is
+8 of them. Before the read placed each part of DuckDB's answer straight into an array, it
+measured about 140."""
 
 _READ_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
 
-_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 18.8
-"""The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 18.5 and
-18.8 bytes. The median of three runs on the same Mac measured 18.7 and 18.9."""
+_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 19.2
+"""The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 19.2 and
+19.0 bytes under the 6 MB group target."""
 
 _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 24
 """Raise it only with a new measurement in ``_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
@@ -97,6 +98,23 @@ Not yet measured on Linux."""
 _POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE = 140
 """Raise it only with a new measurement in
 ``_MEASURED_POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE``."""
+
+_MEASURED_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE = 110.3
+"""The higher median of three runs on one Apple Silicon Mac, for each of the git and
+non-versioned kinds, which measured 108.6 and 110.3 bytes (one run 112.4). A value counted is a
+set point, and the handover holds the dispatch it was taken from as well, so each counted value
+copies two. Not yet measured on Linux."""
+
+_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE = 140
+"""Raise it only with a new measurement in ``_MEASURED_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE``."""
+
+_MEASURED_POSTGRESQL_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE = 130.5
+"""The median of three runs on one Apple Silicon Mac, which measured 126.9 to 133.4 bytes. Not
+yet measured on Linux."""
+
+_POSTGRESQL_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE = 160
+"""Raise it only with a new measurement in
+``_MEASURED_POSTGRESQL_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
 _MEASURED_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 84.2
 """The highest median of three runs on one Apple Silicon Mac, for a series write and a combined
@@ -260,6 +278,18 @@ def test_each_value_a_change_of_inputs_adds_holds_a_few_bytes(storages: _Storage
     assert growth.bytes <= _inputs_change_limit(storages.kind), growth.description
 
 
+def test_each_value_a_fixed_solve_adds_holds_a_few_bytes(storages: _Storages) -> None:
+    """Sized as the publish of an optimise that fixed its optimal dispatch: its dispatch and a
+    set point taken from it for each generator, beside its results in one version."""
+    # Act
+    growth = _measure_each_added_value(
+        storages, ["add", "write_fixed_solve_handover", "fixed_solve"]
+    )
+
+    # Assert
+    assert growth.bytes <= _fixed_solve_limit(storages.kind), growth.description
+
+
 def test_each_value_a_series_write_adds_holds_a_few_bytes(storages: _Storages) -> None:
     """A new series for each generator."""
     # Act
@@ -288,6 +318,12 @@ def _inputs_change_limit(kind: WarehouseKind) -> int:
     if kind is WarehouseKind.POSTGRESQL:
         return _POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE
     return _INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE
+
+
+def _fixed_solve_limit(kind: WarehouseKind) -> int:
+    if kind is WarehouseKind.POSTGRESQL:
+        return _POSTGRESQL_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE
+    return _FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE
 
 
 def _series_write_limit(kind: WarehouseKind) -> int:
@@ -328,6 +364,14 @@ def _read_limit() -> int:
             _POSTGRESQL_INPUTS_CHANGE_BYTES_FOR_EACH_ADDED_VALUE,
         ),
         (
+            _MEASURED_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE,
+            _FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
+        (
+            _MEASURED_POSTGRESQL_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE,
+            _POSTGRESQL_FIXED_SOLVE_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
+        (
             _MEASURED_SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
             _SERIES_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
         ),
@@ -344,6 +388,8 @@ def _read_limit() -> int:
         "aggregates",
         "inputs-change",
         "postgresql-inputs-change",
+        "fixed-solve",
+        "postgresql-fixed-solve",
         "series-write",
         "postgresql-series-write",
     ],

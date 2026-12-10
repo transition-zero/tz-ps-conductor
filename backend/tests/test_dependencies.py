@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from importlib import import_module
+from inspect import signature
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -37,7 +41,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_ports import ScheduledJob
+from tz_ps_ports import JobSize, ScheduledJob, ScheduledJobs
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
 
@@ -55,7 +59,10 @@ from tz_ps_conductor.dependencies import (
     build_solver_dependencies,
     clear_dependencies,
     get_config,
+    get_measures_retry_token,
+    get_object_store,
     get_persistence,
+    get_read_limits,
     get_runner,
     get_warehouse,
     start_root_lock,
@@ -64,7 +71,12 @@ from tz_ps_conductor.dependencies import (
     stop_runner,
 )
 from tz_ps_conductor.errors import InvalidConfigError
+from tz_ps_conductor.figures_backfill import FIGURES_JOB
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
+from tz_ps_conductor.measures_backfill import MEASURES_JOB
+from tz_ps_conductor.project import Project
+from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
+from tz_ps_conductor.tidy_up_jobs import QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB
 
 _THREAD_COUNT = 8
 
@@ -528,8 +540,9 @@ class TestGetRunner:
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
         stop_runner()
 
-    def test_a_runner_started_without_the_backfills_queues_no_workflow(self) -> None:
-        runner = start_runner(submits_the_backfills=False)
+    def test_a_started_runner_queues_no_workflow(self) -> None:
+        """The tidy-up jobs run on their schedule, so a start-up submits none of them."""
+        runner = start_runner()
 
         assert get_runner() is runner
         assert DBOS.list_workflows(load_input=False, load_output=False) == []
@@ -606,10 +619,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner(*, submits_the_backfills: bool) -> Runner:
+def _slow_build_runner(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner(submits_the_backfills=submits_the_backfills)
+    return build_runner(submits_the_jobs_due_at_start=submits_the_jobs_due_at_start)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -649,7 +662,13 @@ class TestScheduledJobs:
         get_runner()
 
         # Assert
-        assert [schedule["schedule_name"] for schedule in DBOS.list_schedules()] == ["stub-job"]
+        assert {schedule["schedule_name"] for schedule in DBOS.list_schedules()} == {
+            "stub-job",
+            MEASURES_JOB.name,
+            FIGURES_JOB.name,
+            QUERY_ANSWERS_JOB,
+            SERIES_AGGREGATES_JOB,
+        }
 
     def test_a_process_that_does_not_hold_the_root_lock_saves_none(self) -> None:
         # Act
@@ -657,6 +676,141 @@ class TestScheduledJobs:
 
         # Assert
         assert DBOS.list_schedules() == []
+
+
+_PROVIDER_METHOD = "list_scheduled_jobs"
+
+_EVERY_FIFTH_MINUTE = "0 */5 * * * *"
+
+_CONDUCTOR_JOBS = {
+    MEASURES_JOB.name,
+    FIGURES_JOB.name,
+    QUERY_ANSWERS_JOB,
+    SERIES_AGGREGATES_JOB,
+}
+
+
+class TestFindScheduledJobs:
+    def test_no_two_providers_hold_one_job_name(self) -> None:
+        # Arrange
+        start_root_lock()
+
+        # Act
+        names = [job.name for job in _list_composed_scheduled_jobs()]
+
+        # Assert
+        assert set(names) >= _CONDUCTOR_JOBS
+        assert len(names) == len(set(names))
+
+    def test_the_root_lists_the_warehouse_jobs_and_the_conductor_jobs_together(self) -> None:
+        # Arrange
+        start_root_lock()
+
+        # Act
+        names = {job.name for job in _list_composed_scheduled_jobs()}
+
+        # Assert
+        assert QUERY_ANSWERS_JOB in names
+        assert SERIES_AGGREGATES_JOB in names
+        assert "repair-network-index" in names
+
+    def test_every_conductor_job_fires_every_fifth_minute(self) -> None:
+        """Six fields, seconds first. Another valid cron would pass every other test."""
+        # Arrange
+        start_root_lock()
+        conductor_jobs = _CONDUCTOR_JOBS
+
+        # Act
+        crons = {
+            job.name: job.cron
+            for job in _list_composed_scheduled_jobs()
+            if job.name in conductor_jobs
+        }
+
+        # Assert
+        assert crons == dict.fromkeys(conductor_jobs, _EVERY_FIFTH_MINUTE)
+
+    def test_only_the_jobs_the_read_budget_bounds_leave_the_solve_sized_queue(self) -> None:
+        """A job on the in-process queue runs beside a measures part, so its memory adds to
+        that part's. The two tidy-up jobs run under the read budget, which bounds what they
+        add; every other job keeps the one solve-sized slot."""
+        # Arrange
+        start_root_lock()
+
+        # Act
+        sizes = {job.name: job.size for job in _list_composed_scheduled_jobs()}
+
+        # Assert
+        assert sizes[QUERY_ANSWERS_JOB] is JobSize.IN_PROCESS
+        assert sizes[SERIES_AGGREGATES_JOB] is JobSize.IN_PROCESS
+        assert sizes[MEASURES_JOB.name] is JobSize.SOLVE_SIZED
+        assert sizes[FIGURES_JOB.name] is JobSize.SOLVE_SIZED
+
+    @pytest.mark.inspects_code
+    def test_no_job_name_of_another_warehouse_backend_clashes_with_a_conductor_job(
+        self,
+    ) -> None:
+        """Every provider the backend holds, because the composed providers cover the
+        backend this test runs on alone."""
+        # Act
+        names = [
+            job.name
+            for provider in _iterate_scheduled_job_providers()
+            for job in _build_with_stand_ins(provider).list_scheduled_jobs()
+        ]
+
+        # Assert
+        assert set(names) >= _CONDUCTOR_JOBS
+        assert len(names) == len(set(names))
+
+
+class _AnyCollaborator:
+    """Answers every attribute with itself, so a provider's constructor stores what it
+    reads without a database or a warehouse behind it."""
+
+    def __getattr__(self, name: str) -> _AnyCollaborator:
+        return self
+
+
+def _build_with_stand_ins(provider: type) -> ScheduledJobs:
+    stand_ins = [_AnyCollaborator()] * len(signature(provider).parameters)
+    return cast(ScheduledJobs, provider(*stand_ins))
+
+
+def _iterate_scheduled_job_providers() -> Iterator[type]:
+    """Every class in the backend that implements the port, found by its method name, so a
+    provider added later needs no change here."""
+    for root in (BACKEND / "src", *sorted((BACKEND / "libs").glob("*/src"))):
+        for source in sorted(root.rglob("*.py")):
+            tree = ast.parse(source.read_text(encoding="utf-8"))
+            for name in _list_provider_class_names(tree):
+                held = getattr(import_module(_build_module_name(root, source)), name)
+                if not getattr(held, "_is_protocol", False):
+                    yield held
+
+
+def _list_provider_class_names(tree: ast.Module) -> list[str]:
+    return [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and any(
+            isinstance(held, ast.FunctionDef) and held.name == _PROVIDER_METHOD
+            for held in node.body
+        )
+    ]
+
+
+def _build_module_name(root: Path, source: Path) -> str:
+    parts = source.relative_to(root).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _list_composed_scheduled_jobs() -> list[ScheduledJob]:
+    composed = dependencies._build_durable_runner_dependencies(
+        get_config(StorageConfig), get_object_store()
+    )
+    return [job for provider in composed.scheduled_jobs for job in provider.list_scheduled_jobs()]
 
 
 class TestGetWarehouse:
@@ -1130,3 +1284,89 @@ def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
 
     assert dependencies._sections is None
     assert dependencies._frameworks_discovered is False
+
+
+def test_one_measures_retry_token_is_read_through_the_process(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    """The measures job and every HTTP read of a measure's status take this one token, so
+    they answer the same failed measures."""
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    read = get_measures_retry_token()
+
+    # Assert
+    assert read == get_measures_retry_token()
+
+
+def test_a_restart_reads_another_measures_retry_token(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    """A new token is what makes a restart try every recorded measure failure once more."""
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+    before = get_measures_retry_token()
+
+    # Act
+    clear_dependencies()
+
+    # Assert
+    assert get_measures_retry_token() != before
+
+
+def test_the_read_limits_are_the_storage_config_s_read_budget_and_duckdb_limit(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": 3_500}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    limits = get_read_limits()
+
+    # Assert
+    assert limits == ReadLimits(3_500, 1_000)
+
+
+def test_the_default_read_budget_holds_six_gibibytes_and_reads_one_gibibyte_of_duckdb(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    limits = get_read_limits()
+
+    # Assert
+    assert limits == ReadLimits(6 * 1024**3, 1024**3)
+    assert limits.largest_read_numbers == 5 * 1024**3 // BYTES_PER_HELD_NUMBER
+
+
+@pytest.mark.parametrize("budget", [1_000, 999], ids=["equal", "smaller"])
+def test_a_read_budget_no_larger_than_the_duckdb_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path, budget: int
+) -> None:
+    """Each read holds the DuckDB limit, so such a budget could run no read."""
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": budget}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="read_memory_budget_bytes"):
+        get_read_limits()
+
+
+def test_the_projects_a_root_builds_hold_the_config_s_read_limits(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": 3_500}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    projects = Project.build_default_factory()
+
+    # Assert
+    assert projects.read_limits == ReadLimits(3_500, 1_000)

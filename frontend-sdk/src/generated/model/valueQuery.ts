@@ -92,7 +92,7 @@ export interface ValueQuery {
   aggregate?: ValueQueryAggregate;
   /** How time steps reduce, inside a bucket or over the whole window, weighted as the expression language weights a `sum` or a `mean` over time. Left out: `sum` for an energy and `mean` for anything else. */
   over_time?: ValueQueryOverTime;
-  /** The window and its buckets. Left out: the whole period, one bucket per snapshot. */
+  /** The window and its buckets. Left out: the whole period, one bucket per snapshot. A formula whose answer has no time axis, such as a peak or a sum over time, is worked out over the window's snapshots alone, and one that reads no snapshots answers as it would without it. */
   time?: TimeWindow | null;
   /** By key, how many of its groups to keep. Only a key in `group_by` other than `time`. */
   limits?: ValueQueryLimits;

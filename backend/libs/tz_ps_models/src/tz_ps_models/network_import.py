@@ -154,6 +154,14 @@ _PYDANTIC_PREFIX = "Value error, "
 _PYTHON_CLASS = re.compile(r" \(<class '[^']*'>\)")
 
 
+def build_refusal_detail(refusal: ValidationError) -> str:
+    """The first reason a refusal gives, as a clause a reader joins to a sentence."""
+    first = refusal.errors()[0]
+    field = ".".join(str(part) for part in first["loc"])
+    said = build_diagnosis(str(first["msg"]))
+    return f"`{field}` {said}" if field else said
+
+
 def build_refused_component_problems(
     refused: ValidationError, component_type: str, name: str
 ) -> tuple[LocatedMessage, ...]:
@@ -280,12 +288,15 @@ def build_missing_component_problem(key: ComponentKey, attribute: str) -> Locate
     )
 
 
-def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
+def build_structured_timesteps_problem(
+    diagnosis: str, remedy: str = _FLATTEN_THE_TIME_AXIS
+) -> LocatedMessage:
     """A time axis whose label is itself several labels. It names no place in the file,
-    because the axis belongs to the whole network."""
+    because the axis belongs to the whole network. A framework that knows what the extra
+    level is passes a ``remedy`` that names it."""
     return LocatedMessage(
         type=_STRUCTURED_TIMESTEPS,
-        message=build_message_text(build_sentence(diagnosis), _FLATTEN_THE_TIME_AXIS),
+        message=build_message_text(build_sentence(diagnosis), remedy),
     )
 
 

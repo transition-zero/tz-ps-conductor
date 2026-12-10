@@ -7,14 +7,14 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, override
 
 import coverage
-import httpx
+import httpx2
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
@@ -23,6 +23,7 @@ _CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG"
 _CHECK_RELEASES_VARIABLE = "TZ_PS_CONDUCTOR_CHECK_RELEASES"
 _LISTENING = "listening"
 _OUTPUT_LINES_KEPT = 200
+_OUTPUT_END_SECONDS = 1.0
 
 _OUTPUT_BY_ORIGIN: dict[str, _Output] = {}
 
@@ -35,7 +36,7 @@ class ServerStartError(Exception):
 class ConductorServer:
     url: str
     pid: int
-    storage: Mapping[str, str]
+    storage: Mapping[str, object]
 
 
 class _Output:
@@ -51,6 +52,11 @@ class _Output:
     @property
     def text(self) -> str:
         return "".join(self._lines)
+
+    def wait_for_end(self) -> None:
+        """Waits for the reader to reach the end of the stream, so the tail holds the
+        lines still in the pipe and a last line that carries no newline."""
+        self._thread.join(_OUTPUT_END_SECONDS)
 
     def _read(self, stream: IO[str]) -> None:
         for line in stream:
@@ -71,13 +77,20 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
+def start_server(
+    storage: Mapping[str, object],
+    config: Mapping[str, object] | None = None,
+    *,
+    command: Sequence[str] | None = None,
+) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
-    stops it by closing its standard input, so it exits as the desktop app stops it."""
+    stops it by closing its standard input, so it exits as the desktop app stops it.
+    `config` adds sections to the server's config file, and `command` runs another program in
+    its place, which must serve the same way."""
     process = subprocess.Popen(
-        [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
+        _build_command(command),
         cwd=BACKEND,
-        env=_build_environment(storage),
+        env=_build_environment(storage, config or {}),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -96,12 +109,12 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
             raise ServerStartError(
                 f"tz-ps-conductor serve exited with {process.returncode}:\n{output.text}"
             )
-        _OUTPUT_BY_ORIGIN[_build_origin(httpx.URL(output.url))] = output
+        _OUTPUT_BY_ORIGIN[_build_origin(httpx2.URL(output.url))] = output
         yield ConductorServer(url=output.url, pid=process.pid, storage=storage)
     finally:
         if output.url is not None:
-            _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx.URL(output.url)), None)
-        _stop(process)
+            _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx2.URL(output.url)), None)
+        _stop(process, output)
     # After the finally, so it never hides an error the scenario raised. A stop that
     # overran its deadline exits non-zero and would otherwise pass as a clean stop.
     if process.returncode != 0:
@@ -110,31 +123,45 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
         )
 
 
-def build_server_client(base_url: str) -> httpx.Client:
-    """Its timeout is the suite's hang guard, not httpx's five seconds, and a timeout of a
+def build_server_client(base_url: str) -> httpx2.Client:
+    """Its timeout is the suite's hang guard, not httpx2's five seconds, and a timeout of a
     request that is not streamed carries the tail of the server's output."""
     return _ServerClient(base_url=base_url, timeout=TIMEOUT_SECONDS)
 
 
-class _ServerClient(httpx.Client):
+class _ServerClient(httpx2.Client):
     @override
-    def send(self, request: httpx.Request, **arguments: Any) -> httpx.Response:
+    def send(self, request: httpx2.Request, **arguments: Any) -> httpx2.Response:
         try:
             return super().send(request, **arguments)
-        except httpx.TimeoutException as error:
-            error.add_note(_build_output_note(error.request.url))
+        except httpx2.TimeoutException as error:
+            url = error.request.url
+            error.add_note(_build_request_timeout_note(_find_output(url), url))
             raise
 
 
-def _build_origin(url: httpx.URL) -> str:
+def _build_origin(url: httpx2.URL) -> str:
     return str(url.join("/"))
 
 
-def _build_output_note(url: httpx.URL) -> str:
-    output = _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+def _build_request_timeout_note(output: _Output | None, url: httpx2.URL) -> str:
     if output is None:
         return f"no server started by start_server answers {url}"
+    return _build_output_note(output)
+
+
+def _find_output(url: httpx2.URL) -> _Output | None:
+    return _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+
+
+def _build_output_note(output: _Output) -> str:
     return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
+
+
+def _build_command(command: Sequence[str] | None) -> list[str]:
+    if command is not None:
+        return list(command)
+    return [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"]
 
 
 def _find_executable() -> str:
@@ -144,7 +171,9 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
+def _build_environment(
+    storage: Mapping[str, object], config: Mapping[str, object]
+) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -156,6 +185,7 @@ def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
             "http_server": {"host": "127.0.0.1", "port": 0},
             "logging": {"file": None},
             "updates": {"check_releases": False},
+            **config,
         }
     )
     environment.update(_build_coverage_environment())
@@ -176,20 +206,31 @@ def _build_coverage_environment() -> dict[str, str]:
     }
 
 
-def _stop(process: subprocess.Popen[str]) -> None:
+def _stop(process: subprocess.Popen[str], output: _Output) -> None:
     if process.stdin is not None:
         process.stdin.close()
     try:
         wait_until(lambda: process.poll() is not None, "tz-ps-conductor serve to stop")
+    except AssertionError as error:
+        # The kill ends the stream, so the reader can reach the output's last line.
+        _kill_if_running(process)
+        output.wait_for_end()
+        # Nothing else prints the server's output when it does not stop.
+        error.add_note(_build_output_note(output))
+        raise
     finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
+        _kill_if_running(process)
+
+
+def _kill_if_running(process: subprocess.Popen[str]) -> None:
+    if process.poll() is None:
+        process.kill()
+        process.wait()
 
 
 class OwnServers:
     def __init__(self, stack: ExitStack) -> None:
         self._stack = stack
 
-    def start(self, storage: Mapping[str, str]) -> ConductorServer:
+    def start(self, storage: Mapping[str, object]) -> ConductorServer:
         return self._stack.enter_context(start_server(storage))

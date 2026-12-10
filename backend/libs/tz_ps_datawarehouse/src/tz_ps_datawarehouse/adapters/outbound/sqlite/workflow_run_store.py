@@ -57,8 +57,8 @@ STATEMENTS: Final = WorkflowRunStatements(
     build_sqlite_insert,
 )
 
-# A step row binds 8 values, and SQLite before 3.32 takes 999 in one statement.
-_STEPS_PER_STATEMENT: Final = 100
+# A step row binds 10 values, and SQLite before 3.32 takes 999 in one statement.
+_STEPS_PER_STATEMENT: Final = 99
 
 
 class SqliteWorkflowRunStore(WorkflowRunStore):
@@ -185,12 +185,18 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         with self._engine.begin() as connection:
-            _get_run(connection, run_id)
+            # Takes the write lock before the read, because pysqlite emits BEGIN for DML only,
+            # so a cancel could otherwise end the run between that read and the insert.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            if _get_run(connection, run_id).status.is_terminal:
+                logger.info("workflow run %r ended, so its late steps are not written", run_id)
+                return RecordResult.CONFLICT
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+        return RecordResult.APPLIED
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         with self._engine.connect() as connection:
@@ -212,11 +218,19 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         validate_storable_text(note)
         return self._write_held_run(run_id, STATEMENTS.build_note(run_id, held_by, note))
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        result = self._write_held_run(run_id, STATEMENTS.build_cancel_request(run_id))
-        if result is RecordResult.APPLIED:
-            logger.info("a cancel of workflow run %r is requested", run_id)
-        return result
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        with self._engine.begin() as connection:
+            marked = connection.execute(STATEMENTS.build_cancel_request(run_id)).rowcount
+            if not marked:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+            ended = connection.execute(STATEMENTS.build_unheld_cancel(run_id, since)).rowcount
+            if ended:
+                connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
+        logger.info("a cancel of workflow run %r is requested", run_id)
+        if ended:
+            logger.info("workflow run %r ended cancelled: no live process holds it", run_id)
+        return RecordResult.APPLIED
 
     def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
         with self._engine.begin() as connection:

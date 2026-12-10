@@ -19,6 +19,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -28,6 +29,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -65,6 +67,7 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -85,7 +88,7 @@ beforeEach(() => {
 			return asked === null ? current : { ...current, version_id: asked };
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => {
-			sourceVersionReads += 1;
+			if (params.name === "Gone") sourceVersionReads += 1;
 			if (sourceVersionFails)
 				throw problem(404, "/problems/version-not-found", "No such version.");
 			return { ...version(3), version_id: String(params.versionId) };
@@ -111,6 +114,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: mcp, reason: "configured", detail: "" },
 		})),
 	);
@@ -144,6 +148,20 @@ function linkOf(item: HTMLElement | undefined) {
 	return item?.querySelector("a")?.getAttribute("href");
 }
 
+async function rowOf(number: number) {
+	const items = await rows();
+	return within(
+		items.find(
+			(item) => within(item).queryByText(`v${number}`) !== null,
+		) as HTMLElement,
+	);
+}
+
+function isBefore(first: HTMLElement, second: HTMLElement) {
+	const where = first.compareDocumentPosition(second);
+	return (where & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
 function markOf(item: HTMLElement) {
 	return within(item).getByRole("img").getAttribute("aria-label");
 }
@@ -169,7 +187,7 @@ test("with MCP on, a version another writer saves shows within one poll", async 
 	// Act
 	versions = upTo(4);
 	current = { ...current, version_id: "v4" };
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	await waitFor(() =>
@@ -489,4 +507,79 @@ test("a failed read of the versions shows the problem and Try again inside the c
 	failing = false;
 	await userEvent.click(box.getByRole("button", { name: "Try again" }));
 	expect(await rows()).toHaveLength(3);
+});
+
+test("an earlier version's row offers Restore to the left of Changes", async () => {
+	// Arrange
+	versions = upTo(7).map((each, index) =>
+		index === 0 ? each : { ...each, parent_version_id: `v${index}` },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+
+	// Assert
+	const row = await rowOf(6);
+	const restore = row.getByRole("button", { name: "Restore v6, Edit 6" });
+	const changes = row.getByRole("link", { name: "Changes in v6, Edit 6" });
+	expect(isBefore(restore, changes)).toBe(true);
+});
+
+test("Restore on an earlier version's row opens its confirmation", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+
+	// Act
+	await userEvent.click(
+		(await rowOf(6)).getByRole("button", { name: "Restore v6, Edit 6" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: /^Restore v/ }),
+	);
+	expect(dialog.getByRole("button", { name: "Restore" })).toBeVisible();
+});
+
+test("the current version's row offers no Restore", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+
+	// Assert
+	expect(
+		(await rowOf(7)).queryByRole("button", { name: /^Restore/ }),
+	).toBeNull();
+});
+
+test("a reader is offered no Restore on a row", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		(await rowOf(6)).queryByRole("button", { name: /^Restore/ }),
+	).toBeNull();
+});
+
+test("the first version's row offers Restore and no Changes", async () => {
+	// Arrange
+	versions = upTo(2);
+	current = { ...current, version_id: "v2" };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v2", "Edit 2"], ["v1", "Edit 1"]);
+
+	// Assert
+	const row = await rowOf(1);
+	expect(row.getByRole("button", { name: "Restore v1, Edit 1" })).toBeVisible();
+	expect(row.queryByRole("link", { name: /^Changes/ })).toBeNull();
 });

@@ -61,6 +61,7 @@ from tz_ps_models import (
     WorkflowVersionInfo,
 )
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.export_store import ExportStore
@@ -212,7 +213,7 @@ class ThreadedNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await to_thread(
             self._networks.write_input_series,
             key,
@@ -256,7 +257,7 @@ class ThreadedNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await to_thread(
             self._networks.write_output_series,
             key,
@@ -321,6 +322,11 @@ class ThreadedNetworkWarehouse:
             self._networks.list_held_component_keys, key, keys, version_id=version_id
         )
 
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        return await to_thread(self._networks.read_snapshot_weightings, key, version_id=version_id)
+
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -340,6 +346,32 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None:
         await to_thread(self._networks.write_figures, key, figures, version_id=version_id)
+
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        return await to_thread(self._networks.read_run_values_revision, key, version_id=version_id)
+
+    async def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        await to_thread(
+            self._networks.write_query_answers,
+            key,
+            answers,
+            version_id=version_id,
+            expected_run_values=expected_run_values,
+        )
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        return await to_thread(self._networks.find_query_answer, key, digest, version_id=version_id)
 
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId

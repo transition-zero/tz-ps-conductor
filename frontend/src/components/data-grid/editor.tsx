@@ -17,12 +17,13 @@ import type { CellRange } from "@/components/data-grid/use-cell-range";
 // more than one cell it moves within the range, wrapping on to the next column. An editor that
 // has just written an edit passes `kept`, so the focus follows a re-sort that edit
 // causes. It opens over its cell, whose size `cell` gives, so an editor that fills it
-// reads as the cell itself.
+// reads as the cell itself: the popup sits outside the grid, so it takes the cell's font
+// size from `cell` rather than inheriting it.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
 	close: (move?: EditorMove, kept?: KeptEdit<TRow>) => void;
-	cell: { width: number; height: number };
+	cell: { width: number; height: number; fontSize: string };
 	// While its cell is scrolled out of the grid's view, the editor is hidden and takes
 	// no pointer, keeping its focus and text; a portal it opens must hide with it.
 	hidden: boolean;
@@ -36,10 +37,9 @@ export interface DataGridEditorProps<TRow> {
 export type EditorMove = "down" | "up";
 
 // How the grid knows an edit's own update has arrived: the row then passes `landed`.
-// An edit that gives the row a new ID names it in `rowId`, as a rename can.
+// The row keeps its ID through the edit.
 export interface KeptEdit<TRow> {
 	landed: (row: TRow) => boolean;
-	rowId?: string;
 }
 
 export function enterMove(event: {
@@ -78,12 +78,32 @@ export const inGridPopup = (target: EventTarget | null) =>
 // first.
 const open = new Set<() => void>();
 const guards = new Set<() => boolean>();
+const closing = new Set<() => void>();
 export const hasPopupEdit = () => open.size > 0;
 export const endPopupEdit = (): boolean => {
 	for (const accepts of [...guards]) if (!accepts()) return false;
 	for (const stop of [...open]) stop();
 	return true;
 };
+
+/**
+ * Resolves once no popup editor is open, after the commits the editors make as they
+ * unmount. The grid ends an edit at once, but React unmounts the editor tasks later
+ * where a non-discrete event, such as a message from another tab, ended it.
+ */
+export const popupEditsEnded = (): Promise<void> =>
+	open.size === 0
+		? Promise.resolve()
+		: new Promise((resolve) => closing.add(resolve));
+
+// A microtask on, after the whole unmount, and after an effect that re-runs with a new
+// `stopEditing` has added it back.
+const tellClosed = () =>
+	queueMicrotask(() => {
+		if (open.size > 0) return;
+		for (const resolve of [...closing]) resolve();
+		closing.clear();
+	});
 
 // An editor that can refuse its text registers here; `accepts` shows why when it does.
 export function usePopupEditGuard(accepts: () => boolean) {
@@ -111,8 +131,19 @@ export function PopupEditor<TRow>({
 }: CustomCellEditorProps<TRow, unknown, EditorContext | undefined>) {
 	useEffect(() => {
 		open.add(stopEditing);
-		return () => void open.delete(stopEditing);
+		return () => {
+			open.delete(stopEditing);
+			tellClosed();
+		};
 	}, [stopEditing]);
+	// The grid loses count of where its popup belongs when the cell slides under it.
+	useLayoutEffect(() => {
+		api.setGridOption("animateRows", false);
+		return () => {
+			if (!api.isDestroyed())
+				api.setGridOption("animateRows", api.getEditingCells().length === 0);
+		};
+	}, [api]);
 	const hidden = useHiddenOutOfView(api, node, column, eGridCell);
 	const Editor = (
 		colDef.cellEditorParams as {
@@ -166,7 +197,11 @@ export function PopupEditor<TRow>({
 						eGridCell.closest(".ag-root-wrapper"),
 					);
 			}}
-			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
+			cell={{
+				width: column.getActualWidth(),
+				height: eGridCell.offsetHeight,
+				fontSize: getComputedStyle(eGridCell).fontSize,
+			}}
 			hidden={hidden}
 		/>
 	);
@@ -221,6 +256,8 @@ function useHiddenOutOfView<TRow>(
 		root?.addEventListener("scroll", place, scrolled);
 		api.addEventListener("bodyScroll", place);
 		api.addEventListener("gridSizeChanged", place);
+		// Rows that come or go above it move its cell without a scroll.
+		api.addEventListener("modelUpdated", place);
 		window.addEventListener("keydown", reveal, true);
 		window.addEventListener("pointerdown", afterPress, true);
 		return () => {
@@ -228,6 +265,7 @@ function useHiddenOutOfView<TRow>(
 			root?.removeEventListener("scroll", place, scrolled);
 			api.removeEventListener("bodyScroll", place);
 			api.removeEventListener("gridSizeChanged", place);
+			api.removeEventListener("modelUpdated", place);
 			window.removeEventListener("keydown", reveal, true);
 			window.removeEventListener("pointerdown", afterPress, true);
 		};
@@ -278,11 +316,33 @@ const focusCell = <TRow,>(
 	api.setFocusedCell(row.rowIndex, column, row.rowPinned);
 };
 
+/**
+ * Puts the grid's focused cell back on the cell being edited. The grid holds it as a row
+ * index, which rows that come, go or move leave on another row, and Tab starts from it.
+ */
+export function focusEditedCell<TRow>(api: GridApi<TRow>) {
+	const edited = api.getEditingCells().find(({ state }) => state === "editing");
+	const focused = api.getFocusedCell();
+	if (
+		edited === undefined ||
+		edited.rowIndex === null ||
+		focused === null ||
+		(focused.rowIndex === edited.rowIndex &&
+			focused.column.getColId() === edited.colId &&
+			(focused.rowPinned ?? null) === (edited.rowPinned ?? null))
+	)
+		return;
+	// Suppressed, as the grid would otherwise take browser focus from the editor.
+	api.setGridOption("suppressCellFocus", true);
+	api.setFocusedCell(edited.rowIndex, edited.colId, edited.rowPinned);
+	api.setGridOption("suppressCellFocus", false);
+}
+
 // The edit just kept can re-sort the rows, or filter its own row out, once its own
 // update arrives, after the focus has moved, and the grid's focus follows an index, so
 // it is set again on the row then: the row below or above, or, where the focus stays,
-// the edited row or the row that replaces it. Any other update leaves it waiting, a
-// removed row among them; a focus moved since, a sort or a filter ends the wait.
+// the edited row. Any other update leaves it waiting, a removed row among them; a focus
+// moved since, a sort or a filter ends the wait.
 const SUPERSEDED = [
 	"cellFocused",
 	"headerFocused",
@@ -307,11 +367,7 @@ function followKept<TRow>(
 		for (const type of SUPERSEDED) api.removeEventListener(type, done);
 	};
 	const settled = () => {
-		const at =
-			landed(edited) ??
-			(kept.rowId === undefined
-				? undefined
-				: landed(api.getRowNode(kept.rowId)));
+		const at = landed(edited);
 		if (at === undefined) return;
 		done();
 		const row = next?.rowIndex != null ? next : at;

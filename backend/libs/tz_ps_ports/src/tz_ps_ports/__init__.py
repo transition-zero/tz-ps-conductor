@@ -15,14 +15,13 @@ from tz_ps_ports.errors import (
     TransientSolveError,
     UnknownScheduledJobError,
     UnwritableNetworkError,
+    WorkflowRunStoppedError,
 )
 from tz_ps_ports.executor import Executor, ExportExecutor, ImportExecutor, WorkflowRunExecutor
 from tz_ps_ports.export_steps import ExportSteps
-from tz_ps_ports.figures_steps import FiguresSteps, FiguresWritten
 from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
 from tz_ps_ports.log_context import build_log_context, set_log_context
-from tz_ps_ports.measures_steps import MeasuresSteps, MeasuresWritten
 from tz_ps_ports.network_file_format import (
     NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
     NetworkFileFormat,
@@ -31,7 +30,13 @@ from tz_ps_ports.network_file_format import (
 )
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
-from tz_ps_ports.scheduled_jobs import ScheduledJob, ScheduledJobs
+from tz_ps_ports.scheduled_jobs import (
+    MAX_PARTS_PER_FIRING,
+    JobSize,
+    ScheduledJob,
+    ScheduledJobs,
+    ScheduledJobSubmitter,
+)
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
@@ -65,8 +70,6 @@ __all__ = [
     "Executor",
     "ExportExecutor",
     "ExportSteps",
-    "FiguresSteps",
-    "FiguresWritten",
     "ImportExecutor",
     "ImportSteps",
     "InProcessStepRecorder",
@@ -74,9 +77,7 @@ __all__ = [
     "LoadFailureReason",
     "MeasuresRequest",
     "MeasuresRequestRecord",
-    "MeasuresSteps",
     "MeasuresWriter",
-    "MeasuresWritten",
     "NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP",
     "NetworkFileFormat",
     "NetworkFileReader",
@@ -86,7 +87,10 @@ __all__ = [
     "ObjectNotFoundError",
     "ObjectStore",
     "Published",
+    "JobSize",
+    "MAX_PARTS_PER_FIRING",
     "ScheduledJob",
+    "ScheduledJobSubmitter",
     "ScheduledJobs",
     "SeekableBinaryStream",
     "SolveAttempt",
@@ -114,6 +118,7 @@ __all__ = [
     "UnknownScheduledJobError",
     "UnwritableNetworkError",
     "WorkflowRunExecutor",
+    "WorkflowRunStoppedError",
     "WorkflowRuns",
     "WritableBinaryStream",
     "build_log_context",

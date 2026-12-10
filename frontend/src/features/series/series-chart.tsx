@@ -11,6 +11,7 @@ import { useStore } from "zustand";
 import {
 	Chart,
 	type ChartEntry,
+	type ChartProps,
 	ChartStoreContext,
 	type ChartWindow,
 	createChartStore,
@@ -54,6 +55,9 @@ export interface SeriesChartProps {
 	/** The hovered bucket's first timestep and the one after its last, as indexes into `labels`. */
 	onHover?: (timestep: number | null, end?: number) => void;
 	timeWindowControl?: boolean;
+	compactReadout?: boolean;
+	onReading?: ChartProps["onReading"];
+	shade?: ChartProps["shade"];
 }
 
 const EDITED = "var(--warning)";
@@ -78,6 +82,9 @@ export function SeriesChart({
 	onWindowChange,
 	onHover,
 	timeWindowControl,
+	compactReadout,
+	onReading,
+	shade,
 }: SeriesChartProps) {
 	const { t } = useLingui();
 	// The window is read from the store the chart uses, so a chart mounted under a store
@@ -287,6 +294,9 @@ export function SeriesChart({
 						width={width}
 						height={height}
 						onWindowChange={onWindowChange}
+						compactReadout={compactReadout}
+						onReading={onReading}
+						shade={shade}
 						zeroRows
 					/>
 				</ChartStoreContext>

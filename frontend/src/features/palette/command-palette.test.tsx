@@ -1,3 +1,4 @@
+import { HotkeyManager } from "@tanstack/react-hotkeys";
 import { onlineManager } from "@tanstack/react-query";
 import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
@@ -29,8 +30,11 @@ import {
 	vi,
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { draftsSettled, updateDraft } from "@/features/drafts/store";
+import { emptyDraft } from "@/features/drafts/draft";
+import { DRAFT_STORE } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
+import { storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -74,6 +78,7 @@ const PROJECTS = [
 );
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetProjectMockHandler(
 			({ params }) =>
@@ -135,9 +140,15 @@ async function openWithKeys() {
 	return palette();
 }
 
+// The hotkey manager reads the platform once, when it is made, so each platform needs
+// a new one.
 function onPlatform(platform: string) {
 	const spy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
-	onTestFinished(() => spy.mockRestore());
+	HotkeyManager.resetInstance();
+	onTestFinished(() => {
+		spy.mockRestore();
+		HotkeyManager.resetInstance();
+	});
 }
 
 test("Ctrl+K opens the palette with its box focused, offering the projects updated last, then Navigate's five entries", async () => {
@@ -898,7 +909,7 @@ test("a failed refetch of a search that answered empty says Search failed. Keep 
 	});
 
 	// Act
-	await act(() => queryClient.refetchQueries({ type: "active" }));
+	await act(async () => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
 	await waitFor(() =>
@@ -927,7 +938,7 @@ test("inside gb, a failed refetch of its networks keeps In gb's rows", async () 
 	await waitFor(() => expect(groupRows("In gb")).toHaveLength(1));
 
 	// Act
-	await act(() => queryClient.refetchQueries({ type: "active" }));
+	await act(async () => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
 	await waitFor(() => expect(reads).toBeGreaterThan(1));
@@ -963,7 +974,7 @@ test("after opening networks a, b, c, d and c again in turn, Recent lists c, d, 
 		initialLocation: "/projects/gb/networks/a",
 	});
 	for (const name of ["b", "c", "d", "c"])
-		await act(() =>
+		await act(async () =>
 			router.navigate({
 				to: "/projects/$project/networks/$name",
 				params: { project: "gb", name },
@@ -1357,7 +1368,7 @@ async function typeOnFakeTimeouts(text: string) {
 	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
 		target: { value: text },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
+	await act(async () => vi.advanceTimersByTimeAsync(150));
 }
 
 function heldSearch() {
@@ -1379,13 +1390,13 @@ test("a search still held 150ms after it is sent draws placeholders, and not a m
 	await typeOnFakeTimeouts("n");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(149));
+	await act(async () => vi.advanceTimersByTimeAsync(149));
 
 	// Assert
 	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(2));
+	await act(async () => vi.advanceTimersByTimeAsync(2));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
@@ -1395,14 +1406,14 @@ test("a row selected with ↓ before a held search draws its placeholders stays 
 	// Arrange
 	heldSearch();
 	await typeOnFakeTimeouts("zonal");
-	await act(() => vi.advanceTimersByTimeAsync(10));
+	await act(async () => vi.advanceTimersByTimeAsync(10));
 	expect(groupRows("Projects")).toEqual(["GB zonal"]);
 
 	// Act
 	fireEvent.keyDown(palette().getByRole("combobox", { name: "Search" }), {
 		key: "ArrowDown",
 	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
+	await act(async () => vi.advanceTimersByTimeAsync(150));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
@@ -1421,9 +1432,9 @@ test("a search answered within 150ms of being sent shows its rows and never a pl
 	onTestFinished(() => watching.disconnect());
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(async () => vi.advanceTimersByTimeAsync(100));
 	held.release();
-	await act(() => vi.advanceTimersByTimeAsync(200));
+	await act(async () => vi.advanceTimersByTimeAsync(200));
 
 	// Assert
 	expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]);
@@ -1530,15 +1541,15 @@ test("a search slower than typing keeps its placeholders through the next keystr
 		}),
 	);
 	await typeOnFakeTimeouts("n");
-	await act(() => vi.advanceTimersByTimeAsync(151));
+	await act(async () => vi.advanceTimersByTimeAsync(151));
 	expect(placeholders("Networks")).toBeGreaterThan(0);
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 
 	// Act
 	fireEvent.change(palette().getByRole("combobox", { name: "Search" }), {
 		target: { value: "ne" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(10));
+	await act(async () => vi.advanceTimersByTimeAsync(10));
 
 	// Assert
 	expect(rows()).not.toContain("Home");
@@ -1875,7 +1886,7 @@ test("inside gb, a failed refetch of its empty networks list says Couldn't load 
 	});
 
 	// Act
-	await act(() => queryClient.refetchQueries({ type: "active" }));
+	await act(async () => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
 	await waitFor(() =>
@@ -2090,7 +2101,7 @@ test("offline, a further character after an empty answer does not say No results
 	fireEvent.change(palette().getByRole("combobox", { name: "Search" }), {
 		target: { value: "zzzz" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(200));
+	await act(async () => vi.advanceTimersByTimeAsync(200));
 
 	// Assert
 	expect(palette().queryByText("No results found.")).toBeNull();
@@ -2218,14 +2229,14 @@ test("with Recent's placeholders up, typing draws no search placeholders until 1
 	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
 		target: { value: "n" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
-	await act(() => vi.advanceTimersByTimeAsync(149));
+	await act(async () => vi.advanceTimersByTimeAsync(150));
+	await act(async () => vi.advanceTimersByTimeAsync(149));
 
 	// Assert
 	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(2));
+	await act(async () => vi.advanceTimersByTimeAsync(2));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
@@ -2422,32 +2433,61 @@ test("picking a component opens its type's table with its name cell focused and 
 	expect(cell.closest("[data-grid]")).not.toHaveAttribute("data-revealed");
 });
 
+test.each([
+	["keeps a column filter that shows it", ["Scotland"], ["Scotland"]],
+	["clears a column filter that hides it", ["NI South"], undefined],
+])("picking a component of the type already open %s", async (_, not, left) => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/buses?filter=${encodeURIComponent(JSON.stringify({ name: { not } }))}`,
+	});
+	await screen.findByRole("button", { name: "Remove the name filter" });
+	const dialog = await openWithKeys();
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+
+	// Act
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("NI South", "name")),
+		).toHaveFocus(),
+	);
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(router.state.location.search).toEqual(
+		left === undefined ? {} : { filter: { name: { not: left } } },
+	);
+});
+
 test("in a network, the search finds the names the draft gives, not the saved ones, and opens the row the table shows", async () => {
 	// Arrange
 	arrangeComponents();
-	act(() => {
-		updateDraft("gb", "zonal", "v7", (draft) => ({
-			...draft,
-			entries: [
-				{ op: "create", type: "buses", name: "NI East", body: {} },
-				{
-					op: "delete",
-					type: "buses",
-					name: "NI North",
-					cascade: false,
-					referrers: [],
-				},
-				{
-					op: "update",
-					type: "buses",
-					name: "NI South",
-					patch: { name: "NI Down" },
-					before: { name: "NI South" },
-				},
-			],
-		}));
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI East", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "NI North",
+				cascade: false,
+				referrers: [],
+			},
+			{
+				op: "update",
+				type: "buses",
+				name: "NI South",
+				patch: { name: "NI Down" },
+				before: { name: "NI South" },
+			},
+		],
 	});
-	await act(() => draftsSettled());
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Search" });
 	const dialog = await openWithKeys();
@@ -2479,16 +2519,42 @@ test("in a network, the search finds the names the draft gives, not the saved on
 	);
 });
 
+test("in a network, a stale draft's create sharing a saved name is one result", async () => {
+	// Arrange
+	arrangeComponents();
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI North", id: "n", body: {} },
+		],
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "NI North");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI NorthBuses"]),
+	);
+});
+
 test("in a network with no lines, a line the draft creates is found", async () => {
 	// Arrange
 	arrangeComponents();
-	act(() => {
-		updateDraft("gb", "zonal", "v7", (draft) => ({
-			...draft,
-			entries: [{ op: "create", type: "lines", name: "NI East", body: {} }],
-		}));
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [{ op: "create", type: "lines", name: "NI East", body: {} }],
 	});
-	await act(() => draftsSettled());
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Search" });
 	const dialog = await openWithKeys();

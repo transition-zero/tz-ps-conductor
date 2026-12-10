@@ -13,7 +13,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import axe from "axe-core";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import {
 	DRAFT_STORE,
@@ -26,6 +25,7 @@ import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { withCells } from "@/features/series/cell-edits";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf } from "@/test/grid-rows";
 import {
 	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
@@ -88,16 +88,16 @@ beforeEach(() => {
 
 async function open(location = `${NETWORK}/components/generators`) {
 	await renderWithRouter({ initialLocation: location });
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 }
 
 async function openPanel(location?: string) {
 	const user = userEvent.setup();
 	await open(location);
 	await user.click(
-		within(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).getByRole("button", { name: /^Series · [\d,]+ steps$/ }),
+		within(cellOf("Z2 wind", "p_max_pu")).getByRole("button", {
+			name: /^Series · [\d,]+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z2 wind" });
 	return { user, panel: within(panel) };
@@ -106,7 +106,9 @@ async function openPanel(location?: string) {
 async function removeSeries() {
 	const opened = await openPanel();
 	await opened.panel.findByRole("grid");
-	await opened.user.click(opened.panel.getByRole("button", { name: "Remove" }));
+	await opened.user.click(
+		opened.panel.getByRole("button", { name: "Remove series" }),
+	);
 	const dialog = await screen.findByRole("dialog", {
 		name: "Remove the p_max_pu series of Z2 wind?",
 	});
@@ -114,7 +116,7 @@ async function removeSeries() {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				seriesRemoved?: object;
@@ -302,10 +304,7 @@ test("an output's panel offers no Remove and takes no drop", async () => {
 	const user = userEvent.setup();
 	await open();
 	await user.click(
-		within(screen.getByTestId(gridTestId.cell("Z2 wind", "p"))).getByRole(
-			"button",
-			{ name: /^Series ·/ },
-		),
+		within(cellOf("Z2 wind", "p")).getByRole("button", { name: /^Series ·/ }),
 	);
 	const panel = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await panel.findByRole("grid");
@@ -314,7 +313,7 @@ test("an output's panel offers no Remove and takes no drop", async () => {
 	dragOver([csv(FILE)]);
 
 	// Assert
-	expect(panel.queryByRole("button", { name: "Remove" })).toBeNull();
+	expect(panel.queryByRole("button", { name: "Remove series" })).toBeNull();
 	expect(screen.queryByText(/^Drop to load into/)).toBeNull();
 });
 
@@ -420,12 +419,11 @@ test("an input field's panel closes when an Undo takes its component's create ba
 			return undefined;
 		});
 	});
-	await screen.findByTestId(gridTestId.cell("Z9 new", "name"));
+	await findCellOf("Z9 new", "name");
 	await user.click(
-		within(screen.getByTestId(gridTestId.cell("Z9 new", "p_max_pu"))).getByRole(
-			"button",
-			{ name: "Add series for p_max_pu of Z9 new" },
-		),
+		within(cellOf("Z9 new", "p_max_pu")).getByRole("button", {
+			name: "Add series for p_max_pu of Z9 new",
+		}),
 	);
 	await screen.findByRole("region", { name: "Z9 new" });
 
@@ -493,9 +491,9 @@ test("a deleted row's chip opens nothing, and its cells that are not numbers lea
 
 	// Assert
 	expect(
-		within(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).queryByRole("button", { name: /^Series ·/ }),
+		within(cellOf("Z2 wind", "p_max_pu")).queryByRole("button", {
+			name: /^Series ·/,
+		}),
 	).toBeNull();
 	expect(screen.getByRole("button", { name: "Save version" })).toBeEnabled();
 });
@@ -515,7 +513,7 @@ test("Remove is off for a draft on another time axis", async () => {
 	await panel.findByRole("grid");
 
 	// Assert
-	expect(panel.getByRole("button", { name: "Remove" })).toBeDisabled();
+	expect(panel.getByRole("button", { name: "Remove series" })).toBeDisabled();
 	expect(
 		panel.getByText(
 			"Changes are off: the draft rests on another version or time axis. Save or discard the draft first.",
@@ -621,9 +619,9 @@ test("Remove on a saved series goes into the draft and closes the panel, and Und
 
 	// Assert
 	expect(
-		await within(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).findByRole("button", { name: /^Series ·/ }),
+		await within(cellOf("Z2 wind", "p_max_pu")).findByRole("button", {
+			name: /^Series ·/,
+		}),
 	).toBeVisible();
 });
 
@@ -640,16 +638,15 @@ test("Remove on a series only the draft holds leaves no marker, since the saved 
 	const user = userEvent.setup();
 	await open();
 	await user.click(
-		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_max_pu"))).getByRole(
-			"button",
-			{ name: /^Series ·/ },
-		),
+		within(cellOf("Z1 gas", "p_max_pu")).getByRole("button", {
+			name: /^Series ·/,
+		}),
 	);
 	const panel = within(await screen.findByRole("region", { name: "Z1 gas" }));
 	await panel.findByRole("grid");
 
 	// Act
-	await user.click(panel.getByRole("button", { name: "Remove" }));
+	await user.click(panel.getByRole("button", { name: "Remove series" }));
 	await user.click(
 		await screen.findByRole("button", { name: "Remove series" }),
 	);
@@ -686,15 +683,15 @@ test("removing a series only the draft holds over a saved value says the attribu
 	const user = userEvent.setup();
 	await open();
 	await user.click(
-		within(
-			screen.getByTestId(gridTestId.cell("Z3 solar", "p_max_pu")),
-		).getByRole("button", { name: /^Series ·/ }),
+		within(cellOf("Z3 solar", "p_max_pu")).getByRole("button", {
+			name: /^Series ·/,
+		}),
 	);
 	const panel = within(await screen.findByRole("region", { name: "Z3 solar" }));
 	await panel.findByRole("grid");
 
 	// Act
-	await user.click(panel.getByRole("button", { name: "Remove" }));
+	await user.click(panel.getByRole("button", { name: "Remove series" }));
 
 	// Assert
 	expect(
@@ -707,7 +704,7 @@ test("removing a series only the draft holds over a saved value says the attribu
 test("after Remove the grid cell shows the static value, not a series chip", async () => {
 	// Arrange
 	const { user, dialog } = await removeSeries();
-	const cell = () => screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	const cell = () => cellOf("Z2 wind", "p_max_pu");
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Remove series" }));

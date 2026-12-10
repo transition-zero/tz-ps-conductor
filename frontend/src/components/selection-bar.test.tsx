@@ -40,6 +40,20 @@ test("the bar counts the ticks, holds its actions and clears them", async () => 
 	expect(onClear).toHaveBeenCalledOnce();
 });
 
+test("a bar given no style is held within the viewport", () => {
+	// Act
+	render(
+		<SelectionBar count={2} onClear={() => {}}>
+			<SelectionBarAction>Delete…</SelectionBarAction>
+		</SelectionBar>,
+	);
+
+	// Assert
+	expect(
+		screen.getByRole("toolbar", { name: "Selected" }).style.maxWidth,
+	).toMatch(/^calc\((100vw - 2rem|-2rem \+ 100vw)\)$/);
+});
+
 test("passes an axe check", async () => {
 	// Arrange
 	const { container } = render(

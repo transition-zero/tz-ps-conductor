@@ -113,6 +113,9 @@ def _query(expression: str | None = None, **fields: Any) -> dict[str, Any]:
         "aggregate": "sum",
         "over_time": None,
         "filter": None,
+        "time": None,
+        "limits": {},
+        "split_by_sign": False,
         **fields,
     }
 
@@ -633,7 +636,7 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
         _with_query(expressions=["Generator.p_nom"]),
         _with_query(expressions=[f"Generator.p_nom * {index}" for index in range(25)]),
         _with_query(expression="Generator.p_nom", group_by=["a", "b", "c", "d"]),
-        _with_query(expression="Generator.p_nom", time={"offset": 0}),
+        _with_query(expression="Generator.p_nom", time={"offset": -1}),
         _with_query(
             expression="Generator.p_nom",
             filter={
@@ -657,7 +660,7 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
         "one-expression-in-expressions",
         "25-expressions",
         "four-group-keys",
-        "a-time-window-the-page-supplies",
+        "a-time-window-with-a-negative-offset",
         "a-condition-with-an-operator-no-filter-takes",
         "an-id-set-by-the-client",
     ],
@@ -816,7 +819,7 @@ def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestCli
     assert _list(network, "copy") == []
 
 
-def test_pypsa_answers_its_twenty_two_view_presets_with_no_drawing(client: TestClient) -> None:
+def test_pypsa_answers_its_forty_one_view_presets_with_no_drawing(client: TestClient) -> None:
     # Act
     response = get(client, "/api/frameworks/pypsa/view-presets")
 
@@ -824,7 +827,7 @@ def test_pypsa_answers_its_twenty_two_view_presets_with_no_drawing(client: TestC
     assert response.status_code == 200, response.text
     _validate(response.json(), "ViewPresetPage")
     items = response.json()["items"]
-    assert len(items) == 22
+    assert len(items) == 41
     assert {key for item in items for key in item} == {"id", "title", "query"}
     assert {key for item in items for key in item["query"]} == set(PanelQuery.model_fields)
     assert (items[0]["id"], items[0]["title"]) == ("dispatch", "Dispatch over time by carrier")
@@ -833,6 +836,45 @@ def test_pypsa_answers_its_twenty_two_view_presets_with_no_drawing(client: TestC
         "/api/frameworks/pypsa/view-presets", headers={"If-None-Match": response.headers["ETag"]}
     )
     assert unchanged.status_code == 304
+
+
+def test_pypsa_answers_its_starting_views_with_the_drawing_the_server_never_reads(
+    client: TestClient,
+) -> None:
+    # Act
+    response = get(client, "/api/frameworks/pypsa/starting-views")
+
+    # Assert
+    assert response.status_code == 200, response.text
+    _validate(response.json(), "StartingViewPage")
+    items = response.json()["items"]
+    assert [(item["name"], len(item["panels"])) for item in items] == [
+        ("Overview", 10),
+        ("Results", 18),
+    ]
+    assert {key for item in items for key in item} == {"name", "display", "panels"}
+    assert items == [view.model_dump(mode="json") for view in PyPSAFramework().starting_views.views]
+    unchanged = client.get(
+        "/api/frameworks/pypsa/starting-views", headers={"If-None-Match": response.headers["ETag"]}
+    )
+    assert unchanged.status_code == 304
+
+
+def test_the_first_starting_view_is_the_one_a_page_opens_on(client: TestClient) -> None:
+    # Act
+    items = get(client, "/api/frameworks/pypsa/starting-views").json()["items"]
+
+    # Assert
+    assert items[0]["display"]["needs_results"] is False
+    assert items[1]["display"]["needs_results"] is True
+
+
+def test_the_starting_views_of_a_framework_that_is_not_installed_are_not_found(
+    client: TestClient,
+) -> None:
+    _assert_problem(
+        get(client, "/api/frameworks/absent/starting-views"), 404, "framework-not-found"
+    )
 
 
 @pytest.mark.calliope
@@ -869,9 +911,14 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
     # Arrange
     for added in add_components(network, _ONE_OF_EACH_TYPE):
         _expect_ok(added)
+    expressions = [
+        expression
+        for preset in _read_presets(network)
+        for expression in preset["query"].get("expressions") or [preset["query"]["expression"]]
+    ]
     derived = [
-        {"name": f"formula-{index}", "expression": preset["query"]["expression"]}
-        for index, preset in enumerate(_read_presets(network))
+        {"name": f"formula-{index}", "expression": expression}
+        for index, expression in enumerate(expressions)
     ]
 
     # Act
@@ -879,7 +926,7 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
 
     # Assert
     assert checked.status_code == 200, checked.text
-    assert len(derived) == 22
+    assert len(derived) == 49
     refused = {
         sent["expression"]: [problem["message"] for problem in held["problems"]]
         for sent, held in zip(derived, checked.json()["derived_values"], strict=True)

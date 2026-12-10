@@ -26,6 +26,7 @@ from tz_ps_models.parameter import ValueKind, ValueType
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    IncompleteSeries,
     SeriesReader,
     _build_document_without_dropped,
     build_parameter_identity,
@@ -68,6 +69,17 @@ def build_solved_document(parent: Mapping[str, Any], solved: Mapping[str, Any]) 
     document[_STATUS] = NetworkStatus(solved[_STATUS]).value
     document[_TIMESTEPS] = _build_timesteps(parent, solved)
     return document
+
+
+def build_solved_document_with_changed_inputs(
+    parent: Mapping[str, Any], solved: Mapping[str, Any]
+) -> dict[str, Any]:
+    """As ``build_solved_document``, onto the parent carrying each input the solve changed.
+    Inputs and outputs alike are told apart by the parent's framework, which a solved
+    document need not name. A series in the solve's parquet takes the parent's place whether
+    it is an input or an output, so the plain ``ParquetSeriesReader`` reads it."""
+    framed = {**solved, _FRAMEWORK_NAME: parent[_FRAMEWORK_NAME]}
+    return build_solved_document(build_document_with_changed_inputs(parent, framed), framed)
 
 
 def build_document_with_changed_inputs(
@@ -159,6 +171,9 @@ class ChangedInputsReader:
     @property
     def max_inline_length(self) -> int | None:
         return self.reader.max_inline_length
+
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]:
+        return self.reader.read_incomplete_series()
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         lengths = self.reader.read_lengths()

@@ -51,6 +51,7 @@ import { EmptyState } from "@/features/projects/empty-state";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
+import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
@@ -72,13 +73,11 @@ export function ProjectPage() {
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const searchBox = useRef<HTMLInputElement>(null);
 	const grid = useRef<DataGridHandle>(null);
-	const [renaming, setRenaming] = useState(false);
-	const [renamingIn, setRenamingIn] = useState(name);
+	const [shown, setShown] = useState(name);
 	const [followed, setFollowed] = useState<string>();
 	const [visit, setVisit] = useState(0);
-	if (renamingIn !== name) {
-		setRenamingIn(name);
-		setRenaming(false);
+	if (shown !== name) {
+		setShown(name);
 		setFollowed(undefined);
 		if (name !== followed) setVisit((n) => n + 1);
 	}
@@ -180,27 +179,30 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<ProjectTitle
-					key={visit}
-					name={name}
-					editing={renaming}
-					onEditingChange={setRenaming}
-					onFollow={setFollowed}
-				/>
-				<PageHeaderActions>
+				<ProjectTitle key={visit} name={name} onFollow={setFollowed} />
+				<PageHeaderActions className="sm:gap-2.5">
 					{project && (
-						<ProjectDetails
-							key={`details-${name}`}
-							project={project}
-							lastUpdated={rows && (rows[0] ?? null)}
-							onRename={() => setRenaming(true)}
-							onDeleted={leaveIfShown}
-						/>
+						<div className="-me-1 flex">
+							<ProjectDetails
+								key={`details-${visit}`}
+								project={project}
+								onFollow={setFollowed}
+								lastUpdated={rows && (rows[0] ?? null)}
+								onRename={() =>
+									useProjectAction.setState({
+										action: "rename",
+										project,
+										onDeleted: leaveIfShown,
+									})
+								}
+								onDeleted={leaveIfShown}
+							/>
+						</div>
 					)}
 					{project && (
 						<ProjectMenu
 							project={project}
-							onRename={() => setRenaming(true)}
+							size="icon-lg"
 							onDeleted={leaveIfShown}
 						/>
 					)}
@@ -224,7 +226,7 @@ export function ProjectPage() {
 					{project && <NewNetworkButton size="lg" project={name} />}
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto max-w-7xl px-8 pb-28">{body}</div>
+			<div className="mx-auto max-w-310 px-4 pb-28">{body}</div>
 			<p role="status" className="sr-only">
 				{rows?.length !== 0 && matches?.length === 0 && (
 					<>
@@ -282,13 +284,9 @@ function ProjectNetworks({
 
 function ProjectTitle({
 	name,
-	editing,
-	onEditingChange,
 	onFollow,
 }: {
 	name: string;
-	editing: boolean;
-	onEditingChange: (editing: boolean) => void;
 	onFollow: (name: string) => void;
 }) {
 	const { t } = useLingui();
@@ -299,8 +297,9 @@ function ProjectTitle({
 
 	const rename = async (to: string) => {
 		setRefusal(undefined);
+		let refused: string | undefined;
 		try {
-			await renameProject(name, to, onFollow);
+			refused = await renameProject(name, to, onFollow);
 		} catch (error) {
 			const page = router.state.matches.find(
 				(match) => match.routeId === "/_shell/projects/$project/",
@@ -311,6 +310,10 @@ function ProjectTitle({
 			);
 			throw error;
 		}
+		if (refused !== undefined) {
+			setRefusal(refused);
+			throw new Error(refused);
+		}
 	};
 
 	return (
@@ -318,8 +321,6 @@ function ProjectTitle({
 			<Editable
 				value={name}
 				onSubmit={rename}
-				editing={editing}
-				onEditingChange={onEditingChange}
 				onCancel={() => setRefusal(undefined)}
 				aria-label={t`Project name`}
 				className="w-fit max-w-full"

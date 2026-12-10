@@ -13,6 +13,7 @@ from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from pydantic import ValidationError
@@ -512,11 +513,86 @@ class TestAnErrorOneRowOfAGroupDoesNotType:
     def test_it_keeps_the_problems_the_earlier_rows_of_that_group_found(self) -> None:
         # Arrange
         # A list in a static column is a fault no pass of this rung types: pd.isna
-        # answers an array, whose truth test raises. The refused row comes first, so its
-        # problem is the only words the user has about the file.
+        # answers an array, whose truth test raises. The reader reads a column at a time,
+        # so it names the row that holds the list and the rows before it are still built.
         network = _build_network(
             [_build_generators({"solar": {"bus": 5}, "wind": {"p_max_pu": [1.0, 2.0]}})]
         )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert _list_places(problems) == [("value-required", "Generator", "solar", "bus")]
+
+    def test_it_stops_at_the_earliest_row_any_column_cannot_type(self) -> None:
+        # Arrange
+        # Two columns hold a list, one in the second row and one in the third. The group
+        # stops at the earlier of the two, so neither row keeps a problem of its own.
+        network = _build_network(
+            [
+                _build_generators(
+                    {
+                        "solar": {"bus": 5},
+                        "wind": {"bus": 6, "p_max_pu": [1.0, 2.0]},
+                        "gale": {"marginal_cost": [3.0, 4.0]},
+                    }
+                )
+            ]
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert _list_places(problems) == [("value-required", "Generator", "solar", "bus")]
+
+    def test_a_row_the_import_never_reaches_is_not_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        # The list in the second row stops the group, so the value the third row holds in
+        # an undeclared column is never carried and the user is told nothing about it.
+        generators = _build_generators(
+            {"solar": {"bus": 5}, "wind": {"p_max_pu": [1.0, 2.0]}, "gale": {}}
+        )
+        generators.static["odd_column"] = [None, None, pd.Timestamp("2024-01-01")]
+        network = _build_network([generators])
+
+        # Act
+        warnings = _catch_warnings(network, caplog)
+
+        # Assert
+        assert warnings == []
+
+    def test_a_row_after_an_unnamed_row_the_reader_cannot_read_is_not_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        # The unnamed row holds a list, which the words about what skipping it cost cannot
+        # compare, so the group stops at that row. No column read names a fault, because a
+        # row with no name builds no component. The third row's undeclared value is never
+        # carried, so the user is told nothing about it.
+        generators = _build_generators(
+            {"solar": {"bus": 5}, "": {"p_max_pu": [1.0, 2.0]}, "gale": {}}
+        )
+        generators.static["odd_column"] = [None, None, pd.Timestamp("2024-01-01")]
+        network = _build_network([generators])
+
+        # Act
+        warnings = _catch_warnings(network, caplog)
+
+        # Assert
+        assert warnings == []
+
+    def test_a_fault_in_an_undeclared_column_keeps_the_earlier_problems_too(self) -> None:
+        # Arrange
+        # An array of more than one value is a fault no pass of this rung types: ``item``
+        # refuses it. An undeclared column holds one, so that pass must stop as the
+        # declared columns do, and not leave the user with no words about the file.
+        generators = _build_generators({"solar": {"bus": 5}, "wind": {}})
+        generators.static["odd_column"] = [1.0, np.array([1.0, 2.0])]
+        network = _build_network([generators])
 
         # Act
         problems = _catch_problems(network)

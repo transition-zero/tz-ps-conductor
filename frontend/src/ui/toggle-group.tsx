@@ -1,18 +1,36 @@
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
-import type { VariantProps } from "class-variance-authority";
+import { cva, type VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
 import { cn } from "@/lib/utils";
-import { Toggle, type toggleVariants } from "@/ui/toggle";
+import { Toggle } from "@/ui/toggle";
 
-const ToggleGroupContext =
-	createContext<VariantProps<typeof toggleVariants>["size"]>("default");
+// The design draws a page's switch at `default`, and one in a dialog at `sm`, or `xs` for a compact one.
+const toggleGroupItemVariants = cva(
+	"shrink-0 focus-visible:z-10 [&_svg:not([class*='size-'])]:size-3.5",
+	{
+		variants: {
+			size: {
+				xs: "h-5.5 px-2.5 text-xs",
+				sm: "h-6.5 px-2.5 text-sm",
+				default: "h-7.5 px-3.5 text-[13.5px]",
+			},
+		},
+		defaultVariants: {
+			size: "default",
+		},
+	},
+);
+
+type ToggleGroupSize = VariantProps<typeof toggleGroupItemVariants>["size"];
+
+const ToggleGroupContext = createContext<ToggleGroupSize>("default");
 
 function ToggleGroup({
 	className,
 	size = "default",
 	children,
 	...props
-}: ToggleGroupPrimitive.Props & VariantProps<typeof toggleVariants>) {
+}: ToggleGroupPrimitive.Props & { size?: ToggleGroupSize }) {
 	return (
 		<ToggleGroupPrimitive
 			data-slot="toggle-group"
@@ -32,13 +50,12 @@ function ToggleGroup({
 function ToggleGroupItem({
 	className,
 	...props
-}: React.ComponentProps<typeof Toggle>) {
+}: Omit<React.ComponentProps<typeof Toggle>, "size">) {
 	const size = useContext(ToggleGroupContext);
 	return (
 		<Toggle
 			data-slot="toggle-group-item"
-			size={size}
-			className={cn("shrink-0 focus-visible:z-10", className)}
+			className={cn(toggleGroupItemVariants({ size }), className)}
 			{...props}
 		/>
 	);

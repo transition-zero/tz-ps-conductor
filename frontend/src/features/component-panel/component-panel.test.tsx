@@ -14,6 +14,7 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { arrange, field, GENERIC } from "@/test/components";
 import {
 	cleanup,
+	fireEvent,
 	renderWithQuery,
 	userEvent,
 	waitFor,
@@ -109,6 +110,11 @@ function stubScope(): EditScope {
 		revertCells: vi.fn(),
 		rename: vi.fn(),
 		namesInUse: () => new Set(["G1"]),
+		nameOf: (text: string) => text.trim(),
+		nameProblem: () => undefined,
+		nameKey: (text: string) => text.trim(),
+		editable: () => true,
+		coloursInUse: () => new Set(),
 		addRow: vi.fn(),
 		addComponents: vi.fn(),
 		applyEdit: vi.fn(),
@@ -125,6 +131,7 @@ function show(
 		fields = FIELDS,
 		scope = stubScope(),
 		series = SERIES as TypeSeries,
+		writable = true,
 	} = {},
 ) {
 	const editing = { ...scope, fields };
@@ -138,7 +145,7 @@ function show(
 			headingId="panel-heading"
 			onClose={closable ? vi.fn() : undefined}
 			editing={editing}
-			writable
+			writable={writable}
 			noun={{ one: "generator", other: "generators" }}
 			add={withAdd ? editing.addComponents : undefined}
 			liveRow={(row) => row}
@@ -189,7 +196,7 @@ test("each control shows read-only in view mode and takes input in edit mode", a
 		"aria-readonly",
 		"true",
 	);
-	expect(edit.getByText(/^Time series · \d+ steps?$/)).toBeVisible();
+	expect(edit.getByText(/^\d+ steps?$/)).toBeVisible();
 });
 
 test("view mode shows no series for a field whose series the draft removes", async () => {
@@ -255,7 +262,7 @@ test("edit mode needs no add from its host", () => {
 	const panel = show(mode, { withAdd: false });
 
 	// Assert
-	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
+	expect(panel.getByRole("form", { name: "G1" })).toBeVisible();
 });
 
 test("Close shows only where the host gives a way to close", () => {
@@ -712,6 +719,67 @@ test("Edit shows a saved unbounded value as ∞ and leaves it alone untouched", 
 	expect(vi.mocked(scope.applyEdit).mock.calls[0]?.[1]).toEqual([
 		{ field: "p_nom", value: 1005 },
 	]);
+});
+
+test.each(["Control", "Meta"])(
+	"%s+Enter in a field applies the edit to the draft, as Apply to draft does",
+	async (modifier) => {
+		// Arrange
+		const scope = stubScope();
+		const panel = show(
+			{ kind: "edit", row: UNBOUNDED_ROW },
+			{ fields: UNBOUNDED, scope },
+		);
+		await userEvent.type(panel.getByRole("textbox", { name: "p_nom" }), "5");
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+		// Assert
+		await waitFor(() => expect(scope.applyEdit).toHaveBeenCalled());
+		expect(vi.mocked(scope.applyEdit).mock.calls[0]?.[1]).toEqual([
+			{ field: "p_nom", value: 1005 },
+		]);
+	},
+);
+
+test.each([
+	["composing", { isComposing: true }],
+	["WebKit's composing Enter", { keyCode: 229 }],
+	["a key repeat", { repeat: true }],
+])("Ctrl+Enter during %s applies nothing", async (_, init) => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "edit", row: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope },
+	);
+	const input = panel.getByRole("textbox", { name: "p_nom" });
+	await userEvent.type(input, "5");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, ...init });
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(scope.applyEdit).not.toHaveBeenCalled();
+});
+
+test("Ctrl+Enter applies nothing while Apply to draft is off", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "edit", row: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope, writable: false },
+	);
+	expect(panel.getByRole("button", { name: "Apply to draft" })).toBeDisabled();
+	panel.getByRole("textbox", { name: "p_nom" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(scope.applyEdit).not.toHaveBeenCalled();
 });
 
 test("a field that takes an unbounded value names ∞ and -∞ when it refuses one", async () => {

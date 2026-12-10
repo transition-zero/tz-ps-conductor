@@ -1,5 +1,5 @@
 .PHONY: install dev lint test check bundle e2e servers-stop docker-postgresql \
-	docker-postgresql-stop
+	docker-postgresql-stop seed-with-the-last-release
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -73,3 +73,32 @@ docker-postgresql:
 
 docker-postgresql-stop:
 	scripts/docker-postgresql.sh stop
+
+# A storage root the last published release filled, to open with this checkout's code.
+# WORK keeps the wheel and the virtualenv under the release's repository and tag, so a
+# second kind reuses both. The recipe removes this kind's root and the pinned release
+# first, because the script refuses a root that already holds a project, so the target
+# always fills a new root from the newest release. RELEASE=full fills one from the newest
+# full release instead, when a pre-release is newer. A POSTGRESQL run needs
+# SEED_DATABASE_URL, an empty database as an asyncpg url, which the recipe does not print.
+# backend/tests/test_reading_the_last_release_data.py calls the same script, and the
+# reads-the-last-release-data job of nightly-release.yml and of release.yml runs those
+# tests.
+WORK ?= .context/last-release
+KIND ?= NON_VERSIONED
+RELEASE ?= newest
+# Exported and read by name in the recipe below, never inserted into it: a password may
+# hold a dollar sign, which the shell would expand.
+SEED_DATABASE_URL ?=
+export SEED_DATABASE_URL
+
+seed-with-the-last-release:
+	# An empty WORK would send the remove below at the root of the disk, and a KIND or
+	# RELEASE the script refuses would remove a root before the script refuses it.
+	@test -n "$(WORK)" && { test "$(KIND)" = NON_VERSIONED || test "$(KIND)" = GIT || test "$(KIND)" = POSTGRESQL; }
+	@test "$(RELEASE)" = newest || test "$(RELEASE)" = full
+	rm -rf "$(WORK)/$(if $(filter full,$(RELEASE)),full/,)$(KIND)"
+	rm -f "$(WORK)"/*/release
+	@scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \
+		--release "$(RELEASE)" \
+		$(if $(SEED_DATABASE_URL),--database-url "$$SEED_DATABASE_URL",)

@@ -24,10 +24,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { frameworkMethodsQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -38,6 +40,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
 const HIGHS: SolveOptionGroup = { slug: "highs", label: "HiGHS" };
@@ -52,7 +55,15 @@ function option(
 	group: SolveOptionGroup,
 	extra: Partial<SolveOption> = {},
 ): SolveOption {
-	return { name, label, value_type, default: null, group, ...extra };
+	return {
+		name,
+		label,
+		value_type,
+		default: null,
+		group,
+		writes_inputs: false,
+		...extra,
+	};
 }
 
 function method(name: string, label: string, options: SolveOption[]) {
@@ -63,6 +74,7 @@ function method(name: string, label: string, options: SolveOption[]) {
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options,
 	} as RunMethod;
 }
@@ -71,10 +83,16 @@ const PYPSA_METHODS = [
 	method("optimize", "Optimise", [
 		option("solver", "Solver", "string", PYPSA, {
 			default: "highs",
-			allowed_values: ["highs", "gurobi"],
+			allowed_values: [
+				{ value: "highs", label: "HiGHS" },
+				{ value: "gurobi", label: "Gurobi" },
+			],
 		}),
 		option("algorithm", "Algorithm", "string", HIGHS, {
-			allowed_values: ["simplex", "ipm"],
+			allowed_values: [
+				{ value: "simplex", label: "Simplex" },
+				{ value: "ipm", label: "Interior point (ipm)" },
+			],
 			applies_when: WITH_HIGHS,
 		}),
 		option("threads", "Threads", "integer", HIGHS, {
@@ -100,7 +118,7 @@ const CALLIOPE_METHODS = [
 	method("plan", "Plan", [
 		option("backend", "Backend", "string", CALLIOPE, {
 			default: "pyomo",
-			allowed_values: ["pyomo", "gurobi"],
+			allowed_values: [{ value: "pyomo" }, { value: "gurobi" }],
 		}),
 		option("zero_threshold", "Zero threshold", "number", CALLIOPE),
 		option("postprocessing_active", "Postprocessing", "boolean", CALLIOPE, {
@@ -161,6 +179,7 @@ beforeEach(() => {
 				is_available: true,
 				reason: null,
 				detail: "This method can run on this version.",
+				warnings: [],
 			})),
 		})),
 	);
@@ -254,12 +273,130 @@ test("the page is titled Solve and starts a run at once on the version shown, wi
 	expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+test("a reader's page cannot solve", async () => {
+	// Arrange
+	runsAnswer(queued);
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	const { panel } = await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Solve" })).toBeDisabled();
+	expect(panel.getByRole("combobox", { name: "Method" })).toBeDisabled();
+});
+
+test("a reader's page cannot save and solve its draft", async () => {
+	// Arrange
+	storeDraft();
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	const { panel } = await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(await saveAndSolveOn(panel)).toBeDisabled();
+});
+
+test("a solve whose runs read lands after another tab took the network over is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") {
+				asked = true;
+				await answered;
+			}
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(asked).toBe(true));
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(sent).toEqual([]);
+});
+
+test("a solve whose runs read lands after the tab left the network is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel, router } = await openPage();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") {
+				asked = true;
+				await answered;
+			}
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(asked).toBe(true));
+
+	// Act
+	await act(async () => router.navigate({ to: "/" }));
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(sent).toEqual([]);
+});
+
+test("a solve confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"Another tab is taking over editing.",
+	);
+	expect(sent).toEqual([]);
+});
+
 test("the page solves the network's current version once a newer one is saved", async () => {
 	// Arrange
 	runsAnswer(queued);
 	const { panel, queryClient } = await openPage();
 	versionId = "id6";
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
@@ -300,7 +437,7 @@ test("a run started on the page that succeeds puts the repeat line under Solve w
 
 	// Act
 	listed = [runOn("r1", "succeeded", "id5")];
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	expect(
@@ -413,7 +550,7 @@ test("the form starts from the latest run's options and keeps an edit when a new
 	// Act
 	await pick(panel, "Algorithm", "Simplex");
 	listed = [runOn("r2", "failed", "id5", { solve_params: { threads: 2 } })];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -450,6 +587,21 @@ test("a live run's card offers Cancel solve", async () => {
 	expect(
 		await screen.findByRole("dialog", { name: "Cancel solve" }),
 	).toBeVisible();
+});
+
+test("a reader's live run card cannot cancel it", async () => {
+	// Arrange
+	listed = [runOn("r1", "running", "id5")];
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		runCard().getByRole("button", { name: "Cancel solve" }),
+	).toBeDisabled();
 });
 
 const edit = (name: string) => ({
@@ -557,6 +709,46 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
 });
 
+test("the Save and solve summary names the solver the server named", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: optimise.options.map((each) =>
+						each.name === "solver"
+							? {
+									...each,
+									allowed_values: [
+										{ value: "highs", label: "TZ-HiGHS" },
+										{ value: "gurobi", label: "Gurobi" },
+									],
+								}
+							: each,
+					),
+				},
+				...others,
+			],
+		}),
+	);
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+	const summary = within(
+		within(shown).getByRole("group", { name: "Solve options" }),
+	);
+	expect(summary.getByText("TZ-HiGHS")).toBeVisible();
+});
+
 test("the dialog summarises and sends the request the page built, although the methods it reads have changed since", async () => {
 	// Arrange
 	storeDraft();
@@ -577,7 +769,7 @@ test("the dialog summarises and sends the request the page built, although the m
 			],
 		}),
 	);
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await userEvent.click(await saveAndSolveOn(panel));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save and solve" }),
@@ -728,7 +920,7 @@ test("a page that could not read the methods opens Save and solve on its full fo
 		"Could not read the solve options. Solve with the defaults.",
 	);
 	failing = false;
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	await userEvent.click(await saveAndSolveOn(panel));
@@ -815,6 +1007,7 @@ test("with a draft open, a method the current version cannot run does not block 
 					name: "optimize",
 					is_available: false,
 					reason: "has_results",
+					warnings: [],
 					detail: "This version cannot be optimised.",
 				},
 			],
@@ -829,6 +1022,93 @@ test("with a draft open, a method the current version cannot run does not block 
 	await panel.findByText(/^Your 2 changes/);
 	expect(await saveAndSolveOn(panel)).toBeEnabled();
 	expect(panel.queryByText("This version cannot be optimised.")).toBeNull();
+});
+
+const SET_POINTS =
+	"This version holds dispatch set points (p_set), and an optimise keeps them.";
+
+function holdsSetPoints() {
+	server.use(
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: versionId,
+			items: PYPSA_METHODS.map(({ name }) => ({
+				name,
+				is_available: true,
+				reason: null,
+				detail: "This method can run on this version.",
+				warnings:
+					name === "optimize"
+						? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+						: [],
+			})),
+		})),
+	);
+}
+
+test("Optimise on a version holding set points warns under Method, and Solve stays live", async () => {
+	// Arrange
+	holdsSetPoints();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	expect(await panel.findByText(SET_POINTS)).toBeVisible();
+	expect(
+		panel.getByRole("combobox", { name: "Method" }),
+	).toHaveAccessibleDescription(SET_POINTS);
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+});
+
+test("a method the version holds no warning for shows none", async () => {
+	// Arrange
+	holdsSetPoints();
+	const { panel } = await openPage();
+	await panel.findByText(SET_POINTS);
+
+	// Act
+	await pick(panel, "Method", "Power flow");
+
+	// Assert
+	expect(panel.queryByText(SET_POINTS)).toBeNull();
+});
+
+test("a page that could not read the solve options warns of set points on the server's default method", async () => {
+	// Arrange
+	holdsSetPoints();
+	server.use(
+		http.get("*/frameworks/:framework/methods", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+
+	// Assert
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	expect(await panel.findByText(SET_POINTS)).toBeVisible();
+});
+
+test("with a draft open, the current version's warning is not shown, as Save and solve solves the version it saves", async () => {
+	// Arrange
+	holdsSetPoints();
+	storeDraft();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	await panel.findByText(/^Your 2 changes/);
+	expect(panel.queryByText(SET_POINTS)).toBeNull();
 });
 
 test("Solve reads the network's runs once before it posts", async () => {
@@ -861,7 +1141,7 @@ test("a solve whose answer was lost is claimed, not posted again, once the form 
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
@@ -894,7 +1174,7 @@ test("a method the server refused on one version can be solved once a newer vers
 
 	// Act
 	versionId = "id6";
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -925,7 +1205,7 @@ test("another network's Solve page opens on that network's latest run, read befo
 	await pick(panel, "Algorithm", "Simplex");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/solve",
 			params: { project: "gb", name: "other" },
@@ -1022,7 +1302,7 @@ test("a solve whose answer was lost is not posted again on a newer version while
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1095,7 +1375,7 @@ test("a lost solve whose runs could not be read before it was sent is reported o
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1151,7 +1431,7 @@ test("a lost solve does not claim another method's run on the version it was sen
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1217,7 +1497,7 @@ test("switching method and back takes the options of the run the page opened on,
 	listed = [
 		runOn("r2", "failed", "id5", { solve_params: { algorithm: "simplex" } }),
 	];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() =>
 		expect(runRegion()).toHaveAccessibleDescription(/^Failed/),
 	);
@@ -1294,7 +1574,7 @@ test("a lost solve sent with the server's defaults, while the methods cannot be 
 	);
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1363,7 +1643,7 @@ test("a lost solve that started nothing does not repeat a solve of the newer ver
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1392,6 +1672,7 @@ test("a lost solve is claimed although its method cannot run on the newer versio
 					name,
 					is_available: available,
 					reason: available ? null : "has_results",
+					warnings: [],
 					detail: available
 						? "This method can run on this version."
 						: "This version holds no results.",
@@ -1494,8 +1775,262 @@ test("a run the header started, then claimed by a page whose own solve was lost,
 	await waitFor(() => expect(sent).toHaveLength(2));
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 	expect(
 		track.mock.calls.filter(([event]) => event === "run_started"),
 	).toHaveLength(1);
+});
+
+const AFTER_THE_SOLVE: SolveOptionGroup = {
+	slug: "after-solve",
+	label: "After the solve",
+};
+
+function withFixTicks() {
+	const [optimize, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	const tick = (name: string, label: string) =>
+		option(name, label, "boolean", AFTER_THE_SOLVE, {
+			default: false,
+			writes_inputs: true,
+		});
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						tick("fix_optimal_capacities", "Fix optimal capacities"),
+						tick("fix_optimal_dispatch", "Fix optimal dispatch"),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+}
+
+test("a solve on the page clears its fix ticks once the run starts, keeps its other options, and the next Solve sends no tick", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	withFixTicks();
+	runsAnswer(queued, () => {
+		const run = runOn("r2", "queued", versionId);
+		listed = [run];
+		return HttpResponse.json(run, { status: 202 });
+	});
+	const { panel } = await openPage();
+	const dispatch = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal dispatch" });
+	await pick(panel, "Algorithm", "Interior point (ipm)");
+	await userEvent.click(dispatch());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
+
+	// Act
+	versionId = "id6";
+	listed = [
+		runOn("r1", "succeeded", "id5", {
+			output_version_id: "id6",
+			solve_params: { algorithm: "ipm", fix_optimal_dispatch: true },
+		}),
+	];
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(dispatch()).not.toBeChecked();
+	expect(panel.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
+		"Interior point (ipm)",
+	);
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[0]?.body).toEqual({
+		solve_params: { algorithm: "ipm", fix_optimal_dispatch: true },
+	});
+	expect(sent[1]?.body).toEqual({ solve_params: { algorithm: "ipm" } });
+});
+
+test("the page's Save and solve clears its fix ticks once the run starts", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	await userEvent.click(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	);
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent[0]?.body).toEqual({
+		solve_params: { fix_optimal_capacities: true },
+	});
+	expect(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	).not.toBeChecked();
+});
+
+test("the page's fix ticks stay set when Save and solve is closed without solving", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	const { panel } = await openPage();
+	await userEvent.click(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	);
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	).toBeChecked();
+});
+
+test("the page's fix ticks clear once Save and solve's answer was lost, though its run is never seen", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(() => HttpResponse.error());
+	const { panel } = await openPage();
+	const capacities = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" });
+	await userEvent.click(capacities());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(capacities()).not.toBeChecked();
+});
+
+test("the page's fix ticks stay set when Save and solve's POST was refused", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(() =>
+		HttpResponse.json(
+			{ type: "/problems/unprocessable", title: "Refused", status: 422 },
+			{ status: 422 },
+		),
+	);
+	const { panel } = await openPage();
+	const capacities = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" });
+	await userEvent.click(capacities());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(capacities()).toBeChecked();
+});
+
+test("a ticked solve whose answer was lost clears its tick once its run is seen already succeeded, and the next Solve claims that run", async () => {
+	// Arrange
+	withFixTicks();
+	runsAnswer(() => HttpResponse.error());
+	const { panel, queryClient } = await openPage();
+	const dispatch = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal dispatch" });
+	await userEvent.click(dispatch());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await panel.findByRole("alert");
+
+	// Act
+	listed = [
+		runOn("r1", "succeeded", "id5", {
+			output_version_id: "id6",
+			solve_params: { fix_optimal_dispatch: true },
+		}),
+	];
+	await act(async () => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Succeeded"),
+	);
+	await waitFor(() => expect(dispatch()).not.toBeChecked());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	expect(sent).toHaveLength(1);
+});
+
+test("the page's fix ticks clear when Save and solve's answer was lost and its run is seen already succeeded", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(() => HttpResponse.error());
+	const { panel, queryClient } = await openPage();
+	const capacities = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" });
+	await userEvent.click(capacities());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	listed = [
+		runOn("r1", "succeeded", "id6", {
+			output_version_id: "id7",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+	await act(async () => queryClient.refetchQueries());
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent).toHaveLength(1);
+	expect(capacities()).not.toBeChecked();
 });

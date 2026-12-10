@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type {
+	FilterCondition,
 	Network,
 	ValueFilter,
 	ValueQuery,
@@ -54,22 +55,35 @@ export function valuesQueryOptions(
 	return queryOptionsOf(project, name, network, body, true);
 }
 
-/** How many components `filter` keeps, grouped by `groupBy`; outside the charts' queue. */
+/**
+ * How many components `filter` keeps, grouped by `groupBy`, under the page's conditions;
+ * outside the charts' queue.
+ */
 export function countQueryOptions(
 	project: string,
 	name: string,
 	network: Pick<Network, "version_id" | "results_run_id">,
 	filter: ValueFilter,
 	groupBy: string[] = [],
+	page: readonly FilterCondition[] = [],
 ) {
 	return queryOptionsOf(
 		project,
 		name,
 		network,
-		{ aggregate: "count", group_by: groupBy, filter },
+		{
+			aggregate: "count",
+			group_by: groupBy,
+			filter,
+			...pageConditions(page),
+		},
 		false,
 	);
 }
+
+/** A request's `page_conditions`, left out where the page sets none. */
+export const pageConditions = (page: readonly FilterCondition[]) =>
+	page.length > 0 ? { page_conditions: [...page] } : {};
 
 function queryOptionsOf(
 	project: string,

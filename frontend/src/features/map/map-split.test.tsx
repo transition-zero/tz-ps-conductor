@@ -20,7 +20,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -33,6 +33,7 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { i18n } from "@/i18n";
 import { PYPSA } from "@/test/components";
+import { findCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
@@ -54,12 +55,26 @@ import {
 import {
 	act,
 	fireEvent,
+	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
+
+const drawing = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/features/map/use-map-drawing", async (actual) => {
+	const { useMapDrawing } =
+		await actual<typeof import("@/features/map/use-map-drawing")>();
+	return {
+		useMapDrawing: (...args: Parameters<typeof useMapDrawing>) => {
+			if (drawing.broken) throw new TypeError("clustering broke");
+			return useMapDrawing(...args);
+		},
+	};
+});
 
 const MAP = networkMap({
 	buses: [
@@ -259,6 +274,20 @@ test("a column's help opens inside Full view", async () => {
 	const card = (await screen.findByText("kV")).closest('[role="dialog"]');
 	expect(card).not.toBeNull();
 	expect(dialog).toContainElement(card as HTMLElement);
+});
+
+test("the Map's table keeps the grid's own text filter", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	act(() => tab(/^Lines/).click());
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerFilterButton("bus0")),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Filter bus0" })).toBeNull();
 });
 
 test("a column's filter opens inside Full view, where Esc closes only the filter and returns to its header", async () => {
@@ -543,7 +572,7 @@ test("a row's right-click menu opens its inspector form, and reads Close inspect
 
 	// Assert
 	expect(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		await screen.findByRole("form", { name: "North" }),
 	).toBeInTheDocument();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 	const capital = await menuOf("Capital");
@@ -574,7 +603,9 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		(await menuOf()).getByRole("menuitem", { name: "Edit…" }),
 	);
 	const aside = within(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		(await screen.findByRole("form", { name: "North" })).closest(
+			"aside",
+		) as HTMLElement,
 	);
 	const voltage = await aside.findByRole("textbox", { name: /^v_nom$/ });
 	await userEvent.clear(voltage);
@@ -590,7 +621,7 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		await screen.findByRole("dialog", { name: "Discard your input?" }),
 	).toBeVisible();
 	expect(
-		screen.getByRole("complementary", { name: "Edit North", hidden: true }),
+		screen.getByRole("form", { name: "North", hidden: true }),
 	).toBeInTheDocument();
 
 	// Act
@@ -623,7 +654,9 @@ test("Map | Split carries across networks and versions", async () => {
 	await screen.findByRole("grid", { name: "Buses" });
 
 	// Act
-	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/other/map" }),
+	);
 
 	// Assert
 	expect(
@@ -631,7 +664,9 @@ test("Map | Split carries across networks and versions", async () => {
 	).toBeInTheDocument();
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
 
 	// Assert
 	expect(
@@ -648,7 +683,7 @@ test("a selection carried between the current map and a version's scrolls the ne
 	let scrolled = watchScroll();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: `${NETWORK}/versions/v1/map?selected=buses/South`,
 		}),
@@ -665,7 +700,7 @@ test("a selection carried between the current map and a version's scrolls the ne
 
 	// Act
 	scrolled = watchScroll();
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/map?selected=buses/South` }),
 	);
 
@@ -680,7 +715,7 @@ test("Split chosen in an earlier visit opens as Split", async () => {
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 400 }, version: 0 }),
 	);
-	await act(() => useMapLayout.persist.rehydrate());
+	await act(async () => useMapLayout.persist.rehydrate());
 
 	// Act
 	await openMap();
@@ -846,7 +881,7 @@ test("Back moves the table to the earlier selection's tab", async () => {
 	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	await waitFor(() =>
@@ -861,7 +896,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 260 }, version: 0 }),
 	);
-	await act(() => useMapLayout.persist.rehydrate());
+	await act(async () => useMapLayout.persist.rehydrate());
 	const scrolled = watchScroll();
 
 	// Act
@@ -874,9 +909,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	expect(line).toHaveAttribute("aria-selected", "true");
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
-	expect(
-		await screen.findByRole("complementary", { name: "Edit n-c" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "n-c" })).toBeVisible();
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
@@ -1243,7 +1276,7 @@ test("a reveal waiting for its tab's rows is dropped when Back clears the select
 	const scrolled = watchScroll();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 	await waitFor(() => expect(router.state.location.search).toEqual({}));
 	release();
 
@@ -1324,7 +1357,7 @@ test("a type's rows wait for its columns", async () => {
 
 	// Act
 	await userEvent.click(tab(/^Lines/));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(screen.queryByText("n-c")).not.toBeInTheDocument();
@@ -1515,7 +1548,7 @@ test("a filter on a bus the next version drops is gone", async () => {
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1600,7 +1633,7 @@ test("Back to a selection outside the filter clears it", async () => {
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
 	);
-	await act(() => useInspector.getState().close());
+	await act(async () => useInspector.getState().close());
 	await showNorthInTable();
 	click("buses", named("buses", "North"));
 	await waitFor(() =>
@@ -1609,7 +1642,7 @@ test("Back to a selection outside the filter clears it", async () => {
 	expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	await waitFor(() =>
@@ -1648,7 +1681,7 @@ test("a filter dropped with its bus does not come back with it", async () => {
 	await showNorthInTable();
 	const moveTo = async (version: string) => {
 		current = version;
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -1701,7 +1734,7 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 		`${NETWORK}/versions/v1/map?selected=buses/South`,
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: `${NETWORK}/versions/v3/map?selected=buses/North`,
 		}),
@@ -1716,7 +1749,7 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 	watchScroll();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	const scrolled = (table: HTMLElement) =>
@@ -1769,8 +1802,7 @@ describe("the draft", () => {
 			series: {},
 		});
 
-	const cell = (name: string, column: string) =>
-		screen.findByTestId(gridTestId.cell(name, column));
+	const cell = findCellOf;
 
 	test("the Split table shows a drafted value, marked as changed", async () => {
 		// Arrange
@@ -1809,7 +1841,7 @@ describe("the draft", () => {
 		await userEvent.type(input, "900{Enter}");
 
 		// Assert
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			await storedInIndexedDb(
 				"conductor",
@@ -1883,7 +1915,7 @@ describe("the draft", () => {
 		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
 		await userEvent.clear(input);
 		await userEvent.type(input, "900{Enter}");
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 
 		// Act
 		await userEvent.click(
@@ -1969,7 +2001,7 @@ describe("the draft", () => {
 
 		// Act
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -1993,7 +2025,7 @@ describe("the draft", () => {
 		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
 		await userEvent.clear(input);
 		await userEvent.type(input, `${value}{Enter}`);
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 	};
 
 	test("⌘S in Full view opens Save a new version", async () => {
@@ -2193,6 +2225,64 @@ describe("the draft", () => {
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 
+	const CREATED_G9 = {
+		op: "create",
+		type: "generators",
+		name: "G9",
+		id: "c9",
+		body: { bus: "North", p_nom: 50 },
+	};
+
+	test("a link to a row the draft adds selects that row", async () => {
+		// Arrange
+		seed([CREATED_G9]);
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG9`);
+
+		// Assert
+		expect(await row("Generators", /^G9/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+	});
+
+	test("a link to a row the draft adds below the table's rows scrolls to it", async () => {
+		// Arrange
+		seed(
+			Array.from({ length: 20 }, (_, at) => ({
+				...CREATED_G9,
+				name: `G${10 + at}`,
+				id: `c${10 + at}`,
+			})),
+		);
+		const scrolled = watchScroll();
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG29`);
+
+		// Assert
+		expect(await row("Generators", /^G29/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+	});
+
+	test("a click on the name of a row the draft adds selects that row", async () => {
+		// Arrange
+		seed([CREATED_G9]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const added = await row("Generators", /^G9/);
+
+		// Act
+		await userEvent.click(within(added).getByRole("button", { name: "G9" }));
+
+		// Assert
+		await waitFor(() => expect(added).toHaveAttribute("aria-selected", "true"));
+	});
+
 	test("a bus filter shows the rows at that bus with their draft values, added rows among them", async () => {
 		// Arrange
 		seed([
@@ -2331,9 +2421,7 @@ describe("the draft", () => {
 		);
 
 		// Assert
-		expect(
-			await screen.findByRole("complementary", { name: "Edit n-c2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "n-c2" })).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
@@ -2397,7 +2485,7 @@ describe("the draft", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
 
 		// Assert
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			await storedInIndexedDb(
 				"conductor",
@@ -2429,7 +2517,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(await cell("Coast", "name")).toBeInTheDocument();
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			JSON.stringify(
 				await storedInIndexedDb(
@@ -2480,6 +2568,21 @@ describe("the draft", () => {
 	test("an earlier version's table edits nothing", async () => {
 		// Arrange
 		await openSplit(`${NETWORK}/versions/v1/map`);
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
+		await userEvent.dblClick(power);
+
+		// Assert
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a reader's table edits nothing", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await openSplit();
+		await screen.findByText("Editing in another tab");
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 
@@ -2633,7 +2736,7 @@ describe("the draft", () => {
 		act(() => {
 			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 		});
-		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
 		expect(
@@ -2670,4 +2773,22 @@ test("an earlier version's table shows its rows when the framework's types canno
 		await screen.findByTestId(gridTestId.cell("n-c", "s_nom")),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a throw in the map's drawing stays in the map, and the table still works", async () => {
+	// Arrange
+	drawing.broken = true;
+	onTestFinished(() => {
+		drawing.broken = false;
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The map could not be drawn",
+	);
+	await userEvent.click(tab(/^Buses/));
+	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
 });

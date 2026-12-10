@@ -34,6 +34,7 @@ import {
 	spanWindow,
 	windowBounds,
 } from "@/components/chart/time";
+import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import {
@@ -424,15 +425,23 @@ function ReplaceForm({
 			onSubmittingChange(true);
 			try {
 				const timesteps = timeAxisTimesteps(value.axis) ?? [];
-				await write.mutateAsync({
-					project,
-					name,
-					data: { timesteps, title: t`Edit time axis` },
+				const landed = await holdNetwork(project, name, async () => {
+					await write.mutateAsync({
+						project,
+						name,
+						data: { timesteps, title: t`Edit time axis` },
+					});
+					track("network_edited", {
+						what: "time_axis",
+						timesteps: timesteps.length,
+					});
+					announceSaved(project, name);
+					return true;
 				});
-				track("network_edited", {
-					what: "time_axis",
-					timesteps: timesteps.length,
-				});
+				if (!landed.ran) {
+					onRefused({ stale: false, detail: landed.why });
+					return;
+				}
 				await refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
 				onDone();
@@ -577,15 +586,24 @@ function SliceForm({
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
-				const { warnings } = await slice.mutateAsync({
-					project,
-					name,
-					data: { keep },
+				const sliced = await holdNetwork(project, name, async () => {
+					const answer = await slice.mutateAsync({
+						project,
+						name,
+						data: { keep },
+					});
+					track("network_edited", {
+						what: "time_axis_slice",
+						timesteps: keep.length,
+					});
+					announceSaved(project, name);
+					return answer;
 				});
-				track("network_edited", {
-					what: "time_axis_slice",
-					timesteps: keep.length,
-				});
+				if (!sliced.ran) {
+					onRefused({ stale: false, detail: sliced.why });
+					return;
+				}
+				const { warnings } = sliced.value;
 				await refreshAxis(queryClient, project, name);
 				toast.add({
 					title: t`Time axis sliced`,

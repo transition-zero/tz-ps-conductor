@@ -280,6 +280,7 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         "get_results_summary",
         "read_output_series",
         "read_constraint_cells",
+        "show_chart",
     }
     for name in ("remove_components", "restore_version", "cancel_run"):
         annotations = tools[name].annotations
@@ -554,3 +555,45 @@ def test_add_components_answers_the_first_component_it_cannot_add(
     # Assert
     assert "madrid" in refusal
     assert "finite" not in refusal
+
+
+def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folder: Path) -> None:
+    # Arrange
+    import pandas as pd
+    import pypsa
+
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    network = pypsa.Network(name="multi-period")
+    network.add("Bus", "b0")
+    network.snapshots = pd.MultiIndex.from_product(  # type: ignore[assignment]
+        [[2030, 2040], pd.date_range("2030-01-01", periods=2, freq="h")],
+        names=["period", "timestep"],
+    )
+    network.export_to_netcdf(import_folder / "multi-period.nc")
+
+    # Act
+    started = _content(
+        call_tool(
+            "import_network_file",
+            {
+                "project": "iberia",
+                "name": "periods",
+                "path": "multi-period.nc",
+                "framework": "PyPSA",
+            },
+        )
+    )
+    ended = started
+    for _ in range(10):
+        ended = _content(
+            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
+        )
+        if ended["status"] not in ("queued", "running"):
+            break
+
+    # Assert
+    assert ended["status"] == "failed"
+    [problem] = ended["problems"]
+    assert problem["type"] == "structured-timesteps"
+    assert "more than one investment period" in problem["message"]

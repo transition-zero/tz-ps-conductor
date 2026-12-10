@@ -186,8 +186,8 @@ and ignores the rest; a key no package claims is ignored.
 A `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root, for `serve`, `seed` and
-  `backfill-measures`, which open it.
+- **4** when another process holds the storage root, for `serve` and `seed`,
+  which open it.
 
 ### Checking for a newer release
 
@@ -197,9 +197,12 @@ that no request leaves the machine, with `{"updates": {"check_releases": false}}
 
 ### Where a time series is stored
 
-A series longer than `storage.max_inline_series_length` (512 by default) is written as
-parquet beside the network document; anything shorter stays inline, where it still
-diffs. Lower it to send more to parquet:
+Every series is written as parquet beside the network document, so the document holds the
+topology alone: its components, their constants and curves, the time axis and the rest.
+A constant and a curve are not series and stay in the document whatever their length.
+
+`storage.max_inline_series_length` keeps a series of that length or less in the document
+instead, where it still diffs. It is 0 by default, which keeps none:
 
 ```json
 {"storage": {"max_inline_series_length": 64}}
@@ -207,7 +210,7 @@ diffs. Lower it to send more to parquet:
 
 The setting is read when a network is saved, never when one is read, so changing it
 disturbs nothing already stored — each series takes the new form the next time its
-network is written.
+network is written, and a reader takes a series in either form.
 
 ### Choosing a warehouse backend
 
@@ -322,15 +325,19 @@ message:
 2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
 ```
 
-The ids are `request=` for a line made while the service answers a request, and `run=`
-and `job=` for a line made for a run. Only the ids that apply are shown, so
-`grep run=<id>` over the file follows one run from its submission to its outcome.
+The ids are `request=` for a line made while the service answers a request, `workflow_run=`
+and `step=` for a line made in a workflow run, and `run=` and `job=` for a line made for a
+run. `step=` is the step key of the step or the pass that runs, such as `years/2/solve`.
+Only the ids that apply are shown, so `grep run=<id>` over the file follows one run from its
+submission to its outcome, and `grep workflow_run=<id>` follows one workflow run. A solve
+that a workflow step starts logs under its own `run=` and `job=`. The line that submits it
+holds the ids of the workflow run, the step, the run and the job.
 
 | Level | What you see | Examples |
 | --- | --- | --- |
 | `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
-| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
-| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status; the start and the end of each pass of a workflow run, with its item and seconds, and the end of each recorded step |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure; a failed workflow run, with the step key and the item that failed |
 | `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
 | `CRITICAL` | Not used. A failure at start-up stops the process. | |
 
@@ -364,8 +371,8 @@ fragment, or a user name or password. Collector credentials go in
 
 The logs are the service's own log records: each one the log file gets, at the file's
 level (the console's when `logging.file` is `null`), including those a solve process
-sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
-`job.id`, and one logged with an exception carries `exception.type`,
+sends. A record carries each id of its line in the file as an attribute, such as `run.id`
+for `run=`, and one logged with an exception carries `exception.type`,
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
@@ -403,7 +410,7 @@ A network file is imported the same way, as a job:
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
 
-`http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
+`http_server.max_import_bytes` (default 4 GiB) is the largest file the import takes; a
 larger one is refused with 413. See
 [Import a network file](#import-a-network-file).
 
@@ -420,13 +427,13 @@ brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
-`--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`--extra calliope`. The sync is exact, so without it the sync uninstalls Calliope. The serve
+syncs into an environment of its own, `.venv-serve`, so it does not change the `.venv` that
+`make install` builds for the tests and the git hook.
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. Any other sync does not: after
-`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
---reinstall-package highspy-extras`. uv reads the registry
+without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
 and a `gcloud auth application-default login`.
 `TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
@@ -454,22 +461,25 @@ in `WAREHOUSE_URL`; with one, the document names it:
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_conductor`
 in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
-across worktrees breaks whichever one is behind. Setting the variable turns this off, and
-the data of a checkout goes when the checkout does.
+across worktrees breaks whichever one is behind. It passes that folder as `tz-ps-http
+--root`, which lays it over the default config file, so every other setting there applies,
+`mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
+goes when the checkout does.
 
-After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
-so export it first to get the same storage root `make serve` would pick:
+`--root` changes only `storage.root_path`. A `storage.warehouse_kind` and
+`storage.warehouse_settings` in the default file still apply, so a `POSTGRESQL` warehouse
+there makes `make serve` use that database, and `DATABASE=git` installs no driver for it.
+
+After `make install` you can start a server directly. `--root` picks the same storage root
+`make serve` would:
 
 ```bash
-export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
-uv run tz-ps-http                       # the API alone
-uv run python -m tz_ps_http             # the same
-uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-http --root ../.context/tz_ps_conductor                     # the API alone
+uv run python -m tz_ps_http --root ../.context/tz_ps_conductor           # the same
+uv run tz-ps-conductor serve --root ../.context/tz_ps_conductor --no-open # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
@@ -522,6 +532,21 @@ change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
+
+**An image with another step package:** a workflow run uses only the steps the image
+installs. The image installs the release wheel alone, so it carries the built-in steps. To
+add a package of your own, build an image from this one:
+
+```dockerfile
+FROM tz-ps-conductor:<version>
+USER root
+RUN pip install --no-cache-dir my-cost-steps==1.2.0
+USER 10001:10001
+```
+
+A workflow whose code calls a step the server does not install is refused when a run
+starts, with 422 `step-not-available`, before anything runs. Such a workflow can only come
+from a save in Python, or from an image that lost a package.
 
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
 with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
@@ -582,9 +607,9 @@ the import ends, whether it succeeded or failed, unless the server stops between
 recording the outcome and deleting the file, which leaves the file in `imports/`.
 
 The server refuses a file larger than `http_server.max_import_bytes`, with 413
-`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
-the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
-not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+`file-too-large`. The default is 4 GiB (4294967296 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 8589934592}}`. The app does
+not send a file larger than 4 GiB, whatever the server's limit is, so a larger file goes
 through the API only.
 
 The same import through the API, with the container above and its `Demo` project:
@@ -656,7 +681,7 @@ Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill or an export, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
@@ -677,25 +702,18 @@ heartbeat fields are fixed when the process launches and cannot be changed witho
 
 ### The measures backfill
 
-When the server starts, it queues one more durable job: the measures backfill. It gives
-each succeeded run the measures its framework now declares and its version does not hold,
-such as a measure an update added. It works out only what a run lacks, from the run's
-stored version, in a process of its own as a solve does, and adds it to that version. The
-backfill has a queue of its own and works on one run at a time, in a process that takes
-the solve memory limit. A restart resumes it without working out a finished run again.
-When it cannot work out a run's measures, it records the reason on the run's version and
-does not try that run again until a release of the service changes how measures are
-worked out. A PostgreSQL warehouse keeps no measures, so
-there the server queues no backfill.
-
-To run it by hand, with no server running on the same storage root:
-
-```bash
-tz-ps-conductor backfill-measures [--root <path>]
-```
-
-It prints how many runs gained measures, names each run that failed on standard error,
-and exits 1 when any failed.
+The measures backfill runs on a schedule, every fifth minute, under the job name
+`write-missing-measures`. It gives each stored version that holds results the measures its
+framework now declares and the version does not hold, such as a measure an update added.
+It works out only what a version lacks, from that stored version, in a process of its own
+as a solve does, and adds it to the version. One firing of the schedule fills one version
+at a time, so a version imported while the server runs is filled within the next few
+minutes without a restart. The process takes the solve memory limit, and the schedule's
+queue runs one part at a time across every process, so one such process runs beside the
+solves. When the backfill cannot work out a version's measures, it records the reason on
+the version and does not try that version again until a release of the service changes how
+measures are worked out. A PostgreSQL warehouse keeps no measures, so there the job finds
+nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -718,8 +736,8 @@ Each solve process may use `compute.solve_memory_limit_bytes` more memory than i
 when the solve starts. Left out, the limit is worked out when the service starts:
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
-[measures backfill](#the-measures-backfill), which can run one solve-sized process beside
-the solves. The memory the process can see is
+[measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
+queue and therefore run one solve-sized process between them beside the solves. The memory the process can see is
 the container's cgroup limit when one is set (v2 `memory.max`, v1
 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
@@ -752,7 +770,7 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` plus one, for the measures backfill, times
+container: `durable.worker_concurrency` plus one, for the measures backfill or an export, times
 `solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
 container's limit.
 
@@ -842,12 +860,26 @@ reason `retries_exhausted`.
   happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
   paused process reports. That process logs the run as failed with
   `DBOSWorkflowConflictIDError`.
-- **Run a single process.** A SQLite system database is a file on one machine, so
-  the process that owns it must be the only one launching DBOS — `--workers 1`.
-  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
-  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
-  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
-  future webhook or queue consumer reporting outcomes need not share that database.
+- **Run a single process.** Four things stop a second process from serving the same
+  storage root, with a `POSTGRESQL` warehouse too:
+  - **The root lock.** `start_root_lock()` takes an exclusive lock on
+    `<root_path>/state/conductor.lock` for every warehouse kind. A second process raises
+    `StorageRootInUseError`, and `serve` exits with code 4.
+  - **The DBOS system database.** With a warehouse other than `POSTGRESQL`, it is a SQLite
+    file on one machine. Only the process that owns it can launch DBOS, so use
+    `--workers 1`.
+  - **The object store.** It is a local folder under `root_path`.
+  - **An uploaded import file.** `ImportStagingSpace` keeps it under `root_path`, and the
+    reader opens it by its path. Only the process that received the upload can finish that
+    import.
+
+  DBOS itself does not stop a second process. Each launch makes a new random executor id,
+  and each process beats in the jobs database. A live process takes over the work of an
+  executor whose beat lapsed. It recovers the solves and imports through DBOS, and it takes
+  each workflow run with `record_takeover` onto its own run queue. Decision 29 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records the plan for more than one
+  process. Completion travels the runner's inbound seam, not `DBOS.recv`, so a future
+  webhook or queue consumer that reports outcomes need not share the DBOS database.
 - **Results are the network version the run wrote**, so a run that finished before a
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has

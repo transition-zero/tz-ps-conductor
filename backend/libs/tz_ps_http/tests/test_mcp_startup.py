@@ -5,14 +5,19 @@ import json
 import logging
 import socket
 from pathlib import Path
+from typing import Any
 
-import httpx
+import anyio
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from mcp import Client
+from mcp.types import TextResourceContents
 from pydantic import ValidationError
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import config as mcp_settings
-from tz_ps_http.mcp import is_mcp_on_its_own_port, is_mcp_served
+from tz_ps_http.mcp import find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
+from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
 
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
@@ -116,7 +121,7 @@ def test_mcp_on_its_own_port_answers_there_and_stays_off_the_api(
     with TestClient(app, base_url="http://127.0.0.1:8080") as client:
         on_the_api = client.post("/api/mcp", json=_INITIALIZE, headers=_ACCEPT)
         capabilities = client.get("/api/capabilities")
-        on_its_own_port = httpx.post(
+        on_its_own_port = httpx2.post(
             f"http://127.0.0.1:{port}/api/mcp",
             json=_INITIALIZE,
             headers=_ACCEPT,
@@ -130,6 +135,32 @@ def test_mcp_on_its_own_port_answers_there_and_stays_off_the_api(
     assert on_its_own_port.status_code == 200
     assert on_its_own_port.headers["content-type"].startswith("text/event-stream")
     assert not _is_listening(port)
+
+
+def test_mcp_on_its_own_port_holds_the_chart_view_the_app_was_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps({"storage": {"root_path": str(tmp_path / "root")}, "mcp": {"enabled": True}}),
+    )
+    clear_dependencies()
+    port = _free_port()
+    view = "<!doctype html><title>view</title>"
+    app = build_app(mcp_own_address=("127.0.0.1", port), chart_view=view)
+
+    async def read() -> Any:
+        async with Client(f"http://127.0.0.1:{port}/api/mcp") as client:
+            return (await client.read_resource(CHART_VIEW_URI)).contents
+
+    # Act
+    with TestClient(app, base_url="http://127.0.0.1:8080"):
+        (held,) = anyio.run(read)
+
+    # Assert
+    assert isinstance(held, TextResourceContents)
+    assert held.text == view
 
 
 def test_mcp_on_its_own_port_stops_when_the_server_fails_after_start_up(
@@ -178,7 +209,7 @@ def test_mcp_off_in_an_image_names_the_data_folder_config_as_the_remedy(
     assert "config.json in the data folder" in capability["detail"]
 
 
-def test_mcp_on_a_port_already_taken_fails_start_up_naming_the_address(
+def test_mcp_on_a_port_already_taken_starts_the_server_without_it_naming_the_address(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
@@ -194,11 +225,62 @@ def test_mcp_on_a_port_already_taken_fails_start_up_naming_the_address(
         app = build_app(mcp_own_address=("127.0.0.1", port))
 
         # Act
-        with pytest.raises(RuntimeError) as raised, TestClient(app):
-            pass
+        with TestClient(app, base_url="http://127.0.0.1:8080") as client:
+            projects = client.get("/api/projects")
+            capability = client.get("/api/capabilities").json()["mcp_server"]
 
     # Assert
-    assert f"MCP could not listen on 127.0.0.1:{port}" in str(raised.value)
+    assert projects.status_code == 200
+    assert capability["is_available"] is False
+    assert capability["reason"] == "invalid-config"
+    assert f"MCP could not listen on 127.0.0.1:{port}" in capability["detail"]
+
+
+def test_mcp_on_its_own_port_that_cannot_make_its_folder_starts_the_server_without_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "mcp-imports").write_text("", encoding="utf-8")
+    document = {"storage": {"root_path": str(root)}, "mcp": {"enabled": True, "own_port": True}}
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+    app = build_app(mcp_own_address=("127.0.0.1", _free_port()))
+
+    # Act
+    with TestClient(app, base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+
+    # Assert
+    assert capability["is_available"] is False
+    assert capability["reason"] == "invalid-config"
+    assert "mcp-imports" in capability["detail"]
+
+
+@pytest.mark.parametrize("own_port", [False, True])
+def test_an_mcp_enabled_that_is_not_a_json_boolean_starts_the_server_without_mcp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, own_port: bool
+) -> None:
+    # Arrange
+    document = {
+        "storage": {"root_path": str(tmp_path / "root")},
+        "mcp": {"enabled": "true", "own_port": own_port},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    served = is_mcp_served("127.0.0.1") or is_mcp_on_its_own_port()
+    app = build_app(serves_mcp=served, mcp_own_address=find_mcp_own_address())
+    with TestClient(app, base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+
+    # Assert
+    assert served is False
+    assert capability["is_available"] is False
+    assert capability["reason"] == "invalid-config"
+    assert "'mcp'" in capability["detail"]
 
 
 def _is_listening(port: int) -> bool:
@@ -225,3 +307,13 @@ def test_a_response_cap_that_is_not_positive_is_refused() -> None:
 
     # Assert
     assert "max_response_bytes" in str(refused.value)
+
+
+@pytest.mark.parametrize("value", ["yes", "true", "1", 1])
+def test_mcp_enabled_refuses_a_value_that_is_not_a_json_boolean(value: object) -> None:
+    # Act
+    with pytest.raises(ValidationError) as refused:
+        mcp_settings.McpConfig.model_validate({"enabled": value})
+
+    # Assert
+    assert "enabled" in str(refused.value)

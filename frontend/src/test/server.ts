@@ -6,6 +6,7 @@ import {
 import type {
 	Capabilities,
 	FrameworkFigures,
+	SolveOption,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexMockHandler,
@@ -25,17 +26,40 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkSolveOptionsMockHandler,
+	getListFrameworkStartingViewsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 
 const empty = { items: [], total: 0, limit: 200, offset: 0 };
 const askedVersion = (request: Request) =>
 	new URL(request.url).searchParams.get("version") ?? "v1";
+
+/** The solver choice a PyPSA deployment offers. `highs` is labelled as this machine's
+ * HiGHS build is, so a test that asserts the name sets it here. */
+export function solverOption(highs = "HiGHS"): SolveOption {
+	return {
+		name: "solver",
+		label: "Solver",
+		value_type: "string",
+		default: "highs",
+		allowed_values: [
+			{ value: "highs", label: highs },
+			{ value: "gurobi", label: "Gurobi" },
+		],
+		allowed_keys: [],
+		applies_when: [],
+		group: { slug: "pypsa", label: "PyPSA" },
+		writes_inputs: false,
+	};
+}
 
 export function capabilities({ mcp = false } = {}): Capabilities {
 	return {
@@ -47,6 +71,7 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 			detail: "",
 			formats: [],
 		},
+		workflow_runs: { is_available: true, reason: "configured", detail: "" },
 		mcp_server: { is_available: mcp, reason: "configured", detail: "" },
 	};
 }
@@ -127,6 +152,7 @@ export const server = setupServer(
 			: { figures: [] },
 	),
 	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
+	getListFrameworkSolveOptionsMockHandler({ items: [solverOption()] }),
 	getGetFrameworkMockHandler(({ params }) => ({
 		name: String(params.framework),
 		version: null,
@@ -146,6 +172,27 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getListFrameworkStartingViewsMockHandler({ items: [] }),
+	getListFrameworkViewPresetsMockHandler({ items: [] }),
+	getListNetworkViewsMockHandler({
+		items: [
+			{
+				id: "default",
+				name: "Overview",
+				revision: "r1",
+				display: { v: 1, needs_results: false, layout: "default" },
+				panels: [],
+			},
+			{
+				id: "results",
+				name: "Results",
+				revision: "r1",
+				display: { v: 1, needs_results: true, layout: "results" },
+				panels: [],
+			},
+		],
+		total: 2,
+	}),
 	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({
 		version_id: askedVersion(request),
 		weightings: {},

@@ -18,6 +18,7 @@ import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -32,6 +33,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	createEvent,
@@ -235,7 +237,7 @@ function dropOnWindow(files: File[]) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { series?: unknown; values?: unknown }
 		| undefined;
@@ -316,6 +318,42 @@ test("Import writes one version at once, with the If-Match of the version shown,
 		await screen.findByText("Imported p_max_pu: 1 new, 2 replaced."),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+test("an import tells the network's other tabs a version was saved", async () => {
+	// Arrange
+	capturePatches();
+	const heard = heardElsewhere();
+	const { user, dialog } = await choose();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
+});
+
+test("an import confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const patches = capturePatches();
+	const { user, dialog } = await choose();
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(patches).toEqual([]);
 });
 
 test("a column pointed at a component by hand imports there, and one left out is not sent", async () => {
@@ -819,7 +857,7 @@ test("a stale refusal of an import sent on the version before leaves Import on f
 	await waitFor(() => expect(patches).toHaveLength(1));
 	rowsAt("v8", ["G1", "G2x", "G3", "G4"]);
 	networkAt("v8", LABELS, "v8")();
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() =>
 		expect(
 			dialog.getByRole("combobox", { name: "g2 goes to" }),
@@ -1107,7 +1145,7 @@ test("closing Save version unsaved imports nothing, though another tab cleared t
 	const otherTab = new BroadcastChannel("conductor.drafts");
 	otherTab.postMessage(KEY);
 	otherTab.close();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	const keep = save.queryByRole("button", { name: "Keep editing" });
@@ -1178,7 +1216,7 @@ test("a new version known while the guard asks closes it, so Discard cannot send
 	networkAt("v8", LABELS);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 
 	// Assert
@@ -1186,7 +1224,7 @@ test("a new version known while the guard asks closes it, so Discard cannot send
 	expect(patches).toEqual([]);
 });
 
-test("a Discard over edits another tab changed since the guard asked discards nothing and asks again", async () => {
+test("a Discard over edits another tab changed since the guard asked discards nothing, and says so", async () => {
 	// Arrange
 	const patches = capturePatches();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1208,14 +1246,13 @@ test("a Discard over edits another tab changed since the guard asked discards no
 
 	// Act
 	await user.click(guard.getByRole("button", { name: "Discard edits" }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
-	// The guard asks again, or closes and says so once the draft it showed is gone.
 	await waitFor(() =>
 		expect(
 			screen.getByText(
-				"Another tab changed these edits, so they were not discarded. Check them and try again.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible(),
 	);
@@ -1271,7 +1308,7 @@ test("an edit another tab makes after the guard asked is not discarded with the 
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
 	channel.close();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(guard.getByRole("button", { name: "Discard edits" }));
@@ -1290,7 +1327,7 @@ test("an edit another tab makes after the guard asked is not discarded with the 
 	expect(patches).toEqual([]);
 });
 
-test("a whole series another tab changed from NaN to Infinity counts as changed edits", async () => {
+test("a Discard over a whole series another tab changed from NaN to Infinity discards nothing, and says so", async () => {
 	// Arrange
 	const patches = capturePatches();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1323,7 +1360,7 @@ test("a whole series another tab changed from NaN to Infinity counts as changed 
 	await waitFor(() =>
 		expect(
 			screen.getByText(
-				"Another tab changed these edits, so they were not discarded. Check them and try again.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible(),
 	);
@@ -1364,10 +1401,10 @@ test("a Discard that lands after the network moved to another version imports no
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	await act(async () => release());
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -1387,7 +1424,7 @@ test("once the version shown has no timesteps, Import a sheet is off", async () 
 	const release = networkAt("v8", [], "v8");
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() =>
 		expect(screen.queryByRole("grid", { name: "Values" })).toBeNull(),
 	);
@@ -1448,7 +1485,7 @@ test("a file read slowly is matched against the components of the version the pa
 		});
 	await user.upload(chooser(), slow);
 	const reads = rowsAt("v8", ["G1", "G2x", "G3", "G4"]);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	await act(async () => {});
 
@@ -1487,7 +1524,7 @@ test("an edit another tab adds to another target while the guard asks is not ove
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
 	channel.close();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		guard.getByText(
 			"1 cell of p_max_pu in G2 is in the draft. Writing a new version first would leave it out of date.",
@@ -1543,7 +1580,7 @@ test("a Discard pending while the page settles on a new version imports nothing,
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	await waitFor(() =>
 		expect(
@@ -1554,7 +1591,7 @@ test("a Discard pending while the page settles on a new version imports nothing,
 		).toHaveTextContent("Not imported"),
 	);
 	await act(async () => release());
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -1613,7 +1650,7 @@ test("a guard whose draft another tab cleared closes, and says so", async () => 
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
 	channel.close();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(guard.getByRole("button", { name: "Discard edits" }));
@@ -1646,7 +1683,7 @@ test("the page moving to another attribute while the guard asks leaves the impor
 	const guard = within(await screen.findByRole("alertdialog"));
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: ".",
 			search: { attribute: "marginal_cost" },
@@ -1686,7 +1723,7 @@ test("the page moving to another component type closes the import, so its column
 		initialLocation: `${NETWORK}/components/loads/series?attribute=p_max_pu`,
 	});
 	await screen.findByRole("grid", { name: "Values" });
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components/$type/series",
 			params: { project: "gb", name: "zonal", type: "generators" },
@@ -1703,7 +1740,7 @@ test("the page moving to another component type closes the import, so its column
 	await screen.findByRole("list", { name: "Columns" });
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 	await waitFor(() =>
 		expect(router.state.location.pathname).toContain("/loads/"),
 	);
@@ -1836,7 +1873,7 @@ test("a retry after Save draft… over edits another tab made on the saved versi
 	// Act
 	rowsAt("v8");
 	networkAt("v8", LABELS, "v8")();
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	const guard = within(await screen.findByRole("alertdialog"));
@@ -1865,7 +1902,7 @@ test("a column remapped after Save draft…'s import was refused waits for the s
 	// Act
 	rowsAt("v8", ["G1", "G2x", "G3", "G4"]);
 	networkAt("v8", LABELS, "v8")();
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -1960,7 +1997,7 @@ test("an import that wrote a version sends version_saved with the series written
 	expect(
 		await screen.findByText("Imported p_max_pu: 1 new, 2 replaced."),
 	).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track.mock.calls).toEqual([
 		[
 			"version_saved",
@@ -1989,7 +2026,7 @@ test("an import the server refuses sends nothing", async () => {
 
 	// Assert
 	expect(await dialog.findByText("p_max_pu of G2 is bad.")).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).not.toHaveBeenCalled();
 });
 
@@ -2020,7 +2057,7 @@ test("an import the server finds unchanged sends nothing", async () => {
 			screen.queryByRole("dialog", { name: "Import p_max_pu" }),
 		).toBeNull(),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).not.toHaveBeenCalled();
 });
 
@@ -2055,7 +2092,7 @@ test("an import that changed only some of the series sent counts the ones change
 			screen.queryByRole("dialog", { name: "Import p_max_pu" }),
 		).toBeNull(),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).toHaveBeenCalledTimes(1);
 	expect(track).toHaveBeenCalledWith(
 		"version_saved",

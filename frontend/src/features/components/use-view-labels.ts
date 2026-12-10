@@ -17,7 +17,6 @@ export function useViewLabels() {
 		unitCommitment: t`Unit Commitment`,
 		modified: t`Modified`,
 		results: t`Results`,
-		statistics: t`Statistics`,
 		custom: t`Custom`,
 	};
 	const labelOf = (view: Labelled) =>

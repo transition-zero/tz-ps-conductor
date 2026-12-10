@@ -102,7 +102,7 @@ export function MapLegend({
 		const shown = rows.filter(([kind]) => network.counts[kind] > 0);
 		return (
 			shown.length > 0 && (
-				<section className="border-t px-1 pt-1 pb-1 first:border-t-0">
+				<section className="border-t px-2 pt-1 pb-1 first:border-t-0">
 					<h3 className="flex h-9 items-center px-2 font-medium">{title}</h3>
 					<ul>
 						{shown.map(([kind, label, hint, icon]) => (
@@ -115,7 +115,7 @@ export function MapLegend({
 									{icon}
 								</span>
 								<span className="flex-1">{label}</span>
-								<span className="text-xs text-muted-foreground tabular-nums">
+								<span className="text-sm text-muted-foreground tabular-nums">
 									{i18n.number(network.counts[kind])}
 								</span>
 							</li>
@@ -191,13 +191,14 @@ export function MapLegend({
 					<TooltipButton
 						variant="ghost"
 						size="icon-lg"
+						className="text-muted-foreground"
 						label={t`Legend`}
 						side="bottom"
 						container={container}
 					/>
 				}
 			>
-				<ShapesIcon />
+				<ShapesIcon className="size-3.75" />
 			</PopoverTrigger>
 			<PopoverContent
 				container={container}
@@ -205,13 +206,13 @@ export function MapLegend({
 				sideOffset={8}
 				collisionAvoidance={{ side: "none" }}
 				aria-label={t`Legend`}
-				className="w-62 gap-0 overflow-hidden p-0"
+				className="w-64 gap-0 overflow-hidden p-0"
 			>
 				<ScrollArea className="flex min-h-0 flex-col">
 					{section(t`On the map`, onMap)}
 					{section(t`At each bus`, atBus)}
 					{draft.length > 0 && (
-						<section className="border-t px-1 pt-1 pb-1 first:border-t-0">
+						<section className="border-t px-2 pt-1 pb-1 first:border-t-0">
 							<h3 className="flex h-9 items-center px-2 font-medium">
 								{t`Your draft`}
 							</h3>
@@ -232,7 +233,7 @@ export function MapLegend({
 						</section>
 					)}
 					{carriers.length > 0 && (
-						<section className="border-t px-1 pt-1 pb-1">
+						<section className="border-t px-2 pt-1 pb-1">
 							<h3 className="flex h-9 items-center px-2 font-medium">
 								{t`Carriers`}
 							</h3>
@@ -265,7 +266,7 @@ export function MapLegend({
 						</section>
 					)}
 				</ScrollArea>
-				<div className="shrink-0 border-t px-1 pb-1">
+				<div className="shrink-0 border-t px-2 pb-2">
 					{carriers.length > LEGEND_CARRIERS && (
 						<Button
 							variant="ghost"
@@ -281,7 +282,7 @@ export function MapLegend({
 								: t`Show all ${i18n.number(carriers.length)}`}
 						</Button>
 					)}
-					<p className="px-3 py-2.5 text-xs text-muted-foreground">
+					<p className="px-2 py-2.5 text-xs text-muted-foreground">
 						{t`Bubble = nearby buses, sized by installed MW`}
 					</p>
 				</div>

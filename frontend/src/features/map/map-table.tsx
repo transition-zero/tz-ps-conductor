@@ -9,7 +9,9 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import type {
@@ -25,6 +27,7 @@ import { ComponentGrid } from "@/features/components/component-grid";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { useColumnViews } from "@/features/components/use-column-views";
+import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import { useTypeSeries } from "@/features/components/use-type-series";
@@ -33,6 +36,8 @@ import {
 	componentSeriesQueryOptions,
 	gridFields,
 	referenceFields,
+	savedRowId,
+	tickId,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -192,12 +197,20 @@ export function MapTable({
 			? state.reveal.name
 			: null,
 	);
+	// The map names a row; the grid knows an added one by its create's id.
+	const gridIdOf = useRef((name: string) => name);
 	const registerGrid = useCallback(
 		(grid: DataGridHandle | null) => {
-			useMapTable.setState({ grid, shows: at });
+			const named = grid && {
+				...grid,
+				selectRow: (id: string | null) =>
+					grid.selectRow(id === null ? null : gridIdOf.current(id)),
+				scrollToRow: (id: string) => grid.scrollToRow(gridIdOf.current(id)),
+			};
+			useMapTable.setState({ grid: named, shows: at });
 			return () =>
 				useMapTable.setState((state) =>
-					state.grid === grid ? { grid: null, shows: null } : {},
+					state.grid === named ? { grid: null, shows: null } : {},
 				);
 		},
 		[at],
@@ -207,8 +220,10 @@ export function MapTable({
 		enabled: open,
 	});
 	// Read only while the table is open.
-	const { types, description, typeItems, componentType, tokens } =
-		useTypeReferences(open ? "pypsa" : "", type);
+	const { types, description, typeItems, tokens } = useTypeReferences(
+		open ? "pypsa" : "",
+		type,
+	);
 	const live = useDraft(
 		project,
 		name,
@@ -292,24 +307,24 @@ export function MapTable({
 		description.data === undefined ||
 		(drafted && typeItems === undefined) ||
 		seriesIndex.data === undefined;
-	// The views' identity columns and statistics need the types on every version.
+	// The views' identity columns need the types on every version.
 	const viewsReady = !loading && !error && typeItems !== undefined;
 	const {
 		shownFields,
 		shownSeries,
 		listed: chosen,
-		columnFields,
 		visible,
 		choose,
-		shownOutputs,
+		outputValues,
 		picker,
+		axis,
+		axisError,
 	} = useColumnViews({
 		project,
 		name,
 		version: pinned,
 		framework: "pypsa",
 		type,
-		componentType,
 		description: description.data,
 		typeItems,
 		fields,
@@ -338,6 +353,23 @@ export function MapTable({
 	const stale = useStaleDraft(project, name, pinned === undefined);
 	const editing =
 		stale === undefined && heldDraft === undefined ? scope : undefined;
+	const start = useStartingValues(editing);
+	// Counts each change of scope, the table closing and the page closing, so an add
+	// whose listings were read across one writes nothing.
+	const scopeGeneration = useRef(0);
+	const scopeKey = useRef(`${open}|${editing?.key}`);
+	useLayoutEffect(() => {
+		const key = `${open}|${editing?.key}`;
+		if (scopeKey.current === key) return;
+		scopeKey.current = key;
+		scopeGeneration.current += 1;
+	});
+	useLayoutEffect(
+		() => () => {
+			scopeGeneration.current += 1;
+		},
+		[],
+	);
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -350,11 +382,14 @@ export function MapTable({
 		rowId: string;
 		colId: string;
 	}>();
-	const addRow = () => {
+	const addRow = async () => {
 		if (editing === undefined) return;
 		onClearFilter();
 		const base = noun.one;
-		const added = editing.addRow(t`New ${base}`);
+		const generation = scopeGeneration.current;
+		const starting = await start();
+		if (scopeGeneration.current !== generation) return;
+		const added = editing.addRow(t`New ${base}`, starting);
 		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 	};
 	const { one } = noun;
@@ -390,6 +425,18 @@ export function MapTable({
 				? overlaid
 				: overlaid.filter((each) => holdsRow(members, each)),
 		[overlaid, filter, members],
+	);
+	const idOf = useCallback(
+		(name: string) => {
+			const row = listed.find((each) => each.key === name);
+			return row === undefined ? savedRowId(name) : tickId(row);
+		},
+		[listed],
+	);
+	gridIdOf.current = idOf;
+	const focusCell = useMemo(
+		() => addedFocus && { ...addedFocus, rowId: idOf(addedFocus.rowId) },
+		[addedFocus, idOf],
 	);
 	// A re-read keeps the rows it read; a version gone since is the page's to find.
 	if (
@@ -500,6 +547,7 @@ export function MapTable({
 							<TooltipButton
 								variant="ghost"
 								size="icon"
+								className="text-muted-foreground"
 								label={t`Close table`}
 								side="top"
 								container={container}
@@ -512,6 +560,7 @@ export function MapTable({
 						<TooltipButton
 							variant="ghost"
 							size="icon"
+							className="text-muted-foreground"
 							label={t`Show table`}
 							side="top"
 							container={container}
@@ -546,22 +595,25 @@ export function MapTable({
 							) : (
 								<ComponentGrid
 									ref={registerGrid}
+									type={type}
 									label={typeLabel(type)}
-									fields={columnFields}
+									fields={shownFields}
 									visible={visible}
 									rows={listed}
 									series={shownSeries}
 									draftSeries={draftSeries}
-									outputs={shownOutputs}
+									timesteps={axis}
+									timestepsFailed={axisError !== undefined}
+									outputs={outputValues}
 									identity={IDENTITY}
 									editing={editing}
 									rowMenuItems={rowMenuItems}
 									noun={noun}
-									selectOnArrival={picked}
-									focusCell={addedFocus}
+									selectOnArrival={picked === null ? null : idOf(picked)}
+									focusCell={focusCell}
 									onFocusCellUsed={clearAddedFocus}
 									foot={addsRows ? <AddRow onAdd={addRow} /> : undefined}
-									scrollTo={reveal}
+									scrollTo={reveal === null ? null : idOf(reveal)}
 									onScrolledTo={clearReveal}
 									compact
 									rowClasses={ROW_CLASSES}

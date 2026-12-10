@@ -75,7 +75,6 @@ from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_cancellations import *  # noqa: F401, F403
-from tests.steps.run_comparisons import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
 from tests.steps.run_logs import *  # noqa: F401, F403
@@ -86,6 +85,7 @@ from tests.steps.series_csv import *  # noqa: F401, F403
 from tests.steps.series_index import *  # noqa: F401, F403
 from tests.steps.series_items import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
+from tests.steps.series_read_revalidation import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
@@ -100,10 +100,13 @@ from tests.steps.workflow_code_copies import *  # noqa: F401, F403
 from tests.steps.workflow_constraints import *  # noqa: F401, F403
 from tests.steps.workflow_loop_tests import *  # noqa: F401, F403
 from tests.steps.workflow_network_variables import *  # noqa: F401, F403
+from tests.steps.workflow_run_from import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
+from tests.steps.workflow_runs_over_http import *  # noqa: F401, F403
 from tests.steps.workflow_step_previews_and_saves import *  # noqa: F401, F403
+from tests.steps.workflow_ten_years_in_the_service import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")

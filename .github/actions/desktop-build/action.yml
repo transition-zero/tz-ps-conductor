@@ -13,9 +13,6 @@ inputs:
     description: "true to sign the Windows app, or sign and notarize the macOS app"
     required: false
     default: "false"
-  tz_highs_token:
-    description: A token with Contents read on the TZ-HiGHS release's repository, while it is private
-    required: false
   user_pilot_token:
     description: The Userpilot app token, stamped into a release build so its product tips can load
     required: false
@@ -103,9 +100,6 @@ runs:
     - name: Build the payload
       shell: bash
       working-directory: desktop
-      env:
-        # Reads the TZ-HiGHS release while its repository is private.
-        GH_TOKEN: ${{ inputs.tz_highs_token }}
       run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}
 
     # DuckDB refuses an extension codesign has changed, and notarization refuses an app
@@ -149,7 +143,7 @@ runs:
     # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
     # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
     # secrets reaching a fork's code; no pull_request run is given them.
-    # Stamped, the app shows its first-run notice, which the smoke tests do not expect.
+    # Stamped, the app loads Userpilot at launch, which the smoke tests do not expect.
     # The identity is matched as a substring of the keychain's names, so the team id
     # picks the certificate. electron-builder notarizes when APPLE_ID is set.
     # On Windows the Artifact Signing options are passed only when signing: in

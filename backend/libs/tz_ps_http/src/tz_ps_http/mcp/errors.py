@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
+
+from tz_ps_models import ComponentType
 
 
 class McpError(Exception):
@@ -83,6 +86,36 @@ class ConstraintHasNoCellsError(McpError):
         )
 
 
+class ConstraintNotFoundError(McpError):
+    def __init__(self, name: str, held: Sequence[str]) -> None:
+        super().__init__(
+            f"this version holds no constraint {name!r}; it holds "
+            f"{', '.join(held) or 'no constraint'}"
+        )
+
+
+class ConstraintRowsNotFoundError(McpError):
+    def __init__(self, name: str, component_type: str | None, names: Sequence[str] | None) -> None:
+        named = f" named {', '.join(names)}" if names else ""
+        super().__init__(
+            f"constraint {name!r} holds no row of {component_type}{named}; "
+            "get_results_summary lists its rows under top_rows"
+        )
+
+
+class NotAnOutputError(McpError):
+    def __init__(self, declared: ComponentType, attribute: str) -> None:
+        outputs = sorted(
+            parameter_type.name
+            for parameter_type in declared.parameter_types
+            if parameter_type.is_output_field
+        )
+        super().__init__(
+            f"{attribute!r} is not an output of {declared.name}; its outputs are "
+            f"{', '.join(outputs) or 'none'}"
+        )
+
+
 class NoRoomForLogError(McpError):
     def __init__(self, run_id: str, cap: int) -> None:
         super().__init__(
@@ -99,3 +132,11 @@ class StorageTooSlowError(McpError):
 class UncopiedValueError(McpError):
     def __init__(self, attribute: str, reason: str) -> None:
         super().__init__(f"{attribute} cannot be copied, because {reason}")
+
+
+class UnknownChangeGroupError(McpError):
+    def __init__(self, group: str, other_groups: tuple[str, ...]) -> None:
+        super().__init__(
+            f"{group!r} is not a group of changes; send a component type, or "
+            f"{' or '.join(repr(other) for other in other_groups)}"
+        )

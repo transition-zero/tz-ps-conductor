@@ -4,8 +4,10 @@ import type {
 	CellClassParams,
 	CellKeyDownEvent,
 	ColDef,
+	Column,
 	GetRowIdParams,
 	GridApi,
+	IOverlayParams,
 	IRowNode,
 	OverlayType,
 	ProcessCellForExportParams,
@@ -16,8 +18,10 @@ import type {
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import {
+	createContext,
 	type ReactNode,
 	type Ref,
+	use,
 	useCallback,
 	useContext,
 	useDeferredValue,
@@ -29,7 +33,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
+import {
+	cellControl,
+	isOpeningClick,
+	OWN_CLICK,
+} from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -44,6 +52,7 @@ import {
 	toColDefs,
 	withColumnIds,
 } from "@/components/data-grid/columns";
+import { focusEditedCell } from "@/components/data-grid/editor";
 import { guardFormula } from "@/components/data-grid/formula-guard";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import {
@@ -59,6 +68,7 @@ import {
 import { gridEdition } from "@/components/data-grid/register";
 import {
 	gridTheme,
+	HEADER_END_ON_HOVER_CLASS,
 	noRowsGridTheme,
 	RANGE_HEAD_STYLE,
 	sheetGridTheme,
@@ -107,6 +117,7 @@ export const SHEET_SELECTION_COLUMN = {
 	width: 44,
 	minWidth: 44,
 	resizable: false,
+	suppressSizeToFit: true,
 	lockPinned: true,
 	suppressSpanHeaderHeight: true,
 } as const;
@@ -147,6 +158,12 @@ export interface DataGridProps<TRow> {
 	rowId: (row: TRow) => string;
 	empty?: ReactNode;
 	fitRows?: boolean;
+	// Shrinks to its rows, up to the space it has, rather than filling it, as a `foot`
+	// or pinned rows make it do.
+	shrinkToRows?: boolean;
+	// Each header's `headerEnd` takes no room and shows only while the header is
+	// hovered, holds focus or has the end's popup open.
+	headerEndOnHover?: boolean;
 	// False draws no border of its own, for a grid that fills a card.
 	framed?: boolean;
 	// `sheet` is the dense look of a spreadsheet, with column borders and group bands.
@@ -158,8 +175,21 @@ export interface DataGridProps<TRow> {
 	onShownChange?: (count: number, filtered: boolean) => void;
 	// Opens each column at its content's width, and Reset column widths fits them again.
 	fitContent?: boolean;
-	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
-	rowFilter?: (row: TRow) => boolean;
+	// Stretches the columns to fill the grid's width, never narrower than their own width.
+	fillWidth?: boolean;
+	// Shows only the rows it keeps, as a filter does, so none kept reads as no match. A
+	// row whose cell is being edited stays, whatever filter leaves it out, until its
+	// editor closes. `null` keeps every row, for a grid that filters only some of the
+	// time: a grid mounted without either ends an open edit when a row filter first comes
+	// or the last one goes.
+	rowFilter?: ((row: TRow) => boolean) | null;
+	// The ids of the rows the quick filter keeps, whatever the other filters leave out, after
+	// each filter or change of rows; undefined while it is empty.
+	onQuickFiltered?: (rowIds: ReadonlySet<string> | undefined) => void;
+	// The column filters, by column id. Set, they replace those the grid holds.
+	filters?: DataGridFilters | null;
+	// The column filters as a whole, each time a person sets or clears one.
+	onFiltersChange?: (filters: DataGridFilters) => void;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A row shown but left out of `onShownChange`'s count and out of every export.
@@ -169,13 +199,25 @@ export interface DataGridProps<TRow> {
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
+	// Held under the other rows whatever the sort or filter, as a total is, and left out
+	// of the count. The grid shrinks to its rows and these, up to the space it has, so
+	// they follow the last row, and stay in view while the rows scroll.
+	pinnedBottomRows?: TRow[];
+	// Every column's id in its new order, once a header has been dragged to a new place.
+	// Columns move only with it.
+	onColumnOrderChange?: (colIds: string[]) => void;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
+	// Shown when filters leave none of the rows, in place of the grid's own message.
+	noMatch?: ReactNode;
 	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
 	// so the foot follows them rather than the bottom of the space, and with no rows and
 	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
 	foot?: ReactNode;
+	// Something floating over the grid, such as a selection bar: while the rows reach
+	// under it, the grid gets scroll room enough to scroll the last row clear of it.
+	clearOf?: HTMLElement | null;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// A row that details the one above it, such as one of its cells: it has no tick box,
 	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
@@ -201,18 +243,24 @@ export interface DataGridProps<TRow> {
 	// Space on a range of two or more cells. Answers whether it took the key; if not,
 	// Space goes on to the focused cell as usual.
 	onCellRangeSpace?: (range: CellRange) => boolean;
+	// The range, or else the focused cell, each time that changes; undefined once
+	// neither is held, or after Escape until the focus or the range moves.
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
 	// changed, which is when a model update follows. A write still in flight answers
-	// with a promise; the grid selects once it settles, unless the range has moved on.
+	// with a promise, which may name the cells the write kept in place of `cells`; the
+	// grid selects once it settles, unless the range or focus has moved on.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
 	) =>
 		| {
 				cells: readonly { rowId: string; colId: string }[];
-				wrote: boolean | Promise<boolean>;
+				wrote:
+					| boolean
+					| Promise<boolean | readonly { rowId: string; colId: string }[]>;
 		  }
 		| undefined;
 	// A paste on one cell, by key or menu, with no block selected, that the page takes
@@ -227,6 +275,9 @@ export interface DataGridProps<TRow> {
 		range: CellRange | undefined,
 	) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
+	// The grid holds `focusCell`'s row but does not show it. The grid clears its own column
+	// filters; the page clears what else hides the row. It may be told more than once.
+	onFocusCellHidden?: (rowId: string) => void;
 	selectOnArrival?: string | null;
 	scrollTo?: string | null;
 	onScrolledTo?: () => void;
@@ -254,6 +305,10 @@ function choose<TRow>(api: GridApi<TRow>, id: string | null) {
 	else api.deselectAll();
 }
 
+// Pixels between the last row and what floats over the grid once scrolled clear. It
+// covers the 8px a selection bar is still sliding in when it is first measured.
+const CLEAR_GAP = 16;
+
 // AG Grid's own width for a column that sets none, which Reset column widths restores.
 const DEFAULT_WIDTH = 200;
 
@@ -276,7 +331,42 @@ function focusOn<TRow>(
 	return "focused";
 }
 
+const MAX_DEFAULT_WIDTH_SHARE = 0.85;
+
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
+
+/**
+ * A column's filter in the grid's own model: `filterType` names the filter, `type` its
+ * option, and `filter` and `filterTo` what was entered.
+ */
+export interface DataGridColumnFilter {
+	filterType?: string;
+	type?: string | null;
+	filter?: string | number | null;
+	filterTo?: string | number | null;
+}
+
+export type DataGridFilters = Record<string, DataGridColumnFilter>;
+
+// Undefined leaves the grid's own filters alone.
+function applyFilters<TRow>(
+	api: GridApi<TRow>,
+	filters: DataGridFilters | null | undefined,
+) {
+	if (filters === undefined) return;
+	if (JSON.stringify(api.getFilterModel()) === JSON.stringify(filters ?? {}))
+		return;
+	api.setFilterModel(filters);
+}
+
+// How long a tap's click may follow its release.
+const TAP_CLICK_MS = 500;
+
+function rowOf(target: EventTarget | null) {
+	return target instanceof Element
+		? (target.closest(".ag-row[row-id]")?.getAttribute("row-id") ?? null)
+		: null;
+}
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
@@ -290,20 +380,30 @@ export function DataGrid<TRow>({
 	rowId,
 	empty,
 	fitRows = false,
+	shrinkToRows = false,
+	headerEndOnHover = false,
 	framed = true,
 	look = "list",
 	quickFilter,
 	onShownChange,
 	fitContent = false,
+	fillWidth = false,
 	rowFilter,
+	onQuickFiltered,
+	filters,
+	onFiltersChange,
 	rowClasses,
 	uncounted,
 	onRowOpen,
 	sort,
 	sortOnClient = false,
 	onSortChange,
+	pinnedBottomRows,
+	onColumnOrderChange,
 	noRows,
+	noMatch,
 	foot,
+	clearOf,
 	onSelectionChange,
 	detailRow,
 	onShownSelectionChange,
@@ -313,11 +413,13 @@ export function DataGrid<TRow>({
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onCellRangeSpace,
+	onCellRangeChange,
 	onPaste,
 	takePaste,
 	menuItems,
 	menu,
 	onFocusCellUsed,
+	onFocusCellHidden,
 	selectOnArrival,
 	scrollTo,
 	onScrolledTo,
@@ -327,9 +429,9 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const scope = useId();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
-	const openerOf = (colId: string) =>
-		leafColumns(identified).find((column) => columnId(column) === colId)
-			?.onOpen;
+	const leafOf = (colId: string) =>
+		leafColumns(identified).find((column) => columnId(column) === colId);
+	const openerOf = (colId: string) => leafOf(colId)?.onOpen;
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -351,12 +453,15 @@ export function DataGrid<TRow>({
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
+		onChange: onCellRangeChange,
 	});
 	// Read when the clipboard answers, so a menu Paste offers the page as it then stands.
 	const latestTakePaste = useRef(takePaste);
 	useLayoutEffect(() => {
 		latestTakePaste.current = takePaste;
 	});
+	// Counts the pastes, so one whose write settles after a later paste's selects nothing.
+	const pastes = useRef(0);
 	// A menu Paste takes its target when the menu opens and lays out its cells once
 	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
@@ -378,6 +483,7 @@ export function DataGrid<TRow>({
 			}
 			const written = onPaste(cells, dropped);
 			if (written === undefined) return;
+			const pasted = ++pastes.current;
 			const { wrote } = written;
 			if (typeof wrote === "boolean") {
 				range.select(written.cells, wrote);
@@ -385,8 +491,14 @@ export function DataGrid<TRow>({
 			}
 			const before = JSON.stringify(range.current());
 			void wrote.then((landed) => {
-				if (JSON.stringify(range.current()) === before)
-					range.select(written.cells, landed);
+				if (
+					pasted !== pastes.current ||
+					JSON.stringify(range.current()) !== before ||
+					root.current?.contains(document.activeElement) !== true
+				)
+					return;
+				if (typeof landed === "boolean") range.select(written.cells, landed);
+				else range.select(landed, landed.length > 0);
 			});
 		});
 	const editorContext = useMemo(
@@ -433,13 +545,60 @@ export function DataGrid<TRow>({
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
+	// Applies to the grid's default widths only, never to a width a person dragged to.
+	const capWidths = (api: GridApi<TRow>, columns = api.getColumns() ?? []) => {
+		const cap = Math.floor(window.innerWidth * MAX_DEFAULT_WIDTH_SHARE);
+		const wide = columns.filter((column) => column.getActualWidth() > cap);
+		if (wide.length > 0)
+			api.setColumnWidths(
+				// One width outside its column's bounds makes AG Grid apply none of them.
+				wide.map((column) => ({
+					key: column.getColId(),
+					newWidth: Math.max(cap, column.getMinWidth()),
+				})),
+			);
+	};
+	// Each column's width before filling: as fitted, or as a person last dragged it.
+	const ownWidths = useRef(new Map<string, number>());
+	const keepWidths = (columns: Column[]) => {
+		for (const column of columns)
+			ownWidths.current.set(column.getColId(), column.getActualWidth());
+	};
+	const fillColumns = (api: GridApi<TRow>) => {
+		if (!fillWidth) return;
+		const shown = api.getAllDisplayedColumns();
+		keepWidths(
+			shown.filter((column) => !ownWidths.current.has(column.getColId())),
+		);
+		api.sizeColumnsToFit({
+			columnLimits: shown.map((column) => ({
+				key: column,
+				minWidth: ownWidths.current.get(column.getColId()),
+			})),
+		});
+	};
 	const fitColumns = (api: GridApi<TRow>) => {
+		revealed.current = undefined;
 		api.autoSizeAllColumns();
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
 				.filter((column) => !column.isVisible())
 				.map((column) => column.getColId()),
 		);
+		keepWidths(api.getAllDisplayedColumns());
+		fillColumns(api);
+	};
+	const revealed = useRef<
+		{ ids: Set<string>; widths: Map<string, number> } | undefined
+	>(undefined);
+	const restoreSiblings = (api: GridApi<TRow>) => {
+		const moved = [...(revealed.current?.widths ?? [])].flatMap(
+			([key, newWidth]) =>
+				api.getColumn(key)?.getActualWidth() === newWidth
+					? []
+					: [{ key, newWidth }],
+		);
+		if (moved.length > 0) api.setColumnWidths(moved);
 	};
 	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
 		const shown = [...unfitted.current].filter((id) =>
@@ -447,7 +606,24 @@ export function DataGrid<TRow>({
 		);
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
+		// Fitting a revealed column can widen a sibling to fit a group header, as the
+		// grid may measure after this returns, so the widths wait for its resize event.
+		const before = (api.getColumns() ?? []).filter(
+			(column) => column.isVisible() && !shown.includes(column.getColId()),
+		);
+		revealed.current = {
+			ids: new Set(shown),
+			widths: new Map(
+				before.map((column) => [column.getColId(), column.getActualWidth()]),
+			),
+		};
 		api.autoSizeColumns(shown);
+		restoreSiblings(api);
+		keepWidths(
+			api
+				.getAllDisplayedColumns()
+				.filter((column) => shown.includes(column.getColId())),
+		);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -493,12 +669,14 @@ export function DataGrid<TRow>({
 				if (api) fitColumns(api);
 				return;
 			}
-			grid.current?.api?.applyColumnState({
+			const api = grid.current?.api;
+			api?.applyColumnState({
 				state: leafColumns(identified).map((column) => ({
 					colId: columnId(column),
 					width: column.initialWidth ?? column.width ?? DEFAULT_WIDTH,
 				})),
 			});
+			if (api) capWidths(api);
 		},
 	}));
 
@@ -517,6 +695,8 @@ export function DataGrid<TRow>({
 	const pendingFocus = useRef<FocusTarget>(undefined);
 	const focusUsed = useRef(onFocusCellUsed);
 	focusUsed.current = onFocusCellUsed;
+	const focusHidden = useRef(onFocusCellHidden);
+	focusHidden.current = onFocusCellHidden;
 	// A row the grid does not hold, once it has its rows, is not waited for: a later row
 	// of that name would otherwise take the focus.
 	const rowsRead = useRef(false);
@@ -524,6 +704,12 @@ export function DataGrid<TRow>({
 		const target = pendingFocus.current;
 		if (api === undefined || target === undefined) return;
 		const outcome = focusOn(api, target);
+		if (
+			outcome === "waiting" &&
+			pendingFocus.current === target &&
+			api.getRowNode(target.rowId)?.rowIndex == null
+		)
+			focusHidden.current?.(target.rowId);
 		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;
@@ -541,25 +727,105 @@ export function DataGrid<TRow>({
 		if (selected !== undefined) selectOnly(grid.current?.api, selected);
 	}, [selected]);
 
-	// New callbacks on every render would have the grid read the filter afresh each time.
-	const externalFilter = useMemo(
-		() =>
-			rowFilter && {
-				present: () => true,
-				passes: ({ data }: IRowNode<TRow>) =>
-					data !== undefined && rowFilter(data),
-			},
-		[rowFilter],
-	);
-	// The grid asks for the row filter again only when told the filters changed.
+	// The callbacks never change: the grid ends an open edit when they do. The grid reads
+	// whether the row filter is present only when told the filters changed, which also
+	// ends an edit, so a grid that takes one keeps it present while it keeps every row.
+	const latestFilter = useRef(rowFilter);
+	latestFilter.current = rowFilter;
+	const [takesRowFilter] = useState(() => rowFilter !== undefined);
+	const filteredInEdit = useRef(false);
+	const [rowFilters] = useState(() => ({
+		isExternalFilterPresent: () =>
+			takesRowFilter || latestFilter.current != null,
+		doesExternalFilterPass: ({ data }: IRowNode<TRow>) =>
+			data !== undefined && latestFilter.current?.(data) !== false,
+		alwaysPassFilter: (node: IRowNode<TRow>) => {
+			const api = grid.current?.api;
+			if (api === undefined || !isEditing(api, node)) return false;
+			// Only `rowFilter` can be asked here whether it keeps the row.
+			filteredInEdit.current =
+				(node.data !== undefined &&
+					latestFilter.current?.(node.data) === false) ||
+				api.isQuickFilterPresent() ||
+				api.isColumnFilterPresent();
+			return true;
+		},
+	}));
+	useEffect(() => {
+		const api = grid.current?.api;
+		if (api) applyFilters(api, filters);
+	}, [filters]);
+	const clearRange = range.clear;
+	// The grid asks for the row filter again only when told the filters changed, which
+	// ends an open edit, so while one is open it refreshes the rows itself.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
-		if (appliedFilter.current === rowFilter) return;
+		const was = appliedFilter.current;
+		if (was === rowFilter) return;
 		appliedFilter.current = rowFilter;
-		grid.current?.api?.onFilterChanged();
-	}, [rowFilter]);
+		const api = grid.current?.api;
+		if (
+			api === undefined ||
+			!isEditing(api) ||
+			(!takesRowFilter && (was == null) !== (rowFilter == null))
+		) {
+			api?.onFilterChanged();
+			return;
+		}
+		clearRange();
+		api.refreshClientSideRowModel("filter");
+	}, [rowFilter, clearRange, takesRowFilter]);
+	// Drops a row only its editor kept. The grid's focus is an index, so it is set again
+	// on its row, or on the row that takes the dropped one's place.
+	const dropEdited = (api: GridApi<TRow>) => {
+		if (!filteredInEdit.current) return;
+		filteredInEdit.current = false;
+		const focused = api.getFocusedCell();
+		const inGrid =
+			root.current
+				?.querySelector(".ag-root")
+				?.contains(document.activeElement) === true;
+		const node =
+			focused === null
+				? undefined
+				: api.getDisplayedRowAtIndex(focused.rowIndex);
+		api.refreshClientSideRowModel("filter");
+		const count = api.getDisplayedRowCount();
+		if (
+			focused === null ||
+			focused.rowPinned ||
+			!inGrid ||
+			count === 0 ||
+			isEditing(api)
+		)
+			return;
+		const to = node?.rowIndex ?? Math.min(focused.rowIndex, count - 1);
+		if (node?.rowIndex !== focused.rowIndex)
+			api.setFocusedCell(to, focused.column);
+	};
 
 	const root = useRef<HTMLDivElement | null>(null);
+	// A press on a cell's own control whose release lands elsewhere, such as when a
+	// refetch re-renders the cell mid-click, is clicked on the cell, not the control. The
+	// press waits for its click, which lands in the same row, until `end`.
+	const press = useRef<{ row: string | null; end: () => void } | null>(null);
+	useEffect(() => () => press.current?.end(), []);
+	// Marked as they arrive, as AG Grid can hand a click on after the press has ended.
+	const [fromOwnControl] = useState(() => new WeakSet<Event>());
+	// A click with no press, such as a screen reader's, has no `detail` and is never marked.
+	const markIfPressed = (event: {
+		nativeEvent: MouseEvent;
+		target: EventTarget;
+	}) => {
+		if (
+			press.current !== null &&
+			event.nativeEvent.detail > 0 &&
+			rowOf(event.target) === press.current.row
+		)
+			fromOwnControl.add(event.nativeEvent);
+	};
+	const isFromOwnControl = (event: Event | null | undefined) =>
+		event != null && fromOwnControl.has(event);
 	const attach = range.attach;
 	const attachRoot = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -568,7 +834,9 @@ export function DataGrid<TRow>({
 		},
 		[attach],
 	);
-	const sizesToRows = foot !== undefined && !fitRows;
+	const pinned = pinnedBottomRows?.length ?? 0;
+	const sizesToRows =
+		(shrinkToRows || foot !== undefined || pinned > 0) && !fitRows;
 	const [rowsHeight, setRowsHeight] = useState<number>();
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
@@ -608,14 +876,49 @@ export function DataGrid<TRow>({
 		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
-				? rows.length === 0 && noRows === undefined
+				? rows.length === 0 && noRows == null
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		setRowsHeight(header.offsetHeight + body + scrollbar);
+		const below =
+			root.current?.querySelector<HTMLElement>(
+				".ag-grid-pinned-bottom-rows-container",
+			)?.offsetHeight ?? 0;
+		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);
 	latestFit.current = fitToRows;
+
+	const floating = useRef(clearOf);
+	floating.current = clearOf;
+	// Clearing the padding clamps a view scrolled into it, so the scroll position is put
+	// back.
+	const fitRoom = useCallback(() => {
+		const viewport =
+			root.current?.querySelector<HTMLElement>(".ag-grid-viewport");
+		if (!viewport) return;
+		const top = viewport.scrollTop;
+		viewport.style.paddingBottom = "";
+		const over = floating.current?.getBoundingClientRect();
+		const under = viewport.getBoundingClientRect();
+		const reach =
+			over && over.left < under.right && under.left < over.right
+				? under.bottom - over.top
+				: 0;
+		if (reach > 0) viewport.style.paddingBottom = `${reach + CLEAR_GAP}px`;
+		viewport.scrollTop = top;
+	}, []);
+	useEffect(() => {
+		const element = root.current;
+		if (!element || !clearOf) {
+			fitRoom();
+			return;
+		}
+		const observer = new ResizeObserver(fitRoom);
+		observer.observe(element);
+		fitRoom();
+		return () => observer.disconnect();
+	}, [clearOf, fitRoom]);
 
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
@@ -711,14 +1014,50 @@ export function DataGrid<TRow>({
 			onShownSelectionChange(shown);
 		});
 
+	const overlays = noMatch === undefined ? undefined : noMatchOverlay;
 	const area = (
 		<div
 			data-grid=""
 			data-grid-scope={scope}
 			ref={attachRoot}
-			onPointerDownCapture={() =>
-				root.current?.removeAttribute("data-revealed")
-			}
+			onPointerDownCapture={(event) => {
+				root.current?.removeAttribute("data-revealed");
+				press.current?.end();
+				if (
+					event.button !== 0 ||
+					!(event.target instanceof Element) ||
+					event.target.closest(OWN_CLICK) === null
+				)
+					return;
+				const owner = event.currentTarget.ownerDocument;
+				const { pointerId, pointerType } = event;
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const pressed = {
+					row: rowOf(event.target),
+					end: () => {
+						owner.removeEventListener("pointerup", release, true);
+						owner.removeEventListener("pointercancel", release, true);
+						clearTimeout(timer);
+						if (press.current === pressed) press.current = null;
+					},
+				};
+				// Only this pointer's release ends the press, after its click: a mouse's click
+				// runs in the release's own task, a tap's comes later. A click with no press
+				// after that, such as a screen reader's, is not marked.
+				const release = (up: PointerEvent) => {
+					if (up.pointerId !== pointerId) return;
+					if (up.type === "pointercancel") return pressed.end();
+					timer = setTimeout(
+						pressed.end,
+						pointerType === "mouse" ? 0 : TAP_CLICK_MS,
+					);
+				};
+				press.current = pressed;
+				owner.addEventListener("pointerup", release, true);
+				owner.addEventListener("pointercancel", release, true);
+			}}
+			onClickCapture={markIfPressed}
+			onDoubleClickCapture={markIfPressed}
 			onBlurCapture={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
 					event.currentTarget.removeAttribute("data-revealed");
@@ -752,7 +1091,8 @@ export function DataGrid<TRow>({
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
 				sizesToRows && "flex flex-col",
-				framed && "rounded-xl border border-border",
+				framed && "rounded-xl border border-transparent",
+				headerEndOnHover && HEADER_END_ON_HOVER_CLASS,
 				className,
 			)}
 		>
@@ -774,13 +1114,26 @@ export function DataGrid<TRow>({
 							: gridTheme
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
-				suppressMovableColumns={look === "sheet"}
+				suppressMovableColumns={look === "sheet" && !onColumnOrderChange}
+				// A header dragged out of the grid would otherwise hide its column for good.
+				suppressDragLeaveHidesColumns
+				onColumnMoved={
+					onColumnOrderChange &&
+					(({ api, finished }) => {
+						if (finished)
+							onColumnOrderChange(
+								api.getAllGridColumns().map((column) => column.getColId()),
+							);
+					})
+				}
+				pinnedBottomRowData={pinnedBottomRows}
 				// Only a rendered header can be measured to fit its column.
 				suppressColumnVirtualisation={fitContent ? true : undefined}
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) fitColumns(api);
+					else capWidths(api);
 					fitToRows(api);
 					if (selected !== undefined) selectOnly(api, selected);
 					rowsRead.current = true;
@@ -791,28 +1144,61 @@ export function DataGrid<TRow>({
 				// every row's when the columns change, so a column that reads a value from
 				// outside both would match on its old text.
 				cacheQuickFilter
-				isExternalFilterPresent={externalFilter?.present}
-				doesExternalFilterPass={externalFilter?.passes}
+				{...rowFilters}
+				onCellEditingStopped={({ api }) => {
+					dropEdited(api);
+					markFocusedCell(api);
+				}}
 				onModelUpdated={({ api }) => {
+					focusEditedCell(api);
 					fitToRows(api);
+					fitRoom();
 					range.shownChanged();
-					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
+					onShownChange?.(
+						shownCount(api, uncounted),
+						latestFilter.current != null ||
+							api.isQuickFilterPresent() ||
+							api.isColumnFilterPresent(),
+					);
+					onQuickFiltered?.(quickFiltered(api));
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
-				onFilterChanged={range.clear}
+				onFilterChanged={(event) => {
+					range.clear();
+					if (event.source === "columnFilter")
+						onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+				}}
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
 					if (fitContent) fitShown({ api });
+					fillColumns(api);
 					tryFocus(api);
 					fitToRows(api);
 				}}
-				onColumnResized={({ api, finished }) => {
+				onColumnResized={({ api, finished, source, columns }) => {
+					if (source === "autosizeColumns" && columns) {
+						capWidths(api, columns);
+						restoreSiblings(api);
+						revealed.current = undefined;
+					}
+					if (finished && source === "uiColumnResized")
+						keepWidths(columns ?? []);
+					if (finished && source === "autosizeColumns") {
+						keepWidths(columns ?? []);
+						fillColumns(api);
+					}
 					if (finished) fitToRows(api);
 				}}
-				onGridSizeChanged={({ api }) => fitToRows(api)}
+				onGridSizeChanged={({ api }) => {
+					fillColumns(api);
+					fitToRows(api);
+				}}
+				onBodyScroll={({ left }) => {
+					root.current?.toggleAttribute("data-scrolled-x", left > 0);
+				}}
 				columnDefs={columnDefs}
 				context={editorContext}
 				defaultColDef={defaultColumn}
@@ -831,10 +1217,12 @@ export function DataGrid<TRow>({
 						: NO_OVERLAYS
 				}
 				noRowsOverlayComponentParams={{ children: noRows }}
+				overlayComponentSelector={overlays}
 				popupParent={popupParent()}
 				onGridReady={({ api }) => {
 					api.setGridAriaProperty("label", label);
 					api.setGridOption("popupParent", popupParent());
+					applyFilters(api, filters);
 				}}
 				rowSelection={
 					onSelectionChange
@@ -906,6 +1294,7 @@ export function DataGrid<TRow>({
 								: undefined;
 						if (
 							data !== undefined &&
+							!isFromOwnControl(event) &&
 							!(target instanceof Element && target.closest(OWN_CLICK)) &&
 							(colId == null || openerOf(colId) === undefined)
 						) {
@@ -913,9 +1302,24 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onCellClicked={({ column, data, event }) => {
+					const leaf = leafOf(column.getColId());
+					const click = event as MouseEvent | null | undefined;
+					if (
+						!leaf?.openOnClick ||
+						data == null ||
+						click == null ||
+						isFromOwnControl(click) ||
+						!isOpeningClick(click)
+					)
+						return;
+					leaf.onOpen?.(data);
+				}}
 				onCellDoubleClicked={({ column, data, event }) => {
 					const target = event?.target;
 					if (
+						leafOf(column.getColId())?.openOnClick ||
+						isFromOwnControl(event) ||
 						data === undefined ||
 						data === null ||
 						(target instanceof Element && target.closest(OWN_CLICK))
@@ -997,7 +1401,7 @@ export function DataGrid<TRow>({
 		</div>
 	);
 
-	return cellRange ? (
+	const drawn = cellRange ? (
 		<RangeMenu
 			area={area}
 			current={range.current}
@@ -1015,6 +1419,7 @@ export function DataGrid<TRow>({
 	) : (
 		area
 	);
+	return <NoMatchContext value={noMatch}>{drawn}</NoMatchContext>;
 }
 
 // The leftmost value column, whether or not it is pinned; the ticked row's tint.
@@ -1045,6 +1450,48 @@ function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
 
 // Inside a quoted CSS attribute value.
 const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
+
+// `focusEditedCell` moves the grid's focus without its mark, which the cell is given
+// once the editor closes onto it.
+function markFocusedCell<TRow>(api: GridApi<TRow>) {
+	const focused = api.getFocusedCell();
+	const cell =
+		document.activeElement instanceof Element
+			? document.activeElement.closest(".ag-cell")
+			: null;
+	if (
+		focused === null ||
+		cell === null ||
+		cell.classList.contains("ag-cell-focus") ||
+		isEditing(api) ||
+		cell.getAttribute("col-id") !== focused.column.getColId() ||
+		cell.closest("[row-index]")?.getAttribute("row-index") !==
+			String(focused.rowIndex)
+	)
+		return;
+	api.setFocusedCell(focused.rowIndex, focused.column, focused.rowPinned);
+}
+
+function isEditing<TRow>(api: GridApi<TRow>, node?: IRowNode<TRow>) {
+	return api
+		.getEditingCells()
+		.some(
+			({ state, rowIndex, rowPinned }) =>
+				state === "editing" &&
+				(node === undefined ||
+					(rowIndex === node.rowIndex && rowPinned === node.rowPinned)),
+		);
+}
+
+// A context, as the grid draws an overlay once and passes it no later change.
+const NoMatchContext = createContext<ReactNode>(undefined);
+
+function NoMatch() {
+	return use(NoMatchContext);
+}
+
+const noMatchOverlay = ({ overlayType }: IOverlayParams) =>
+	overlayType === "noMatchingRows" ? { component: NoMatch } : undefined;
 
 function NoRows({ children }: { children: ReactNode }) {
 	return children;
@@ -1082,6 +1529,22 @@ function selectOnly<TRow>(
 	if (unticks.length > 0) {
 		api.setNodesSelected({ nodes: unticks, newValue: false });
 	}
+}
+
+// Matches as AG Grid does over the text it cached for each row, as the quick filter
+// runs before every other filter and so on every row.
+function quickFiltered<TRow>(
+	api: GridApi<TRow>,
+): ReadonlySet<string> | undefined {
+	const text = api.getGridOption("quickFilterText");
+	if (!text) return undefined;
+	const parts = text.toUpperCase().split(" ");
+	const kept = new Set<string>();
+	api.forEachNode(({ id, quickFilterAggregateText: held }) => {
+		if (id !== undefined && parts.every((part) => held?.includes(part)))
+			kept.add(id);
+	});
+	return kept;
 }
 
 function shownCount<TRow>(

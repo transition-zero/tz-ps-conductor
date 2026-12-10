@@ -2,7 +2,9 @@ import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useContext } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { hasFieldHelp } from "@/features/forms/utils";
-import { InfoIcon } from "@/ui/icons";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/ui/button";
+import { ExternalLinkIcon, InfoIcon } from "@/ui/icons";
 import {
 	Popover,
 	PopoverContent,
@@ -42,7 +44,7 @@ function DescriptionText({ text }: { text: string }) {
 
 /**
  * The ⓘ that opens a field's help on click: its name, attribute, unit and description,
- * or `children` in the description's place, shown as given.
+ * or `children` in the description's place, shown as given, then `link`.
  * Renders nothing when there is none of them to show.
  */
 export function FieldHelp({
@@ -51,16 +53,24 @@ export function FieldHelp({
 	unit,
 	description,
 	children,
+	link,
 }: {
 	label: string;
 	attribute?: string;
 	unit?: string | null;
 	description?: string | null;
 	children?: ReactNode;
+	link?: { href: string; text: string };
 }) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
-	if (children == null && !hasFieldHelp({ description, unit })) return null;
+	const linkText = link?.text;
+	if (
+		children == null &&
+		link === undefined &&
+		!hasFieldHelp({ description, unit })
+	)
+		return null;
 	return (
 		<Popover>
 			<PopoverTrigger
@@ -104,6 +114,24 @@ export function FieldHelp({
 									<DescriptionText text={description} />
 								</PopoverDescription>
 							)
+						)}
+						{link !== undefined && (
+							<a
+								href={link.href}
+								target="_blank"
+								rel="noopener noreferrer"
+								aria-label={t`${linkText} (opens in a new tab)`}
+								className={cn(
+									buttonVariants({
+										variant: "link",
+										size: "xs",
+										className: "h-auto self-start p-0",
+									}),
+								)}
+							>
+								{link.text}
+								<ExternalLinkIcon aria-hidden />
+							</a>
 						)}
 					</div>
 				</ScrollArea>

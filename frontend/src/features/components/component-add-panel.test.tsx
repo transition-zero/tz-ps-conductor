@@ -17,7 +17,7 @@ import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/ge
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
+import { COLOUR_SEQUENCE } from "@/features/components/colour-sequence";
 import { useAddWay } from "@/features/components/use-add-way";
 import {
 	DRAFT_STORE,
@@ -29,6 +29,7 @@ import {
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { i18n } from "@/i18n";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
+import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	holdIndexedDbWrites,
@@ -46,6 +47,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -78,7 +80,16 @@ const FIELDS: FieldDescription[] = [
 
 const CONSTRAINT_FIELDS: FieldDescription[] = [
 	field("type", { value_type: "string", default: "primary_energy", rank: 1 }),
-	field("sense", { value_type: "string", default: "==", rank: 2 }),
+	field("sense", {
+		value_type: "string",
+		default: "==",
+		rank: 2,
+		allowed: [
+			{ value: "<=", label: null },
+			{ value: ">=", label: null },
+			{ value: "==", label: null },
+		],
+	}),
 	field("constant", { default: 0, rank: 3 }),
 ];
 
@@ -148,16 +159,16 @@ const BOOM = { type: "about:blank", title: "Boom", status: 500 };
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	return rendered;
 }
 
 function cell(row: string, column: string) {
-	return screen.getByTestId(gridTestId.cell(row, column));
+	return cellOf(row, column);
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -204,6 +215,120 @@ const create = (name: string, body: object) => ({
 	body,
 });
 
+test("an Add panel closes when another tab takes the network over", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /Discard/ })).toBeNull();
+});
+
+test("an Add panel closed by another tab's Take over stays closed once this tab takes the network back", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+});
+
+test("a navigation held by Discard your input? goes ahead when another tab takes the network over", async () => {
+	// Arrange
+	const { router } = await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+	const going = router.navigate({ href: `${NETWORK}/components/buses` });
+	await screen.findByRole("dialog", { name: "Discard your input?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await act(async () => going);
+	expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`);
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+});
+
+test("a series panel held by Discard your input? opens when another tab takes the network over", async () => {
+	// Arrange
+	serveSeriesAlongHours();
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+	await userEvent.click(
+		within(cell("Z1 gas", "p_max_pu")).getByRole("button", {
+			name: /^Series · 24 steps$/,
+		}),
+	);
+	await screen.findByRole("dialog", { name: "Discard your input?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "Z1 gas" })).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull(),
+	);
+});
+
 test("Add in a panel… adds each name to the draft with the fields it shares", async () => {
 	// Arrange
 	await open();
@@ -245,7 +370,7 @@ test("one Undo takes back everything the panel added", async () => {
 	await userEvent.click(
 		panel.getByRole("button", { name: "Add 2 generators to draft" }),
 	);
-	await screen.findByTestId(gridTestId.cell("G2", "name"));
+	await findCellOf("G2", "name");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
@@ -325,6 +450,106 @@ test("one failed Add shows every error, including an untouched required field", 
 	expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveFocus();
 	expect(screen.getByRole("form", { name: "Add generators" })).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+test("Add fills a required reference that has one name to choose, leaves an advisory one empty, and counts the fill as no input", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+
+	// Act
+	const panel = await openPanel();
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveValue("Z1"),
+	);
+	expect(panel.getByRole("combobox", { name: /^carrier/ })).toHaveValue("");
+
+	// Act
+	await userEvent.click(panel.getByRole("textbox", { name: "Name" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+});
+
+test("Add leaves an optional port empty though its reference has one name to choose", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			...FIELDS_BY_TYPE,
+			generators: [
+				...FIELDS,
+				{
+					...field("bus2", { value_type: "string", rank: 4 }),
+					references: BUS_REFERENCE,
+				},
+			],
+		},
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+
+	// Act
+	const panel = await openPanel();
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("combobox", { name: /^bus\b/ })).toHaveValue("Z1"),
+	);
+	expect(panel.getByRole("combobox", { name: /^bus2/ })).toHaveValue("");
+});
+
+test("a filled reference the user clears stays clear", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+	const panel = await openPanel();
+	const bus = panel.getByRole("combobox", { name: /^bus/ });
+	await waitFor(() => expect(bus).toHaveValue("Z1"));
+
+	// Act
+	await userEvent.clear(bus);
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "update",
+					type: "buses",
+					name: "Z1",
+					patch: { name: "Z1 north" },
+					before: { name: "Z1" },
+				},
+			],
+		}));
+	});
+	await userEvent.type(panel.getByRole("textbox", { name: "Name" }), "x");
+
+	// Assert
+	expect(bus).toHaveValue("");
 });
 
 test("Escape in a closed reference list keeps the value and asks to discard", async () => {
@@ -599,7 +824,7 @@ const headerOf = (panel: ReturnType<typeof within>, title: string) => {
 	};
 };
 
-test("the header shows the type's glyph, the title and the type badge in Add, Duplicate and Edit", async () => {
+test("the header shows the type's glyph and the title, with no type badge, in Add, Duplicate and Edit", async () => {
 	// Arrange
 	await open();
 
@@ -623,15 +848,15 @@ test("the header shows the type's glyph, the title and the type badge in Add, Du
 		}),
 	);
 	const editHeader = headerOf(
-		within(await screen.findByRole("form", { name: "Edit Z1 gas" })),
-		"Edit Z1 gas",
+		within(await screen.findByRole("form", { name: "Z1 gas" })),
+		"Z1 gas",
 	);
 
 	// Assert
 	expect([addHeader, duplicateHeader, editHeader]).toEqual([
-		{ title: "Add generators", glyph: true, badge: true },
-		{ title: "Duplicate Z1 gas", glyph: true, badge: true },
-		{ title: "Edit Z1 gas", glyph: true, badge: true },
+		{ title: "Add generators", glyph: true, badge: false },
+		{ title: "Duplicate Z1 gas", glyph: true, badge: false },
+		{ title: "Z1 gas", glyph: true, badge: false },
 	]);
 });
 
@@ -683,7 +908,7 @@ test("the main click repeats the way this browser last added, after a reload", a
 	const remembered = localStorage.getItem("conductor:add-way") ?? "";
 	act(() => useAddWay.setState(useAddWay.getInitialState(), true));
 	localStorage.setItem("conductor:add-way", remembered);
-	await act(() => useAddWay.persist.rehydrate());
+	await act(async () => useAddWay.persist.rehydrate());
 	await open();
 
 	// Act
@@ -750,13 +975,13 @@ test("Add a row from the menu makes the main click add a row again", async () =>
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Add a row" }),
 	);
-	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+	await findCellOf("New generator 1", "name");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
 
 	// Assert
-	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+	await findCellOf("New generator 2", "name");
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });
 
@@ -792,9 +1017,7 @@ test("Duplicate in the selection bar opens the panel on the ticked row and adds 
 	// Arrange
 	serveSeriesAlongHours();
 	await open();
-	await userEvent.click(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
-	);
+	await userEvent.click(checkboxOf("Z1 gas"));
 
 	// Act
 	await userEvent.click(
@@ -806,7 +1029,7 @@ test("Duplicate in the selection bar opens the panel on the ticked row and adds 
 	const panel = within(
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
-	expect(await panel.findByText("Time series · 24 steps")).toBeVisible();
+	expect(await panel.findByText("24 steps")).toBeVisible();
 	expect(panel.getByText("Copied from Z1 gas")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("Z1 gas 2");
 	expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveValue("Z1");
@@ -829,8 +1052,7 @@ test("Duplicate in the selection bar opens the panel on the ticked row and adds 
 test("Duplicate in the bar waits for exactly one ticked row", async () => {
 	// Arrange
 	await open();
-	const box = (row: string) =>
-		screen.getByTestId(gridTestId.selectionColumnCheckbox(row));
+	const box = (row: string) => checkboxOf(row);
 
 	// Act
 	await userEvent.click(box("Z1 gas"));
@@ -857,10 +1079,8 @@ test("Edit… in the range menu opens the panel on the row and applies its chang
 
 	// Act
 	await userEvent.click(menu.getByRole("menuitem", { name: "Edit…" }));
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
-	expect(panel.getByText("Time series · 24 steps")).toBeVisible();
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
+	expect(panel.getByText("24 steps")).toBeVisible();
 	await setText(panel, "p_nom", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
 
@@ -876,7 +1096,7 @@ test("Edit… in the range menu opens the panel on the row and applies its chang
 			},
 		],
 	});
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull();
 });
 
 test("Ctrl/⌘D on one row duplicates nothing", async () => {
@@ -910,7 +1130,8 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 			"With == the total is held at the constant; a cap needs <=.",
 		),
 	).toBeVisible();
-	await setText(panel, "Sense", "<=");
+	await userEvent.click(panel.getByRole("combobox", { name: "sense" }));
+	await userEvent.click(await screen.findByRole("option", { name: "<=" }));
 	expect(
 		panel.queryByText(
 			"With == the total is held at the constant; a cap needs <=.",
@@ -937,9 +1158,10 @@ test("a CO2 limit warns only for the names whose own sense is left at ==", async
 		.map((input) => (input as HTMLInputElement).value);
 
 	// Act
-	const sense = panel.getByRole("textbox", { name: `Sense for ${first}` });
-	await userEvent.clear(sense);
-	await userEvent.type(sense, "<=");
+	await userEvent.click(
+		panel.getByRole("combobox", { name: `Sense for ${first}` }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "<=" }));
 
 	// Assert
 	expect(panel.getByText(/held at the constant for New/)).not.toHaveTextContent(
@@ -1003,7 +1225,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	// Arrange
 	arrangeLinks();
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(gridTestId.cell("L1", "name"));
+	await findCellOf("L1", "name");
 	const menu = await rangeMenu("L1", "bus0");
 
 	// Act
@@ -1026,7 +1248,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	});
 	const edit = await rangeMenu("L1", "bus0");
 	await userEvent.click(edit.getByRole("menuitem", { name: "Edit…" }));
-	const editing = within(await screen.findByRole("form", { name: "Edit L1" }));
+	const editing = within(await screen.findByRole("form", { name: "L1" }));
 	expect(editing.getByLabelText("bus2")).toHaveValue("Z3");
 });
 
@@ -1034,20 +1256,18 @@ test("Apply on a row the draft no longer holds keeps the panel open and says so"
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+	await findCellOf("New generator 1", "name");
 	await userEvent.click(
 		(await rangeMenu("New generator 1", "p_nom")).getByRole("menuitem", {
 			name: "Edit…",
 		}),
 	);
 	const panel = within(
-		await screen.findByRole("form", { name: "Edit New generator 1" }),
+		await screen.findByRole("form", { name: "New generator 1" }),
 	);
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("New generator 1", "name")),
-		).toBeNull(),
+		expect(queryCellOf("New generator 1", "name")).toBeNull(),
 	);
 
 	// Act
@@ -1069,9 +1289,7 @@ test("a rename with field changes is one draft change, which one Undo takes back
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await setText(panel, "p_nom", "2000");
 
@@ -1080,7 +1298,7 @@ test("a rename with field changes is one draft change, which one Undo takes back
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull(),
 	);
 	expect(await stored()).toMatchObject({
 		entries: [
@@ -1172,13 +1390,13 @@ test("a slow add cannot close the panel opened after it", async () => {
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
 });
 
-test("an add onto a name another tab took meanwhile keeps the panel open and says so", async () => {
+test("an add over another tab's write it has not heard of keeps the panel open and says so", async () => {
 	// Arrange
 	await open();
 	const panel = await openPanel();
@@ -1197,7 +1415,9 @@ test("an add onto a name another tab took meanwhile keeps the panel open and say
 
 	// Assert
 	expect(
-		await panel.findByText("G5 is already in use, so nothing was added."),
+		await panel.findByText(
+			"The draft changed before this was added, so nothing was added.",
+		),
 	).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("G5");
 	expect(await stored()).toMatchObject({ entries: [theirs] });
@@ -1209,7 +1429,7 @@ test("an add the draft takes back before it lands keeps the panel open and says 
 	const release = holdIndexedDbWrites();
 	onTestFinished(release);
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
-	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+	await findCellOf("New generator 1", "name");
 	const panel = await openPanel();
 	await pickBus(panel, "Z1");
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
@@ -1217,7 +1437,7 @@ test("an add the draft takes back before it lands keeps the panel open and says 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -1248,7 +1468,7 @@ test("replacing a panel that holds input asks first", async () => {
 
 	// Assert
 	expect(panel.getByRole("textbox", { name: "p_nom" })).toHaveValue("50");
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull();
 });
 
 test("leaving for another type with input in the panel asks first", async () => {
@@ -1323,16 +1543,14 @@ test("an empty type's foot Add a row leaves the main click opening the panel", a
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Add a row" }),
 	);
-	await screen.findByTestId(gridTestId.cell("New store 1", "name"));
+	await findCellOf("New store 1", "name");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Add store" }));
 
 	// Assert
 	expect(await screen.findByRole("form", { name: "Add stores" })).toBeVisible();
-	expect(
-		screen.queryByTestId(gridTestId.cell("New store 2", "name")),
-	).toBeNull();
+	expect(queryCellOf("New store 2", "name")).toBeNull();
 });
 
 test("the foot's Add a row leaves the remembered way alone", async () => {
@@ -1340,7 +1558,7 @@ test("the foot's Add a row leaves the remembered way alone", async () => {
 	act(() => useAddWay.setState({ way: "panel" }));
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
-	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+	await findCellOf("New generator 1", "name");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
@@ -1367,20 +1585,34 @@ test("the name selects its text only the first time it takes focus", async () =>
 	expect(names).toHaveValue("New generator 1x");
 });
 
-test("the panel keeps room for the selection bar", async () => {
+test("the panel gets no padding for the selection bar", async () => {
 	// Arrange
 	await open();
 	await openPanel();
 
 	// Act
-	await userEvent.click(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
-	);
+	await userEvent.click(checkboxOf("Z1 gas"));
 
 	// Assert
+	await screen.findByRole("toolbar", { name: "Selected" });
 	expect(
 		screen.getByRole("form", { name: "Add generators" }).closest("section"),
-	).toHaveClass("pb-20");
+	).not.toHaveClass("pb-28");
+});
+
+test("a stacked panel keeps room for the selection bar under it", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+
+	// Act
+	await userEvent.click(checkboxOf("Z1 gas"));
+
+	// Assert
+	await screen.findByRole("toolbar", { name: "Selected" });
+	expect(
+		screen.getByRole("form", { name: "Add generators" }).closest("section"),
+	).toHaveClass("max-md:pb-28");
 });
 
 test("a field whose name holds brackets is read and written under its own name", async () => {
@@ -1401,9 +1633,7 @@ test("a field whose name holds brackets is read and written under its own name",
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	const input = panel.getByLabelText("cost_flow_cap[costs=monetary]");
 	expect(input).toHaveValue("5");
 
@@ -1428,7 +1658,7 @@ test("asking for the panel already open, with no input, changes nothing", async 
 			}),
 		);
 	await edit();
-	const form = await screen.findByRole("form", { name: "Edit Z1 gas" });
+	const form = await screen.findByRole("form", { name: "Z1 gas" });
 
 	// Act
 	await edit();
@@ -1437,7 +1667,7 @@ test("asking for the panel already open, with no input, changes nothing", async 
 	expect(
 		screen.queryByRole("dialog", { name: "Discard your input?" }),
 	).toBeNull();
-	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBe(form);
+	expect(screen.getByRole("form", { name: "Z1 gas" })).toBe(form);
 });
 
 test("a panel reopened after its input was discarded starts afresh, and guards new input", async () => {
@@ -1456,7 +1686,7 @@ test("a panel reopened after its input was discarded starts afresh, and guards n
 			).getByRole("button", { name: "Discard" }),
 		);
 	await edit();
-	let panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
+	let panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "p_nom", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
 	await discard();
@@ -1465,7 +1695,7 @@ test("a panel reopened after its input was discarded starts afresh, and guards n
 	await edit();
 
 	// Assert
-	panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
+	panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	expect(panel.getByRole("textbox", { name: "p_nom" })).toHaveValue("1600");
 	await setText(panel, "p_nom", "3000");
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
@@ -1489,7 +1719,7 @@ test("an add from ?only and ?add takes both off the address, so the new row show
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
-	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	await findCellOf("G1", "name");
 	await waitFor(() => expect(router.history.location.search).toBe(""));
 });
 
@@ -1592,7 +1822,7 @@ test("a replaced panel's late add leaves the next panel's focus and filter alone
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(names).toHaveFocus();
@@ -1732,9 +1962,7 @@ test("Apply writes its field changes when the grid already made its rename", asy
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await setText(panel, "p_nom", "2000");
 	await userEvent.dblClick(cell("Z1 gas", "name"));
@@ -1789,9 +2017,7 @@ test("a field whose column is hidden after its text was typed keeps its check", 
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Efficiency", "abc");
 	await toggleEfficiency();
 	expect(
@@ -1829,7 +2055,7 @@ test("a panel add that lands after the panel was replaced still records the way"
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await userEvent.click(next.getByRole("button", { name: "Cancel" }));
 
 	// Act
@@ -1928,11 +2154,11 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByTestId(gridTestId.cell("Z1", "name"));
+	await findCellOf("Z1", "name");
 	await userEvent.click(
 		(await rangeMenu("Z1", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
 	);
-	const panel = within(await screen.findByRole("form", { name: "Edit Z1" }));
+	const panel = within(await screen.findByRole("form", { name: "Z1" }));
 	await setText(panel, "Name", "Z7");
 	await setText(panel, "v_nom", "2");
 	await userEvent.dblClick(cell("Z1", "name"));
@@ -1946,7 +2172,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 	await userEvent.clear(editor);
 	await userEvent.type(editor, "Z7{Enter}");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
-	expect(screen.getByRole("form", { name: "Edit Z1" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z1" })).toBeVisible();
 
 	// Act
 	release();
@@ -1965,7 +2191,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		}),
 	);
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit Z1" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "Z1" })).toBeNull(),
 	);
 	expect(screen.queryByText("Couldn't rename Z1.")).toBeNull();
 });
@@ -2009,11 +2235,11 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByTestId(gridTestId.cell("Z8", "name"));
+	await findCellOf("Z8", "name");
 	await userEvent.click(
 		(await rangeMenu("Z8", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
 	);
-	const panel = within(await screen.findByRole("form", { name: "Edit Z8" }));
+	const panel = within(await screen.findByRole("form", { name: "Z8" }));
 	await setText(panel, "Name", "Z7");
 	await setText(panel, "v_nom", "2");
 	await userEvent.dblClick(cell("Z8", "name"));
@@ -2027,7 +2253,7 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 	await userEvent.clear(editor);
 	await userEvent.type(editor, "Z7{Enter}");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
-	expect(screen.getByRole("form", { name: "Edit Z8" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z8" })).toBeVisible();
 
 	// Act
 	release();
@@ -2036,12 +2262,18 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 	await waitFor(async () =>
 		expect(await stored()).toMatchObject({
 			entries: expect.arrayContaining([
-				{ op: "create", type: "buses", name: "Z7", body: { v_nom: 2 } },
+				{
+					op: "create",
+					type: "buses",
+					name: "Z7",
+					id: "component-create-0",
+					body: { v_nom: 2 },
+				},
 			]),
 		}),
 	);
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit Z8" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "Z8" })).toBeNull(),
 	);
 	expect(screen.queryByText("Couldn't rename Z8.")).toBeNull();
 });
@@ -2067,9 +2299,7 @@ test("Edit accepts an untouched reference to a component the draft renamed", asy
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "p_nom", "2000");
 
 	// Act
@@ -2124,11 +2354,11 @@ test("an Edit keeps its change to a port member that leaves the grid mid-edit", 
 		series: {},
 	});
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(gridTestId.cell("L9", "bus3"));
+	await findCellOf("L9", "bus3");
 	await userEvent.click(
 		(await rangeMenu("L1", "bus0")).getByRole("menuitem", { name: "Edit…" }),
 	);
-	const panel = within(await screen.findByRole("form", { name: "Edit L1" }));
+	const panel = within(await screen.findByRole("form", { name: "L1" }));
 	await setText(panel, "bus3", "Z5");
 	act(() => {
 		updateDraft("gb", "zonal", "v7", (draft) => ({
@@ -2286,9 +2516,7 @@ test("an Edit refuses a typed value whose field a refresh gave a series, and kee
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z2 wind" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z2 wind" }));
 	await userEvent.click(panel.getByRole("button", { name: /^Operation/ }));
 	await setText(panel, "p_max_pu", "0.5");
 	let release = () => {};
@@ -2384,9 +2612,7 @@ test("an Edit whose rename fails keeps the cell's Save refusal", async () => {
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await setText(panel, "p_nom", "2100");
 
@@ -2452,9 +2678,7 @@ test.each([
 				name: "Edit…",
 			}),
 		);
-		const panel = within(
-			await screen.findByRole("form", { name: "Edit Z1 gas" }),
-		);
+		const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 		if (rename !== undefined) await setText(panel, "Name", rename);
 		await setText(panel, "p_nom", "2100");
 
@@ -2464,7 +2688,7 @@ test.each([
 		);
 		await screen.findByText("This browser would not store your draft.");
 		await waitFor(() =>
-			expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+			expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull(),
 		);
 
 		// Assert
@@ -2473,7 +2697,7 @@ test.each([
 		).toBeInTheDocument();
 		stop();
 		await editZ2Wind();
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			within(cell("Z1 gas", "p_nom")).queryByText(
 				"Refused: p_nom is too large.",
@@ -2482,7 +2706,7 @@ test.each([
 	},
 );
 
-test("an Edit's rename whose write failed says it was not kept when a later write finds a reference it did not read", async () => {
+test("an Edit's rename whose write failed is not stored once another tab's write supersedes its draft, and says so", async () => {
 	// Arrange
 	arrange({
 		fields: FIELDS_BY_TYPE,
@@ -2500,9 +2724,7 @@ test("an Edit's rename whose write failed says it was not kept when a later writ
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
 	expect(
@@ -2536,10 +2758,9 @@ test("an Edit's rename whose write failed says it was not kept when a later writ
 	await userEvent.type(input, "950{Enter}");
 
 	// Assert
-	expect(await screen.findByText("Couldn't rename Z1 gas.")).toBeVisible();
 	expect(
-		screen.getByText(
-			"The draft kept changing while the components that name it were read.",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect(await stored()).toMatchObject({
@@ -2562,7 +2783,7 @@ test("a panel add that lands after a row was added leaves the main click adding 
 		await screen.findByRole("menuitem", { name: /^Add a row/ }),
 	);
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await waitFor(() =>
 		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
 	);
@@ -2571,9 +2792,7 @@ test("a panel add that lands after a row was added leaves the main click adding 
 	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
 
 	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("New generator 3", "name")),
-	).toBeInTheDocument();
+	expect(await findCellOf("New generator 3", "name")).toBeInTheDocument();
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });
 
@@ -2623,7 +2842,7 @@ describe("several names", () => {
 			series: {},
 		});
 		await open();
-		await screen.findByTestId(gridTestId.cell("G2", "name"));
+		await findCellOf("G2", "name");
 		const panel = await openPanel();
 		await setText(panel, "Name", "G1");
 
@@ -2809,26 +3028,31 @@ describe("several names", () => {
 		expect(nameValues(panel)).toEqual(["G1", "G2", "G3,G4"]);
 	});
 
-	test("Enter in a name adds the next name after it instead of submitting", async () => {
-		// Arrange
-		await open();
-		const panel = await openPanel();
-		await pickBus(panel, "Z1");
-		await addName(panel);
-		await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
+	test.each([
+		"{Enter}",
+		"{Control>}{Enter}{/Control}",
+		"{Meta>}{Enter}{/Meta}",
+	])(
+		"%s in a name adds every name to the draft rather than another name",
+		async (keys) => {
+			// Arrange
+			await open();
+			const panel = await openPanel();
+			await pickBus(panel, "Z1");
+			await addName(panel);
+			await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
 
-		// Act
-		await userEvent.keyboard("{Enter}");
+			// Act
+			await userEvent.keyboard(keys);
 
-		// Assert
-		expect(nameValues(panel)).toEqual([
-			"New generator 1",
-			"New generator 3",
-			"New generator 2",
-		]);
-		expect(panel.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
-		expect(await stored()).toBeUndefined();
-	});
+			// Assert
+			await waitFor(async () =>
+				expect(
+					((await stored()) as { entries: unknown[] } | undefined)?.entries,
+				).toHaveLength(2),
+			);
+		},
+	);
 
 	test("pasting lines into the second name puts focus on the last pasted name", async () => {
 		// Arrange
@@ -2845,19 +3069,6 @@ describe("several names", () => {
 		await waitFor(() =>
 			expect(panel.getByRole("textbox", { name: "Name 3" })).toHaveFocus(),
 		);
-	});
-
-	test("Enter that confirms an IME composition adds no name", async () => {
-		// Arrange
-		await open();
-		const panel = await openPanel();
-		const name = panel.getByRole("textbox", { name: "Name" });
-
-		// Act
-		fireEvent.keyDown(name, { key: "Enter", isComposing: true });
-
-		// Assert
-		expect(panel.getAllByRole("textbox", { name: /^Name/ })).toHaveLength(1);
 	});
 
 	test("the number in a name's label follows the locale", async () => {
@@ -2913,9 +3124,7 @@ describe("several names", () => {
 		await userEvent.click(menu.getByRole("menuitem", { name: "Edit…" }));
 
 		// Assert
-		const panel = within(
-			await screen.findByRole("form", { name: "Edit Z1 gas" }),
-		);
+		const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 		expect(panel.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
 		expect(
 			panel.queryByRole("button", { name: "Add another name" }),
@@ -3540,5 +3749,342 @@ describe("separate values", () => {
 		expect(
 			panel.queryByRole("button", { name: "Separate values for P max pu" }),
 		).toBeNull();
+	});
+});
+
+describe("starting values", () => {
+	const CARRIERS = [
+		{ component_type: "Carrier", name: "gas", color: COLOUR_SEQUENCE[0] },
+	] as ComponentBody[];
+
+	function arrangeCarriers() {
+		arrange({
+			fields: {
+				...FIELDS_BY_TYPE,
+				carriers: [field("color", { value_type: "string", rank: 1 })],
+			},
+			rows: { ...ROWS, carriers: CARRIERS },
+		});
+	}
+
+	async function openCarriers() {
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/carriers`,
+		});
+		await findCellOf("gas", "name");
+	}
+
+	const createdBodies = async () =>
+		(
+			(await stored()) as { entries: { body: Record<string, unknown> }[] }
+		).entries.map((entry) => entry.body);
+
+	test("Add a row gives a carrier the first colour no carrier uses, drawn as a box beside its text", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add carrier" }));
+
+		// Assert
+		await waitFor(async () =>
+			expect(await createdBodies()).toEqual([{ color: COLOUR_SEQUENCE[1] }]),
+		);
+		const added = await findCellOf("New carrier 1", "color");
+		expect(added).toHaveTextContent(COLOUR_SEQUENCE[1] ?? "");
+		expect(
+			(added.querySelector("[aria-hidden]") as HTMLElement | null)?.style
+				.backgroundColor,
+		).not.toBe("");
+	});
+
+	test("Add a row fills a required reference that has one name to choose", async () => {
+		// Arrange
+		arrange({
+			fields: FIELDS_BY_TYPE,
+			rows: {
+				...ROWS,
+				buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+			},
+		});
+		await open();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+
+		// Assert
+		await waitFor(async () =>
+			expect(await createdBodies()).toEqual([{ bus: "Z1" }]),
+		);
+	});
+
+	test("separate colours give each name its own, and a name added later the next free one", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await setText(panel, "Name", "solar");
+		await addName(panel);
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		await addName(panel);
+
+		// Assert
+		const cells = () =>
+			panel
+				.getAllByRole("textbox", { name: /^color for /i })
+				.map((each) => (each as HTMLInputElement).value);
+		await waitFor(() =>
+			expect(cells()).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+
+		// Act
+		const last = panel.getAllByRole("textbox", { name: /^color for /i }).at(-1);
+		if (last === undefined) throw new Error("No colour cells");
+		await userEvent.clear(last);
+		await userEvent.type(last, "#123456");
+		await addName(panel);
+
+		// Assert
+		await waitFor(() =>
+			expect(cells()).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+				"#123456",
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+	});
+
+	test("merging split colours back keeps a colour of the form's own following the first name", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const cells = () =>
+			panel.getAllByRole("textbox", {
+				name: /^color for /i,
+			}) as HTMLInputElement[];
+		await waitFor(() =>
+			expect(cells().map((each) => each.value)).toEqual([
+				COLOUR_SEQUENCE[1],
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+		const second = cells()[1];
+		if (second === undefined) throw new Error("No second cell");
+		await userEvent.clear(second);
+		await userEvent.type(second, COLOUR_SEQUENCE[1] ?? "");
+		await waitFor(() => expect(cells()[0]).toHaveValue(COLOUR_SEQUENCE[2]));
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				panel.getByLabelText("color", { exact: false, selector: "input" }),
+			).toHaveValue("#f5c518"),
+		);
+	});
+
+	test("a colour the user types into the first split cell stays theirs once merged back", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const cells = () =>
+			panel.getAllByRole("textbox", {
+				name: /^color for /i,
+			}) as HTMLInputElement[];
+		await waitFor(() => expect(cells()[0]).toHaveValue(COLOUR_SEQUENCE[1]));
+		const [first, second] = cells();
+		if (first === undefined || second === undefined)
+			throw new Error("No colour cells");
+		await userEvent.clear(second);
+		await userEvent.type(second, COLOUR_SEQUENCE[1] ?? "");
+		await waitFor(() => expect(first).toHaveValue(COLOUR_SEQUENCE[2]));
+		await userEvent.clear(first);
+		await userEvent.type(first, COLOUR_SEQUENCE[1] ?? "");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		expect(
+			panel.getByLabelText("color", { exact: false, selector: "input" }),
+		).toHaveValue(COLOUR_SEQUENCE[1]);
+	});
+
+	test("a split colour the user cleared stays empty once merged back", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const [first] = panel.getAllByRole("textbox", {
+			name: /^color for /i,
+		}) as HTMLInputElement[];
+		if (first === undefined) throw new Error("No colour cells");
+		await waitFor(() => expect(first).toHaveValue(COLOUR_SEQUENCE[1]));
+		await userEvent.clear(first);
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		expect(
+			panel.getByLabelText("color", { exact: false, selector: "input" }),
+		).toHaveValue("");
+	});
+
+	test("a split colour cell the user clears stays clear, though it already showed its own colour", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await setText(panel, "Name", "wind");
+		await addName(panel);
+		await setText(panel, "Name 2", "onwind");
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const second = panel.getByRole("textbox", { name: /^color for onwind/i });
+		await waitFor(() => expect(second).toHaveValue("#2a9d8f"));
+
+		// Act
+		await userEvent.clear(second);
+		await setText(panel, "Name 1", "onshore wind");
+
+		// Assert
+		expect(second).toHaveValue("");
+	});
+
+	test("the Add form's colour follows the name until it is changed, and each name takes its own", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		const colour = () =>
+			panel.getByLabelText("color", { exact: false, selector: "input" });
+		await waitFor(() => expect(colour()).toHaveValue(COLOUR_SEQUENCE[1]));
+
+		// Act
+		await setText(panel, "Name", "solar");
+
+		// Assert
+		await waitFor(() => expect(colour()).toHaveValue("#f5c518"));
+		expect(
+			(
+				colour()
+					.closest('[data-slot="input-group"]')
+					?.querySelector("span[style]") as HTMLElement | null
+			)?.style.backgroundColor,
+		).toBe("rgb(245, 197, 24)");
+
+		// Act
+		await userEvent.clear(colour());
+		await userEvent.type(colour(), "#123456");
+		await setText(panel, "Name", "wind");
+
+		// Assert
+		expect(colour()).toHaveValue("#123456");
+
+		// Act
+		await userEvent.clear(colour());
+		await userEvent.type(colour(), "#f5c518");
+		await setText(panel, "Name", "solar");
+
+		// Act
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: "Add 2 carriers to draft" }),
+		);
+
+		// Assert
+		await waitFor(async () =>
+			expect((await createdBodies()).map((body) => body.color)).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+			]),
+		);
 	});
 });

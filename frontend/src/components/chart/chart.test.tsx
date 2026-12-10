@@ -6,13 +6,16 @@ import {
 	type ChartProps,
 	type ChartType,
 } from "@/components/chart";
+import { MIN_BAR_WIDTH } from "@/components/chart/chart";
 import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { stubPlotRect } from "@/components/chart/testing";
 import {
+	act,
 	fireEvent,
 	renderWithQuery as render,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 
@@ -119,6 +122,20 @@ test("the legend lists each entry largest first, each shown", () => {
 	]);
 });
 
+test.each([
+	[false, true],
+	[true, false],
+])("a legend drawn whole (%s) cuts its labels: %s", (whole, cut) => {
+	// Act
+	renderChart({ type: "pie", whole });
+
+	// Assert
+	for (const name of ["Wind", "Solar", "Gas"])
+		expect(
+			within(legendEntry(name)).getByText(name).classList.contains("truncate"),
+		).toBe(cut);
+});
+
 test("a chart with one entry has no legend", () => {
 	// Act
 	renderChart({ type: "column", entries: [WIND] });
@@ -150,6 +167,33 @@ test("a click hides an entry's marks and Show all brings them back", async () =>
 	expect(rectsOf(GAS.colour)).toHaveLength(3);
 	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 });
+
+test.each(["pie", "column"] as const)(
+	"a %s chart's Show all keeps its place at the end of the legend while nothing is hidden, so hiding an entry moves nothing",
+	async (type) => {
+		// Arrange
+		const user = userEvent.setup();
+		// Four entries in three columns leave Show all a cell of its own.
+		renderChart({ type, entries: [WIND, GAS, SOLAR, STORAGE] });
+		const cell = legendEntry("Gas").parentElement;
+		const row = (type === "pie" ? cell : cell?.parentElement) as HTMLElement;
+		const reserved = within(row).getByText("Show all").closest("button");
+
+		// Assert
+		expect(row.lastElementChild).toBe(reserved);
+		expect(reserved).toHaveClass("invisible");
+		expect(reserved).toHaveAttribute("inert");
+		expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+
+		// Act
+		await user.click(legendEntry("Gas"));
+
+		// Assert
+		expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+		expect(reserved).not.toHaveClass("invisible");
+		expect(row.lastElementChild).toBe(reserved);
+	},
+);
 
 test("a second click shows a hidden entry again", async () => {
 	// Arrange
@@ -266,24 +310,28 @@ test("focusing an entry from the keyboard dims a pie's other slices, and a point
 	).toContain(dimmed(GAS.colour));
 });
 
-test("a pie's legend scrolls past the plot's height, and a column chart's past three rows", () => {
+test("a pie's legend scrolls past the plot's height", () => {
 	// Act
-	const { unmount } = renderChart({ type: "pie", entries: MANY_LEGEND });
+	renderChart({ type: "pie", entries: MANY_LEGEND });
 
 	// Assert
 	expect(
 		legendEntry("Unit 1").closest('[data-slot="scroll-area"]'),
 	).toHaveStyle({ maxHeight: `${HEIGHT}px` });
-	unmount();
-
-	// Act
-	renderChart({ type: "column", entries: MANY_LEGEND });
-
-	// Assert
-	expect(
-		legendEntry("Unit 1").closest('[data-slot="scroll-area"]'),
-	).toHaveClass("max-h-18");
 });
+
+test.each(["pie", "treemap"] as const)(
+	"a %s's legend drawn whole scrolls past the plot's height beside the plot, so it never sets the card's height",
+	(type) => {
+		// Act
+		renderChart({ type, entries: MANY_LEGEND, whole: true });
+
+		// Assert
+		const area = legendEntry("Unit 1").closest('[data-slot="scroll-area"]');
+		expect(area).toHaveClass("@lg/pie:max-h-(--legend-height)");
+		expect(area).toHaveStyle({ "--legend-height": `${HEIGHT}px` });
+	},
+);
 
 test("hiding an entry keeps the others' colours and stacking order", async () => {
 	// Arrange
@@ -307,31 +355,59 @@ test("hiding an entry keeps the others' colours and stacking order", async () =>
 	expect(bottom(SOLAR.colour)).toBeCloseTo(top(WIND.colour));
 });
 
-test("a pie's legend gives each entry's share", () => {
-	// Act
-	renderChart({ type: "pie", entries: [WIND, GAS] });
+test.each(["pie", "treemap"] as const)(
+	"a %s's legend gives each entry's share",
+	(type) => {
+		// Act
+		renderChart({ type, entries: [WIND, GAS] });
 
-	// Assert
-	expect(
-		screen.getByRole("button", { name: "Wind", description: "90.9%" }),
-	).toHaveAttribute("aria-pressed", "true");
-	expect(
-		screen.getByRole("button", { name: "Gas", description: "9.1%" }),
-	).toHaveAttribute("aria-pressed", "true");
-});
+		// Assert
+		expect(
+			screen.getByRole("button", { name: "Wind", description: "90.9%" }),
+		).toHaveAttribute("aria-pressed", "true");
+		expect(
+			screen.getByRole("button", { name: "Gas", description: "9.1%" }),
+		).toHaveAttribute("aria-pressed", "true");
+	},
+);
 
-test("hiding a pie's entry keeps every legend name", async () => {
+test.each(["pie", "treemap"] as const)(
+	"hiding a %s's entry keeps every legend name",
+	async (type) => {
+		// Arrange
+		renderChart({ type, entries: [WIND, GAS] });
+
+		// Act
+		await userEvent.click(legendEntry("Gas"));
+
+		// Assert
+		expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
+		expect(
+			screen.getByRole("button", { name: "Wind", description: "100%" }),
+		).toBeInTheDocument();
+	},
+);
+
+test("hiding a treemap's entry removes its tile and re-tiles the rest", async () => {
 	// Arrange
-	renderChart({ type: "pie", entries: [WIND, GAS] });
+	renderChart({ type: "treemap", entries: [WIND, GAS] });
+	const area = () => {
+		const [tile] = rectsOf(WIND.colour);
+		return (
+			Number(tile?.getAttribute("width")) * Number(tile?.getAttribute("height"))
+		);
+	};
+	const before = area();
 
 	// Act
 	await userEvent.click(legendEntry("Gas"));
 
 	// Assert
-	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
+	expect(rectsOf(GAS.colour)).toEqual([]);
+	expect(area()).toBeGreaterThan(before);
 	expect(
-		screen.getByRole("button", { name: "Wind", description: "100%" }),
-	).toBeInTheDocument();
+		screen.getByText("100%", { selector: "[aria-hidden] > span" }),
+	).toBeVisible();
 });
 
 const MANY: ChartEntry[] = Array.from({ length: 14 }, (_, index) => ({
@@ -950,4 +1026,797 @@ test("hovering an entry dims another entry's colours for each position too", asy
 	// Assert
 	expect(rectsOf(dimmed("#222222"))).toHaveLength(1);
 	expect(rectsOf("#222222")).toHaveLength(0);
+});
+
+function groupsOf(
+	count: number,
+	entries = 1,
+): Pick<ChartProps, "positions" | "entries"> {
+	const names = Array.from({ length: count }, (_, index) => `Bus ${index}`);
+	return {
+		positions: { kind: "groups", names },
+		entries: [WIND, GAS, SOLAR].slice(0, entries).map((entry) => ({
+			...entry,
+			values: names.map((_, index) => index + 1),
+			negative: names.map(() => 0),
+		})),
+	};
+}
+
+// A plot of n groups at k bars a group gives each bar 0.8 * plot / ((n + 0.2) * k)
+// pixels, and 60px of the panel are axis room.
+const widthFor = (groups: number, bars: number) =>
+	60 + Math.ceil((MIN_BAR_WIDTH * bars * (groups + 0.2)) / 0.8);
+
+const pinnedYAxis = () =>
+	document.querySelector('[data-slot="chart-pinned-y-axis"]');
+
+const scroller = () =>
+	document.querySelector('[data-slot="chart-scroll-x"]') as HTMLElement | null;
+
+test.each([
+	["column", 60, 1],
+	["column", 20, 3],
+	["stacked-column", 60, 3],
+] as const)(
+	"a %s chart whose %i groups would draw bars thinner than the smallest scrolls sideways with its value axis pinned",
+	async (type, groups, entries) => {
+		// Act
+		render(
+			<Chart
+				type={type}
+				title="Dispatch"
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				{...groupsOf(groups, entries)}
+			/>,
+		);
+
+		// Assert
+		const bars = type === "column" ? entries : 1;
+		expect(widthFor(groups, bars)).toBeGreaterThan(WIDTH);
+		expect(scroller()).not.toBeNull();
+		expect(scroller()?.querySelector('[data-slot="chart-panel"]')).toHaveStyle({
+			width: `${widthFor(groups, bars)}px`,
+		});
+		await waitFor(() => expect(pinnedYAxis()).not.toBeNull());
+		const axis = pinnedYAxis() as HTMLElement;
+		expect(scroller()?.contains(axis)).toBe(true);
+		expect(axis).toHaveClass("sticky");
+		expect(within(axis).getByText("MW")).toBeInTheDocument();
+		expect(within(axis).getAllByText(/\d/).length).toBeGreaterThan(1);
+	},
+);
+
+test("a scrolling column chart leaves its scrollbar room under its labels", () => {
+	// Act
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			{...groupsOf(60, 1)}
+		/>,
+	);
+
+	// Assert
+	expect(scroller()).toHaveClass("pb-2.5");
+});
+
+test("a scrolling column chart whose labels stay level keeps its height", () => {
+	// Arrange
+	const names = Array.from({ length: 60 }, (_, index) => String(index % 10));
+
+	// Act
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			positions={{ kind: "groups", names }}
+			entries={groupsOf(60, 1).entries}
+		/>,
+	);
+
+	// Assert
+	expect(scroller()).not.toHaveClass("pb-2.5");
+});
+
+test("hiding an entry keeps a scrolling column chart its width, so its labels stay put", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			{...groupsOf(20, 3)}
+		/>,
+	);
+
+	// Act
+	await user.click(legendEntry("Gas"));
+
+	// Assert
+	expect(scroller()?.querySelector('[data-slot="chart-panel"]')).toHaveStyle({
+		width: `${widthFor(20, 3)}px`,
+	});
+});
+
+test("a column chart that may not scroll draws no scroller however many bars it has", () => {
+	// Act
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			scrolls={false}
+			{...groupsOf(60, 1)}
+		/>,
+	);
+
+	// Assert
+	expect(scroller()).toBeNull();
+	expect(pinnedYAxis()).toBeNull();
+});
+
+test.each([
+	["column", 40, 1],
+	["column", 10, 3],
+	["bar", 200, 1],
+] as const)(
+	"a %s chart of %i groups that draws its bars at least the smallest width does not scroll",
+	(type, groups, entries) => {
+		// Act
+		render(
+			<Chart
+				type={type}
+				title="Dispatch"
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				{...groupsOf(groups, entries)}
+			/>,
+		);
+
+		// Assert
+		expect(scroller()).toBeNull();
+		expect(pinnedYAxis()).toBeNull();
+	},
+);
+
+// Seven 160px columns and the 4px gaps between them, so three rows hold 21 entries.
+const FULL_WIDTH = 1144;
+
+const colourOf = (unit: number) => `#${unit.toString(16).padStart(6, "0")}`;
+
+const units = (count: number): ChartEntry[] =>
+	Array.from({ length: count }, (_, index) => ({
+		label: `Unit ${index + 1}`,
+		colour: colourOf(index + 1),
+		values: [index + 1, index + 1, index + 1],
+		negative: [0, 0, 0],
+	}));
+
+function legendNames() {
+	return screen
+		.getAllByRole("button", { pressed: true })
+		.map((button) => button.textContent);
+}
+
+const filterBox = () =>
+	screen.queryByRole("searchbox", { name: "Filter the legend" });
+
+test("a legend longer than three rows shows three rows less one, largest first, then +N more and a filter box", () => {
+	// Act
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Assert
+	expect(legendNames()).toEqual(
+		Array.from({ length: 20 }, (_, index) => `Unit ${40 - index}`),
+	);
+	expect(screen.getByRole("button", { name: "+20 more" })).toHaveAttribute(
+		"aria-expanded",
+		"false",
+	);
+	expect(filterBox()).toHaveAttribute("placeholder", "Filter 40 entries");
+});
+
+test.each([
+	[22, 20, "+2 more", true],
+	[21, 21, null, false],
+	[12, 12, null, false],
+])(
+	"a full-width legend of %i entries shows %i, %s, and a filter box: %s",
+	(count, shown, more, filterable) => {
+		// Act
+		renderChart({ type: "column", entries: units(count), width: FULL_WIDTH });
+
+		// Assert
+		expect(legendNames()).toHaveLength(shown);
+		expect(
+			screen.queryByRole("button", { name: /more$/ })?.textContent ?? null,
+		).toBe(more);
+		expect(filterBox() !== null).toBe(filterable);
+	},
+);
+
+test.each([
+	[7, 5, true],
+	[6, 6, false],
+])(
+	"a legend two columns wide of %i entries shows %i, and a filter box: %s",
+	(count, shown, filterable) => {
+		// Act
+		// Two 160px columns and the 4px gap between them.
+		renderChart({ type: "column", entries: units(count), width: 324 });
+
+		// Assert
+		expect(legendNames()).toHaveLength(shown);
+		expect(filterBox() !== null).toBe(filterable);
+	},
+);
+
+test("+N more opens every entry in a scroll box, and Show fewer cuts it back, each moving the focus", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "+20 more" }));
+
+	// Assert
+	expect(legendNames()).toHaveLength(40);
+	expect(
+		legendEntry("Unit 1").closest('[data-slot="scroll-area"]'),
+	).toHaveClass("max-h-39");
+	expect(legendEntry("Unit 20")).toHaveFocus();
+	// A focus a click moved dims no marks.
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
+	const fewer = screen.getByRole("button", { name: "Show fewer" });
+	expect(fewer).toHaveAttribute("aria-expanded", "true");
+
+	// Act
+	await user.click(fewer);
+
+	// Assert
+	expect(legendNames()).toHaveLength(20);
+	expect(screen.getByRole("button", { name: "+20 more" })).toHaveFocus();
+});
+
+test("the filter lists the matching entries, counts them, and fades every other entry's marks", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "UNIT 1");
+
+	// Assert
+	expect(legendNames()).toEqual([
+		...Array.from({ length: 10 }, (_, index) => `Unit ${19 - index}`),
+		"Unit 1",
+	]);
+	expect(screen.getByText("11 of 40 match")).toBeInTheDocument();
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
+	expect(rectsOf(dimmed(colourOf(2)))).toHaveLength(3);
+
+	// Act
+	await user.hover(legendEntry("Unit 12"));
+
+	// Assert
+	expect(rectsOf(colourOf(12))).toHaveLength(3);
+	expect(rectsOf(dimmed(colourOf(1)))).toHaveLength(3);
+});
+
+test("a filter that matches one entry says it matches, and one with more matches than three rows hold cuts them with +N more", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "40");
+
+	// Assert
+	expect(screen.getByText("1 of 40 matches")).toBeInTheDocument();
+
+	// Act
+	await user.clear(filterBox() as HTMLElement);
+	await user.type(filterBox() as HTMLElement, "unit");
+
+	// Assert
+	expect(legendNames()).toHaveLength(20);
+	expect(screen.getByRole("button", { name: "+20 more" })).toBeInTheDocument();
+});
+
+test("Show only these hides every entry the filter does not match, and Hide these hides every match", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.type(filterBox() as HTMLElement, "3");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Show only these" }));
+
+	// Assert
+	// Unit 3, Unit 13, Unit 23 and Unit 30 to Unit 39, each shown.
+	expect(legendNames()).toHaveLength(13);
+	expect(screen.queryAllByRole("button", { pressed: false })).toHaveLength(0);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear the filter" }));
+
+	// Assert
+	expect(legendEntry("Unit 40")).toHaveAttribute("aria-pressed", "false");
+	expect(legendEntry("Unit 22")).toHaveAttribute("aria-pressed", "false");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Show all" }));
+	await user.type(filterBox() as HTMLElement, "3");
+	await user.click(screen.getByRole("button", { name: "Hide these" }));
+
+	// Assert
+	expect(screen.getAllByRole("button", { pressed: false })).toHaveLength(13);
+
+	// Act
+	await user.click(filterBox() as HTMLElement);
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(legendEntry("Unit 40")).toHaveAttribute("aria-pressed", "true");
+	expect(legendEntry("Unit 39")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a cut legend keeps Show all's place beside +N more", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	const cell = screen.getByRole("button", { name: "+20 more" })
+		.parentElement as HTMLElement;
+	const reserved = within(cell).getByText("Show all").closest("button");
+	expect(reserved).toHaveClass("invisible");
+
+	// Act
+	await user.click(legendEntry("Unit 40"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+});
+
+test("a legend its entries fill to three rows keeps Show all's place beside the last entry, with no row under them", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(21), width: FULL_WIDTH });
+	const reserved = screen.getByText("Show all").closest("button");
+	expect(reserved).toHaveClass("invisible");
+	expect(reserved?.parentElement).toBe(legendEntry("Unit 1").parentElement);
+
+	// Act
+	await user.click(legendEntry("Unit 21"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+});
+
+test("the last of three full rows keeps the focus when a wider legend gives Show all a cell of its own", async () => {
+	// Arrange
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(21),
+		width: FULL_WIDTH,
+	});
+	await userEvent.tab();
+	while (document.activeElement !== legendEntry("Unit 1"))
+		await userEvent.tab();
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(21)}
+			positions={HOURS}
+			unit="MW"
+			width={1308}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(legendEntry("Unit 1")).toHaveFocus();
+});
+
+test("an entry cut from the legend while it holds the keyboard's focus stops dimming the others", async () => {
+	// Arrange
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(7),
+		width: FULL_WIDTH,
+	});
+	await userEvent.tab();
+	while (document.activeElement !== legendEntry("Unit 1"))
+		await userEvent.tab();
+	expect(rectsOf(colourOf(2))).toHaveLength(0);
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(7)}
+			positions={HOURS}
+			unit="MW"
+			width={324}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(rectsOf(colourOf(2))).toHaveLength(3);
+});
+
+test("a filter that drops the entry under the pointer stops it lighting its line", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	(filterBox() as HTMLElement).focus();
+	await user.hover(legendEntry("Unit 40"));
+	expect(rectsOf(colourOf(1))).toHaveLength(0);
+
+	// Act
+	await user.keyboard("UNIT 1");
+
+	// Assert
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
+	expect(rectsOf(colourOf(40))).toHaveLength(0);
+});
+
+test("Escape in an opened legend clears the filter, not the dialog it sits in", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const closed = vi.fn();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	document.addEventListener("keydown", closed);
+	await user.type(filterBox() as HTMLElement, "unit");
+	screen.getByRole("button", { name: "+20 more" }).focus();
+	await user.keyboard("{Enter}");
+	screen.getByRole("button", { name: "Show fewer" }).focus();
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(filterBox()).toHaveFocus();
+	expect(closed).not.toHaveBeenCalledWith(
+		expect.objectContaining({ key: "Escape" }),
+	);
+	document.removeEventListener("keydown", closed);
+});
+
+test("a facet fades by the legend's labels, whatever its own entries are called", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const entries = units(40).map((entry) => ({ ...entry, id: entry.label }));
+	renderChart({
+		type: "column",
+		entries,
+		width: FULL_WIDTH,
+		facets: {
+			panels: [
+				{
+					title: "North",
+					entries: entries.map((entry) => ({
+						...entry,
+						label: entry.label.replace("Unit", "Bus"),
+					})),
+				},
+			],
+			total: 1,
+		},
+	});
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "UNIT 1");
+
+	// Assert
+	const bars = (unit: number) =>
+		document.querySelectorAll(`rect[fill="${colourOf(unit)}"]`);
+	expect(bars(1)).toHaveLength(3);
+	expect(bars(2)).toHaveLength(0);
+});
+
+test("Escape on Hide these clears the filter too, and gives the focus back to the box", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.type(filterBox() as HTMLElement, "1");
+	await user.click(screen.getByRole("button", { name: "Hide these" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(filterBox()).toHaveFocus();
+});
+
+test("Escape clears the filter and the legend returns to three rows", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.type(filterBox() as HTMLElement, "1");
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(legendNames()).toHaveLength(20);
+	expect(rectsOf(colourOf(2))).toHaveLength(3);
+});
+
+test("a filter that matches nothing says so, with no count, Show only these or Hide these", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "MANILLA");
+
+	// Assert
+	expect(screen.getByText("No entry matches “MANILLA”")).toBeInTheDocument();
+	expect(screen.queryByText(/ of 40 /)).toBeNull();
+	expect(screen.queryByRole("button", { name: "Show only these" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Hide these" })).toBeNull();
+});
+
+test("a legend drawn for an export lists every entry, wrapped, with no +N more or filter box", () => {
+	// Act
+	renderChart({
+		type: "column",
+		entries: units(40),
+		width: FULL_WIDTH,
+		exported: true,
+	});
+
+	// Assert
+	expect(legendNames()).toHaveLength(40);
+	expect(within(legendEntry("Unit 1")).getByText("Unit 1")).not.toHaveClass(
+		"truncate",
+	);
+	expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+	expect(filterBox()).toBeNull();
+	expect(screen.queryByText("Show all")).toBeNull();
+});
+
+test("the clear button empties the filter and gives the focus back to the box", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.type(filterBox() as HTMLElement, "1");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear the filter" }));
+
+	// Assert
+	expect(filterBox()).toHaveValue("");
+	expect(filterBox()).toHaveFocus();
+});
+
+test("an opened legend widened until every entry fits drops Show fewer, and comes back cut", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(7),
+		width: 324,
+	});
+	await user.click(screen.getByRole("button", { name: "+2 more" }));
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(7)}
+			positions={HOURS}
+			unit="MW"
+			width={FULL_WIDTH}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(legendNames()).toHaveLength(7);
+	expect(screen.queryByRole("button", { name: "Show fewer" })).toBeNull();
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(7)}
+			positions={HOURS}
+			unit="MW"
+			width={324}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "+2 more" })).toBeInTheDocument();
+});
+
+test("a chart left with one entry, and so no legend, fades nothing the filter left", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { rerender } = renderChart({
+		type: "column",
+		entries: units(40),
+		width: FULL_WIDTH,
+	});
+	await user.type(filterBox() as HTMLElement, "Unit 2");
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(1)}
+			positions={HOURS}
+			unit="MW"
+			width={FULL_WIDTH}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(rectsOf(colourOf(1))).toHaveLength(3);
+});
+
+test("a column chart painted on a canvas still fades the entries the filter does not match", async () => {
+	// Arrange
+	// jsdom has no 2D context; this one records every fill and reads back nothing.
+	const fills = new Set<unknown>();
+	const context: object = new Proxy(
+		{},
+		{
+			get: (_, key) =>
+				key === "canvas"
+					? document.createElement("canvas")
+					: key === "measureText"
+						? () => ({ width: 0 })
+						: () => context,
+			set: (_, key, value) => {
+				if (key === "fillStyle") fills.add(value);
+				return true;
+			},
+		},
+	);
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		context as CanvasRenderingContext2D,
+	);
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	const length = Math.ceil(CANVAS_BARS / 40) + 1;
+	const user = userEvent.setup();
+	renderChart({
+		type: "column",
+		entries: units(40).map((entry) => ({
+			...entry,
+			values: Array.from({ length }, () => 1),
+			negative: Array.from({ length }, () => 0),
+		})),
+		positions: {
+			kind: "groups",
+			names: Array.from({ length }, (_, index) => `${index}`),
+		},
+		width: FULL_WIDTH,
+	});
+	expect(plot().querySelector("canvas")).not.toBeNull();
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "Unit 1");
+
+	// Assert
+	// The canvas resolves each paint through CSS, so Unit 2 at a fifth reads back as this.
+	await waitFor(() =>
+		expect(fills).toContain("color(srgb 0 0 0.00784314 / 0.2)"),
+	);
+});
+
+const widen = (
+	rerender: (ui: React.ReactElement) => void,
+	count: number,
+	width: number,
+) =>
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={units(count)}
+			positions={HOURS}
+			unit="MW"
+			width={width}
+			height={HEIGHT}
+		/>,
+	);
+
+test("a legend whose last row its entries fill keeps Show all's place beside the last entry, short of three rows too", () => {
+	// Act
+	renderChart({ type: "column", entries: units(7), width: FULL_WIDTH });
+
+	// Assert
+	const reserved = screen.getByText("Show all").closest("button");
+	expect(reserved?.parentElement).toBe(legendEntry("Unit 1").parentElement);
+});
+
+test("a filter that matches nothing keeps Show all beside the message while entries are hidden", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.click(legendEntry("Unit 40"));
+
+	// Act
+	await user.type(filterBox() as HTMLElement, "MANILLA");
+	await user.click(screen.getByRole("button", { name: "Show all" }));
+
+	// Assert
+	await user.clear(filterBox() as HTMLElement);
+	expect(legendEntry("Unit 40")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Escape with no filter closes an opened legend and gives the focus back to +N more", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+	await user.click(screen.getByRole("button", { name: "+20 more" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(legendNames()).toHaveLength(20);
+	expect(screen.getByRole("button", { name: "+20 more" })).toHaveFocus();
+});
+
+test.each(["+2 more", "Show fewer"])(
+	"a resize that removes a focused %s gives the focus to the last entry",
+	async (name) => {
+		// Arrange
+		const user = userEvent.setup();
+		const { rerender } = renderChart({
+			type: "column",
+			entries: units(7),
+			width: 324,
+		});
+		if (name === "Show fewer")
+			await user.click(screen.getByRole("button", { name: "+2 more" }));
+		act(() => screen.getByRole("button", { name }).focus());
+
+		// Act
+		widen(rerender, 7, FULL_WIDTH);
+
+		// Assert
+		expect(legendEntry("Unit 1")).toHaveFocus();
+	},
+);
+
+test("the legend is a group named Legend", () => {
+	// Act
+	renderChart({ type: "column", entries: units(40), width: FULL_WIDTH });
+
+	// Assert
+	expect(screen.getByRole("group", { name: "Legend" })).toBeInTheDocument();
 });

@@ -7,12 +7,12 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import result_tools, tool_support
 from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.errors import ResponseTooLargeError
 from tz_ps_http.mcp.tool_support import ResponseCap
-from tz_ps_models import CustomConstraint, RunValueGroup, RunValueTable
+from tz_ps_models import CustomConstraint, RunValueGroup, RunValueKind, RunValueTable
 from tz_ps_runner.fold import build_run_result
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
@@ -105,13 +105,42 @@ def test_the_summary_answers_the_objective_the_constraints_and_each_group_s_tota
     assert by_name["each_p"]["top_rows"][0] == {
         "component_type": "Generator",
         "component": "sa_solar",
-        "bus": "SA",
+        "location": "SA",
         "binding_count": 2,
     }
     generators = _group(summary, "generators")
     assert generators["total"] == 4
     assert all("p_nom_opt" in row["outputs"] for row in generators["rows"])
     assert generators["rows"][0]["series_lengths"]["p"] == 3
+
+
+def test_a_bus_whose_name_differs_from_another_only_in_letter_case_keeps_its_outputs(
+    call_tool: CallTool, solve_network: Callable[..., str], letter_case_network: Network
+) -> None:
+    # Arrange
+    solved = solve_network(letter_case_network)
+
+    # Act
+    buses = _group(
+        _content(call_tool("get_results_summary", {**_NETWORK, "group": "buses"})), "buses"
+    )
+    prices = _read_series(
+        call_tool,
+        solved,
+        component_type="Bus",
+        attribute="marginal_price",
+        component_names=["bus A", "bus B", "bus a"],
+    )
+
+    # Assert
+    lengths = {row["name"]: row["series_lengths"].get("marginal_price") for row in buses["rows"]}
+    assert lengths == {"bus A": 3, "bus B": 3, "bus a": 3}
+    assert prices["missing_components"] == []
+    assert prices["values"] == {
+        "bus A": [10.0, 10.0, 10.0],
+        "bus B": [30.0, 30.0, 30.0],
+        "bus a": [50.0, 50.0, 50.0],
+    }
 
 
 def test_one_group_pages_from_its_offset_until_next_offset_is_null(
@@ -319,7 +348,33 @@ def test_each_constraint_cell_equals_the_cell_the_results_hold(
     # Assert
     assert cells["timesteps"] == ["t0", "t1", "t2"]
     assert {row["component"]: row["cells"]["value"] for row in cells["rows"]} == expected
-    assert {row["bus"] for row in cells["rows"]} == {"SA", "VIC"}
+    assert {row["location"] for row in cells["rows"]} == {"SA", "VIC"}
+
+
+@pytest.mark.parametrize(
+    ("location_key", "solar_location"), [("carrier", "solar"), (None, None)], ids=["other", "none"]
+)
+def test_a_constraint_row_s_location_is_read_by_the_framework_s_key(
+    call_tool: CallTool,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    location_key: str | None,
+    solar_location: str | None,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(tz_ps_pypsa.PyPSAFramework, "location_key", location_key)
+
+    # Act
+    cells = _content(_read_cells(call_tool, solved))
+    summary = _content(call_tool("get_results_summary", {**_NETWORK, "version_id": solved}))
+
+    # Assert
+    (row,) = [row for row in cells["rows"] if row["component"] == "sa_solar"]
+    each_p = next(
+        held for held in _group(summary, "custom_constraints")["rows"] if held["name"] == "each_p"
+    )
+    assert row["location"] == solar_location
+    assert each_p["top_rows"][0]["location"] == solar_location
 
 
 def test_only_binding_keeps_the_timesteps_at_which_a_row_read_binds(
@@ -383,7 +438,7 @@ def test_a_constraint_read_of_a_version_with_no_results_is_refused(
     call_tool: CallTool, solved: str
 ) -> None:
     # Arrange
-    unsolved = _content(call_tool("list_versions", _NETWORK))["versions"][0]["version_id"]
+    unsolved = _content(call_tool("list_versions", _NETWORK))["versions"][-1]["version_id"]
 
     # Act
     result = _read_cells(call_tool, unsolved)
@@ -539,16 +594,325 @@ def _table(*values: tuple[float, ...] | None) -> RunValueTable:
     )
 
 
-def test_the_timesteps_of_a_cell_read_do_not_depend_on_the_order_of_its_fields() -> None:
+def test_a_cell_read_keeps_every_timestep_only_when_a_row_varies_over_time() -> None:
     # Arrange
-    over_time, one_number = _table((1.0, 2.0)), _table(None)
+    over_time, one_number = _table(None, (1.0, 0.0)), _table(None)
 
     # Act
     kept = [
-        result_tools._list_kept_timesteps(tables, None)
-        for tables in ([over_time, one_number], [one_number, over_time])
+        result_tools._list_kept_timesteps(binding, only_binding=False)
+        for binding in (over_time, one_number)
     ]
 
     # Assert
-    assert kept == [[0, 1], [0, 1]]
-    assert result_tools._list_kept_timesteps([one_number], None) == []
+    assert kept == [[0, 1], []]
+
+
+def test_the_objective_holds_the_cost_of_capacity_that_exists_and_no_constant_stands_apart(
+    call_tool: CallTool, solve_network: Callable[..., str], letter_case_network: Network
+) -> None:
+    # Arrange
+    letter_case_network.update_component("Generator", "build B", set={"p_nom_min": 20.0})
+    solve_network(letter_case_network)
+
+    # Act
+    summary = _content(call_tool("get_results_summary", _NETWORK))
+
+    # Assert
+    energy_cost = 60.0 * (10.0 + 30.0 + 50.0)
+    assert summary["objective"] == pytest.approx(energy_cost + 20.0 * 10.0)
+    assert summary["objective_constant"] == 0.0
+
+
+def test_the_summary_s_description_says_which_number_holds_the_constant(
+    tools: dict[str, Tool],
+) -> None:
+    # Act
+    description = " ".join((tools["get_results_summary"].description or "").split())
+
+    # Assert
+    assert "``objective`` is the whole cost" in description
+    assert "add ``objective_constant`` to ``objective``" in description
+
+
+def test_the_group_of_global_constraints_is_listed_one_time_with_each_constraint_s_result(
+    call_tool: CallTool, solve_network: Callable[..., str], letter_case_network: Network
+) -> None:
+    # Arrange
+    solve_network(letter_case_network)
+
+    # Act
+    summary = _content(call_tool("get_results_summary", _NETWORK))
+    one_group = _content(
+        call_tool("get_results_summary", {**_NETWORK, "group": "GlobalConstraint"})
+    )
+    refusal = call_tool("get_results_summary", {**_NETWORK, "group": "nothing"})
+
+    # Assert
+    names = [group["group"] for group in summary["groups"]]
+    assert names.count("global_constraints") == 1
+    (row,) = _group(summary, "global_constraints")["rows"]
+    assert (row["name"], row["is_applied"], row["is_binding"]) == ("co2_cap", True, False)
+    assert row["slack"] == pytest.approx(1000.0 - row["value"])
+    assert [group["group"] for group in one_group["groups"]] == ["global_constraints"]
+    assert _text(refusal).count("global_constraints") == 1
+
+
+def test_an_attribute_that_is_no_output_of_the_type_is_refused_naming_the_outputs(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = call_tool(
+        "read_output_series",
+        {
+            **_NETWORK,
+            "version_id": solved,
+            "component_type": "Generator",
+            "attribute": "p_max_pu",
+            "component_names": ["sa_solar"],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "'p_max_pu' is not an output of Generator" in _text(result)
+    assert "p_nom_opt" in _text(result)
+
+
+def test_a_constraint_the_version_does_not_hold_is_refused_naming_the_ones_it_holds(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = _read_cells(call_tool, solved, name="nobody")
+
+    # Assert
+    assert result.is_error
+    assert "holds no constraint 'nobody'; it holds gas_cap, each_p" in _text(result)
+
+
+def test_a_constraint_the_version_does_not_hold_is_refused_before_a_run_value_is_read(
+    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse_read(*_: object, **__: object) -> None:
+        raise AssertionError("read the run values before the name was checked")
+
+    monkeypatch.setattr(Project, "read_run_values", refuse_read)
+
+    # Act
+    cells = _read_cells(call_tool, solved, name="nobody")
+    rows = call_tool("get_results_summary", {**_NETWORK, "constraint": "nobody"})
+
+    # Assert
+    assert "holds no constraint 'nobody'" in _text(cells)
+    assert "holds no constraint 'nobody'" in _text(rows)
+
+
+def test_a_global_constraint_s_cells_are_refused_naming_the_summary(
+    call_tool: CallTool, solve_network: Callable[..., str], letter_case_network: Network
+) -> None:
+    # Arrange
+    solved = solve_network(letter_case_network)
+
+    # Act
+    cells = _read_cells(call_tool, solved, name="co2_cap")
+    rows = call_tool("get_results_summary", {**_NETWORK, "constraint": "co2_cap"})
+
+    # Assert
+    assert "constraint 'co2_cap' holds no row for each cell" in _text(cells)
+    assert "constraint 'co2_cap' holds no row for each cell" in _text(rows)
+
+
+def test_a_filter_that_matches_no_row_is_refused_naming_the_filter(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = _read_cells(call_tool, solved, component_type="Generator", component_names=["nobody"])
+
+    # Assert
+    assert result.is_error
+    assert "constraint 'each_p' holds no row of Generator named nobody" in _text(result)
+
+
+def test_a_name_prefix_with_a_constraint_is_refused(call_tool: CallTool, solved: str) -> None:
+    # Act
+    result = call_tool(
+        "get_results_summary", {**_NETWORK, "constraint": "each_p", "name_prefix": "sa_"}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "send no name_prefix with it" in _text(result)
+
+
+def test_a_row_that_varies_over_time_answers_no_dual_in_its_totals(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    cells = _content(_read_cells(call_tool, solved, fields=["value", "dual", "binding"]))
+
+    # Assert
+    row = cells["rows"][0]
+    assert sorted(row["totals"]) == ["binding", "value"]
+    assert len(row["cells"]["dual"]) == 3
+    assert row["totals"]["value"] == pytest.approx(sum(row["cells"]["value"]))
+
+
+def test_a_row_that_does_not_vary_over_time_keeps_its_dual_in_its_totals() -> None:
+    # Arrange
+    tables = {RunValueKind.DUAL: _table(None)}
+
+    # Act
+    (row,) = result_tools._list_constraint_rows(_table(None), tables, [])
+
+    # Assert
+    assert row["totals"] == {"dual": 1.0}
+    assert row["cells"] == {"dual": None}
+
+
+def _read_constraint_rows(call_tool: CallTool, **arguments: Any) -> Any:
+    summary = _content(
+        call_tool("get_results_summary", {**_NETWORK, "constraint": "each_p", **arguments})
+    )
+    (group,) = summary["groups"]
+    return group
+
+
+def test_the_rows_of_one_constraint_page_by_their_binding_count(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    first = _read_constraint_rows(call_tool, limit=3)
+    second = _read_constraint_rows(call_tool, limit=3, offset=first["next_offset"])
+
+    # Assert
+    assert (first["group"], first["constraint"], first["total"]) == (
+        "custom_constraints",
+        "each_p",
+        4,
+    )
+    assert (first["next_offset"], second["next_offset"]) == (3, None)
+    rows = first["rows"] + second["rows"]
+    assert rows[0] == {
+        "component_type": "Generator",
+        "component": "sa_solar",
+        "location": "SA",
+        "binding_count": 2,
+    }
+    counts = [row["binding_count"] for row in rows]
+    assert counts == sorted(counts, reverse=True)
+    assert sorted(row["component"] for row in rows) == ["sa_gas", "sa_solar", "vic_gas", "vic_wind"]
+
+
+def test_the_rows_of_a_constraint_with_one_row_are_refused(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = call_tool("get_results_summary", {**_NETWORK, "constraint": "gas_cap"})
+
+    # Assert
+    assert result.is_error
+    assert "holds no row for each cell" in _text(result)
+
+
+def test_the_rows_of_a_constraint_are_refused_under_another_group(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = call_tool(
+        "get_results_summary", {**_NETWORK, "constraint": "each_p", "group": "generators"}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "custom_constraints" in _text(result)
+
+
+@pytest.fixture
+def solved_with_integer_variables(
+    solve_network: Callable[..., str], letter_case_network: Network
+) -> str:
+    """The version a solve wrote of a network with a committable generator, so the
+    problem has no duals."""
+    letter_case_network.update_component(
+        "Generator", "gas at bus B", set={"committable": True, "p_min_pu": 0.1}
+    )
+    letter_case_network.constraints = [
+        CustomConstraint(name="each_p", expression="Generator.p <= 60")
+    ]
+    return solve_network(letter_case_network)
+
+
+def test_a_solve_with_integer_variables_answers_null_duals_and_says_why_in_the_summary(
+    call_tool: CallTool, solved_with_integer_variables: str
+) -> None:
+    # Act
+    summary = _content(call_tool("get_results_summary", _NETWORK))
+
+    # Assert
+    assert "integer variables" in summary["dual_detail"]
+    (co2_cap,) = _group(summary, "global_constraints")["rows"]
+    assert co2_cap["dual"] is None
+    assert co2_cap["value"] == pytest.approx(180 * 0.2)
+    lengths = [row["series_lengths"] for row in _group(summary, "buses")["rows"]]
+    assert all("marginal_price" not in held and "p" in held for held in lengths)
+
+
+def test_a_dual_series_of_a_solve_with_integer_variables_is_null_not_zero(
+    call_tool: CallTool, solved_with_integer_variables: str
+) -> None:
+    # Act
+    prices = _read_series(
+        call_tool,
+        solved_with_integer_variables,
+        component_type="Bus",
+        attribute="marginal_price",
+        component_names=["bus A", "nobody"],
+    )
+
+    # Assert
+    assert prices["values"] == {"bus A": None}
+    assert prices["missing_components"] == ["nobody"]
+    assert "integer variables" in prices["dual_detail"]
+
+
+def test_a_constraint_cell_s_dual_of_a_solve_with_integer_variables_is_null_not_zero(
+    call_tool: CallTool, solved_with_integer_variables: str
+) -> None:
+    # Act
+    cells = _content(
+        _read_cells(call_tool, solved_with_integer_variables, fields=["value", "dual"])
+    )
+
+    # Assert
+    assert len(cells["rows"]) == 4
+    assert all(row["cells"]["dual"] is None for row in cells["rows"])
+    assert all(sorted(row["totals"]) == ["value"] for row in cells["rows"])
+    assert all(len(row["cells"]["value"]) == 3 for row in cells["rows"])
+    assert "integer variables" in cells["dual_detail"]
+
+
+def test_a_dual_only_read_of_a_solve_with_integer_variables_answers_every_timestep(
+    call_tool: CallTool, solved_with_integer_variables: str
+) -> None:
+    # Act
+    cells = _content(_read_cells(call_tool, solved_with_integer_variables, fields=["dual"]))
+
+    # Assert
+    assert cells["total"] == 3
+    assert cells["timestep_indexes"] == [0, 1, 2]
+    assert len(cells["rows"]) == 4
+    assert all(row["cells"]["dual"] is None for row in cells["rows"])
+
+
+def test_a_solve_that_reports_its_duals_answers_no_dual_detail(
+    call_tool: CallTool, save_solved_network: Callable[..., str]
+) -> None:
+    # Arrange
+    save_solved_network()
+
+    # Act
+    summary = _content(call_tool("get_results_summary", _NETWORK))
+
+    # Assert
+    assert summary["dual_detail"] is None

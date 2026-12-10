@@ -80,6 +80,17 @@ components:
         The network's `version_id` as a strong entity-tag, which an `If-Match` on a
         later write repeats.
       schema: {type: string}
+    ConditionalETag:
+      description: >-
+        A digest of everything the body depends on, as a strong entity-tag: the
+        version, the time the network was first written, the version's status, the
+        read that answers it, the network's framework where the body names what the
+        framework declares, and every parameter that shapes the body. Two reads of
+        one version therefore carry different tags where their bodies differ. Send
+        it back as `If-None-Match` to be answered 304 while the body would not
+        change. It is not the `version_id`, so an `If-Match` on a later write takes
+        the `version_id` from the body instead.
+      schema: {type: string}
     ViewETag:
       description: >-
         The view's `revision` as a strong entity-tag, which an `If-Match` on a
@@ -743,10 +754,10 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: |
             What the version answered holds that a solve may not expect.
-            `part-year-investment`, located at `snapshot_weightings.objective`: the
-            objective weighting sums to less than a year's 8760 hours while a
-            component holds an `overnight_cost`, so a solve charges that cost for
-            those hours only.
+            `part-year-investment`, located at `snapshot_weightings.<name>`, the
+            weighting that counts money: it sums to less than a year's 8760 hours
+            while a component holds an investment cost that the framework charges
+            for those hours only.
 
     NetworkSeriesWrite:
       type: object
@@ -819,7 +830,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files, mcp_server]
+      required: [network_history, run_measures, network_files, workflow_runs, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -845,6 +856,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        workflow_runs:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server installs a workflow engine. When it does not, no workflow
+            run can run here: a start is accepted, the run waits queued while this server
+            lives, and the first server that takes the run over records it failed. The run
+            routes still answer for the runs that the server holds.
         mcp_server:
           $ref: '#/components/schemas/Capability'
           description: >-
@@ -877,13 +895,13 @@ components:
       properties:
         format:
           type: string
-          description: The format's slug, such as `pypsa-netcdf`. It never changes, so match on it.
+          description: The format's slug. It never changes, so match on it.
         framework:
           type: string
-          description: The framework whose networks the format holds, such as `PyPSA`.
+          description: The framework whose networks the format holds.
         title:
           type: string
-          description: A name a client may show a user, such as `PyPSA NetCDF`.
+          description: A name a client may show a user.
         file_extension:
           type: string
           description: The file extension, with its leading dot, such as `.nc`.
@@ -954,14 +972,21 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures]
+          enum:
+            [configured, git-not-installed, storage-keeps-no-measures, invalid-config,
+             workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
             `git-not-installed`: the configuration named no storage kind and git
             is not on the path, so the server keeps one version of each network.
             `storage-keeps-no-measures`: the storage the server runs on has
-            nowhere to keep a run's measures yet.
+            nowhere to keep a run's measures yet. `invalid-config`: the server
+            could not start the capability as its configuration sets it, so it
+            started without it; `detail` names the error.
+            `workflow-engine-not-installed`: no installed package announces a
+            workflow engine, or the one that does failed to load, so a workflow
+            run that starts on this server waits and never runs.
         detail:
           type: string
           description: >-
@@ -1292,9 +1317,8 @@ components:
           items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
-            components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none. One the solve added no row for is listed
-            as not applied.
+            components, by name; empty where the network holds none or the run
+            reports none. One the solve added no row for is listed as not applied.
 
     ConstraintResult:
       type: object
@@ -1450,16 +1474,16 @@ components:
           type: array
           items: {type: string}
           description: >-
-            Read for a run, the measures its framework declares that its version
-            does not hold yet, which the measures backfill is still to compute; a
-            derived value reading one finds no rows of it until then. Empty when
-            read for a network's version.
+            The measures the version's framework declares that the version does not
+            hold yet, which the measures job is still to compute; a derived value
+            reading one finds no rows of it until then.
         measures_unavailable:
           type: array
           items: {$ref: '#/components/schemas/UnavailableMeasure'}
           description: >-
-            Read for a run, as `RunMeasures.measures_unavailable` says. Empty when
-            read for a network's version.
+            The measures the version does not hold that the measures job could not
+            work out, and will not try again until the server restarts, or a release
+            changes how measures are worked out.
         is_live:
           type: boolean
           description: >-
@@ -1671,9 +1695,8 @@ components:
       additionalProperties: false
       description: >-
         The part of a `ValueQuery` a saved panel fixes, under the same rules; the
-        page supplies `time` and `page_conditions`, and the client `limits` and
-        `split_by_sign`. Checked for its types alone when it is saved, and in full
-        when it is sent to `values:query`.
+        page supplies `page_conditions`. Checked for its types alone when it is
+        saved, and in full when it is sent to `values:query`.
       properties:
         component_type:
           type: [string, 'null']
@@ -1714,6 +1737,56 @@ components:
             - type: 'null'
           default: null
           description: As `ValueQuery.filter`.
+        time:
+          oneOf:
+            - $ref: '#/components/schemas/TimeWindow'
+            - type: 'null'
+          default: null
+          description: As `ValueQuery.time`.
+        limits:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
+          default: {}
+          description: As `ValueQuery.limits`.
+        split_by_sign:
+          type: boolean
+          default: false
+          description: As `ValueQuery.split_by_sign`.
+
+    StartingViewPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StartingView'}
+          description: >-
+            In the order the tabs open. Empty for a framework that offers no starting
+            view.
+
+    StartingView:
+      type: object
+      required: [name, display, panels]
+      description: >-
+        A view a network shows before anybody saves one. It carries no id and no
+        revision, because the server stores none of it; a client that changes one
+        saves it as a view of its own.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: The name the tab shows.
+        display:
+          type: object
+          description: >-
+            How a client presents the view, such as whether it needs a solve's
+            results. The server reads none of it.
+        panels:
+          type: array
+          items: {$ref: '#/components/schemas/Panel'}
+          maxItems: 40
+          description: The view's panels, in their order.
 
     ViewPresetPage:
       type: object
@@ -1806,7 +1879,9 @@ components:
           default: null
           description: >-
             The window and its buckets. Left out: the whole period, one bucket per
-            snapshot.
+            snapshot. A formula whose answer has no time axis, such as a peak or a sum
+            over time, is worked out over the window's snapshots alone, and one that
+            reads no snapshots answers as it would without it.
         limits:
           type: object
           additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
@@ -2174,7 +2249,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were read at, as the `ETag` repeats it.
+          description: The version the series were read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -2310,7 +2385,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were listed at, as the `ETag` repeats it.
+          description: The version the series were listed at, as the `ETag` digests it.
         series:
           type: object
           description: |
@@ -2332,7 +2407,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series was read at, as the `ETag` repeats it.
+          description: The version the series was read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -2629,12 +2704,17 @@ components:
 
     CheckedDerivedValue:
       type: object
-      required: [name, problems]
+      required: [name, problems, unit]
       properties:
         name: {type: string}
         problems:
           type: array
           items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        unit:
+          type: [string, 'null']
+          description: |
+            The unit a values query of the expression answers; null where none can be
+            worked out.
 
     ConstraintCheckProblem:
       type: object
@@ -2677,15 +2757,15 @@ components:
           type: integer
           description: |
             The components matched that are decision variables of the solve: for a
-            PyPSA capacity, the extendable ones; for a dispatch quantity, every one; for
-            a Calliope variable, each TechNode or transmission Tech holding an index it
-            matches.
+            capacity, the ones the solve decides, even between equal bounds; for a
+            dispatch quantity, every one. Where a variable has several indices, a
+            component holding any index matched counts once.
         constants:
           type: integer
           description: |
-            The components matched that are fixed numbers: for a PyPSA capacity, the
-            fixed ones; for an input such as `Load.p_set`, every one. Always 0 on
-            Calliope.
+            The components matched that are fixed numbers: for a capacity, the
+            ones the framework holds as a number; for an input, every one. Always 0
+            on a framework whose constraints read only variables.
 
     TimestepsSlice:
       type: object
@@ -2780,11 +2860,10 @@ components:
         offset: {type: integer}
 
     ExtendedFloat:
-      description: A numeric field that can also carry an unbounded or unset sentinel. A plain
-        JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
-        an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
-        convention for these fields) -- null is reserved for genuinely absent fields elsewhere
-        in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+      description: >-
+        A number that may be infinite or NaN. A finite value is a JSON number, and
+        any other is the string "Infinity", "-Infinity" or "NaN". What such a
+        value means, such as no limit or unset, depends on the field.
       oneOf:
       - type: number
       - type: string
@@ -2816,10 +2895,10 @@ components:
           refused, and the order the keys are written in does not matter.
         * **Port families.** A type with `port_families` also takes, for
           each family whose `input` is true, members: names the family's
-          `pattern` matches in full. PyPSA's members are the family's `name`
-          followed by a port number of 2 or more, such as `bus2` and
-          `efficiency3`; Calliope's are the family's `name` followed by its
-          dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+          `pattern` matches in full. The framework decides what follows the
+          family's `name`: a port number of 2 or more, as in `bus2` and
+          `efficiency3`, or dimensions in brackets, as in
+          `cost_flow_cap[costs=monetary]`.
           A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
@@ -3006,11 +3085,10 @@ components:
             write created, changed or renamed, and those that name a
             component the write deleted. One an earlier version already held
             is not listed again.
-            A component the write created or changed that sets a capacity or a
-            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
-            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
-            as `negative-capacity`, located at the attribute. The value is saved
-            as sent.
+            A component the write created or changed that sets below zero an
+            attribute its framework declares as a capacity, or a bound on one, is
+            listed as `negative-capacity`, located at the attribute. The value is
+            saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -3185,7 +3263,7 @@ components:
       properties:
         name:
           type: string
-          description: The framework's declared spelling, e.g. `PyPSA`.
+          description: The framework's name, as it declares it.
         version:
           type: [string, 'null']
           description: >-
@@ -3522,8 +3600,8 @@ components:
           type: array
           description: >-
             The families of fields the type grows members of beyond those it
-            declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]`
-            on a Calliope Tech. Empty for a type with no such fields.
+            declares, e.g. `bus2` or `cost_flow_cap[costs=monetary]`. Empty for a
+            type with no such fields.
           items: {$ref: '#/components/schemas/PortFamily'}
         referenced_by:
           type: array
@@ -3571,7 +3649,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type, group]
+      required: [name, value_type, group, writes_inputs]
       properties:
         name:
           type: string
@@ -3591,10 +3669,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         allowed_values:
           type: [array, 'null']
-          items: {type: string}
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
           description: >-
-            The values the option may take, or null for any value of its type. Empty
-            when the machine offers none.
+            The values the option may take, each with what a client shows for it, or
+            null for any value of its type. Empty when the machine offers none.
         minimum:
           type: [number, 'null']
           description: The least number the option may take, inclusive.
@@ -3613,6 +3691,36 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+        writes_inputs:
+          type: boolean
+          description: >-
+            Whether choosing the option changes inputs once the solve succeeds, so the
+            version the run writes holds them beside its results. The version holds them
+            only for a fix the solve applied; one that changed nothing holds none. The
+            version names each fix it holds in its metadata under
+            `fix_applied:<option name>`, whose value is what was fixed as a single-line
+            plural noun, such as `capacities`; a fix that changed nothing writes no key.
+
+    SolveOptionChoice:
+      type: object
+      required: [value]
+      description: >-
+        One value a client may choose, for a solve option or for a field that
+        allows only some values. A field reuses the solve option's type on
+        purpose, so a client draws both with one control.
+      properties:
+        value:
+          type: string
+          description: >-
+            What the client sends to choose it: what a run's `solve_params`
+            holds for an option, or a component body holds for a field.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the value. Null when nothing names it, and the client
+            shows `value`. A deployment that installs TransitionZero's HiGHS build labels
+            the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must
+            not assume a fixed name for a value.
 
     SolveOptionGroup:
       type: object
@@ -3642,7 +3750,7 @@ components:
 
     RunMethod:
       type: object
-      required: [name, label, preconditions, writes, has_objective, options]
+      required: [name, label, preconditions, writes, has_objective, is_offered, options]
       properties:
         name:
           type: string
@@ -3659,6 +3767,11 @@ components:
         has_objective:
           type: boolean
           description: Whether a run of the method reports an objective.
+        is_offered:
+          type: boolean
+          description: >-
+            Whether a client lists the method to choose from. A run may still name a
+            method that is not offered.
         options:
           type: array
           items: {$ref: '#/components/schemas/SolveOption'}
@@ -3668,12 +3781,12 @@ components:
 
     MethodPrecondition:
       type: string
-      enum: [has_results, fixed_capacities, no_cyclic_storage]
       description: >-
-        What a version must hold for a method to run on it. `has_results`: the
-        version holds the results of a run, or a run against it wrote some.
-        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
-        is cyclic.
+        What a version must hold for a method to run on it, a fixed slug to match on.
+        `has_results`: the version holds the results of a run, or a run against it wrote
+        some. Each framework may declare others, such as `fixed_capacities`,
+        where no capacity is left free, and `no_cyclic_storage`, where no storage is
+        cyclic.
 
     NetworkMethodPage:
       type: object
@@ -3689,7 +3802,7 @@ components:
 
     NetworkMethod:
       type: object
-      required: [name, is_available, reason, detail]
+      required: [name, is_available, reason, detail, warnings]
       properties:
         name:
           type: string
@@ -3709,6 +3822,31 @@ components:
           description: >-
             A sentence a client may show a user, chiefly as the remedy when the method
             cannot run. It may be reworded, so do not match on it.
+        warnings:
+          type: array
+          description: >-
+            What a run of the method on this version may not do as a user expects, though
+            it can run. Empty when there is nothing to warn of.
+          items: {$ref: '#/components/schemas/MethodWarning'}
+
+    MethodWarning:
+      type: object
+      required: [type, detail]
+      properties:
+        type:
+          $ref: '#/components/schemas/MethodWarningType'
+        detail:
+          type: string
+          description: >-
+            The warning as a sentence a page may show. It may be reworded; match on
+            `type`.
+
+    MethodWarningType:
+      type: string
+      description: >-
+        What a warning is about, a fixed slug to match on, which the network's framework
+        declares. `dispatch_fixed`, where declared: a component holds a set point, a number
+        or a series, which the method keeps, so the dispatch it finds is pinned there.
 
     MethodWrites:
       type: string
@@ -3782,8 +3920,8 @@ components:
           type: string
           description: >-
             The members as a person reads them, for display only: `bus2, bus3, …`
-            for Link's `bus`, `flow_out[carriers=…, nodes=…]` for a Calliope
-            output, `cost_flow_cap[dimension=label, …]` for a Calliope input,
+            for a numbered port, `flow_out[carriers=…, nodes=…]` for an output
+            with dimensions, `cost_flow_cap[dimension=label, …]` for such an input,
             `none` where the type can hold no member, and `<name>…` from a
             framework that says nothing more. Test a name with `pattern`, never
             with this.
@@ -3795,7 +3933,7 @@ components:
             It reads the same in Python `re` and ECMAScript and is anchored at
             both ends. A name it does not match is not a member. A name it
             matches can still be refused on write by the framework's own rules,
-            such as a Calliope dimension the type may not name.
+            such as a dimension the type may not name.
         base:
           type: string
           description: >-
@@ -3953,6 +4091,7 @@ components:
         - default_rank
         - group
         - paired_input
+        - allowed_values
       properties:
         name:
           type: string
@@ -4016,6 +4155,14 @@ components:
             For an output, the `name` of the input of the same component type
             that it sits after and shares a group with; null for an input, and
             for an output with no such input.
+        allowed_values:
+          type: [array, 'null']
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
+          description: >-
+            The choices for a string field: the only values it may hold, in the
+            order the framework declares them, each with what a client shows for
+            it. A component body holds the choice's `value` as a string. Null
+            where the field may hold any value of its type.
 
     RunNetwork:
       type: object
@@ -4152,11 +4299,16 @@ components:
     RunWarningType:
       type: string
       description: >-
-        What a warning is about, which a client matches on. `pf-not-converged`: some
-        timesteps of a power flow did not converge, which `detail` names, and the version
+        What a warning is about, a fixed slug to match on, which the run's framework
+        declares. `pf-not-converged`, where declared: some timesteps of a power flow did
+        not converge. `detail` names the first few and counts the rest, and the version
         the run wrote names every one in its metadata under `pf_not_converged`.
-      enum:
-        - pf-not-converged
+        `pf_max_error` beside it is the largest error of a sub-network at a timestep
+        where that sub-network converged, and is absent when there is none or it is not
+        a finite number. `capacities-not-fixed`, where declared: a run that chose to fix
+        its optimal capacities kept its results and fixed no capacity, for the reason
+        `detail` gives, which the version the run wrote holds in its metadata under
+        `capacities_not_fixed`.
 
     FailureReason:
       type: string
@@ -4204,10 +4356,11 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
-            attempt restarted after a recovery, or how many lines the cap dropped.
+            What wrote the line. `solver` is the solver's own output. `conductor` marks a
+            line Conductor wrote itself: that the attempt restarted after a recovery, or
+            how many lines the cap dropped. Any other is the library that wrote the line,
+            as the framework's solver names it.
         text: {type: string}
 
     RunLogAttempt:
@@ -4279,7 +4432,7 @@ components:
           description: The framework of the file format.
         format:
           type: string
-          description: The file format the import reads, such as `pypsa-netcdf`.
+          description: The slug of the file format the import reads.
         file_name:
           type: string
           description: The name the file was uploaded under, without any directory.
@@ -4395,7 +4548,7 @@ components:
           description: The framework of the file format.
         format:
           type: string
-          description: The file format the export writes, such as `pypsa-netcdf`.
+          description: The slug of the file format the export writes.
         file_name:
           type: string
           description: >-
@@ -4533,8 +4686,9 @@ components:
         note:
           type: [string, 'null']
           description: >-
-            Why the run failed before a step could run, what a live run waits for, or
-            `cancel requested` while a live run waits to stop.
+            Why the run failed before a step could run, what a live run waits for,
+            `cancel requested` while a live run waits to stop, or the step key after
+            which a stopped run stopped, as `after 'years/7'`.
         is_cancel_requested:
           type: boolean
           description: >-
@@ -4558,7 +4712,7 @@ components:
       additionalProperties: false
       description: >-
         What a run starts with. A variable the body leaves out takes the workflow's own
-        default.
+        default, or, where the body names an earlier run, the value that run gave it.
       properties:
         values:
           type: object
@@ -4566,25 +4720,48 @@ components:
           additionalProperties: true
           description: >-
             The value of each variable of the workflow, as JSON. A variable of type
-            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
-            which must be the network's current version.
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`.
+            A start takes the network's current version, and a `version_id` that names
+            another version is refused. A run from a step may name any version the network
+            still holds, because the run reuses outputs that were worked out from the
+            version the earlier run pinned.
         solve_params:
-          type: object
-          default: {}
+          type: [object, "null"]
           additionalProperties:
             type: object
             additionalProperties: true
           description: >-
             Under a framework's name, the params each solve of a network on that framework
             takes for an option that the step leaves unchosen. A framework's entry is an
-            object, so a scalar under a framework name is refused.
+            object, so a scalar under a framework name is refused. A run from a step of an
+            earlier run reuses that run's when this is left out, and clears them when this
+            is an empty object.
+        up_to:
+          type: [string, "null"]
+          description: >-
+            The key of the step, the pass or the loop that the run stops after, as
+            `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass
+            and each loop around it. A run that never reaches the key runs to its end.
+        from_run_id:
+          type: [string, "null"]
+          description: >-
+            The earlier run that this run starts from. Given with `from_step_key` or not
+            at all. Each RECORD step, pass and loop before the start reuses the output
+            that the earlier run recorded, and each RECOMPUTE step runs again. A variable
+            the body leaves out takes the value the earlier run gave it.
+        from_step_key:
+          type: [string, "null"]
+          description: >-
+            The key of the step, the pass or the loop the run starts from, as `years/8`.
+            Given with `from_run_id` or not at all.
 
     WorkflowRunStatus:
       type: string
       description: >-
         `not_converged` is a run that stopped at the pass limit of a loop before the
-        loop finished.
-      enum: [queued, running, succeeded, not_converged, failed, cancelled]
+        loop finished. `stopped` is a run that ended after the step key that its request
+        named as the last to run.
+      enum: [queued, running, succeeded, not_converged, failed, cancelled, stopped]
 
     WorkflowRunPage:
       type: object
@@ -4746,10 +4923,12 @@ components:
     WorkflowRunStep:
       type: object
       description: >-
-        One step, or one loop, that the run started. A step in a loop has one entry for
-        each pass, and its key holds the loop key and the pass number before the step
-        id, as `raise-loop/2/solve`. Passes count from 1.
-      required: [step_key, status, started_at, finished_at, detail]
+        One step, one loop, or one pass of a loop, that the run started. A step in a
+        loop has one entry for each pass, and its key holds the loop key and the pass
+        number before the step id, as `raise-loop/2/solve`. The entry of the pass itself
+        has the key `raise-loop/2`. Passes count from 1.
+      required:
+        [step_key, status, started_at, finished_at, detail, item, reused_from_run_id]
       properties:
         step_key: {type: string}
         status: {$ref: '#/components/schemas/StepStatus'}
@@ -4765,13 +4944,25 @@ components:
           description: >-
             The reason of a failed step, as its error says it, or of an infeasible step,
             as the solve says it. Null for every other status.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            every other entry, and for a pass of a `loop_until`.
+        reused_from_run_id:
+          type: [string, 'null']
+          description: >-
+            The run that recorded the output that a `reused` entry reads. Null for every
+            other status.
 
     StepStatus:
       type: string
       description: >-
         `infeasible` is a step whose solve was not feasible. `not_converged` is a loop
-        that stopped at its pass limit.
-      enum: [running, succeeded, infeasible, not_converged, failed, cancelled]
+        that stopped at its pass limit. `stopped` is a loop, or a pass, around the step
+        after which a stopped run stopped. `reused` is a step, a pass or a loop of a run
+        from a step that gives the recorded output of an earlier run, and runs nothing.
+      enum: [running, succeeded, infeasible, not_converged, failed, cancelled, stopped, reused]
 
     WorkflowRunStepPage:
       type: object
@@ -4850,7 +5041,7 @@ components:
         framework:
           type: string
           description: >-
-            The framework of the network that a network variable names, such as `pypsa`.
+            The framework of the network that a network variable names.
             Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
@@ -4858,11 +5049,12 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the four kinds apart.
+        One node of a workflow. `kind` tells the five kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
+        - $ref: '#/components/schemas/WorkflowForEachNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -4870,6 +5062,7 @@ components:
           step: '#/components/schemas/WorkflowStepNode'
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
+          for_each: '#/components/schemas/WorkflowForEachNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
 
     WorkflowStepNode:
@@ -4936,6 +5129,34 @@ components:
           description: The nodes of one pass. One of them is the finished-when test.
           items: {$ref: '#/components/schemas/WorkflowNode'}
 
+    WorkflowForEachNode:
+      type: object
+      description: >-
+        A loop over a list, which runs its body once for each item of `items`, in order.
+        Its first pass reads `start`, and each later pass reads the output of the pass
+        before it. The loop gives the output of its last pass.
+      required: [kind, id, items, body]
+      properties:
+        kind: {type: string, const: for_each}
+        id: {type: string}
+        start:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to what the first pass reads. Absent when the first pass reads
+            what it reads by default: the output of the node before the loop, the input
+            of the pass for a loop first in a loop body, or the input of the condition
+            for a loop first in a branch.
+        items:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to the list of items, such as the `$output` of a step that gives
+            a list. Its count of items is known only when the loop starts.
+        body:
+          type: array
+          description: >-
+            The nodes of one pass. A `$loop_item` in it reads the item of the pass.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
     WorkflowFinishedWhenNode:
       type: object
       description: >-
@@ -4966,6 +5187,7 @@ components:
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$loop_item": {}}`: the item of the current pass of a loop over a list.
           * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
           * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
             pass 1 it gives no value, and a comparison with it does not hold.
@@ -5017,7 +5239,9 @@ components:
           type: array
           description: >-
             One entry for each pass that `nodes` gives a loop. A pass comes before the
-            passes of a loop inside it.
+            passes of a loop inside it. A loop over a list knows its count of passes only
+            when it starts, so it has an entry only for each pass that started, and has
+            no entry for a pass, or for a loop inside a pass, that did not start.
           items: {$ref: '#/components/schemas/WorkflowRunPass'}
 
     WorkflowRunNode:
@@ -5042,7 +5266,7 @@ components:
 
     WorkflowRunPass:
       type: object
-      required: [loop_key, passes, status, detail]
+      required: [loop_key, passes, status, detail, item]
       properties:
         loop_key:
           type: string
@@ -5059,6 +5283,11 @@ components:
           description: >-
             The reason of the first node with the status of the pass, or of the loop.
             Null unless the status is `failed` or `infeasible`.
+        item:
+          type: [object, array, string, number, boolean, 'null']
+          description: >-
+            The item of a pass of a loop over a list, as JSON, such as `2025`. Null for
+            a pass of a `loop_until`.
 
     NodeStatus:
       type: string
@@ -5066,8 +5295,20 @@ components:
         Each value of `StepStatus`, and two more. `not_started` is a node that the run
         did not reach yet, or did not reach before it ended. `skipped` is a node in a
         branch that the run did not take, or after the finished-when test in the last
-        pass of a loop. A condition is `succeeded` when the run went through it.
-      enum: [not_started, running, succeeded, infeasible, not_converged, failed, cancelled, skipped]
+        pass of a loop. A condition is `succeeded` when the run went through it. Each
+        node inside a `reused` pass or loop is `reused`, as is each pass of a `reused`
+        loop.
+      enum:
+        - not_started
+        - running
+        - succeeded
+        - infeasible
+        - not_converged
+        - failed
+        - cancelled
+        - stopped
+        - reused
+        - skipped
 
     MeasureQuery:
       type: object
@@ -5107,6 +5348,36 @@ components:
             Whether a measure that varies over time answers each group's
             values per timestep beside its total.
 
+    NetworkMeasures:
+      type: object
+      required: [version_id, timesteps, group_by, measures, measures_computing, measures_unavailable]
+      properties:
+        version_id: {type: string}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels a row's `values` are indexed by.
+        group_by:
+          type: array
+          items: {type: string}
+        measures:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureValues'}
+        measures_computing:
+          type: array
+          items: {type: string}
+          description: >-
+            The measures the version's framework declares that the version does
+            not hold yet. The measures job works them out; until then each
+            answers no rows.
+        measures_unavailable:
+          type: array
+          items: {$ref: '#/components/schemas/UnavailableMeasure'}
+          description: >-
+            The measures the version does not hold that the measures job could
+            not work out. Each answers no rows, and the job does not try it again
+            until the server restarts, or a release changes how measures are worked
+            out.
     RunMeasures:
       type: object
       required: [run_id, timesteps, group_by, measures, measures_computing, measures_unavailable]
@@ -5135,8 +5406,8 @@ components:
           description: >-
             The measures the run's version does not hold that the measures
             backfill could not work out. Each answers no rows, and the backfill
-            does not try it again until a release changes how measures are worked
-            out.
+            does not try it again until the server restarts, or a release changes
+            how measures are worked out.
 
     UnavailableMeasure:
       type: object
@@ -5156,195 +5427,6 @@ components:
             A sentence a client may show a user, with the failure. It may be
             reworded, so do not match on it.
 
-    RunComparisonQuery:
-      type: object
-      additionalProperties: false
-      description: |
-        The runs to compare, and how to read their measures, as `MeasureQuery`
-        reads one run's.
-      required: [runs]
-      properties:
-        runs:
-          type: array
-          items: {type: string}
-          minItems: 2
-          maxItems: 10
-          uniqueItems: true
-          description: >-
-            The runs to compare, from any versions, networks and projects, in the
-            order the answer lists them.
-        measures:
-          type: array
-          items: {type: string}
-          default: []
-          description: >-
-            The measures to read, each one at least one run's framework
-            declares. Empty reads every measure any of the runs' frameworks
-            provides.
-        group_by:
-          type: array
-          items: {type: string}
-          default: [component_type, component]
-          description: The keys each row is grouped by, in order; empty for one row a measure.
-        filters:
-          type: object
-          additionalProperties:
-            type: array
-            items: {type: string}
-          default: {}
-          description: >-
-            Keeps the components holding one of the values listed under every
-            key.
-        over_time:
-          type: boolean
-          default: false
-          description: >-
-            Whether a measure that varies over time answers each group's
-            values per timestep beside its total, which it does only when the
-            runs share a time axis.
-
-    RunComparison:
-      type: object
-      description: |
-        Runs side by side. Measures match by name and group, and derived values
-        by name, ignoring case, from each run's network's current list. A value one run lacks
-        is a gap: null in that run's place. A comparison never totals anything
-        itself. A measure's value per timestep is answered only when every run
-        is on the same time axis and every run that provides the measure gives
-        it the same dimensions. Across different axes a derived value over time
-        is not compared.
-      required: [runs, timesteps, group_by, measures, derived_values]
-      properties:
-        runs:
-          type: array
-          items: {$ref: '#/components/schemas/ComparedRun'}
-          description: In the order the query names them; every list below is indexed alike.
-        timesteps:
-          oneOf:
-            - type: array
-              items: {type: string}
-            - type: 'null'
-          description: >-
-            The time axis every run shares, which each value per timestep is
-            aligned to. Null when the runs are on different axes, and then no
-            value per timestep is answered.
-        group_by:
-          type: array
-          items: {type: string}
-        measures:
-          type: array
-          items: {$ref: '#/components/schemas/ComparedMeasure'}
-        derived_values:
-          type: array
-          items: {$ref: '#/components/schemas/ComparedDerivedValue'}
-          description: >-
-            Each name any run's network lists, in the order the runs first list
-            them.
-
-    ComparedRun:
-      type: object
-      required: [run, framework, version_id, measures_computing, measures_unavailable]
-      properties:
-        run: {$ref: '#/components/schemas/Run'}
-        framework:
-          type: string
-          description: The framework the run's network is on.
-        version_id:
-          type: string
-          description: The version whose results were read.
-        measures_computing:
-          type: array
-          items: {type: string}
-          description: As `RunMeasures.measures_computing` says, for this run.
-        measures_unavailable:
-          type: array
-          items: {$ref: '#/components/schemas/UnavailableMeasure'}
-          description: As `RunMeasures.measures_unavailable` says, for this run.
-
-    ComparedMeasure:
-      type: object
-      required: [name, units, dimensions, absent_from, rows]
-      properties:
-        name: {type: string}
-        units:
-          type: array
-          items: {type: string}
-          description: >-
-            One per run: the unit its values are in, as `MeasureValues.unit`
-            says for that run's framework.
-        dimensions:
-          type: array
-          items:
-            type: string
-            enum: [components, time]
-          description: >-
-            The dimensions of the first run that provides the measure. Where
-            another run's framework gives it other dimensions, each cell holds
-            its total alone.
-        absent_from:
-          type: array
-          items: {type: string}
-          description: >-
-            The runs whose framework does not provide the measure, so that each
-            of their cells is a gap.
-        rows:
-          type: array
-          items: {$ref: '#/components/schemas/ComparedMeasureRow'}
-          description: One per group any run holds, sorted by the group's values, null first.
-
-    ComparedMeasureRow:
-      type: object
-      required: [group, cells]
-      properties:
-        group:
-          type: object
-          additionalProperties:
-            oneOf:
-              - type: string
-              - type: 'null'
-          description: The group's value under each key of `group_by`.
-        cells:
-          type: array
-          items:
-            oneOf:
-              - $ref: '#/components/schemas/ComparedMeasureCell'
-              - type: 'null'
-          description: One per run; null where the run holds no row of the group.
-
-    ComparedMeasureCell:
-      type: object
-      required: [total, values]
-      properties:
-        total:
-          type: number
-          description: The sum over the group's components and the run's whole horizon.
-        values:
-          oneOf:
-            - type: array
-              items: {type: number}
-            - type: 'null'
-          description: >-
-            Per timestep, when `over_time` was asked, the measure varies over
-            time, the runs share a time axis, and every run that provides the
-            measure gives it the same dimensions; otherwise null.
-
-    ComparedDerivedValue:
-      type: object
-      required: [name, results]
-      properties:
-        name: {type: string}
-        results:
-          type: array
-          items:
-            oneOf:
-              - $ref: '#/components/schemas/DerivedValueResult'
-              - type: 'null'
-          description: >-
-            One per run, worked out from that run's results; null where its
-            network lists no derived value of the name. Where the runs do not
-            share a time axis, a result over time has a null `value` and a
-            `warning` problem saying it is not comparable.
-
     MeasureValues:
       type: object
       required: [name, unit, dimensions, rows]
@@ -5353,9 +5435,9 @@ components:
         unit:
           type: string
           description: >-
-            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
-            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
-            no units. The server never converts the values.
+            The unit the run's framework declares for the measure, such as `MWh`,
+            or the quantity, such as `energy`, where the framework fixes no units.
+            The server never converts the values.
         dimensions:
           type: array
           items:
@@ -5443,9 +5525,8 @@ components:
           items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
-            components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none. One the solve added no row for is listed
-            as not applied.
+            components, by name; empty where the network holds none or the run
+            reports none. One the solve added no row for is listed as not applied.
 
 paths:
 
@@ -5814,7 +5895,7 @@ paths:
 
         A missing project, a name the project already holds, and a format this
         deployment cannot import are refused before the file is kept, and so is a
-        file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+        file over the server's size limit (`http_server.max_import_bytes`, 4 GiB
         by default). Each refusal keeps nothing.
       parameters:
         - name: name
@@ -5829,7 +5910,7 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            The slug of the file format: one that `network_files` in
             `GET /capabilities` lists with `can_import`.
         - name: title
           in: query
@@ -6119,7 +6200,7 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            The slug of the file format: one that `network_files` in
             `GET /capabilities` lists with `can_export`, for the network's framework.
         - name: version
           in: query
@@ -6217,9 +6298,9 @@ paths:
       summary: Download an export's file.
       description: |
         The file, as an attachment named by the export's `file_name`. The media type
-        follows the file extension: `application/x-netcdf` for `.nc`, and
-        `application/octet-stream` for an extension with no known type. The response
-        streams, so a browser writes the file while it arrives.
+        follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+        and is `application/octet-stream` for an extension with no known type. The
+        response streams, so a browser writes the file while it arrives.
 
         A full download deletes the file, and so does a restart of the server. A
         download that breaks keeps it, so the client can ask again.
@@ -6230,9 +6311,7 @@ paths:
             Content-Disposition:
               schema: {type: string}
           content:
-            application/x-netcdf:
-              schema: {type: string, format: binary}
-            application/octet-stream:
+            '*/*':
               schema: {type: string, format: binary}
         '404':
           description: Export not found (`export-not-found`).
@@ -6767,8 +6846,9 @@ paths:
       description: |
         Checks each derived value sent against the network's current version, as a
         save would, and answers, per derived value, its errors and warnings with
-        their positions. A save refuses a derived value holding an error and keeps
-        one holding only warnings. Nothing is written.
+        their positions, and the unit a values query of it would answer. A save
+        refuses a derived value holding an error and keeps one holding only
+        warnings. Nothing is written.
       requestBody:
         required: true
         content:
@@ -6856,6 +6936,13 @@ paths:
           description: >-
             The body is not valid, or a draft's operation is one its batch would
             refuse with 422.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7217,6 +7304,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '501':
           description: |
             The formula reads a measure and this server keeps none
@@ -7374,22 +7468,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7572,22 +7683,39 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series held, at the version the `ETag` names.
+          description: The series held, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '304':
+          description: The index named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7729,22 +7857,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -8479,6 +8624,134 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/derived-values:calculate:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: calculate_network_derived_values
+      summary: Work out the derived values sent from a version's results.
+      description: |
+        The derived values sent, worked out from the results of the version as
+        `GET …/results/derived-values` works out the version's own, and saved
+        nowhere. A derived value that cannot be worked out answers its problem in
+        place of a value. `is_live` says whether the network is small enough to
+        work out on each pause in typing. Writes nothing.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the one holding the latest results.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDerivedValues'}
+      responses:
+        '200':
+          description: The derived values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version carries no results (`/problems/network-not-solved`), as
+            `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A validation error (`validation-failed`): the body names no derived
+            values, or names another field, a name is blank or repeated ignoring case,
+            an expression is empty, or a derived value names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/measures:query:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: query_network_measures
+      summary: Query the measures a version holds, grouped and filtered.
+      description: |
+        Sums the measures the version holds per component into the groups the body
+        names, keeping the components its filters match, and answers each measure
+        with its unit. With no `version`, the version `GET …/results` answers. A
+        version holding none of a measure answers it with no rows, and
+        `measures_computing` names each one the measures job is still to work out,
+        or `measures_unavailable` each one it could not work out, with why. The
+        version a file import wrote is read as one a solve wrote, so an imported
+        solved network answers here with no run of its own. Writes nothing.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the one holding the latest results.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureQuery'}
+      responses:
+        '200':
+          description: The measures.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMeasures'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version carries no results (`/problems/network-not-solved`), as
+            `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: >-
+            The body is not valid, such as a measure the network's framework does
+            not declare.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures
+            (`/problems/measures-not-kept`); `GET /capabilities` says so as
+            `run_measures`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/results/series:
     parameters:
@@ -8550,22 +8823,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8651,22 +8941,39 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series held, at the version the `ETag` names.
+          description: The output series held, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '304':
+          description: The index named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8812,22 +9119,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -8876,9 +9200,9 @@ paths:
         document is parsed once for all of them, and `aggregate` reads the version once
         more.
 
-        `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
-        do, and the type must be one `type` names. An attribute is named as the attributes
-        of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+        `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+        `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+        attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
         values are read as that attribute's own value type, as `ColumnValue` describes. A
         `port_family` adds each member a component of the page holds as a column of its
         own, named as the member is.
@@ -8977,7 +9301,7 @@ paths:
             because the framework can move the body while the stored version stays, so no
             read of this route may be kept without revalidation.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -8986,7 +9310,7 @@ paths:
         '304':
           description: The columns named by If-None-Match are still current.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
@@ -9058,7 +9382,7 @@ paths:
           description: >-
             One page of the components, by name in code-point order.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -9067,7 +9391,7 @@ paths:
         '304':
           description: The page named by If-None-Match is still current.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
@@ -9168,10 +9492,10 @@ paths:
             `<component_type>.<name>.<attribute>`, and `detail` gives the number
             of problems. A value kind the framework contradicts, a wrong value
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
-            one strong entity-tag is refused here too. A piecewise curve must
-            not start above 0; one along a fraction of a capacity must
-            also reach 1, and that capacity must be a fixed positive
-            number.
+            one strong entity-tag is refused here too. A piecewise curve along a
+            fraction of a capacity needs that capacity to be a positive number.
+            A framework may also require that capacity to be fixed, that curve to
+            reach 1, and no curve to start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9539,6 +9863,46 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /frameworks/{framework}/starting-views:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_starting_views
+      summary: List the views a network starts with.
+      description: |
+        The views a network of the framework shows before anybody saves one, in the
+        order the tabs open, so the first is the view a page opens on. Empty for a
+        framework that offers none.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every starting view the framework offers.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StartingViewPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: >-
+            This deployment has installed no framework of that name
+            (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /frameworks/{framework}/solve-options:
     parameters:
       - $ref: '#/components/parameters/FrameworkName'
@@ -9548,9 +9912,9 @@ paths:
       summary: List the options a run of a network on this framework may choose.
       description: |
         In the order the framework declares them. A run chooses among them in
-        `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
-        offers only what this deployment can solve with.
+        `solve_params` (create_run); an option left out takes its `default`. Some
+        frameworks narrow a choice that depends on the machine, such as the solver,
+        to what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
@@ -9857,10 +10221,12 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). An objective weighting of
-            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
-            `errors` entry for each such snapshot, up to 20, located as
-            `objective[<index>]` from 0 and naming the snapshot's label.
+            param, located as `body.solve_params.<name>`). Where the framework
+            refuses it, for a method that has an objective, a 0 at any snapshot in
+            the weighting that counts money is
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each
+            such snapshot, up to 20, located as `<weighting>[<index>]` from 0 and
+            naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9914,56 +10280,6 @@ paths:
           description: >-
             A paging query outside its bounds, a blank filter, or `network` without
             `project`.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-
-  /runs:compare:
-    post:
-      tags: [runs]
-      operationId: compare_runs
-      summary: Compare the measures and derived values of completed runs.
-      description: |
-        Reads each run's measures as `POST /runs/{id}/measures:query` does and its
-        network's current derived values as `GET /runs/{id}/derived-values` does,
-        then lines them up by name, derived values ignoring case. Writes nothing.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/RunComparisonQuery'}
-      responses:
-        '200':
-          description: The runs side by side.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/RunComparison'}
-        '404':
-          description: A run not found (`run-not-found`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '409':
-          description: |
-            A run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled`,
-            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
-            version holds no successful solve (`/problems/network-not-solved`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: >-
-            The body is not valid, such as fewer than two runs, a run named
-            twice, or a measure no compared run's framework declares.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '501':
-          description: |
-            The server's storage keeps no measures
-            (`/problems/measures-not-kept`); `GET /capabilities` says so as
-            `run_measures`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10128,6 +10444,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}/derived-values:calculate:
     parameters:
@@ -10173,6 +10496,13 @@ paths:
             A validation error (`validation-failed`): the body names no derived
             values, or names another field, a name is blank or repeated ignoring case,
             an expression is empty, or a derived value names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10535,6 +10865,12 @@ paths:
 
         One workflow has one run in progress. A second start while a run is queued or
         running is refused with 409, and the problem names the live run.
+
+        `up_to` names the step, the pass or the loop to stop after, and the run then ends
+        `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+        from a step of an earlier run of this workflow: each recorded step before that
+        step is reused, and a variable the body leaves out takes the value the earlier run
+        gave it, where a start with no `from_run_id` takes the workflow's default.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/IfMatch'
@@ -10555,16 +10891,18 @@ paths:
               schema: {$ref: '#/components/schemas/WorkflowRun'}
         '404':
           description: |
-            Project not found (`project-not-found`), or the project holds no workflow of
-            that name (`workflow-not-found`).
+            Project not found (`project-not-found`), the project holds no workflow of
+            that name (`workflow-not-found`), or `from_run_id` names no run
+            (`workflow-run-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
             The workflow has a run in progress (`workflow-run-in-progress`), whose
-            `run_id` names it; or the `Idempotency-Key` was used for another body
-            (`idempotency-conflict`).
+            `run_id` names it; the `Idempotency-Key` was used for another body
+            (`idempotency-conflict`); or the run named by `from_run_id` has not ended
+            (`earlier-run-not-ended`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10579,8 +10917,13 @@ paths:
           description: |
             One or more values are refused (`invalid-workflow-values`), with one `errors`
             entry at `body.values.<name>` for each; the workflow calls a step this server
-            does not install (`step-not-available`); or the body is malformed
-            (`validation-failed`).
+            does not install (`step-not-available`); `up_to` or `from_step_key` names no
+            step, loop or pass of the workflow (`step-key-not-found`); `from_run_id` names
+            a run of another workflow (`earlier-run-of-another-workflow`) or a run of no
+            stored workflow (`earlier-run-not-stored`); that run holds no output the start
+            needs (`earlier-output-not-found`); or the body is
+            malformed (`validation-failed`), which covers one of `from_run_id` and
+            `from_step_key` without the other.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10701,6 +11044,41 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /workflow-runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    post:
+      tags: [workflow-runs]
+      operationId: cancel_workflow_run
+      summary: Cancel a workflow run.
+      description: |
+        Cancels a queued or running workflow run. The run stops before its next step, and
+        a solve it runs now is asked to stop: the step reads the mark about once a second,
+        and the solver stops when it next reads the request. A step that is not a solve
+        runs to its end and keeps its output.
+
+        A solve that began to write its results runs to its end and keeps its result. The
+        run waits for that solve, and then stops before its next step.
+
+        A run that no live process holds reads `cancelled` at once, so a run waiting for a
+        process with its step package does not hold its workflow for good. No process is
+        then left to ask its solve to stop, so a solve that another process still runs
+        ends on its own.
+
+        Cancelling a run that has ended changes nothing, and answers the run as it ended.
+      responses:
+        '202':
+          description: >-
+            The run as it now stands: marked to stop, cancelled, or as it ended.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: Workflow run not found (`workflow-run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /workflow-runs/{id}/steps:
     parameters:
       - $ref: '#/components/parameters/WorkflowRunId'
@@ -10709,8 +11087,9 @@ paths:
       operationId: list_workflow_run_steps
       summary: List the steps that a workflow run started, with their statuses.
       description: |
-        One page of the steps and the loops that the run started, in the order that the
-        run first recorded each. A step that did not start is not in the list. The run
+        One page of the steps, the loops and the passes that the run started, in the
+        order that the run first recorded each. A step that did not start is not in the
+        list. The run
         records the status of a fast step late, so a step can go from absent to
         `succeeded` between two polls. The ETag is a digest of the page, so poll with
         `If-None-Match`, which answers 304 while nothing on the page changed.
@@ -10843,10 +11222,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The run kept no network of this step, because only a solve keeps one once
-            a run ends (`step-output-not-kept`); another network already holds the
-            name (`network-exists`); or this server cannot read the code the run
-            stored (`workflow-run-unreadable`).
+            The run kept no network of this step, because a run of an older release
+            kept the network of a solve alone once it ended (`step-output-not-kept`);
+            another network already holds the name (`network-exists`); or this server
+            cannot read the code the run stored (`workflow-run-unreadable`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

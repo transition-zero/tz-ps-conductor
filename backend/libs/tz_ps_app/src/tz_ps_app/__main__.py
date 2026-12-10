@@ -19,7 +19,16 @@ from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.cross_site import build_cross_site_policy
-from tz_ps_http.mcp import MCP_OWN_PORT, find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
+from tz_ps_http.mcp import (
+    MCP_OWN_PORT,
+    build_state_path,
+    discard_served_url,
+    find_mcp_own_address,
+    find_served_url,
+    is_mcp_on_its_own_port,
+    is_mcp_served,
+    write_served_url,
+)
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
@@ -35,11 +44,9 @@ from tz_ps_conductor import (
     SeedResult,
     StorageRootInUseError,
     get_config,
-    run_measures_backfill,
     start_root_lock,
     stop_persistence,
     stop_root_lock,
-    stop_runner,
     write_demo_project,
 )
 from tz_ps_conductor.dependencies import ENV_VAR, build_default_document
@@ -50,7 +57,6 @@ if sys.platform == "win32":
 
 CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
-BACKFILL_FAILED_EXIT_CODE = 1
 SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 MCP_PROXY_FAILED_EXIT_CODE = 1
 STOP_OVERRAN_EXIT_CODE = 5
@@ -103,20 +109,17 @@ def build_parser() -> argparse.ArgumentParser:
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
 
-    backfill_parser = commands.add_parser(
-        "backfill-measures",
-        help="give old runs the measures they lack, as the server does when it starts",
-    )
-    backfill_parser.add_argument("--root", type=Path, help="the storage root for this run")
-    backfill_parser.set_defaults(run=run_backfill_measures)
-
     mcp_parser = commands.add_parser(
         "mcp",
         help="connect an AI client that starts MCP servers as a command to a running Conductor",
     )
     mcp_parser.add_argument(
         "--url",
-        help="where Conductor serves, by default the config's host and port",
+        help="where Conductor serves, by default the URL the running Conductor recorded, "
+        "or else the config's host and port",
+    )
+    mcp_parser.add_argument(
+        "--root", type=Path, help="the storage root of the Conductor to connect to"
     )
     mcp_parser.set_defaults(run=run_mcp_proxy)
     return parser
@@ -177,6 +180,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS if serves_mcp else None,
             ),
             open_browser=not args.no_open,
+            state_path=build_state_path(),
         )
     if args.stop_on_stdin_close:
         watched = _detach_stdin()
@@ -233,9 +237,10 @@ def _set_lifespan_startup_reporting(app: FastAPI) -> None:
 
 
 class _ReportingServer(uvicorn.Server):
-    def __init__(self, config: uvicorn.Config, *, open_browser: bool) -> None:
+    def __init__(self, config: uvicorn.Config, *, open_browser: bool, state_path: Path) -> None:
         super().__init__(config)
         self._open_browser = open_browser
+        self._state_path = state_path
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
@@ -261,10 +266,27 @@ class _ReportingServer(uvicorn.Server):
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
+        # Before the report, so a reader of the report finds the record.
+        _write_served_url_or_warn(self._state_path, url)
         print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+    @override
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        # First, so no client finds a server that is stopping.
+        discard_served_url(self._state_path)
+        await super().shutdown(sockets)
+
+
+def _write_served_url_or_warn(state_path: Path, url: str) -> None:
+    """The record only helps the MCP bridge find this server, so a failure must not stop
+    one that already listens."""
+    try:
+        write_served_url(state_path, url)
+    except OSError as exc:
+        logger.warning("the served URL was not recorded in %s: %s", state_path, exc)
 
 
 def _detach_stdin() -> int:
@@ -335,36 +357,18 @@ def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")
 
 
-def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Takes the storage root, so it refuses while a server holds it; that server already
-    backfills at start-up."""
-    configure_run(parser, root=args.root)
-    start_root_lock()
-    try:
-        written = run_measures_backfill()
-    finally:
-        stop_runner()
-        stop_persistence()
-        stop_root_lock()
-    gained = [result for result in written if result.measures]
-    failed = [result for result in written if result.failure is not None]
-    print(f"Added measures to {len(gained)} run(s)")
-    for result in failed:
-        print(f"Run {result.run_id} gained no measures: {result.failure}", file=sys.stderr)
-    if failed:
-        sys.exit(BACKFILL_FAILED_EXIT_CODE)
-
-
 def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Holds no storage root: it only forwards to the server that holds one."""
     base_url = args.url
     if base_url is None:
-        http_server = get_config(HttpServerConfig)
         if is_mcp_on_its_own_port():
             base_url = build_url("127.0.0.1", MCP_OWN_PORT)
-        elif http_server.port == 0:
-            parser.error("the config asks the OS for a port, so pass --url")
+        elif (served_url := find_served_url(build_state_path(args.root))) is not None:
+            base_url = served_url
         else:
+            http_server = get_config(HttpServerConfig)
+            if http_server.port == 0:
+                parser.error("the config asks the OS for a port, so pass --url")
             base_url = build_url(http_server.host, http_server.port)
     try:
         run_proxy(build_mcp_url(base_url))

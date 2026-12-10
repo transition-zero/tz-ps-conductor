@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	createReadStream,
@@ -42,58 +42,58 @@ export const PYTHONS: Record<string, Pin> = {
 	},
 };
 
-const TZ_HIGHS_REPO = "transition-zero/TZ-HiGHS-prep";
-const TZ_HIGHS_TAG = "v1.0.0";
-const TZ_HIGHS_VERSION = "1.0.0+highs1.16.0";
+const TZ_HIGHS_RELEASE =
+	"https://github.com/transition-zero/TZ-HiGHS/releases/download/v1.0.0";
+const TZ_HIGHS_VERSION = "1.0.0%2Bhighs1.16.0";
 
-function tzHighsAssets(
+function tzHighsPins(
 	highspy: [string, string],
 	extras: [string, string],
-): readonly ReleaseAsset[] {
+): readonly Pin[] {
 	return [
 		{
-			name: `tz_highspy-${TZ_HIGHS_VERSION}-cp313-cp313-${highspy[0]}.whl`,
+			url: `${TZ_HIGHS_RELEASE}/tz_highspy-${TZ_HIGHS_VERSION}-cp313-cp313-${highspy[0]}.whl`,
 			sha256: highspy[1],
 		},
 		{
-			name: `tz_highspy_extras-${TZ_HIGHS_VERSION}-py3-none-${extras[0]}.whl`,
+			url: `${TZ_HIGHS_RELEASE}/tz_highspy_extras-${TZ_HIGHS_VERSION}-py3-none-${extras[0]}.whl`,
 			sha256: extras[1],
 		},
-	].map((asset) => ({ repo: TZ_HIGHS_REPO, tag: TZ_HIGHS_TAG, ...asset }));
+	];
 }
 
 const MANYLINUX = "manylinux_2_24_x86_64.manylinux_2_28_x86_64";
 
 // Installed over upstream highspy, whose import name it keeps.
-const TZ_HIGHS: Record<string, readonly ReleaseAsset[]> = {
-	"darwin-arm64": tzHighsAssets(
+const TZ_HIGHS: Record<string, readonly Pin[]> = {
+	"darwin-arm64": tzHighsPins(
 		[
 			"macosx_11_0_arm64",
-			"3623cfc0708489568bde5cc04c7233edd5012fd9d72579118bb6f2ad2f504fb5",
+			"671a502f4c1ab184d7e0f07c07db4bcdfc7aaa5579325c486f6bbf871ba96ccc",
 		],
 		[
 			"macosx_11_0_arm64",
-			"c2f3b1b4564ba5e7958577cc909d51a5abfa814cda6b5ceaa3ef92c19ebd1825",
+			"ffb30839ecd94f8b8b1befb7cc65baeb9189837813022061cfec5a3834b2ef2b",
 		],
 	),
-	"linux-x64": tzHighsAssets(
+	"linux-x64": tzHighsPins(
 		[
 			MANYLINUX,
-			"4e0b0ffd6aa52a82a54f0227a00f482ad3d380ed3822621911038a638157d117",
+			"b580f022d1ca7c5205fc3783f1e20778223c481a7631ce04ae4301d680b00c90",
 		],
 		[
 			MANYLINUX,
-			"e9ae2d4fce55b8c26877422f4973e6d1cec24b960ddd3dafb5a79483c26cac56",
+			"8638fb514987c048c8822128e7dbccc2f559db2655ce1f747314aa55624794d0",
 		],
 	),
-	"win32-x64": tzHighsAssets(
+	"win32-x64": tzHighsPins(
 		[
 			"win_amd64",
-			"4beccd15312a6a0b96208771e79636248ceb55bb214d3d2e687e5dba58fedbfa",
+			"6dba4adc90843527f49d51a69b057b4ccbaada4835e02fb2f84f5610929fac92",
 		],
 		[
 			"win_amd64",
-			"f528f85c3d9e39a2c2f369f189b09f832dc24d444482de422cdf7b4e7248e737",
+			"529e229b02fdf076c3a1c1ed61eabf516d47b429c05492d608fb3905b53c474b",
 		],
 	),
 };
@@ -113,9 +113,6 @@ highs = highspy.Highs()
 highs.setOptionValue("output_flag", False)
 assert highs.setOptionValue("solver", "hipo") == highspy.HighsStatus.kOk
 `;
-
-// tz-ps-app owns `serve`. Calliope stays out, as it does from the wheel.
-const EXPORTED = ["--package", "tz-ps-app", "--extra", "postgresql"];
 
 const BUNDLED_EXTENSION =
 	"tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension";
@@ -174,57 +171,6 @@ export async function fetchPinned(
 	return file;
 }
 
-export interface ReleaseAsset {
-	readonly repo: string;
-	readonly tag: string;
-	readonly name: string;
-	readonly sha256: string;
-}
-
-export interface ReleaseSource {
-	readonly apiBase: string;
-	readonly token?: string;
-}
-
-/** Through the API rather than the download URL, which a private repository's release
- * does not serve to a token. */
-export async function fetchReleaseAsset(
-	asset: ReleaseAsset,
-	cache: string,
-	source: ReleaseSource,
-): Promise<string> {
-	const authorization: Record<string, string> =
-		source.token === undefined
-			? {}
-			: { Authorization: `Bearer ${source.token}` };
-	let url = "";
-	if (!existsSync(path.join(cache, asset.name))) {
-		const release = `${source.apiBase}/repos/${asset.repo}/releases/tags/${asset.tag}`;
-		const response = await fetch(release, {
-			headers: { Accept: "application/vnd.github+json", ...authorization },
-		});
-		if (!response.ok) {
-			throw new Error(
-				`${asset.repo} release ${asset.tag} answered ${response.status}; set GH_TOKEN to a token that can read ${asset.repo}`,
-			);
-		}
-		const { assets } = (await response.json()) as {
-			assets: { name: string; url: string }[];
-		};
-		const found = assets.find((candidate) => candidate.name === asset.name);
-		if (found === undefined) {
-			throw new Error(
-				`${asset.repo} release ${asset.tag} has no asset ${asset.name}`,
-			);
-		}
-		url = found.url;
-	}
-	return fetchPinned({ url, sha256: asset.sha256 }, cache, {
-		headers: { Accept: "application/octet-stream", ...authorization },
-		file: asset.name,
-	});
-}
-
 function run(command: string, args: readonly string[], cwd?: string): void {
 	console.log(`$ ${command} ${args.join(" ")}`);
 	const result = spawnSync(command, args, { cwd, stdio: "inherit" });
@@ -262,7 +208,29 @@ function libraryIn(payload: string): string {
 		: path.join(payload, "python", "lib", "python3.13");
 }
 
-function exportRequirements(backend: string, output: string): void {
+/** The wheel installs with `--no-deps`, so each member it holds is exported too. */
+export function listExportedPackages(
+	python: string,
+	backend: string,
+): string[] {
+	const generator = path.join(
+		backend,
+		"ci_scripts",
+		"generate_release_manifest.py",
+	);
+	return execFileSync(python, ["-I", generator, "--list-released"], {
+		encoding: "utf8",
+	})
+		.trim()
+		.split(/\s+/)
+		.flatMap((name) => ["--package", name]);
+}
+
+function exportRequirements(
+	python: string,
+	backend: string,
+	output: string,
+): void {
 	run(
 		"uv",
 		[
@@ -271,7 +239,9 @@ function exportRequirements(backend: string, output: string): void {
 			"--no-dev",
 			"--no-emit-workspace",
 			"--no-header",
-			...EXPORTED,
+			...listExportedPackages(python, backend),
+			"--extra",
+			"postgresql",
 			"--output-file",
 			output,
 		],
@@ -425,7 +395,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 
 	// 3. Every third-party package from the lock, then the workspace's own wheels
 	const requirements = path.join(work, "requirements.txt");
-	exportRequirements(backend, requirements);
+	exportRequirements(python, backend, requirements);
 	const install = ["pip", "install", "--python", python, "--link-mode", "copy"];
 	run("uv", [...install, "--require-hashes", "-r", requirements]);
 	const built = readdirSync(wheels)
@@ -434,13 +404,9 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	run("uv", [...install, "--no-deps", ...built]);
 
 	// 3b. TZ-HiGHS in place of upstream HiGHS
-	const source = {
-		apiBase: "https://api.github.com",
-		token: process.env.GH_TOKEN || undefined,
-	};
 	const tzHighsWheels: string[] = [];
-	for (const asset of tzHighs) {
-		tzHighsWheels.push(await fetchReleaseAsset(asset, cache, source));
+	for (const pin of tzHighs) {
+		tzHighsWheels.push(await fetchPinned(pin, cache));
 	}
 	run("uv", [
 		"pip",

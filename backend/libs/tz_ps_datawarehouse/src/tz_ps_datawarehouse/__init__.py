@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.backends import WAREHOUSE_ENTRY_POINT_GROUP, WarehouseB
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    AggregateOutOfMemoryError,
     ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
@@ -23,6 +24,7 @@ from tz_ps_datawarehouse.errors import (
     ImportNotFoundError,
     LastVersionError,
     MisindexedMeasureError,
+    MisindexedValuesError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     NetworkRenameNotSupportedError,
@@ -51,6 +53,11 @@ from tz_ps_datawarehouse.errors import (
     WorkflowRunNotFoundError,
 )
 from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
+from tz_ps_datawarehouse.expression_cells import (
+    ReadCells,
+    calculate_grid_shape,
+    read_expression_cells,
+)
 from tz_ps_datawarehouse.factories import (
     build_async_export_store,
     build_async_import_store,
@@ -67,8 +74,10 @@ from tz_ps_datawarehouse.factories import (
     build_workflow_run_store,
     find_workflows_url,
 )
+from tz_ps_datawarehouse.figure_metadata import build_document_with_figures, build_figure_metadata
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
+from tz_ps_datawarehouse.held_expressions import build_held_aggregate_reader
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
@@ -90,6 +99,9 @@ from tz_ps_datawarehouse.view_warehouse import (
     ViewWarehouse,
 )
 from tz_ps_datawarehouse.warehouse import (
+    MAX_STORED_ANSWERS_FOR_A_VERSION,
+    AggregateCell,
+    AggregateCells,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
@@ -101,12 +113,14 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     PutComponent,
+    SeriesAggregatesWriter,
     SeriesChange,
     SeriesWriteResult,
     SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
+    VersionAggregatesWriter,
     Warehouse,
 )
 from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
@@ -139,6 +153,7 @@ __all__ = [
     "WarehouseSettings",
     "WAREHOUSE_ENTRY_POINT_GROUP",
     "DuckdbLimits",
+    "ReadCells",
     "PostgresqlLimits",
     "LogCap",
     "WarehouseDependencies",
@@ -163,6 +178,7 @@ __all__ = [
     "RunRequest",
     "RunStore",
     "RunSubmission",
+    "SeriesAggregatesWriter",
     "SeriesChange",
     "SeriesWriteResult",
     "TimestepsChange",
@@ -170,12 +186,16 @@ __all__ = [
     "ComponentsChange",
     "ConstraintsChange",
     "DerivedValuesChange",
+    "MAX_STORED_ANSWERS_FOR_A_VERSION",
+    "AggregateCell",
+    "AggregateCells",
     "ExpressionAggregate",
     "InputsChange",
     "PutComponent",
     "SolveResult",
     "Persistence",
     "StepSave",
+    "VersionAggregatesWriter",
     "Warehouse",
     "SavedProjectSpan",
     "SavedStepOutputFilter",
@@ -192,7 +212,9 @@ __all__ = [
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "NetworkRenameNotSupportedError",
+    "AggregateOutOfMemoryError",
     "MisindexedMeasureError",
+    "MisindexedValuesError",
     "RunValuesNotKeptError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
@@ -236,4 +258,9 @@ __all__ = [
     "build_workflow_run_store",
     "find_workflows_url",
     "is_git_installed",
+    "build_document_with_figures",
+    "build_figure_metadata",
+    "build_held_aggregate_reader",
+    "calculate_grid_shape",
+    "read_expression_cells",
 ]

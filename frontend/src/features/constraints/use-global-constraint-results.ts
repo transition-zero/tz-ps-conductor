@@ -4,7 +4,16 @@ import type {
 	GlobalConstraintResult,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { createElement, type ReactNode, useMemo } from "react";
-import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
+import {
+	type DataGridCellProps,
+	type DataGridColumn,
+	OUTPUT_CELL_CLASS,
+} from "@/components/data-grid";
+import type { BesideFilterColumns } from "@/features/components/column-filters";
+import {
+	bindingFilter,
+	figureFilter,
+} from "@/features/constraints/constraint-fields";
 import { GlobalConstraintFigure } from "@/features/constraints/global-constraint-figure";
 import { NotApplied } from "@/features/constraints/not-applied";
 import { useNetworkResults } from "@/features/constraints/use-network-results";
@@ -25,6 +34,8 @@ export interface GlobalConstraintResults {
 	beside: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
 	// The same columns as read-only outputs, for a write over a range.
 	besideFields: readonly FieldDescription[];
+	// How the page's column filters read them, by field as `beside` is, then column id.
+	filterColumns: BesideFilterColumns;
 	nameNote: (row: DraftRow) => ReactNode;
 	// While a read the table waits on is under way.
 	loading: boolean;
@@ -111,11 +122,33 @@ export function useGlobalConstraintResults({
 				numeric: field !== "binding",
 				initialWidth: 120,
 				minWidth: 100,
-				cellClass: "text-foreground-secondary",
+				cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
 			}),
 		);
 		return { [BESIDE]: columns };
 	}, [t, ownResult, hints]);
+	const unread = !read || data === undefined;
+	const filterColumns = useMemo(
+		() => ({
+			[BESIDE]: {
+				...Object.fromEntries(
+					FIGURES.filter((field) => field !== "binding").map((field) => [
+						columnOf(field),
+						figureFilter(
+							field,
+							(row) => figureOf(ownResult(row), field),
+							unread,
+						),
+					]),
+				),
+				[columnOf("binding")]: bindingFilter((row) => {
+					const result = ownResult(row);
+					return result?.is_applied === true ? result.binding : null;
+				}, unread),
+			},
+		}),
+		[ownResult, unread],
+	);
 	const besideFields = useMemo(
 		() =>
 			FIGURES.map(
@@ -134,6 +167,7 @@ export function useGlobalConstraintResults({
 					default_rank: null,
 					group: "constraint",
 					paired_input: null,
+					allowed_values: null,
 				}),
 			),
 		[hints],
@@ -151,6 +185,7 @@ export function useGlobalConstraintResults({
 	return {
 		beside,
 		besideFields,
+		filterColumns,
 		nameNote,
 		loading,
 		...(failure !== undefined && { failure }),

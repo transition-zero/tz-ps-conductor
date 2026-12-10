@@ -8,7 +8,14 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
-from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.build_years import CarriedAsset
+from tz_ps_models.component import (
+    NOT_ATTRIBUTES,
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    StandardType,
+)
 from tz_ps_models.constraints import ConstraintVocabulary
 from tz_ps_models.errors import (
     Inconsistency,
@@ -19,12 +26,16 @@ from tz_ps_models.errors import (
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
+from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
-from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_method import MethodPrecondition, MethodWarning, RunMethod
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
+from tz_ps_models.starting_views import NO_STARTING_VIEWS, StartingViews
 from tz_ps_models.types import NamedModel
-from tz_ps_models.values import is_series_value
+from tz_ps_models.values import MetadataValue, is_series_value
 from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
@@ -172,8 +183,8 @@ class Framework(Protocol):
 
     @property
     def methods(self) -> tuple[RunMethod, ...]:
-        """The methods a run of this framework's networks may take. The first is the
-        default method, which a run naming none takes, and its options are
+        """The methods a run of this framework's networks may take. The first offered is
+        the default method, which a run naming none takes, and its options are
         ``solve_options``."""
         return (
             RunMethod(
@@ -186,7 +197,9 @@ class Framework(Protocol):
 
     @property
     def default_method(self) -> str:
-        return self.methods[0].name
+        """Falls back to the first method when none is offered."""
+        methods = self.methods
+        return next((method for method in methods if method.is_offered), methods[0]).name
 
     def find_method(self, name: str) -> RunMethod | None:
         return next((method for method in self.methods if method.name == name), None)
@@ -207,6 +220,17 @@ class Framework(Protocol):
         framework does not check is not met, so a method declaring it is refused."""
         return False
 
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
+        """What a run of ``method`` on ``model`` may not do as a user expects, though it can
+        run. ``model`` is loaded without its series values, so an implementer must read
+        none."""
+        return []
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        """What a run that succeeded reports about its results, read from the metadata its
+        solver wrote."""
+        return ()
+
     @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
@@ -226,6 +250,7 @@ class Framework(Protocol):
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
             "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
+            "starting_views": [view.model_dump(mode="json") for view in self.starting_views.views],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -280,6 +305,34 @@ class Framework(Protocol):
         return None
 
     @property
+    def money_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts money. A mean or a count over time of an
+        ``is_money`` measure or attribute reads it, and so does a sum over time of such an
+        attribute. It must be one of ``snapshot_weighting_names``, or None to count each
+        snapshot 1."""
+        return None
+
+    @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """Whether a solve with an objective needs the ``money_weighting_name`` weighting
+        above 0 at every snapshot. Read only where that name is set."""
+        return False
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges for the part of a
+        year the ``money_weighting_name`` weighting sums to, in hours. A slice that leaves
+        less than a year then warns. Read only where ``money_weighting_name`` is set. None
+        where no cost is charged that way."""
+        return None
+
+    @property
+    def has_curve_start_rule(self) -> bool:
+        """Whether a curve's first breakpoint may not be above 0, on a generic component
+        too."""
+        return False
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""
@@ -298,6 +351,12 @@ class Framework(Protocol):
         holds. By default each filter key of ``constraint_vocabulary`` but ``name``, read
         from the field of its own name."""
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
+
+    @property
+    def location_key(self) -> str | None:
+        """The key that reads where each of a run's values is (the ``bus`` column of
+        ``RUN_VALUES_COLUMNS``), or None where the solver writes no place."""
+        return None
 
     @property
     def measures(self) -> tuple[Measure, ...]:
@@ -327,6 +386,25 @@ class Framework(Protocol):
         """The ready-made panels a view of this framework's networks may add."""
         return ()
 
+    @property
+    def starting_views(self) -> StartingViews:
+        """The views a network of this framework shows before anybody saves one, in the
+        order the tabs open, so the first is the view a page opens on. Empty for a
+        framework that offers none."""
+        return NO_STARTING_VIEWS
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        """By group key, where its values have a colour and a label of their own."""
+        return {}
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        """Each note is a plain sentence true of this framework at the version it pins, and
+        ``docs_url`` the docs of that version, never of a newer one. A note describes the
+        framework's own models; it never names a Conductor screen, tool or limitation."""
+        return FrameworkGuide()
+
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)
 
@@ -349,6 +427,24 @@ class Framework(Protocol):
         shared grammar alone; ``supports_constraints`` decides whether a network of this
         framework may hold constraints at all."""
         return None
+
+    @property
+    def supports_build_years(self) -> bool:
+        """Whether a workflow may cut a network of this framework to one calendar year, and
+        carry the assets that a solve of that year built into the network of later years."""
+        return False
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        """Each asset of ``network`` that is not available in ``year``, which a network cut to
+        that year leaves out. Never an asset that a solve can build. Called only while
+        ``supports_build_years`` is True."""
+        return []
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        """A fixed copy of each asset that the solve of ``year`` built, with the capacity that
+        it built and the build year ``year``. Called only while ``supports_build_years`` is
+        True."""
+        return []
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

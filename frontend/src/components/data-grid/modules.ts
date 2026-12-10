@@ -1,6 +1,7 @@
 import {
 	CellApiModule,
 	CellStyleModule,
+	ClientSideRowModelApiModule,
 	ClientSideRowModelModule,
 	ColumnApiModule,
 	ColumnAutoSizeModule,
@@ -12,6 +13,7 @@ import {
 	LocaleModule,
 	type Module,
 	NumberFilterModule,
+	PinnedRowModule,
 	QuickFilterModule,
 	RenderApiModule,
 	RowApiModule,
@@ -26,6 +28,7 @@ import {
 // call the APIs these provide, and AG Grid only logs a missing one.
 export const gridModules: readonly Module[] = [
 	ClientSideRowModelModule,
+	ClientSideRowModelApiModule,
 	ColumnApiModule,
 	ColumnAutoSizeModule,
 	TextFilterModule,
@@ -33,6 +36,7 @@ export const gridModules: readonly Module[] = [
 	DateFilterModule,
 	QuickFilterModule,
 	ExternalFilterModule,
+	PinnedRowModule,
 	CsvExportModule,
 	CustomEditorModule,
 	EventApiModule,

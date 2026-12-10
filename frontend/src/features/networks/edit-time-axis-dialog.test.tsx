@@ -37,6 +37,9 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -48,6 +51,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -109,6 +113,7 @@ function held(count: number): NetworkSeriesIndexSeries {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -210,6 +215,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -248,6 +254,43 @@ async function openDialog(
 	if (ready) await dialog.findByRole("button", { name: "Cancel" });
 	return { user, dialog, queryClient, router };
 }
+
+test("a reader's Snapshots row opens no editor", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	const listed = await facts();
+	expect(await listed.findByText("24 snapshots")).toBeVisible();
+	expect(listed.queryByRole("button", { name: /^Snapshots/ })).toBeNull();
+});
+
+test("Edit time axis closes when another tab takes the network over", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Edit time axis" })).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+});
 
 test("Snapshots opens Edit time axis on the current axis, with Save off until it changes", async () => {
 	// Act
@@ -314,6 +357,7 @@ test("Not set opens the dialog on a defined axis, and None is not a change", asy
 test("None saves an empty axis", async () => {
 	// Arrange
 	const { user, dialog } = await openDialog();
+	const heard = heardElsewhere();
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "None" }));
@@ -322,6 +366,30 @@ test("None saves an empty axis", async () => {
 	// Assert
 	await waitFor(() => expect(written).toHaveLength(1));
 	expect(written[0]?.body.timesteps).toEqual([]);
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
+});
+
+test("Save confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(written).toEqual([]);
 });
 
 test("an axis no step generates opens on Upload CSV", async () => {
@@ -356,6 +424,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	// Arrange
 	series = held(5);
 	const { user, dialog } = await openDialog();
+	const heard = heardElsewhere();
 
 	// Assert
 	expect(
@@ -402,6 +471,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	expect(sliced).toHaveLength(1);
 	expect(sliced[0]?.ifMatch).toBe('"v2"');
 	expect(sliced[0]?.body.keep).toEqual(hourly(12));
+	expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" });
 	expect(
 		await (await facts()).findByRole("button", {
 			name: /^Snapshots 12 snapshots/,
@@ -783,7 +853,7 @@ test("Slice keeps from the axis it opened on when the network is read again", as
 		...current,
 		timesteps: hourly(24).map((label) => label.replace("2019", "2020")),
 	};
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	const to = dialog.getByLabelText("Until");
@@ -840,7 +910,7 @@ test("a range being typed stays when the series are read again and none are held
 
 	// Act
 	series = {};
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() => expect(indexReads).toBe(2));
 
 	// Assert
@@ -858,7 +928,7 @@ test("Save compares with the axis the dialog opened on when the network is read 
 
 	// Act
 	current = { ...current, timesteps: hourly(48) };
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() => expect(weightingsReads).toBe(2));
 
 	// Assert
@@ -1451,7 +1521,7 @@ test("moving to another network closes the editor", async () => {
 	const { router } = await openDialog();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "nodal" },

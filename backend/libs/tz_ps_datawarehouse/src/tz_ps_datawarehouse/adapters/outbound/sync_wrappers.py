@@ -65,6 +65,7 @@ from tz_ps_models import (
     WorkflowVersionInfo,
 )
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -237,7 +238,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_input_series(
                 key, target, version_id=version_id, selection=selection
@@ -279,7 +280,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_output_series(
                 key, target, version_id=version_id, selection=selection
@@ -345,6 +346,13 @@ class SyncNetworkWarehouse:
             self._networks.list_held_component_keys(key, keys, version_id=version_id)
         )
 
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_snapshot_weightings(key, version_id=version_id)
+        )
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -371,6 +379,34 @@ class SyncNetworkWarehouse:
     ) -> None:
         self._loop_thread.run_until_complete(
             self._networks.write_figures(key, figures, version_id=version_id)
+        )
+
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_run_values_revision(key, version_id=version_id)
+        )
+
+    def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.write_query_answers(
+                key, answers, version_id=version_id, expected_run_values=expected_run_values
+            )
+        )
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        return self._loop_thread.run_until_complete(
+            self._networks.find_query_answer(key, digest, version_id=version_id)
         )
 
     def record_measure_failures(
@@ -663,8 +699,8 @@ class SyncWorkflowRunStore:
     def mark_running(self, run_id: str) -> WorkflowRunStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(run_id))
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
-        self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         return self._loop_thread.run_until_complete(self._store.list_unowned_runs(since))
@@ -677,8 +713,8 @@ class SyncWorkflowRunStore:
     def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_note(run_id, held_by, note))
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        return self._loop_thread.run_until_complete(self._store.record_cancel_request(run_id))
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_cancel(run_id, since))
 
     def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
@@ -731,6 +767,9 @@ class SyncExecutorHeartbeatStore:
 
     def list_live_executor_ids(self, since: float) -> list[str]:
         return self._loop_thread.run_until_complete(self._store.list_live_executor_ids(since))
+
+    def discard_beat(self, executor_id: str) -> None:
+        self._loop_thread.run_until_complete(self._store.discard_beat(executor_id))
 
     def discard_beats_before(self, before: float) -> None:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))

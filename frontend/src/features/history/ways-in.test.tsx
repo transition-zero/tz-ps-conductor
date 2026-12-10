@@ -18,6 +18,7 @@ import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	renderWithRouter,
 	screen,
@@ -53,6 +54,7 @@ function upTo(count: number) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -112,6 +114,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		})),
 	);
@@ -200,7 +203,7 @@ test("the Current row and the first version have no Changes", async () => {
 	).toBeNull();
 });
 
-test("Tab reaches an Overview row's Changes, right after its row", async () => {
+test("Tab reaches an Overview row's Restore and then its Changes, right after its row", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	const row = within(await overviewRow(6));
@@ -211,6 +214,8 @@ test("Tab reaches an Overview row's Changes, right after its row", async () => {
 	await userEvent.tab();
 
 	// Assert
+	expect(row.getByRole("button", { name: "Restore v6, Edit 6" })).toHaveFocus();
+	await userEvent.tab();
 	expect(
 		row.getByRole("link", { name: "Changes in v6, Edit 6" }),
 	).toHaveFocus();
@@ -246,7 +251,7 @@ test.each([
 	},
 );
 
-test("a compare opened from the Overview keeps Back after Swap and the stepper", async () => {
+test("a compare opened from the Overview keeps Back after the stepper", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
@@ -255,12 +260,8 @@ test("a compare opened from the Overview keeps Back after Swap and the stepper",
 		}),
 	);
 	await expectComparing("v5", "v6");
-	await userEvent.click(
-		screen.getByRole("button", { name: "Swap Base and Compare" }),
-	);
-	await expectComparing("v6", "v5");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v6", "v4");
+	await expectComparing("v4", "v6");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -580,7 +581,7 @@ test("a pick order from one comparison does not carry into the pair a way in ope
 	});
 	await expectComparing("v6", "v7");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v6", "v5");
+	await expectComparing("v5", "v7");
 	const menu = await openSwitcher();
 	await userEvent.click(
 		await menu.findByRole("menuitem", { name: "Changes in v6, Edit 6" }),

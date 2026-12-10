@@ -64,6 +64,16 @@ class UnknownFrameworkError(ModelsError): ...
 class UnknownMethodError(ModelsError): ...
 
 
+class UnknownStartingPresetError(ModelsError):
+    def __init__(self, panel_id: str, preset: str) -> None:
+        super().__init__(
+            f"starting panel {panel_id!r} names view preset {preset!r}, "
+            "which this framework does not declare"
+        )
+        self.panel_id = panel_id
+        self.preset = preset
+
+
 class MethodNotApplicableError(ModelsError):
     def __init__(self, method: str, reason: MethodPrecondition) -> None:
         super().__init__(f"method {method!r} cannot run on this version: {reason.unmet_detail}")
@@ -133,6 +143,9 @@ class PartialNetworkError(ModelsError):
 
 
 class InvalidComponentSelectionError(ModelsError): ...
+
+
+class InvalidTimestepWindowError(ModelsError): ...
 
 
 class UnknownAttributeError(ModelsError): ...

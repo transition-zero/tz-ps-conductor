@@ -470,9 +470,9 @@ export const useCancelExport = <TError = ErrorType<Error>,
 
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -524,9 +524,9 @@ export type GetExportFileQueryError = ErrorType<Error>
 
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -544,9 +544,9 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -564,9 +564,9 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -578,9 +578,9 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -627,9 +627,9 @@ export type GetExportFileSuspenseQueryError = ErrorType<Error>
 
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -641,9 +641,9 @@ export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getEx
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -655,9 +655,9 @@ export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getEx
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -669,9 +669,9 @@ export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getEx
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.

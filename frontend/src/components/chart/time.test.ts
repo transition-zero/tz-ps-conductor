@@ -9,6 +9,7 @@ import {
 	parseLabel,
 	parseLabels,
 	resolutionsFor,
+	shadedPositions,
 	timeQuery,
 } from "@/components/chart/time";
 
@@ -172,6 +173,22 @@ test("times parsed once give the buckets and the Automatic pick their labels giv
 	expect(starts).toEqual([30, 48]);
 	expect(automaticResolutionOf(undefined, 9000, null, 100)).toBe("as-modelled");
 	expect(bucketStartsOf(undefined, null, "daily")).toBeUndefined();
+});
+
+// A card over time asks for its window on every render, and a dashboard draws every card
+// again on each change: a year of hours read again each time held the page for seconds.
+test("a period's labels are read once, however often they are asked for", () => {
+	// Arrange
+	const labels = hourly("2013-01-01T00:00", 8760);
+	const times = parseLabels(labels);
+
+	// Act
+	timeQuery(labels, "as-modelled", { offset: 0, length: 168 }, 600);
+
+	// Assert
+	expect(parseLabels(labels)).toBe(times);
+	expect(parseLabels([...labels])).toEqual(times);
+	expect(parseLabels([...labels])).not.toBe(times);
 });
 
 test("a set resolution never steps finer", () => {
@@ -440,4 +457,24 @@ test("daily snapshots, and labels that are not dates, open on the whole period",
 	expect(openingWindow(daily("2019-01-01", 365))).toBeNull();
 	expect(openingWindow(["Peak", "Shoulder", "Off-peak"])).toBeNull();
 	expect(openingWindow([])).toBeNull();
+});
+
+const BUCKETED = [0, 4, 8].map((index) => ({ index, label: "" }));
+
+test("snapshots inside a bucket shade the part of it they fill", () => {
+	// Act
+	const shaded = shadedPositions(BUCKETED, 12, 5, 7);
+
+	// Assert
+	expect(shaded).toEqual([1.25, 1.75]);
+});
+
+test("snapshots past the shown positions are cut to them, and none shown shade nothing", () => {
+	// Act
+	const cut = shadedPositions(BUCKETED, 12, 10, 20);
+	const outside = shadedPositions(BUCKETED, 12, 12, 14);
+
+	// Assert
+	expect(cut).toEqual([2.5, 3]);
+	expect(outside).toBeUndefined();
 });

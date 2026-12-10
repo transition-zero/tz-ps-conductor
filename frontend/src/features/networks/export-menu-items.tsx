@@ -61,19 +61,21 @@ export function ExportMenuItems({
 	return (
 		<>
 			{separator}
-			{formats.map(({ format, title, file_extension }) => (
+			{formats.map(({ format, title }) => (
 				<DropdownMenuItem
 					key={format}
 					onClick={() => void start({ project, name, format, title, version })}
 				>
 					<DownloadIcon />
 					{t`Export as ${title}`}
-					<DropdownMenuShortcut
-						className="tracking-normal whitespace-nowrap"
-						tone={drafted ? "warning" : undefined}
-					>
-						{drafted ? t`Saved version` : file_extension}
-					</DropdownMenuShortcut>
+					{drafted && (
+						<DropdownMenuShortcut
+							className="tracking-normal whitespace-nowrap"
+							tone="warning"
+						>
+							{t`Saved version`}
+						</DropdownMenuShortcut>
+					)}
 				</DropdownMenuItem>
 			))}
 		</>

@@ -28,8 +28,11 @@ export interface TextCellEditorProps<T> {
 	typed?: string;
 	placeholder?: string;
 	numeric?: boolean;
-	cell: { width: number; height: number };
+	cell: { width: number; height: number; fontSize: string };
 	check: (text: string) => { value: T } | { error: string };
+	// Why a paste of `text` is refused, which the input would otherwise take with its
+	// line breaks removed.
+	pasteProblem?: (text: string) => string | undefined;
 	// Answers how the grid tells the edit has landed, when it changes the row.
 	onCommit: (value: T) => KeptEdit<DraftRow> | undefined;
 	// Ctrl/Cmd+Enter: the text set into the range the cell is in, each cell of which
@@ -53,6 +56,7 @@ export function TextCellEditor<T>({
 	numeric = false,
 	cell,
 	check,
+	pasteProblem,
 	onCommit,
 	onCommitRange,
 	onKeep,
@@ -133,7 +137,7 @@ export function TextCellEditor<T>({
 				placeholder={placeholder}
 				aria-label={label}
 				aria-invalid={error !== undefined}
-				style={{ height: Math.max(cell.height, 32) }}
+				style={{ height: Math.max(cell.height, 32), fontSize: cell.fontSize }}
 				className={cn(
 					"rounded-none bg-background shadow-none dark:bg-background",
 					numeric && "text-end tabular-nums",
@@ -142,6 +146,14 @@ export function TextCellEditor<T>({
 					setText(event.target.value);
 					pending.current.text = event.target.value;
 					setError(undefined);
+				}}
+				onPaste={(event) => {
+					const problem = pasteProblem?.(
+						event.clipboardData.getData("text/plain"),
+					);
+					if (problem === undefined) return;
+					event.preventDefault();
+					setError(problem);
 				}}
 				onKeyDownCapture={(event) => {
 					if (event.key === "Tab") {

@@ -16,6 +16,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -36,6 +37,7 @@ const OPTIMISE = {
 	preconditions: [],
 	writes: "results",
 	has_objective: true,
+	is_offered: true,
 	options: [],
 } as RunMethod;
 
@@ -58,6 +60,7 @@ function run(status: Run["status"], extra: Partial<Run> = {}): Run {
 }
 
 beforeEach(() => {
+	overviewReads();
 	runs = [run("succeeded")];
 	server.use(
 		getGetNetworkMockHandler(
@@ -80,7 +83,13 @@ beforeEach(() => {
 		getListNetworkMethodsMockHandler({
 			version_id: "id6",
 			items: [
-				{ name: "optimize", is_available: true, reason: null, detail: "" },
+				{
+					name: "optimize",
+					is_available: true,
+					reason: null,
+					detail: "",
+					warnings: [],
+				},
 			],
 		}),
 		getListRunsMockHandler(() => ({
@@ -224,7 +233,7 @@ test("Escape in a dialog opened over the sheet closes the dialog, not the sheet"
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
 	runs = [run("running", { id: "r2" }), run("succeeded")];
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Cancel solve" }),
 	);
@@ -330,7 +339,7 @@ test("closing the sheet after a solve started returns focus to the pill", async 
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
 	runs = [run("running", { id: "r2" }), run("succeeded")];
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	const live = await screen.findByRole("link", { name: /^Running/ });
 
 	// Act
@@ -353,7 +362,7 @@ test("the sheet keeps its run while ten newer runs push it off the recent list, 
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	const newest = await pill();
@@ -379,7 +388,7 @@ test.each([
 		await userEvent.click(await pill());
 		await screen.findByRole("region", { name: "Solver logs" });
 		runs = [newer, run("succeeded")];
-		await act(() => queryClient.invalidateQueries());
+		await act(async () => queryClient.invalidateQueries());
 		const moved = await screen.findByRole(role, {
 			name: newer.status === "running" ? /^Running/ : "Succeeded",
 		});

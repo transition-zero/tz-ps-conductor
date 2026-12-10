@@ -68,15 +68,13 @@ from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.snapshot_weightings import (
     HOURS_IN_A_YEAR,
-    INVESTMENT_COST,
-    OBJECTIVE_WEIGHTING,
     PartYearInvestment,
     SnapshotWeightings,
     WeightingProblem,
     build_full_snapshot_weightings,
     list_declared_weighting_names,
     list_snapshot_weighting_problems,
-    list_zero_objective_problems,
+    list_zero_weighting_problems,
     normalise_snapshot_weightings,
 )
 from tz_ps_models.types import (
@@ -595,6 +593,41 @@ class NetworkModel(NamedModel):
         awaiting.add_series_values(series_values)
         return awaiting.build_network()
 
+    def has_a_generic_component_its_framework_declares(self) -> bool:
+        """Whether a component is a plain ``ComponentModel`` of a type the framework
+        declares.
+
+        Such a component holds each value as the caller gave it, where a parse of this
+        network's document builds the framework's own model and takes the value through
+        that model's validation, so the two disagree about a value such as the text
+        ``"false"``. A caller that must answer the same as a parse asks this first.
+        """
+        from tz_ps_models.framework import get_framework_or_fallback
+
+        framework = get_framework_or_fallback(self.framework_name)
+        return any(
+            type(component) is ComponentModel
+            and framework.find_component_type(component.component_type) is not None
+            for component in self._components.values()
+        )
+
+    def build_without_series(self) -> NetworkModel:
+        """This network with every per-timestep series dropped.
+
+        It must answer what ``parse_network_without_series`` answers for the document this
+        network serializes to: a caller that holds the model takes this rather than
+        parsing that document again. That holds while
+        ``has_a_generic_component_its_framework_declares`` is False.
+        """
+        built: NetworkModel = self.model_copy()
+        built._components = {}
+        built._install_components(
+            [_build_component_without_series(held) for held in self._components.values()]
+        )
+        if built.status is NetworkStatus.NOT_RUN and not built.metadata:
+            built._drop_every_output()
+        return built
+
     def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
         """The array each series holds, with no copy."""
         for key, component in self._components_by_key():
@@ -801,31 +834,39 @@ class NetworkModel(NamedModel):
             self.clear_results()
 
     def find_part_year_investment(self) -> PartYearInvestment | None:
-        """The hours the objective weighting stands for, when they are less than a year and
-        a component holds an investment cost, which the solve then charges for those hours
-        only. None for a framework that declares no objective weighting."""
-        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+        """The hours the framework's money weighting stands for, when they are less than a
+        year and a component holds its ``part_year_cost_attribute``, which the solve then
+        charges for those hours only. None unless the framework declares both."""
+        framework = self._find_framework()
+        if framework is None or (name := framework.money_weighting_name) is None:
             return None
-        hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
+        cost = framework.part_year_cost_attribute
+        if cost is None:
+            return None
+        hours = sum(self.build_snapshot_weightings()[name])
         if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
             return None
-        if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
+        if all(component.find_value(cost) is None for component in self.components):
             return None
-        return PartYearInvestment(hours)
+        return PartYearInvestment(hours, name)
 
     def validate_snapshot_weightings(self) -> None:
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
         network, such as one whose count is not the snapshot count."""
         self._validate_snapshot_weightings(self.snapshot_weightings)
 
-    def validate_objective_weighting(self) -> None:
-        """Raises InvalidSnapshotWeightingsError for an objective weighting of 0 at any
-        snapshot. A network may hold one, so only a solve makes this check."""
-        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+    def validate_money_weighting(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for a money weighting of 0 at any snapshot,
+        where the framework refuses one. A network may hold one, so only a solve makes this
+        check."""
+        framework = self._find_framework()
+        if framework is None or (name := framework.money_weighting_name) is None:
             return
-        objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
-        if problems := list_zero_objective_problems(objective, self.timesteps):
-            raise InvalidSnapshotWeightingsError(problems, objective.count(0) - len(problems))
+        if not framework.is_zero_money_weighting_refused:
+            return
+        held = self.build_snapshot_weightings()[name]
+        if problems := list_zero_weighting_problems(name, held, self.timesteps):
+            raise InvalidSnapshotWeightingsError(problems, held.count(0) - len(problems))
 
     def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
         """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is
@@ -908,17 +949,11 @@ class NetworkModel(NamedModel):
             )
         return _build_problem(key, parameter, message)
 
-    @staticmethod
     def _list_curve_problems(
-        key: ComponentKey, component: ComponentModel, parameter: Parameter
+        self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
-        """A curve has to describe the component's whole operating range, and one
-        on a per-unit axis is scaled by a capacity when the solver builds its
-        model, so that capacity must be fixed, positive and finite.
-
-        Checked here rather than left to the solver: save calls this, so without
-        it a network stores and then cannot be solved.
-        """
+        """Checked here rather than left to the solver: save calls this, so without
+        it a network stores and then cannot be solved."""
         holder = type(component)
         # ``set_parameter`` settles capability when a curve is written, but the
         # restore and import paths trust what was validated when the network was
@@ -934,14 +969,18 @@ class NetworkModel(NamedModel):
                     "curve-capable for this component",
                 )
             ]
-        found = [NetworkModel._find_curve_start_problem(key, parameter)]
+        found: list[Inconsistency | None] = []
+        framework = self._find_framework()
+        if framework is not None and framework.has_curve_start_rule:
+            found.append(NetworkModel._find_curve_start_problem(key, parameter))
         if holder.has_one_sign_rule(parameter.attribute):
             found.append(NetworkModel._find_curve_sign_problem(key, parameter))
         nominal = holder.find_scaling_capacity(parameter.attribute)
         if nominal is not None:
+            if holder.has_curve_reach_rule:
+                found.append(NetworkModel._find_curve_reach_problem(key, parameter, nominal))
             found += [
-                NetworkModel._find_curve_reach_problem(key, parameter, nominal),
-                NetworkModel._find_extendable_curve_capacity(key, component, parameter, nominal),
+                NetworkModel._find_free_curve_capacity(key, component, parameter, nominal),
                 NetworkModel._find_unusable_curve_capacity(key, component, parameter, nominal),
             ]
         return [problem for problem in found if problem is not None]
@@ -1005,16 +1044,16 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _find_extendable_curve_capacity(
+    def _find_free_curve_capacity(
         key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
     ) -> Inconsistency | None:
-        # The flag is looked up rather than assumed: a framework that does not
-        # name it this way simply has no flag to find. Both places it can be
-        # held are read: as a constant parameter, which clears the field, and as
-        # the field itself, which find_value cannot see because a bool is
-        # not a number.
-        flag = f"{nominal}_extendable"
-        if not (component.find_value(flag) or getattr(component, flag, False)):
+        # Both places the switch can be held are read: as a constant parameter, which
+        # clears the field, and as the field itself, which find_value cannot see because
+        # a bool is not a number.
+        switch = type(component).curve_capacity_switches.get(nominal)
+        if switch is None or not (
+            component.find_value(switch) or getattr(component, switch, False)
+        ):
             return None
         return _build_problem(
             key,
@@ -1334,6 +1373,16 @@ STORAGE_TAGS = ("form", _LENGTH)
 ``Parameter`` refuses as an extra field."""
 
 
+def _build_component_without_series(component: ComponentModel) -> ComponentModel:
+    # ``ComponentModel``'s own copy, never the subclass's: a PyPSA ``Link`` checks its
+    # extra attributes on a copy and refuses a series the framework declares nowhere,
+    # which the loop below is about to remove. A parse drops the series first too.
+    copied: ComponentModel = ComponentModel.model_copy(component)
+    for attribute in component.list_series_attributes():
+        copied.remove_parameter(attribute)
+    return copied
+
+
 def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
     """A stored network document as a model holding every component and its static values
     but none of its per-timestep series, so no series is read to build it."""
@@ -1638,6 +1687,24 @@ class NetworkRecord(BaseModel):
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two
     keys can name one declared type."""
+
+
+def build_version_revision(record: NetworkRecord) -> str:
+    """What every conditional read, and every stored answer, of one version digests about
+    that version.
+
+    The version id alone is not enough. A network deleted and created again under a name it
+    held before starts its versions from 1, so a digest of the network before it would still
+    match; ``created_at`` never moves and tells the two apart. The status moves without the
+    version id on a backend that keeps no history, and what a version answers moves with the
+    status.
+    """
+    parts = [
+        str(record.version.version_id),
+        record.created_at.isoformat(),
+        record.version.status.value,
+    ]
+    return "sha256:" + hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
 class NetworkOrder(StrEnum):

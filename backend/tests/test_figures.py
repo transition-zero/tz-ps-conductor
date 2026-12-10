@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -8,27 +12,35 @@ import pytest
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
 import tz_ps_pypsa  # noqa: F401
+from tz_ps_datawarehouse import (
+    DuckdbLimits,
+    build_document_with_figures,
+    build_figure_metadata,
+    build_held_aggregate_reader,
+)
 from tz_ps_expressions import (
+    Expression,
     FigureRow,
     OtherRows,
     VersionValues,
     build_figure_key,
-    build_figure_metadata,
     build_version_values,
-    calculate_derived_value,
     find_stored_figure,
     iterate_references,
     list_framework_figures,
     parse_derived_value,
+    version_values,
 )
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     MAX_FIGURE_ROWS,
     Aggregate,
+    ComponentKey,
     ComponentModel,
     DerivedValue,
     Figure,
+    NetworkModel,
     NetworkStatus,
     Parameter,
     ProblemSeverity,
@@ -39,11 +51,13 @@ from tz_ps_models import (
     SeriesSelection,
     ValueKind,
 )
-from tz_ps_models.expressions import Quantity
+from tz_ps_models.expressions import Cells, Quantity
 from tz_ps_pypsa import PyPSAFramework
 
+from tz_ps_conductor.derived_value_results import read_derived_value_cells
 from tz_ps_conductor.expression_checks import list_derived_value_problems
 from tz_ps_conductor.network import Network
+from tz_ps_conductor.read_limits import ReadLimits
 
 
 def _declare(monkeypatch: pytest.MonkeyPatch, *held: Figure) -> None:
@@ -130,6 +144,17 @@ def _build_values_showing_results(network: Network) -> VersionValues:
     return values
 
 
+@pytest.fixture
+def limits(tmp_path: Path) -> DuckdbLimits:
+    return DuckdbLimits.build_default(tmp_path)
+
+
+def _calculate(expression: Expression, values: VersionValues, limits: DuckdbLimits) -> Cells:
+    return read_derived_value_cells(
+        expression, values, build_held_aggregate_reader(values, limits), ReadLimits()
+    )
+
+
 def _build_values(network: Network) -> VersionValues:
     return _build_values_showing_results(network).build_without_results()
 
@@ -195,15 +220,18 @@ def _read_series(selection: SeriesSelection) -> dict[SeriesIdentity, Any]:
 
 def _read_measure(query: RunValuesQuery) -> RunValueTable:
     """Answers the supply measure alone, so a figure that reads another measure fails here
-    rather than reading zero."""
+    rather than reading zero. A read with no filter names every generator."""
     assert query.names == frozenset({"supply"}), query.names
     assert query.group_by == (COMPONENT_TYPE_KEY, COMPONENT_KEY), query.group_by
     assert query.is_over_time is True
-    assert query.filters[COMPONENT_TYPE_KEY] == frozenset({"Generator"}), query.filters
+    assert query.filters.get(COMPONENT_TYPE_KEY, frozenset({"Generator"})) == frozenset(
+        {"Generator"}
+    ), query.filters
+    named = query.filters.get(COMPONENT_KEY)
     groups = tuple(
         RunValueGroup(name="supply", group=("Generator", name), total=sum(values), values=values)
         for name, values in _SUPPLY_BY_GENERATOR.items()
-        if name in query.filters[COMPONENT_KEY]
+        if named is None or name in named
     )
     return RunValueTable("pypsa", _TIMESTEPS, groups)
 
@@ -264,8 +292,12 @@ def test_a_grouped_figure_s_key_is_an_attribute_its_components_hold() -> None:
     ],
     ids=["no-time-axis", "sum-over-both-axes", "mean-over-both-axes"],
 )
-def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
-    reduction: str, operand: str, expected: float, operand_shape: tuple[int, int]
+def test_a_scalar_figure_reduces_every_axis_in_one_statement(
+    reduction: str,
+    operand: str,
+    expected: float,
+    operand_shape: tuple[int, int],
+    limits: DuckdbLimits,
 ) -> None:
     """Each case over both axes has two components and two timesteps, so a reduction that
     left the time axis would answer a row of numbers rather than one. Each reduction takes
@@ -274,12 +306,10 @@ def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
     network = _build_pypsa_network()
     network.add_component("Generator", "ocgt", bus="b0", carrier="gas", p_nom=40.0)
     values = _build_values(network)
-    read_operand = calculate_derived_value(parse_derived_value(operand), values, PyPSAFramework())
+    read_operand = _calculate(parse_derived_value(operand), values, limits)
 
     # Act
-    cells = calculate_derived_value(
-        parse_derived_value(f"{reduction}({operand})"), values, PyPSAFramework()
-    )
+    cells = _calculate(parse_derived_value(f"{reduction}({operand})"), values, limits)
 
     # Assert
     assert read_operand.values.shape == operand_shape
@@ -295,15 +325,15 @@ def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
     [figure for figure in list_framework_figures("pypsa") if not figure.is_grouped],
     ids=lambda figure: figure.name,
 )
-def test_every_scalar_figure_answers_one_cell_over_a_solved_version(figure: Figure) -> None:
+def test_every_scalar_figure_answers_one_cell_over_a_solved_version(
+    figure: Figure, limits: DuckdbLimits
+) -> None:
     # Arrange
     expected = _EXPECTED_BY_FIGURE.get(figure.name)
     assert expected is not None, f"{figure.name} needs an expected value in this test"
 
     # Act
-    cells = calculate_derived_value(
-        parse_derived_value(figure.expression), _build_solved_values(), PyPSAFramework()
-    )
+    cells = _calculate(parse_derived_value(figure.expression), _build_solved_values(), limits)
 
     # Assert
     assert cells.values.shape == (1, 1)
@@ -313,7 +343,9 @@ def test_every_scalar_figure_answers_one_cell_over_a_solved_version(figure: Figu
     assert cells.has_time is False
 
 
-def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_inputs() -> None:
+def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_inputs(
+    limits: DuckdbLimits,
+) -> None:
     """The hide step is not a stand-in for an unsolved version: a reader that wants the
     entered capacity of a solved version asks for it, and gets it."""
     # Arrange
@@ -323,8 +355,8 @@ def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_input
     optimised = _SOLVED_GENERATOR_CAPACITY + _LOSS_MAKER_CAPACITY
 
     # Act
-    showing = calculate_derived_value(expression, solved, PyPSAFramework())
-    hiding = calculate_derived_value(expression, solved.build_without_results(), PyPSAFramework())
+    showing = _calculate(expression, solved, limits)
+    hiding = _calculate(expression, solved.build_without_results(), limits)
 
     # Assert
     assert solved.is_solved is True
@@ -334,6 +366,7 @@ def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_input
 
 def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
     monkeypatch: pytest.MonkeyPatch,
+    limits: DuckdbLimits,
 ) -> None:
     """Decision 18 of #2801 caps the rows, because they go in every network read. The
     total stays exact whatever the cap drops."""
@@ -349,6 +382,7 @@ def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
             read_series=None,
             read_run_values=None,
             fills_results=False,
+            limits=limits,
         )[build_figure_key(BY_CARRIER.name)]
     )
 
@@ -366,6 +400,7 @@ def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
 
 def test_a_grouped_figure_leaves_out_a_capacity_no_stored_figure_holds(
     monkeypatch: pytest.MonkeyPatch,
+    limits: DuckdbLimits,
 ) -> None:
     """One component of an infinite capacity must not cost the figure every other carrier:
     the reader this replaces left that component out and drew the rest."""
@@ -383,6 +418,7 @@ def test_a_grouped_figure_leaves_out_a_capacity_no_stored_figure_holds(
             read_series=None,
             read_run_values=None,
             fills_results=False,
+            limits=limits,
         )[build_figure_key(BY_CARRIER.name)]
     )
 
@@ -395,6 +431,7 @@ def test_a_grouped_figure_leaves_out_a_capacity_no_stored_figure_holds(
 
 def test_a_grouped_figure_coalesces_the_components_that_share_a_key(
     monkeypatch: pytest.MonkeyPatch,
+    limits: DuckdbLimits,
 ) -> None:
     """One row for each key value, not one for each component."""
     # Arrange
@@ -409,6 +446,7 @@ def test_a_grouped_figure_coalesces_the_components_that_share_a_key(
             read_series=None,
             read_run_values=None,
             fills_results=False,
+            limits=limits,
         )[build_figure_key(BY_CARRIER.name)]
     )
 
@@ -419,6 +457,7 @@ def test_a_grouped_figure_coalesces_the_components_that_share_a_key(
 
 def test_a_grouped_figure_over_nothing_answers_an_empty_sum_not_a_refusal(
     monkeypatch: pytest.MonkeyPatch,
+    limits: DuckdbLimits,
 ) -> None:
     """Decision 12 of #2801 tells an empty sum from a true zero by the held count, and
     decision 10 keeps a null for a figure that was not worked out. A network holding none
@@ -434,6 +473,7 @@ def test_a_grouped_figure_over_nothing_answers_an_empty_sum_not_a_refusal(
             read_series=None,
             read_run_values=None,
             fills_results=False,
+            limits=limits,
         )[build_figure_key(BY_STORAGE.name)]
     )
 
@@ -461,7 +501,23 @@ def _build_network_with_a_carrier_for_each_generator(count: int) -> Network:
     return network
 
 
-def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:
+def test_a_stored_text_too_deep_for_the_decoder_answers_no_figure() -> None:
+    """A write reads a parent's stored text to decide what it carries, so a text no
+    release of this code wrote must answer nothing rather than fail that write.
+    """
+    # Arrange
+    nested = "[" * 20000 + "]" * 20000
+
+    # Act
+    stored = find_stored_figure(nested)
+
+    # Assert
+    assert stored is None
+
+
+def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read(
+    limits: DuckdbLimits,
+) -> None:
     """A capacity is a variable, so the engine reads ``p_nom_opt`` where the version holds
     a result. Read without the hide step, an unsolved version answers 0 with the cell
     marked held, which is a wrong number and not a gap."""
@@ -470,10 +526,8 @@ def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read()
     expression = parse_derived_value("sum(Generator.p_nom)")
 
     # Act
-    showing = calculate_derived_value(
-        expression, _build_values_showing_results(network), PyPSAFramework()
-    )
-    hiding = calculate_derived_value(expression, _build_values(network), PyPSAFramework())
+    showing = _calculate(expression, _build_values_showing_results(network), limits)
+    hiding = _calculate(expression, _build_values(network), limits)
 
     # Assert
     assert showing.values[0][0] != _GENERATOR_CAPACITY
@@ -482,7 +536,9 @@ def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read()
     assert bool(hiding.is_held[0][0]) is True
 
 
-def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> None:
+def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand(
+    limits: DuckdbLimits,
+) -> None:
     """``sum`` marks its answer held whatever it summed, so counting the reduced grid
     always gives 1. Decision 7 of the epic needs the operand's count, which separates a
     network holding no storage unit from one holding a storage unit of 0 MW."""
@@ -494,13 +550,161 @@ def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> Non
     operand = parse_derived_value("StorageUnit.p_nom")
 
     # Act
-    empty = calculate_derived_value(expression, _build_values(without), PyPSAFramework())
-    zero = calculate_derived_value(expression, _build_values(with_a_zero), PyPSAFramework())
-    no_rows = calculate_derived_value(operand, _build_values(without), PyPSAFramework())
-    one_row = calculate_derived_value(operand, _build_values(with_a_zero), PyPSAFramework())
+    empty = _calculate(expression, _build_values(without), limits)
+    zero = _calculate(expression, _build_values(with_a_zero), limits)
+    no_rows = _calculate(operand, _build_values(without), limits)
+    one_row = _calculate(operand, _build_values(with_a_zero), limits)
 
     # Assert
     assert (empty.values[0][0], bool(empty.is_held[0][0])) == (0.0, True)
     assert (zero.values[0][0], bool(zero.is_held[0][0])) == (0.0, True)
     assert int(no_rows.is_held.sum()) == 0
     assert int(one_row.is_held.sum()) == 1
+
+
+def test_a_write_that_holds_the_model_stores_the_same_figures_as_one_that_does_not(
+    limits: DuckdbLimits,
+) -> None:
+    """A save that holds the model gives it to the figures rather than parsing the
+    document it is about to store, so no figure may move."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Carrier", "wind")
+    network.add_component(
+        "Generator", "wind1", bus="b0", carrier="wind", p_nom=40.0, p_max_pu=[0.3, 0.7]
+    )
+    document = network.model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False, limits=limits
+    )
+    with _a_parse_that_refuses():
+        from_the_model = build_figure_metadata(
+            document,
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+            limits=limits,
+            network=network.model,
+        )
+
+    # Assert
+    assert from_the_document != {}
+    assert from_the_model == from_the_document
+
+
+def test_a_write_whose_document_answers_every_figure_does_not_parse_it(
+    limits: DuckdbLimits,
+) -> None:
+    """A components change stores the document its parent's figures came with, so a write
+    that works out nothing must not parse the document to find that out."""
+    # Arrange
+    network = _build_pypsa_network()
+    document = build_document_with_figures(
+        network.model.serialize_with_series_lengths(),
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+        limits=limits,
+    )
+    answered = [find_stored_figure(held, is_grouped=True) for held in document["metadata"].values()]
+    assert answered
+    assert all(stored is not None and not stored.is_fillable for stored in answered)
+
+    # Act
+    with _a_parse_that_refuses():
+        built = build_figure_metadata(
+            document, read_series=None, read_run_values=None, fills_results=False, limits=limits
+        )
+
+    # Assert
+    assert built == {}
+
+
+@contextmanager
+def _a_parse_that_refuses() -> Iterator[None]:
+    """A parse of the document inside the block fails the test, which is how the block
+    proves that the call reads the model it was given."""
+
+    def refuse(document: Mapping[str, Any]) -> NetworkModel:
+        raise AssertionError("the call parsed the document rather than reading the model")
+
+    with patch.object(version_values, "parse_network_without_series", refuse):
+        yield
+
+
+def test_a_write_whose_model_holds_a_link_with_an_undeclared_series_stores_the_figures(
+    limits: DuckdbLimits,
+) -> None:
+    """A PyPSA import keeps a series of an attribute the framework declares nowhere, and
+    that series lands on the component as an extra attribute. A ``Link`` checks its extra
+    attributes whenever it is copied, and refuses one that is not a port name, so a save
+    that holds such a model must still store the figures the document gives."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Link", "l0", bus0="b0", bus1="b1", p_nom=10.0)
+    link = network.model.find_component(ComponentKey(name="l0", component_type="Link"))
+    assert link is not None
+    link.set_parameter(
+        Parameter(attribute="future_input", values=np.array([1.0, 2.0])),
+        check_capability=False,
+    )
+    document = network.model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False, limits=limits
+    )
+    from_the_model = build_figure_metadata(
+        document,
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+        limits=limits,
+        network=network.model,
+    )
+
+    # Assert
+    assert from_the_document != {}
+    assert from_the_model == from_the_document
+
+
+def test_a_write_whose_model_holds_a_generic_component_stores_the_parsed_figures(
+    limits: DuckdbLimits,
+) -> None:
+    """A network loaded under a framework nothing registers keeps each component generic,
+    and a later framework of its own does not type them. Such a component holds the text
+    the file gave, where a parse builds the framework's model and reads that text as a
+    number or a flag, so the figures must come from the parse."""
+    # Arrange
+    model = NetworkModel(name="divergent", framework_name="pypsa")
+    model.add_or_replace(ComponentModel(name="b0", component_type="Bus"))
+    model.add_or_replace(
+        ComponentModel.model_validate(
+            {
+                "name": "wind1",
+                "component_type": "Generator",
+                "bus": "b0",
+                "active": "false",
+                "p_nom": 40.0,
+            }
+        )
+    )
+    document = model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False, limits=limits
+    )
+    from_the_model = build_figure_metadata(
+        document,
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+        limits=limits,
+        network=model,
+    )
+
+    # Assert
+    assert from_the_model == from_the_document

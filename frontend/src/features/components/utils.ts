@@ -14,6 +14,7 @@ import {
 	type Network,
 	ParameterGroup,
 	type PortFamily,
+	type SolveOptionChoice,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -27,10 +28,12 @@ import type {
 	DataGridHandle,
 	KeptEdit,
 } from "@/components/data-grid";
+import type { EditScope } from "@/features/components/use-edit-scope";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
+import { spansLines } from "@/features/constraints/constraint-fields";
 import {
 	type Attributes,
 	type Draft,
@@ -56,6 +59,7 @@ import type { UsageEvents } from "@/features/product-tips/events";
 import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
@@ -270,11 +274,11 @@ export async function loadComponentTypes(
 	version?: string,
 ): Promise<{ network: Network; types: ComponentTypeSummary[] }> {
 	try {
-		const network = await queryClient.query({
+		const network = await queryAgainIfCancelled(queryClient, {
 			...networkOverviewQueryOptions(project, name, version),
 			staleTime: "static",
 		});
-		const { items } = await queryClient.query({
+		const { items } = await queryAgainIfCancelled(queryClient, {
 			...getListFrameworkComponentTypesQueryOptions(network.framework),
 			staleTime: "static",
 		});
@@ -339,7 +343,7 @@ export async function hasTypePage(
 ): Promise<boolean> {
 	if (type !== CUSTOM_CONSTRAINTS)
 		return types.some(({ url_token }) => url_token === type);
-	const { supports_constraints } = await queryClient.query({
+	const { supports_constraints } = await queryAgainIfCancelled(queryClient, {
 		...getGetFrameworkQueryOptions(framework),
 		staleTime: "static",
 	});
@@ -821,6 +825,22 @@ export function withoutRemoved(
 	return kept;
 }
 
+// From the table's own series, so a removal that does not apply to the version shown
+// is not counted.
+export function seriesChangedNames(
+	saved: TypeSeries,
+	draft: TypeSeries,
+	shown: TypeSeries,
+): Set<string> {
+	const names = new Set<string>();
+	for (const attribute of Object.keys(draft))
+		for (const name of Object.keys(draft[attribute] ?? {})) names.add(name);
+	for (const attribute of Object.keys(saved))
+		for (const name of Object.keys(saved[attribute] ?? {}))
+			if (!Object.hasOwn(shown[attribute] ?? {}, name)) names.add(name);
+	return names;
+}
+
 // `fields` as the contract lists the type's attributes, a family member after its base.
 export function inDeclaredOrder(
 	description: ComponentTypeDescription,
@@ -1018,11 +1038,16 @@ export function shownDefault(
 ): string | undefined {
 	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
+	const choice = field.allowed_values?.find((each) => each.value === fallback);
+	if (choice !== undefined) return choiceLabel(choice);
 	return shownValue(
 		i18n,
 		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
 	);
 }
+
+export const choiceLabel = (choice: SolveOptionChoice) =>
+	choice.label ?? choice.value;
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
 	const shown = shownDefault(i18n, field);
@@ -1120,6 +1145,25 @@ export function referenceTargets(
 	});
 }
 
+/**
+ * The one component type an input's required reference names, where it names one and
+ * no catalogue: a new component may take the name when that type holds one component.
+ */
+export function loneReferenceTarget(
+	field: FieldDescription,
+	tokens: ReadonlyMap<string, string>,
+): { componentType: string; token: string } | undefined {
+	if (
+		field.is_output ||
+		field.required !== true ||
+		field.references?.strength !== "required" ||
+		field.references.also_catalogue === true
+	)
+		return undefined;
+	if (field.references.component_types.length !== 1) return undefined;
+	return referenceTargets(field.references, tokens)[0];
+}
+
 // `text` is parsed as a person typed it; `value` is written as it is.
 export type GridCell = { rowId: string; colId: string } & (
 	| { text: string }
@@ -1130,6 +1174,19 @@ const blank = (value: unknown) =>
 	value === null ||
 	value === undefined ||
 	(typeof value === "string" && value.trim() === "");
+
+// Null is a reset, which the required check decides. A copied value is checked as
+// stored, whitespace and all, so fill down cannot spread one.
+const isOutsideAllowed = (field: FieldDescription, value: unknown) =>
+	field.allowed_values != null &&
+	value !== null &&
+	value !== undefined &&
+	!field.allowed_values.some((choice) => choice.value === value);
+
+const typedChoice = (text: string) => {
+	const trimmed = text.trim();
+	return trimmed === "" ? null : trimmed;
+};
 
 export interface CellWrite {
 	row: DraftRow;
@@ -1165,33 +1222,49 @@ const readOnly = (name: string) => t`${name} is read-only`;
 /**
  * Plans the writes for pasted or typed cell text. A Results cell is listed as
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
- * deleted row is listed once. A cell the text leaves as it is is neither written nor
- * listed, but is accepted, as every cell written is.
+ * deleted row is listed once. An expression over several lines, held or written, is
+ * listed. A cell the text leaves as it is is neither written nor listed, but is
+ * accepted, as every cell written is. `ruled` holds the skipped cells a rule refused:
+ * the type's own `rules` or a field's allowed values.
  */
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
-	checkboxesOnly = false,
-	listUnwritable = false,
+	{
+		checkboxesOnly = false,
+		listUnwritable = false,
+		rules,
+	}: {
+		checkboxesOnly?: boolean;
+		listUnwritable?: boolean;
+		// The type's own rules, which refuse a row or a field's text.
+		rules?: Pick<EditScope, "type" | "editable" | "fieldProblem">;
+	} = {},
 ): {
 	writes: CellWrite[];
 	skipped: SkippedCells[];
+	ruled: SkippedCells[];
 	accepted: { rowId: string; colId: string }[];
 } {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
+	const ruled: SkippedCells[] = [];
 	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
-		const row = rowsByKey.get(cell.rowId);
+		const row = rowsById.get(cell.rowId);
 		const field = fieldsByName.get(cell.colId);
 		if (row === undefined) continue;
 		const skip = (reason: string) =>
 			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const rule = (reason: string) => {
+			skip(reason);
+			ruled.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		};
 		const listDeleted = () => {
 			const listed = deleted.get(row.key);
 			if (listed === undefined) {
@@ -1216,6 +1289,14 @@ export function planCells(
 		}
 		const name = field.name;
 		const apart = heldApart(row, field, series);
+		const typed =
+			"text" in cell
+				? cell.text
+				: typeof cell.value === "string"
+					? cell.value
+					: undefined;
+		const problem =
+			typed === undefined ? undefined : rules?.fieldProblem?.(name, typed);
 		if (field.is_output) {
 			skip(readOnly(name));
 		} else if (row.status === "deleted") {
@@ -1224,6 +1305,23 @@ export function planCells(
 			skip(t`${name} is not a checkbox`);
 		} else if (apart !== undefined) {
 			skip(apart);
+		} else if (rules !== undefined && !rules.editable(row)) {
+			rule(readOnly(name));
+		} else if (
+			rules !== undefined &&
+			(spansLines(rules.type, name, row.body[name]) ||
+				spansLines(rules.type, name, typed))
+		) {
+			rule(t`${name} spans several lines`);
+		} else if (problem !== undefined) {
+			rule(problem);
+		} else if (
+			isOutsideAllowed(
+				field,
+				"text" in cell ? typedChoice(cell.text) : cell.value,
+			)
+		) {
+			rule(t`${name} takes only its listed values`);
 		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)
@@ -1238,14 +1336,14 @@ export function planCells(
 				const { error } = parsed;
 				skip(t`${name}: ${error}`);
 			} else {
-				accepted.push({ rowId: row.key, colId: name });
+				accepted.push({ rowId: tickId(row), colId: name });
 				if (!sameValue(parsed.value, row.body[name] ?? null)) {
 					writes.push({ row, field: name, value: parsed.value });
 				}
 			}
 		}
 	}
-	return { writes, skipped, accepted };
+	return { writes, skipped, ruled, accepted };
 }
 
 /**
@@ -1260,7 +1358,7 @@ export function filledCells(
 	series: TypeSeries,
 ): { cells: GridCell[]; skipped: SkippedCells[] } {
 	const [first, ...below] = rowIds;
-	const source = rows.find((row) => row.key === first);
+	const source = rows.find((row) => tickId(row) === first);
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const chosen = colIds.flatMap((colId) => {
 		const field = fieldsByName.get(colId);
@@ -1270,7 +1368,7 @@ export function filledCells(
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
-	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const readOnlyCells = below.flatMap((rowId) => {
 		const row = rowsById.get(rowId);
 		return row === undefined
@@ -1333,13 +1431,13 @@ export function spaceTicks(
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
 ): boolean {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	const columns = fields.filter(
 		(each) =>
 			isTrueFalse(each) && !each.is_output && colIds.includes(each.name),
 	);
 	const changeable = rowIds.flatMap((rowId) => {
-		const row = rowsByKey.get(rowId);
+		const row = rowsById.get(rowId);
 		if (row === undefined || row.status === "deleted") return [];
 		return columns
 			.filter((each) => heldApart(row, each, series) === undefined)
@@ -1367,22 +1465,25 @@ export function tickedCells(
 	);
 }
 
-// Each cell of the range the draft changes, but a name: only its own Revert and Undo
-// put a rename back, which takes the references to it back too, and a held typed
-// reference at its saved text, which a Revert would only hold again.
+// Each cell of the range the draft changes, but a name, unless `names`: only its own
+// Revert and Undo put a rename back, which takes the references to it back too, and a
+// held typed reference at its saved text, which a Revert would only hold again.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
 	revertible: (row: DraftRow, field: string) => boolean,
+	names = false,
 ): { row: DraftRow; field: string }[] {
-	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const rowsById = new Map(rows.map((row) => [tickId(row), row]));
 	return rowIds.flatMap((rowId) => {
-		const row = rowsByKey.get(rowId);
+		const row = rowsById.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
 			.filter(
 				(field) =>
-					field !== "name" && colIds.includes(field) && revertible(row, field),
+					(names || field !== "name") &&
+					colIds.includes(field) &&
+					revertible(row, field),
 			)
 			.map((field) => ({ row, field }));
 	});
@@ -1572,86 +1673,35 @@ export function defaultOutputs(
 	).map((each) => each.name);
 }
 
-// A created row keeps its id through a rename, which changes its key.
-export const tickId = (row: DraftRow) => row.id ?? row.key;
+// The name the draft and a save's refusals give a row: a create's id, else its key.
+export const draftId = (row: DraftRow) => row.id ?? row.key;
 
-// The prefixes the old app gave a statistic column, so a column choice carries over.
+/**
+ * The grid's ID for a saved row's key. A key that looks like a created row's ID gains a
+ * prefix of its own, so no saved name can take a created row's ID.
+ */
+export const savedRowId = (key: string) =>
+	/^[ck]:/.test(key) ? `k:${key}` : key;
+
+// A created row keeps its id through a rename, which changes its key.
+export const tickId = (row: DraftRow) =>
+	row.id === undefined ? savedRowId(row.key) : `c:${row.id}`;
+
+// The prefixes the old app gave a statistic column. No grid shows one now, and a stored
+// choice that names one drops it.
 const MEASURE = "measure:";
 const CUSTOM = "statistic:";
 
-export type StatisticKind = "measure" | "custom";
-
-export function statisticKind(name: string): StatisticKind | undefined {
-	if (name.startsWith(MEASURE)) return "measure";
-	if (name.startsWith(CUSTOM)) return "custom";
-	return undefined;
-}
-
 export const isStatisticName = (name: string) =>
-	statisticKind(name) !== undefined;
+	name.startsWith(MEASURE) || name.startsWith(CUSTOM);
 
-/** Whether `name` is an output of the type, a member of an output family among them, or a statistic. */
+/** Whether `name` is an output of the type, or a member of an output family. */
 export const isResultColumn = (
 	description: ComponentTypeDescription,
 	name: string,
 ) =>
-	isStatisticName(name) ||
 	description.fields.some((each) => each.is_output && each.name === name) ||
 	outputFamilyOf(description, name) !== undefined;
-
-export const measureColumn = (measure: string) => MEASURE + measure;
-
-export const customColumn = (statistic: string) => CUSTOM + statistic;
-
-// The measure or custom statistic a statistic column reads.
-export const statisticOf = (column: string) =>
-	column.slice(column.indexOf(":") + 1);
-
-export function statisticField(
-	name: string,
-	displayName: string,
-	unit: string,
-	description: string,
-): FieldDescription {
-	return {
-		name,
-		display_name: displayName,
-		...(description !== "" && { description }),
-		value_type: "float",
-		unit: unit === "" ? null : unit,
-		default: null,
-		required: null,
-		series_support: "none",
-		is_output: true,
-		kind: "result",
-		curve: null,
-		references: null,
-		default_rank: null,
-		group: null,
-		paired_input: null,
-	};
-}
-
-// `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
-// not its values in `base`, which the caller leaves out itself.
-export function withStatistics(
-	base: OutputValues,
-	skip: ReadonlySet<string>,
-	...statistics: OutputValues[]
-): OutputValues {
-	const values: Record<
-		string,
-		Readonly<Record<string, number>>
-	> = Object.assign(Object.create(null), base);
-	for (const held of statistics) {
-		for (const [component, byColumn] of Object.entries(held)) {
-			if (!skip.has(component)) {
-				values[component] = { ...values[component], ...byColumn };
-			}
-		}
-	}
-	return values;
-}
 
 // What tells one failed read from another, for telling each once.
 export const signatureOf = (error: unknown) => {
@@ -1690,3 +1740,18 @@ export function canStartSeries(field: FieldDescription, row: DraftRow) {
 
 export const tableOf = (componentType: string) =>
 	componentType === "" ? undefined : componentType.toLowerCase();
+
+/** The room the help ⓘ takes beside a column's name, in pixels. */
+export const HELP_ROOM = 20;
+
+/**
+ * The width a column's header needs: about 6.5px a character of its 12.5px type, plus
+ * its padding, menu button and sort arrow, and `beside` for what sits by the name.
+ * Fitting a column to its content measures the cells, as the header renders after it.
+ */
+export const headerWidth = (header: string, beside = 0) =>
+	header.length * 6.5 + 90 + beside;
+
+/** A column's starting width: its header's, and at least 136, which holds a pill of "105,120 steps". */
+export const columnWidth = (header: string, beside = 0) =>
+	Math.max(headerWidth(header, beside), 136);

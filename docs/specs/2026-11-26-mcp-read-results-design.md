@@ -128,14 +128,23 @@ Each number keeps `ExtendedFloat`: a finite number, or `"Infinity"`, `"-Infinity
 The tools call Python, so the HTTP serializer that refuses a non-finite objective does not apply.
 A value that is absent is `null` with a reason. It is never zero.
 A stored `objective_constant` stays apart from the objective.
+`objective` is the whole cost that the solve minimised, with the cost of capacity that exists.
+Conductor solves with `include_objective_constant=False`, so `objective_constant` is 0 for such a run.
+A run that sets `include_objective_constant` holds that cost apart, and the whole cost is then `objective` plus `objective_constant`.
+
+A problem with integer variables has no duals, and HiGHS reports a dual of 0 for each row of one.
+The PyPSA solver then writes no `marginal_price`, no `mu` and no `mu_*` output, and one metadata key, `duals_not_reported`, with the reason.
+Each result response returns that reason as `dual_detail`, which is `null` when the solve reports its duals.
 
 ### The summary
 
 With no `group`, the summary returns the objective, each group's `total` and each group's first `limit` rows.
 The groups come in one order: `custom_constraints`, `global_constraints`, then each component type by its token.
+The token of the GlobalConstraint type is `global_constraints` too, so that type has no component group: the group returns each constraint's result.
 A group whose rows do not fit the byte cap returns its `total` and no rows.
 With one `group`, the summary returns one page of that group, from `offset`.
 `name_prefix` narrows the component groups, and `total` counts the rows that match before the page.
+`name_prefix` with `constraint` is refused, as `group` is.
 
 A component group reads `Project.get_network_no_series` with a `ComponentSelection`, and the output constants of that page only.
 `Project.read_single_value_outputs` drops each constant that is not finite, so the summary does not use it.
@@ -150,7 +159,10 @@ A constraint with a row for each cell returns three facts in place of its cells:
 - `binding_count`: how many cells bind.
 - `top_rows`: the 5 rows with the most cells that bind.
 
-One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and bus, gives all three.
+One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and the framework's `location_key` (`bus` on PyPSA), gives all three.
+With `constraint`, the summary returns one page of that constraint's rows from `offset`, the row with the most cells that bind first.
+The page is a group named `custom_constraints` that also names its `constraint`, and the same query gives it.
+A constraint with one row is refused, as `read_constraint_cells` refuses it.
 Value is the left-hand side as stored, constants included. Slack is positive for an inequality that holds.
 A binding flag does not show a dual that is not zero. A dual can be absent for a MILP.
 Older results can hold no value or slack. A GlobalConstraint also returns `is_applied` and `detail`.
@@ -161,18 +173,25 @@ These facts describe stored results. They do not explain why a failed solve was 
 `read_output_series` reads `Project.read_output_series` with its `offset` and `limit`.
 The response holds the timestep labels once, then one array of values for each component.
 A cell with no stored value is `null`.
+A component that the version holds, with no stored series of the attribute, returns `null` for its whole list.
+`missing_components` names only the components that the version does not hold.
+An attribute that is not an output of the type is refused, and the refusal names the outputs.
 `weights` maps each weighting name to the window's values, or to one number when the whole window holds that number.
 The weights come from the selected version's own time axis.
 A declared weighting with no stored array is all ones, and the response says that this is the framework default.
 
 `read_constraint_cells` reads a custom constraint that holds a row for each cell.
 For a constraint with one row, it is refused, and the refusal names the summary.
+A constraint that the version does not hold is refused, and the refusal names the constraints it holds.
+The name is checked before any run value is read, so a warehouse that keeps no run values gives the same refusal.
+A GlobalConstraint counts as held, so its refusal names the summary.
+A `component_type` or `component_names` that matches no row of a constraint with rows is refused, and the refusal names the filter.
 A GlobalConstraint holds one row, so the summary returns all of it.
 It reads `Project.read_run_values` once for each field in `fields`, with:
 
 - `names`: the one constraint;
 - `filters`: `component_type` and `component_names`;
-- `group_by`: component type, component and bus;
+- `group_by`: component type, component and the framework's `location_key`, answered as `location`;
 - `is_over_time=True`.
 
 Each group is then one row of the constraint, so the sum over a group is the stored cell.
@@ -183,8 +202,11 @@ The query returns every timestep of the selected rows, and the tool keeps the wi
 At 20 rows, 4 fields and 8,760 timesteps, that is 700,800 numbers in the server for one call.
 `only_binding=True` keeps only the timesteps at which a selected row binds, and `offset` then counts those timesteps.
 The response holds the timestep labels and indexes once, then one array for each row and field.
-A row with no stored bus reads its component's bus, as `RunValuesQuery` does.
+A row with no stored place reads its component's field of that key, as `RunValuesQuery` does. A framework with no `location_key` answers a null `location`.
 Each dual stays at its cell. The tools return no sum of duals as a shadow price.
+For a row that varies over time, `totals` holds the plain sum of `value` and of `slack` and the count of cells that bind, with no weighting, and no `dual`.
+A row that does not vary over time keeps its one dual in `totals`.
+A field with no stored value for a row is `null` with no total.
 
 ### Response limits
 
@@ -211,6 +233,7 @@ For example, 20 components permit 150 timesteps in one call.
 The tool never changes the window that the agent asked for.
 The byte cap then returns fewer complete rows, and `next_offset` moves by the count returned.
 The cap measures the complete response, and it also holds for `list_runs`, `list_components` and `summarise_series`.
+Since #3015 it holds for `list_projects`, `list_networks`, `list_versions` and `compare_versions` too.
 If one row does not fit, the tool refuses and asks for a narrower request.
 The tool never leaves out a component that the agent named, and never rounds a number.
 The tools do not call `Project.get_results`, `Runner.get_result` or `Network.build_frame` and cut the answer afterwards.
@@ -222,9 +245,12 @@ Each page holds its rows under a named key, with `total`, `offset` and `next_off
 `next_offset` is `null` on the last page.
 A page repeats the selected version, so the next call changes only `offset`.
 This part adds `next_offset` to the two pages of #2812, `ComponentPage` and `SeriesSummaryPage`.
+#3015 gives `list_projects`, `list_networks`, `list_versions` and `compare_versions` a page of the same shape, with a `limit` of 50 by default and 200 at most.
+`compare_versions` holds its rows under `changes`, and its `counts` cover every change, whatever the page.
 A log page keeps `next_after`, because its cursor is a `seq` and not an offset.
 `list_runs` reads `RunStore.list` and `read_count`, which take the window in the query.
 These are two reads, so a run that is submitted between them moves `total` and `next_offset` by one.
+`list_versions` lists newest first, so a version that is saved between two page reads moves each row down by one, and the next page repeats one version.
 
 ### Waits
 
@@ -296,8 +322,28 @@ The server instructions hold this guidance, apart from result values and from te
 2. Use the weights and the declared units for a weighted quantity. Do not assume hourly timesteps or equal weights.
 3. Keep an absent value apart from zero. A constraint that binds can hold a dual of zero.
 4. Do not read a sum of duals as a shadow price.
+5. Show the user at most ten rows of a listing, with the count from `total`, and offer the rest.
 
 ## Decisions
+
+Decided by the owner on 2026-12-08, for the clean-up of [#3173](https://github.com/transition-zero/tz-ps-conductor/issues/3173):
+
+- `objective` and `objective_constant` keep their stored meaning, and the tool description states it. No stored value changes (#3255).
+- A solve with no duals returns `null` for each dual, and the reason in a new field, `dual_detail` (#3257).
+- `get_results_summary` takes `constraint` to page the rows of one constraint by their binding count. No tool is added.
+- No version that lost outputs to #3249 needs a repair, because no release holds one.
+
+Decided by the owner on 2026-12-04, after the review of #3015:
+
+- One constant, `MAX_PAGE_LIMIT` in `tz_ps_http/schemas.py`, holds the page limit of the HTTP listings and of the MCP listings.
+- The server instructions tell the agent to show the user at most ten rows of a listing. They name no order, so the agent reads no more pages.
+
+Decided by the owner on 2026-12-02, for the four listings that #3015 pages:
+
+- `list_networks` returns flat network rows, each with its project.
+- `compare_versions` returns one paged list of changes, with counts by group.
+- Each `limit` is 50 by default and 200 at most.
+- `list_versions` returns the newest version first.
 
 Decided by the owner on 2026-12-01:
 

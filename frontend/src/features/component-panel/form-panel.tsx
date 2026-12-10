@@ -12,6 +12,7 @@ import type {
 	PanelMode,
 } from "@/features/component-panel/component-panel";
 import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
+import { ExpressionField } from "@/features/component-panel/expression-field";
 import {
 	GroupedFields,
 	type Reveal,
@@ -24,6 +25,7 @@ import { PanelControl } from "@/features/component-panel/panel-control";
 import {
 	namesCarrier,
 	type PanelField,
+	panelFieldId,
 	panelFields,
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
@@ -34,20 +36,27 @@ import {
 	type ReferenceNames,
 	useReferenceNames,
 } from "@/features/component-panel/use-reference-names";
+import { colourFor } from "@/features/components/colour-sequence";
 import { DraftMark } from "@/features/components/draft-mark";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import type { TypeSeries } from "@/features/components/utils";
 import {
+	canStartSeries,
 	hasNoValue,
+	loneReferenceTarget,
 	nameAfter,
-	nameProblem,
 	nextFreeName,
 	parseTyped,
 	senseWarning,
 	stepsOf,
 	unboundedAsGlyph,
 } from "@/features/components/utils";
+import {
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constraint-fields";
+import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { componentPart, seriesPart } from "@/features/drafts/record";
 import {
@@ -64,12 +73,16 @@ import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { SeriesPanelFailed } from "@/features/series/series-panel";
 import { useSourceSeries } from "@/features/series/use-source-series";
 import { cn } from "@/lib/utils";
+import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { FieldError, FieldDescription as FieldNote } from "@/ui/field";
-import { CopyIcon, FileUpIcon } from "@/ui/icons";
+import { CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
+
+const COLOUR = "color";
+const isColour = (field: FieldDescription) => field.name === COLOUR;
 
 type Texts = Record<string, string>;
 // A separate field's texts, by `keyOf` its name and then by `NameEntry.id`.
@@ -155,6 +168,8 @@ export function FormPanel({
 	axisError,
 	onAxisRetry,
 	onOpenSeries,
+	onAddSeries,
+	addingSeries = false,
 	allGroups,
 	onAllGroupsChange,
 	typeName,
@@ -164,7 +179,6 @@ export function FormPanel({
 	shownColumns: ReadonlySet<string>;
 	editing: EditScope;
 	noun: TypeNoun;
-	typeName: string;
 }) {
 	const { t, i18n } = useLingui();
 	const row = mode.kind === "add" ? mode.source : mode.row;
@@ -219,6 +233,60 @@ export function FormPanel({
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
 	const base = t`New ${one}`;
+	// Past one refusal per name held, `next` gives only names refused for themselves, such
+	// as one holding NUL, so the names go on from the type's noun.
+	const freeName = (
+		next: (taken: ReadonlySet<string>) => string,
+		taken: ReadonlySet<string>,
+	) => {
+		const held = new Set(taken);
+		const keys = new Set([...taken].map(editing.nameKey));
+		const tries = held.size + 1;
+		let name = "";
+		for (const each of [
+			next,
+			(all: ReadonlySet<string>) => nextFreeName(base, all),
+		])
+			for (let tried = 0; tried < tries; tried++) {
+				name = each(held);
+				if (
+					editing.nameProblem(name) === undefined &&
+					!keys.has(editing.nameKey(name))
+				)
+					return name;
+				held.add(name);
+			}
+		return name;
+	};
+	const checkSource = useConstraintCheckContext();
+	const expressive = (field: FieldDescription) =>
+		checkSource !== undefined && isExpressionField(editing.type, field.name);
+	const expressionFirst = row !== undefined && inputs.some(expressive);
+	const focusFrom =
+		mode.kind === "edit" &&
+		mode.from !== undefined &&
+		isMultilineField(editing.type, mode.from) &&
+		!standing
+			? mode.from
+			: undefined;
+	// Once per opening: the field is drawn again when separate values merge, and focus
+	// then stays where the names put it.
+	const [focusExpression, setFocusExpression] = useState(
+		expressionFirst && !standing && focusFrom === undefined,
+	);
+	const expressionFocused = useCallback(() => setFocusExpression(false), []);
+	const [blocked, setBlockedKeys] = useState<ReadonlySet<string>>(new Set());
+	const setBlocked = useCallback(
+		(key: string, is: boolean) =>
+			setBlockedKeys((current) => {
+				if (current.has(key) === is) return current;
+				const next = new Set(current);
+				if (is) next.add(key);
+				else next.delete(key);
+				return next;
+			}),
+		[],
+	);
 	const [defaults] = useState<FormValues>(() => ({
 		names: [
 			{
@@ -226,7 +294,10 @@ export function FormPanel({
 				text:
 					editRow !== undefined
 						? editRow.body.name
-						: nextFreeName(row?.body.name ?? base, inUse),
+						: freeName(
+								(taken) => nextFreeName(row?.body.name ?? base, taken),
+								inUse,
+							),
 			},
 		],
 		values: textsOf(inputs, row),
@@ -318,14 +389,16 @@ export function FormPanel({
 	}, []);
 
 	const nameErrors = (names: readonly NameEntry[]) => {
-		const trimmed = names.map((entry) => entry.text.trim());
-		return trimmed.map(
-			(name, index) =>
-				nameProblem(name, editRow?.body.name ?? "", inUse) ??
-				(trimmed.indexOf(name) < index
+		const keys = names.map((entry) => editing.nameKey(entry.text));
+		return names.map((entry, index) => {
+			const name = editing.nameOf(entry.text);
+			return (
+				editing.nameProblem(entry.text, editRow) ??
+				(keys.indexOf(keys[index] ?? "") < index
 					? t`${name} is listed twice.`
-					: undefined),
-		);
+					: undefined)
+			);
+		});
 	};
 	// A blank name is numbered, and so is a name another cell's label shares, until
 	// every label is distinct: a name takes its number once, which no other label ends
@@ -335,7 +408,7 @@ export function FormPanel({
 			const number = i18n.number(at + 1);
 			return t`Name ${number}`;
 		};
-		const trimmed = names.map((entry) => entry.text.trim());
+		const trimmed = names.map((entry) => editing.nameOf(entry.text));
 		let labels = trimmed.map((name, at) => name || numberAt(at));
 		for (;;) {
 			const next = labels.map((label, at) => {
@@ -367,6 +440,10 @@ export function FormPanel({
 	const valueError = (field: FieldDescription, text: string) => {
 		const parsed = parseTyped(field, text);
 		if ("error" in parsed) return parsed.error;
+		const refused = expressive(field)
+			? undefined
+			: editing.fieldProblem?.(field.name, text);
+		if (refused !== undefined) return refused;
 		const listed = references.get(field.name);
 		// An untouched reference in an Edit may name a saved component the draft
 		// renames, which the save's cascade moves.
@@ -437,7 +514,7 @@ export function FormPanel({
 			);
 			return;
 		}
-		const name = value.names[0]?.text.trim() ?? "";
+		const name = editing.nameOf(value.names[0]?.text ?? "");
 		const to = name === defaults.names[0]?.text ? undefined : name;
 		if (writes.length === 0 && to === undefined) {
 			onDone?.();
@@ -512,19 +589,33 @@ export function FormPanel({
 				? (value.values[keyOf(field.name)] ?? "")
 				: undefined,
 		);
-		const names = value.names.map((entry) => entry.text.trim());
+		const names = value.names.map((entry) => editing.nameOf(entry.text));
 		if (add === undefined) return;
 		const held = Object.entries(pending).map(([attribute, each]) => ({
 			attribute,
 			values: each.values,
 			axis: each.axis,
 		}));
+		const colourKey = keyOf(COLOUR);
+		const ownColours =
+			colourKey in filled &&
+			value.values[colourKey] === filled[colourKey] &&
+			value.separate[colourKey] === undefined;
+		const inUse = new Set(editing.coloursInUse());
 		const outcome = await add(
-			value.names.map((entry, index) => ({
-				...shared,
-				...bodyOf((field) => value.separate[keyOf(field.name)]?.[entry.id]),
-				name: names[index] ?? "",
-			})),
+			value.names.map((entry, index) => {
+				const name = names[index] ?? "";
+				const body = {
+					...shared,
+					...bodyOf((field) => value.separate[keyOf(field.name)]?.[entry.id]),
+					name,
+				};
+				if (!ownColours) return body;
+				const color =
+					index === 0 ? (filled[colourKey] ?? "") : colourFor(name, inUse);
+				inUse.add(color);
+				return { ...body, color };
+			}),
 			held.length === 0
 				? undefined
 				: {
@@ -634,7 +725,8 @@ export function FormPanel({
 		form.store,
 		(state) => state.submissionAttempts > 0,
 	);
-	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const storing = useStore(form.store, (state) => state.isSubmitting);
+	const submitting = storing || addingSeries;
 	useEffect(() => {
 		if (reveal.round === focusedRound.current || submitting) return;
 		focusedRound.current = reveal.round;
@@ -646,10 +738,33 @@ export function FormPanel({
 	const recheck = (keys: readonly string[]) => {
 		for (const key of keys) void form.validateField(`values.${key}`, "change");
 	};
+	// Merging split colours back to one: the colour the name left holds goes on
+	// following it where it was the form's own, and stays the user's where they typed it.
+	const keepColourOf = (
+		cells: Readonly<Record<number, string>>,
+		id: number,
+	) => {
+		const key = keyOf(COLOUR);
+		const kept = cells[id];
+		const auto = kept !== undefined && kept === autoColours[id];
+		setColourMine(!auto);
+		if (auto) setFilled((held) => ({ ...held, [key]: kept }));
+		else setFilled(({ [key]: _, ...held }) => held);
+	};
 	const toggleSeparate = (field: FieldDescription) => {
 		const key = keyOf(field.name);
 		const { separate, names } = form.state.values;
 		const cells = separate[key];
+		if (field.name === COLOUR) {
+			const first = names[0]?.id ?? -1;
+			if (cells !== undefined) keepColourOf(cells, first);
+			setAutoColours({});
+			setSplitAuto(
+				cells === undefined &&
+					key in filled &&
+					form.getFieldValue(`values.${key}`) === filled[key],
+			);
+		}
 		if (cells === undefined) {
 			const text = form.getFieldValue(`values.${key}`) ?? "";
 			form.setFieldValue("separate", {
@@ -674,11 +789,99 @@ export function FormPanel({
 	// Down to one name, each separate field takes that name's text as its single value.
 	const singleFrom = (entry: NameEntry) => {
 		const { separate } = form.state.values;
+		const colourCells = separate[keyOf(COLOUR)];
+		if (colourCells !== undefined) keepColourOf(colourCells, entry.id);
+		setAutoColours({});
+		setSplitAuto(false);
 		form.setFieldValue("separate", {});
 		for (const [key, cells] of Object.entries(separate))
 			form.setFieldValue(`values.${key}`, cells[entry.id] ?? "");
 		recheck(Object.keys(separate));
 	};
+	// An Add fills a required reference whose one target holds just one name, once, so a
+	// field the user then clears stays clear. The fill counts as the field's starting
+	// value, and passes by a field split into separate values.
+	const [filled, setFilled] = useState<Readonly<Record<string, string>>>({});
+	// Set once a merge leaves the user's own colour, typed or cleared, which the form
+	// then never fills.
+	const [colourMine, setColourMine] = useState(false);
+	useEffect(() => {
+		if (editRow !== undefined) return;
+		for (const field of inputs) {
+			const key = keyOf(field.name);
+			const names = references.get(field.name)?.names;
+			if (
+				loneReferenceTarget(field, editing.tokens) === undefined ||
+				names?.size !== 1 ||
+				key in filled ||
+				form.state.values.separate[key] !== undefined ||
+				(form.getFieldValue(`values.${key}`) ?? "") !== ""
+			)
+				continue;
+			const [only = ""] = names;
+			form.setFieldValue(`values.${key}`, only);
+			setFilled((current) => ({ ...current, [key]: only }));
+		}
+	}, [editRow, inputs, references, filled, form, editing]);
+	// An Add's `color` takes the first name's colour, and follows the name until the user
+	// changes or clears it.
+	const firstName = values.names[0]?.text ?? "";
+	useEffect(() => {
+		if (editRow !== undefined || colourMine || !inputs.some(isColour)) return;
+		const key = keyOf(COLOUR);
+		const current = form.getFieldValue(`values.${key}`) ?? "";
+		if (key in filled ? current !== filled[key] : current !== "") return;
+		const colour = colourFor(firstName, editing.coloursInUse());
+		if (colour === current) return;
+		form.setFieldValue(`values.${key}`, colour);
+		setFilled((held) => ({ ...held, [key]: colour }));
+	}, [editRow, colourMine, inputs, firstName, filled, form, editing]);
+	// A colour split while the form's own gives each name its own, in name order after
+	// the colours the user typed, and follows each name as the shared one does.
+	const [splitAuto, setSplitAuto] = useState(false);
+	const [autoColours, setAutoColours] = useState<
+		Readonly<Record<number, string>>
+	>({});
+	const colourCells = values.separate[keyOf(COLOUR)];
+	useEffect(() => {
+		const key = keyOf(COLOUR);
+		if (editRow !== undefined || colourCells === undefined || !splitAuto)
+			return;
+		// A cell with no colour of the form's yet is new since the split, a name added or
+		// pasted, whatever it copied.
+		const ours = (id: number) => {
+			const auto = autoColours[id];
+			return auto === undefined || colourCells[id] === auto;
+		};
+		const inUse = new Set(editing.coloursInUse());
+		for (const entry of values.names)
+			if (!ours(entry.id))
+				inUse.add((colourCells[entry.id] ?? "").trim().toLowerCase());
+		const assigned: Record<number, string> = {};
+		for (const entry of values.names) {
+			if (!ours(entry.id)) continue;
+			const colour = colourFor(entry.text, inUse);
+			inUse.add(colour);
+			assigned[entry.id] = colour;
+		}
+		const entries = Object.entries(assigned);
+		// Recorded though a cell already shows its colour, so a later edit reads as the user's.
+		if (entries.some(([id, colour]) => autoColours[Number(id)] !== colour))
+			setAutoColours((held) => ({ ...held, ...assigned }));
+		if (entries.some(([id, colour]) => colourCells[Number(id)] !== colour))
+			form.setFieldValue("separate", (current) => ({
+				...current,
+				[key]: { ...current[key], ...assigned },
+			}));
+	}, [
+		editRow,
+		colourCells,
+		splitAuto,
+		values.names,
+		autoColours,
+		form,
+		editing,
+	]);
 	// A reference's check waits on its names, so it runs again once they are read.
 	useEffect(() => {
 		for (const [field] of references) {
@@ -695,7 +898,8 @@ export function FormPanel({
 		values.names[0]?.text !== defaults.names[0]?.text ||
 		inputs.some(
 			(field) =>
-				values.values[keyOf(field.name)] !== defaults.values[keyOf(field.name)],
+				values.values[keyOf(field.name)] !==
+				(filled[keyOf(field.name)] ?? defaults.values[keyOf(field.name)]),
 		);
 	useEffect(() => {
 		onUnsavedChange?.(unsaved);
@@ -715,7 +919,7 @@ export function FormPanel({
 	const count = values.names.length;
 	// What each name will submit: its own value for a separate field, else the shared one.
 	const senseWarnings = values.names.map((entry) => ({
-		name: entry.text.trim(),
+		name: editing.nameOf(entry.text),
 		warning: senseWarning(
 			componentType,
 			inputs,
@@ -750,7 +954,7 @@ export function FormPanel({
 		row === undefined
 			? t`Add ${other}`
 			: editRow !== undefined
-				? t`Edit ${row.body.name}`
+				? row.body.name
 				: t`Duplicate ${row.body.name}`;
 
 	const takesSeries = (field: FieldDescription) =>
@@ -761,7 +965,7 @@ export function FormPanel({
 		editRow !== undefined && heldSeries.includes(field) ? (
 			<PanelRow
 				key={field.name}
-				id={`add-panel-${field.name}`}
+				id={panelFieldId(field.name)}
 				label={field.display_name}
 				attribute={field.name}
 				description={field.description}
@@ -793,7 +997,7 @@ export function FormPanel({
 				}}
 			>
 				{(input) => {
-					const id = `add-panel-${field.name}`;
+					const id = panelFieldId(field.name);
 					const display = field.display_name;
 					const cells = values.separate[keyOf(field.name)];
 					const held = pending[field.name];
@@ -847,6 +1051,70 @@ export function FormPanel({
 								{separate}
 							</span>
 						);
+					if (expressive(field) && checkSource !== undefined) {
+						const key = keyOf(field.name);
+						const required = field.required === true;
+						if (cells !== undefined) {
+							const labels = cellNames(values.names);
+							return (
+								<PanelRow
+									id={id}
+									label={display}
+									attribute={field.name}
+									description={field.description}
+									required={required}
+									action={action}
+									group
+								>
+									{values.names.map((entry, index) => {
+										const text = cells[entry.id] ?? "";
+										const name = labels[index] ?? "";
+										return (
+											<ExpressionField
+												key={entry.id}
+												id={`${id}-${entry.id}`}
+												source={checkSource}
+												label={t`${display} for ${name}`}
+												required={required}
+												value={text}
+												row={undefined}
+												error={attempted ? valueError(field, text) : undefined}
+												onChange={(next) =>
+													form.setFieldValue("separate", (current) => ({
+														...current,
+														[key]: { ...current[key], [entry.id]: next },
+													}))
+												}
+												blockKey={`${key}:${entry.id}`}
+												onBlocked={setBlocked}
+											/>
+										);
+									})}
+								</PanelRow>
+							);
+						}
+						const error = attempted ? input.state.meta.errors[0] : undefined;
+						return (
+							<div className="flex flex-col gap-1">
+								<ExpressionField
+									id={id}
+									source={checkSource}
+									label={field.name}
+									required={required}
+									value={input.state.value ?? ""}
+									row={editRow}
+									error={typeof error === "string" ? error : undefined}
+									autoFocus={focusExpression}
+									onAutoFocused={expressionFocused}
+									onChange={input.handleChange}
+									onBlur={input.handleBlur}
+									blockKey={key}
+									onBlocked={setBlocked}
+								/>
+								{action}
+							</div>
+						);
+					}
 					if (cells !== undefined) {
 						const labels = cellNames(values.names);
 						return (
@@ -877,6 +1145,7 @@ export function FormPanel({
 										listed={references.get(field.name)}
 										disabled={submitting}
 										colours={namesCarrier(field) ? colours : undefined}
+										multiline={isMultilineField(editing.type, field.name)}
 										onText={(text) =>
 											form.setFieldValue("separate", (current) => ({
 												...current,
@@ -984,10 +1253,28 @@ export function FormPanel({
 									disabled={submitting}
 									invalid={error !== undefined}
 									onText={input.handleChange}
+									multiline={isMultilineField(editing.type, field.name)}
+									autoFocus={focusFrom === field.name}
 									colour={
 										namesCarrier(field) && colours?.has(typed)
 											? (colours.get(typed) ?? null)
 											: undefined
+									}
+									end={
+										editRow !== undefined &&
+										onAddSeries !== undefined &&
+										canStartSeries(field, editRow) ? (
+											<button
+												type="button"
+												aria-label={t`Add series for ${field.name} of ${editRow.body.name}`}
+												aria-busy={addingSeries}
+												onClick={() => onAddSeries(editRow, field)}
+												className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+											>
+												<PlusIcon className="size-3" />
+												{t`Add series`}
+											</button>
+										) : undefined
 									}
 								/>
 							</div>
@@ -1017,7 +1304,7 @@ export function FormPanel({
 								<InputGroupInput
 									id={id}
 									className="px-3"
-									autoFocus={!standing}
+									autoFocus={!standing && !expressionFirst}
 									value={entries[0]?.text ?? ""}
 									aria-required
 									aria-invalid={error !== undefined}
@@ -1049,13 +1336,14 @@ export function FormPanel({
 				return (
 					<NamesField
 						names={entries}
+						nameOf={editing.nameOf}
 						errors={entries.map((entry, index) =>
 							attempted ||
 							touched.has(entry.id) ||
 							entries.some(
 								(other, earlier) =>
 									earlier < index &&
-									other.text.trim() === entry.text.trim() &&
+									editing.nameKey(other.text) === editing.nameKey(entry.text) &&
 									touched.has(other.id),
 							)
 								? errors[index]
@@ -1072,10 +1360,15 @@ export function FormPanel({
 							touch([entry]);
 						}}
 						onAdd={(after) => {
-							const trimmed = entries.map((entry) => entry.text.trim());
+							const trimmed = entries.map((entry) =>
+								editing.nameOf(entry.text),
+							);
 							const taken = new Set([...inUse, ...trimmed]);
 							const added = fresh([
-								nameAfter(trimmed[after] ?? "", taken, base),
+								freeName(
+									(held) => nameAfter(trimmed[after] ?? "", held, base),
+									taken,
+								),
 							]);
 							const above = entries[after]?.id ?? -1;
 							reshapeSeparate((cells) => ({
@@ -1121,15 +1414,17 @@ export function FormPanel({
 
 	const list = listNames(
 		values.names
-			.map((entry) => entry.text.trim())
+			.map((entry) => editing.nameOf(entry.text))
 			.filter((name) => name !== ""),
 	);
 
 	const dialogAddress = (field: FieldDescription) => ({
 		type: editing.type,
 		attribute: field.name,
-		component: values.names[0]?.text.trim() || base,
+		component: editing.nameOf(values.names[0]?.text ?? "") || base,
 	});
+	const submitDisabled =
+		submitting || !writable || seeding || waitingOnAxis || blocked.size > 0;
 	return (
 		<>
 			<form
@@ -1140,7 +1435,22 @@ export function FormPanel({
 				className="flex min-h-0 flex-1 flex-col"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (writable) void form.handleSubmit();
+					if (writable && blocked.size === 0) void form.handleSubmit();
+				}}
+				// Taken on the way down, before a control that takes Enter for its own use.
+				onKeyDownCapture={(event) => {
+					if (
+						event.key !== "Enter" ||
+						!(event.metaKey || event.ctrlKey) ||
+						event.nativeEvent.isComposing ||
+						// WebKit's Enter that confirms a composition.
+						event.nativeEvent.keyCode === 229
+					)
+						return;
+					event.preventDefault();
+					event.stopPropagation();
+					if (!submitDisabled && !event.repeat)
+						formElement.current?.requestSubmit();
 				}}
 				// An open list's own Escape closes the list, not the panel.
 				onKeyDown={(event) => {
@@ -1161,7 +1471,11 @@ export function FormPanel({
 					glyph={description.display.glyph}
 					title={title}
 					savedAs={mode.kind === "edit" ? mode.savedAs : undefined}
-					typeName={typeName}
+					actions={
+						typeName !== undefined && (
+							<Badge variant="secondary">{typeName}</Badge>
+						)
+					}
 					headingId={headingId}
 					onClose={onCancel}
 					closeContainer={closeContainer}
@@ -1202,7 +1516,9 @@ export function FormPanel({
 							listed={listed}
 							renderField={renderField}
 							lead={names}
-							leadSet={values.names.some((entry) => entry.text.trim() !== "")}
+							leadSet={values.names.some(
+								(entry) => editing.nameOf(entry.text) !== "",
+							)}
 							unlisted={heldFields}
 							isSet={({ field }) => {
 								if (
@@ -1252,9 +1568,10 @@ export function FormPanel({
 					<Button
 						type="submit"
 						size="lg"
-						disabled={submitting || !writable || seeding || waitingOnAxis}
+						disabled={submitDisabled}
+						aria-keyshortcuts="Control+Enter Meta+Enter"
 					>
-						{submitting
+						{storing
 							? editRow !== undefined
 								? t`Applying to draft…`
 								: t`Adding to draft…`
@@ -1336,6 +1653,7 @@ function SeparateCell({
 	listed,
 	disabled,
 	colours,
+	multiline,
 	onText,
 }: {
 	id: string;
@@ -1347,6 +1665,7 @@ function SeparateCell({
 	listed: ReferenceNames | undefined;
 	disabled: boolean;
 	colours: ComponentPanelProps["colours"];
+	multiline: boolean;
 	onText: (text: string) => void;
 }) {
 	const { t } = useLingui();
@@ -1377,6 +1696,7 @@ function SeparateCell({
 						invalid={error !== undefined}
 						onText={onText}
 						compact
+						multiline={multiline}
 						colour={
 							colours?.has(typed) ? (colours.get(typed) ?? null) : undefined
 						}

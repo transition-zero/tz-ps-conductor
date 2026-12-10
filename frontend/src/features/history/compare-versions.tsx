@@ -38,15 +38,12 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "@/ui/empty";
-import {
-	ArrowLeft,
-	ArrowLeftRight,
-	ChevronDown,
-	ChevronUp,
-	X,
-} from "@/ui/icons";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, X } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+// Between a link's parts, in place of a flex gap, so its underline runs unbroken.
+const SPACE = "\u00a0";
 
 function DraftReadout({ project, name }: { project: string; name: string }) {
 	const { t } = useLingui();
@@ -58,11 +55,13 @@ function DraftReadout({ project, name }: { project: string; name: string }) {
 				to="/projects/$project/networks/$name"
 				params={{ project, name }}
 				aria-label={t`Open ${name} Draft`}
-				className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
+				className="flex min-w-0 items-center font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 			>
 				<span className="truncate font-normal">{name}</span>
-				<span className="flex shrink-0 items-center gap-1.5 font-semibold">
+				<span className="flex shrink-0 items-center font-semibold">
+					{SPACE}
 					<span aria-hidden className="size-1.5 rounded-full bg-draft-mark" />
+					{SPACE}
 					{word}
 				</span>
 			</Link>
@@ -122,10 +121,11 @@ function Readout({
 									}))}
 							aria-label={t`Open ${name} ${number}`}
 							aria-describedby={described}
-							className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
+							className="flex min-w-0 items-center font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 						>
 							<span className="truncate font-normal">{name}</span>
 							<span className="shrink-0 font-semibold tabular-nums">
+								{SPACE}
 								{number}
 							</span>
 						</Link>
@@ -212,7 +212,6 @@ export function CompareVersions({
 	onRetry,
 	onPickAgain,
 	listFailed,
-	onSwap,
 	newer,
 	older,
 	onClose,
@@ -228,7 +227,6 @@ export function CompareVersions({
 	onRetry: () => void;
 	onPickAgain: () => void;
 	listFailed: boolean;
-	onSwap: () => void;
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
@@ -243,7 +241,9 @@ export function CompareVersions({
 			: items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	const drafted = pair.to === DRAFT_PICK;
+	const based = find(pair.from);
 	const compared = find(pair.to);
+	const stepping = based !== undefined && (compared !== undefined || drafted);
 	const onlyVersion = items?.length === 1 && draftPickable !== true;
 	const loading = items === undefined && !listFailed;
 	const comparison = useQuery({
@@ -335,12 +335,14 @@ export function CompareVersions({
 						{t`${plural(changes, { one: "# change", other: "# changes" })}`}
 					</span>
 				)}
-				{(compared !== undefined || drafted) && (
-					<div className="ms-auto flex items-center">
-						<span className="me-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
+				{stepping && (
+					// min-w-14 is the two size-7 arrows. Without it the label's full width is
+					// the floor, and with min-w-0 the arrows can be squeezed over Close.
+					<div className="ms-auto flex min-w-14 items-center">
+						<span className="me-1.5 min-w-0 truncate text-sm text-muted-foreground tabular-nums">
 							{compared === undefined
-								? t`Compare · Draft`
-								: t`Compare · v${i18n.number(compared.version_number)}`}
+								? t`Compare Draft with v${i18n.number(based.version_number)}`
+								: t`Compare v${i18n.number(compared.version_number)} with v${i18n.number(based.version_number)}`}
 						</span>
 						<HeaderButton label={t`Newer version`} onClick={newer}>
 							<ChevronUp />
@@ -351,13 +353,8 @@ export function CompareVersions({
 					</div>
 				)}
 				{onClose && (
-					<div
-						className={cn(
-							"flex items-center",
-							compared === undefined && !drafted && "ms-auto",
-						)}
-					>
-						{(compared !== undefined || drafted) && (
+					<div className={cn("flex items-center", !stepping && "ms-auto")}>
+						{stepping && (
 							<span aria-hidden className="mx-2 h-5 w-px bg-border" />
 						)}
 						<HeaderButton label={t`Close`} onClick={onClose}>
@@ -385,14 +382,11 @@ export function CompareVersions({
 							);
 						})}
 					</dl>
-					<div className="absolute start-1/2 bottom-0 -ms-2 -translate-x-1/2 lg:start-3/5">
-						<HeaderButton
-							label={t`Swap Base and Compare`}
-							disabled={(pair.from === null && pair.to === null) || drafted}
-							onClick={onSwap}
-						>
-							<ArrowLeftRight />
-						</HeaderButton>
+					<div
+						aria-hidden
+						className="absolute start-1/2 bottom-0 -ms-2 flex size-7 -translate-x-1/2 items-center justify-center text-muted-foreground lg:start-3/5"
+					>
+						<ArrowRight className="size-4 rtl:rotate-180" />
 					</div>
 				</div>
 			</div>

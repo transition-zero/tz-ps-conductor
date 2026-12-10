@@ -25,6 +25,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
     SOLVE_TIME,
@@ -319,6 +320,46 @@ def test_solve_stores_an_objective_constant_of_nothing_by_default() -> None:
     assert metadata[OBJECTIVE_CONSTANT] == 0.0
 
 
+def _committable_network() -> NetworkModel:
+    model = _single_bus_network(generator_capacity=2000)
+    generator = model.find_component(_GENERATOR)
+    assert generator is not None
+    generator.committable = True
+    generator.p_min_pu = 0.1
+    return model
+
+
+def _list_series_attributes(handover: NetworkHandover) -> set[tuple[str, str]]:
+    with open_connection(handover, None) as connection:
+        found = connection.execute(
+            "SELECT DISTINCT component_type, attribute FROM read_parquet('handover://series')"
+        ).fetchall()
+    return {(str(component_type), str(attribute)) for component_type, attribute in found}
+
+
+@requires_pypsa
+def test_a_solve_with_integer_variables_writes_no_dual_and_says_why() -> None:
+    # Act
+    written = _written_by(_committable_network())
+
+    # Assert
+    attributes = _list_series_attributes(written)
+    assert ("Generator", "p") in attributes
+    assert [pair for pair in attributes if pair[1] == "marginal_price" or "mu" in pair[1]] == []
+    assert "integer variables" in _topology_of(written)["metadata"][DUALS_NOT_REPORTED]
+
+
+@requires_pypsa
+def test_a_linear_solve_writes_its_duals_and_no_reason_for_their_absence() -> None:
+    # Act
+    written = _written_by(_single_bus_network(generator_capacity=2000))
+
+    # Assert
+    assert _series_of(written, "Bus", "marginal_price", "zone_1") == pytest.approx([10.0])
+    assert ("Generator", "mu_upper") in _list_series_attributes(written)
+    assert DUALS_NOT_REPORTED not in _topology_of(written)["metadata"]
+
+
 @requires_pypsa
 def test_solve_reports_how_long_it_took() -> None:
     written = _written_by(_single_bus_network(generator_capacity=2000))
@@ -533,8 +574,8 @@ class _KeptLog:
     def lines(self) -> list[LogLine]:
         return [line for batch in self.batches for line in batch]
 
-    def count(self, source: LogSource, fragment: str) -> int:
-        return sum(1 for line in self.lines if line.source is source and fragment in line.text)
+    def count(self, source: str, fragment: str) -> int:
+        return sum(1 for line in self.lines if line.source == source and fragment in line.text)
 
 
 def _logging_solver(scratch: Path, poll_seconds: float = 1.0) -> PyPSASolver:
@@ -784,7 +825,7 @@ def test_concurrent_solves_keep_their_own_pypsa_and_linopy_records(tmp_path: Pat
 
     # Assert
     for log in logs:
-        assert log.count(LogSource.LINOPY, "Solve problem using Highs solver") == 1
+        assert log.count("linopy", "Solve problem using Highs solver") == 1
 
 
 @pytest.fixture
@@ -935,6 +976,17 @@ def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
 ) -> None:
     # Act
     _solve_with({"colour": "blue", "multi_investment_periods": True}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
+
+
+@requires_pypsa
+def test_a_fix_tick_never_reaches_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({"fix_optimal_capacities": True, "fix_optimal_dispatch": True}, tmp_path)
 
     # Assert
     assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
@@ -1173,7 +1225,7 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
-    assert log.lines[0].source is LogSource.CONDUCTOR
+    assert log.lines[0].source == LogSource.CONDUCTOR
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
@@ -1283,7 +1335,7 @@ def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) ->
     log = _solve_with({}, tmp_path)
 
     # Assert
-    assert log.lines[1].source is LogSource.CONDUCTOR
+    assert log.lines[1].source == LogSource.CONDUCTOR
     assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
@@ -1340,8 +1392,8 @@ def test_the_run_log_omits_pypsa_messages_a_ui_user_cannot_act_on(
     _logging_solver(tmp_path).solve(request)
 
     # Assert
-    assert log.count(LogSource.PYPSA, fragment) == 0
-    assert log.count(LogSource.LINOPY, fragment) == 0
+    assert log.count("pypsa", fragment) == 0
+    assert log.count("linopy", fragment) == 0
 
 
 @requires_pypsa
@@ -1375,7 +1427,7 @@ def test_the_run_log_keeps_the_pypsa_warnings_a_ui_user_can_act_on(
     _logging_solver(tmp_path).solve(request)
 
     # Assert
-    assert log.count(LogSource.PYPSA, component) > 0
+    assert log.count("pypsa", component) > 0
 
 
 @requires_pypsa
@@ -1394,7 +1446,7 @@ def test_the_solver_offers_exactly_the_solvers_installed_here_but_gurobi_without
     # linopy's own licensed list would open a gurobipy.Env() here.
     others = [name for name in linopy.solvers.available_solvers if name != "gurobi"]
     statuses = linopy.solvers.check_solver_licenses(*others) if others else {}
-    assert offered.get_option("solver").allowed_values == tuple(
+    assert offered.get_option("solver").list_allowed_values() == tuple(
         name for name in others if statuses[name].ok
     )
 
@@ -1438,7 +1490,131 @@ def test_an_installed_solver_without_a_licence_is_not_offered(
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("solver").allowed_values == ("highs",)
+    assert offered.get_option("solver").list_allowed_values() == ("highs",)
+
+
+def _find_solver_label(solver: PyPSASolver, value: str) -> str | None:
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+    offered = solver.build_solve_options(declared).get_option("solver").allowed_values or ()
+    [choice] = [found for found in offered if found.value == value]
+    return choice.label
+
+
+def test_highs_is_named_tz_highs_when_that_build_is_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+
+    # Act
+    label = _find_solver_label(_solver(), "highs")
+
+    # Assert
+    assert label == "TZ-HiGHS"
+
+
+def test_highs_is_named_highs_without_the_tz_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
+    monkeypatch.setattr(importlib.metadata, "version", _installed_distributions())
+
+    # Act
+    label = _find_solver_label(_solver(), "highs")
+
+    # Assert
+    assert label == "HiGHS"
+
+
+def test_the_installed_build_is_read_once_at_creation(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+    solver = _solver()
+
+    # Act
+    monkeypatch.setattr(importlib.metadata, "version", _installed_distributions())
+
+    # Assert
+    assert _find_solver_label(solver, "highs") == "TZ-HiGHS"
+
+
+def test_the_highs_group_is_named_for_the_installed_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("algorithm").group.label == "TZ-HiGHS"
+
+
+def test_the_solver_description_names_the_installed_highs_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    description = offered.get_option("solver").description or ""
+    assert description.startswith("TZ-HiGHS comes with Conductor.")
+
+
+def test_another_solver_is_named_by_the_mapping_the_framework_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("cplex", "scip"), licensed=("cplex", "scip"))
+
+    # Act
+    solver = _solver()
+
+    # Assert
+    assert _find_solver_label(solver, "cplex") == "CPLEX"
+    assert _find_solver_label(solver, "scip") is None
+
+
+@requires_pypsa
+def test_each_algorithm_offered_carries_the_label_a_client_shows() -> None:
+    # Arrange
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    labels = {
+        choice.value: choice.label
+        for choice in offered.get_option("algorithm").allowed_values or ()
+    }
+    assert labels["simplex"] == "Simplex"
+    assert labels["hipo"] == "HiPO interior point (hipo)"
 
 
 def _put_gurobipy_on_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -1454,9 +1630,9 @@ def _write_licence(tmp_path: Path) -> Path:
     return licence
 
 
-def _list_offered_solvers(solver: PyPSASolver) -> tuple[str, ...] | None:
+def _list_offered_solvers(solver: PyPSASolver) -> tuple[str, ...]:
     declared = Framework.get(FRAMEWORK_NAME).solve_options
-    return solver.build_solve_options(declared).get_option("solver").allowed_values
+    return solver.build_solve_options(declared).get_option("solver").list_allowed_values()
 
 
 def test_gurobi_is_offered_while_importable_and_its_licence_file_exists(
@@ -1598,7 +1774,7 @@ solver = PyPSASolver(
     )
 )
 declared = Framework.get(FRAMEWORK_NAME).solve_options
-print(",".join(solver.build_solve_options(declared).get_option("solver").allowed_values))
+print(",".join(solver.build_solve_options(declared).get_option("solver").list_allowed_values()))
 """
 
 
@@ -1674,7 +1850,12 @@ def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("algorithm").allowed_values == ("simplex", "ipx", "hipo", "pdlp")
+    assert offered.get_option("algorithm").list_allowed_values() == (
+        "simplex",
+        "ipx",
+        "hipo",
+        "pdlp",
+    )
 
 
 @requires_pypsa
@@ -1877,7 +2058,7 @@ def test_a_mip_that_stops_at_its_gap_succeeds(tmp_path: Path) -> None:
     gaps = [
         line.text.split()[1]
         for line in log.lines
-        if line.source is LogSource.SOLVER and line.text.strip().startswith("Gap ")
+        if line.source == LogSource.SOLVER and line.text.strip().startswith("Gap ")
     ]
     assert _topology_of(written)["status"] == "succeeded"
     assert gaps != [] and gaps[-1] != "0%"

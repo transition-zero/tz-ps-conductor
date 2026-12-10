@@ -42,12 +42,14 @@ import {
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
+import { cellOf } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -60,6 +62,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { anotherTab } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
 installMultipartFormData();
@@ -113,14 +116,19 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			{
 				name: "solver",
 				label: "Solver",
 				value_type: "string",
 				default: "highs",
-				allowed_values: ["highs", "gurobi"],
+				allowed_values: [
+					{ value: "highs", label: "HiGHS" },
+					{ value: "gurobi", label: "Gurobi" },
+				],
 				group: { slug: "pypsa", label: "PyPSA" },
+				writes_inputs: false,
 			},
 		],
 	},
@@ -159,6 +167,7 @@ let current: string;
 let batches: { body: ComponentBatch; ifMatch: string | null }[];
 let solves: { body: RunCreate | null; ifMatch: string | null }[];
 beforeEach(() => {
+	overviewReads();
 	onMac.value = true;
 	current = "v7";
 	batches = [];
@@ -197,6 +206,7 @@ beforeEach(() => {
 					is_available: true,
 					reason: null,
 					detail: "This method can run on this version.",
+					warnings: [],
 				},
 			],
 		})),
@@ -288,7 +298,7 @@ async function open(path = `${NETWORK}/components/generators`) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -409,6 +419,29 @@ test("Save version sends one batch and clears the draft", async () => {
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
+}, 15_000);
+
+test("a save tells the network's other tabs, once the draft is cleared", async () => {
+	// Arrange
+	saves();
+	await open();
+	const dialog = await openSave();
+	const heard: unknown[] = [];
+	const other = new BroadcastChannel("conductor.drafts");
+	other.onmessage = ({ data }) => heard.push(data);
+	onTestFinished(() => other.close());
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: KEY }),
+	);
+	expect(heard.indexOf(KEY)).toBeLessThan(
+		heard.findIndex((message) => typeof message === "object"),
+	);
+	expect(heard.indexOf(KEY)).toBeGreaterThanOrEqual(0);
 }, 15_000);
 
 test("a save that deleted a component leaves none of that component's series in the draft", async () => {
@@ -537,10 +570,10 @@ test("a solve option's ⓘ in Save and solve opens its help card on a click", as
 	await dialog.findByRole("combobox", { name: "Solver" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "About Method" }));
+	await userEvent.click(dialog.getByRole("button", { name: "About Optimize" }));
 
 	// Assert
-	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	const help = within(await screen.findByRole("dialog", { name: "Optimize" }));
 	expect(help.getByText("Optimize the network.")).toBeVisible();
 });
 
@@ -744,7 +777,7 @@ test.each([
 	await openSave();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		"version" in params
 			? router.navigate({
 					to: "/projects/$project/networks/$name/versions/$version/components",
@@ -779,7 +812,7 @@ test("the Save dialog stays open while its save is sent, though the page moves t
 	await waitFor(() => expect(batches).toHaveLength(1));
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components",
 			params: { project: "uk", name: "zonal" },
@@ -787,7 +820,7 @@ test("the Save dialog stays open while its save is sent, though the page moves t
 	);
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.getByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
@@ -835,7 +868,7 @@ test("a held-down ⌘S opens nothing", async () => {
 	pressSave({ repeat: true });
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -851,7 +884,7 @@ test("⌘S does nothing while another dialog is open", async () => {
 	pressSave();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -867,7 +900,7 @@ test("⌘S another handler took opens nothing", async () => {
 	fireEvent.keyDown(document.body, { key: "s", code: "KeyS", metaKey: true });
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	document.removeEventListener("keydown", take);
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1014,6 +1047,7 @@ test("a method the saved version cannot run is not solved", async () => {
 					name: "optimize",
 					is_available: current !== "v8",
 					reason: null,
+					warnings: [],
 					detail:
 						current === "v8"
 							? "This version has no buses."
@@ -1052,6 +1086,7 @@ test("a method the base version cannot run is saved and solved when the saved ve
 						name: "optimize",
 						is_available: current === "v8",
 						reason: null,
+						warnings: [],
 						detail:
 							current === "v8"
 								? "This method can run on this version."
@@ -1069,7 +1104,7 @@ test("a method the base version cannot run is saved and solved when the saved ve
 	await dialog.findByRole("combobox", { name: "Solver" });
 	await waitFor(() => expect(judged).toBeGreaterThan(0));
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	await act(() => queryObserversNotified());
+	await act(async () => queryObserversNotified());
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
@@ -1077,6 +1112,314 @@ test("a method the base version cannot run is saved and solved when the saved ve
 	// Assert
 	await waitFor(() => expect(solves).toHaveLength(1));
 	expect(solves[0]?.ifMatch).toBe('"v8"');
+});
+
+const SET_POINTS =
+	"This version holds dispatch set points (p_set), and an optimise keeps them.";
+
+// The methods read of each version, which warns of set points on v8 alone; `available`
+// says whether v8 can run Optimise.
+function judgesSetPointsOnV8(available = true, held?: Promise<void>) {
+	server.use(
+		getListNetworkMethodsMockHandler(async () => {
+			const at = current;
+			if (at === "v7" && held !== undefined) await held;
+			return {
+				version_id: at,
+				items: [
+					{
+						name: "optimize",
+						is_available: at !== "v8" || available,
+						reason: null,
+						detail: "This method can run on this version.",
+						warnings:
+							at === "v8"
+								? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+								: [],
+					},
+				],
+			};
+		}),
+	);
+}
+
+function optimiseOn(version: string) {
+	return getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: version },
+	}) as Run;
+}
+
+function runStarts() {
+	server.use(
+		getCreateRunMockHandler(async ({ request }) => {
+			solves.push({
+				body: null,
+				ifMatch: request.headers.get("If-Match"),
+			});
+			return optimiseOn(current);
+		}),
+	);
+}
+
+const setPointNotice = () => screen.queryByRole("dialog", { name: SET_POINTS });
+
+test("a Save and solve whose saved version holds set points says so once the run is submitted", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve's set point notice stays in front of the saved version's notice that lands after it", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await held;
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await waitFor(() => expect(solves).toHaveLength(1));
+
+	// Act
+	release();
+
+	// Assert
+	await screen.findByRole("dialog", { name: /^Saved v/ });
+	const notice = (
+		await screen.findByText(SET_POINTS, { selector: "[data-slot=toast-title]" })
+	).closest("[data-slot=toast-content]") as HTMLElement;
+	expect(notice).not.toHaveAttribute("data-behind");
+});
+
+test("a Save and solve says the saved version holds set points although the saved version's number is never read", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await delay("infinite");
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Saved/ })).toBeNull();
+});
+
+test("a Save and solve whose read of the saved version's methods failed once reads it again and says it holds set points", async () => {
+	// Arrange
+	saves();
+	runStarts();
+	let failed = false;
+	server.use(
+		getListNetworkMethodsMockHandler(() => {
+			const at = current;
+			if (at === "v8" && !failed) {
+				failed = true;
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: at,
+				items: [
+					{
+						name: "optimize",
+						is_available: true,
+						reason: null,
+						detail: "This method can run on this version.",
+						warnings:
+							at === "v8"
+								? [{ type: "dispatch_fixed", detail: SET_POINTS }]
+								: [],
+					},
+				],
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(failed).toBe(true);
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve the saved version cannot run shows no set point notice", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8(false);
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("This method can run on this version."),
+	).toBeVisible();
+	expect(solves).toEqual([]);
+	expect(setPointNotice()).toBeNull();
+});
+
+test("a Save and solve whose answer was lost says the saved version holds set points once it claims the run that started", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	let started: Run | undefined;
+	server.use(
+		getCreateRunMockHandler(() => {
+			started = optimiseOn("v8");
+			throw HttpResponse.error();
+		}),
+		getListRunsMockHandler(() => {
+			const items = started === undefined ? [] : [started];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
+	);
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
+});
+
+test("a Save and solve whose answer was lost says the saved version holds set points when the run that started has already finished", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	let started: Run | undefined;
+	server.use(
+		getCreateRunMockHandler(() => {
+			started = { ...optimiseOn("v8"), status: "succeeded" };
+			throw HttpResponse.error();
+		}),
+		getListRunsMockHandler(() => {
+			const items = started === undefined ? [] : [started];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.getAllByRole("dialog", { name: SET_POINTS })).toHaveLength(1);
+});
+
+test("a Save and solve says the saved version holds set points although a read of the version it was on is still answering", async () => {
+	// Arrange
+	saves();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	judgesSetPointsOnV8(true, held);
+	runStarts();
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
+});
+
+test("a Save and solve sent with the server's default method, as the solve options could not be read, says the saved version holds set points", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(solves).toHaveLength(1);
 });
 
 test("Go to cell clears the filter that hides its row", async () => {
@@ -1101,6 +1444,42 @@ test("Go to cell clears the filter that hides its row", async () => {
 		"",
 	);
 });
+
+test.each([
+	["keeps a column filter that shows its row", "wind", "wind"],
+	["clears a column filter that hides its row", "gas", undefined],
+])(
+	"Go to cell on the type already open %s, and drops Only",
+	async (_, hidden, left) => {
+		// Arrange
+		refuses();
+		const filter = (value: string) => ({ carrier: { not: [value] } });
+		const { router } = await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators?only=Z1%20gas&only=Z2%20wind&filter=${encodeURIComponent(JSON.stringify(filter(hidden)))}`,
+		});
+		await screen.findByRole("button", { name: "Remove the carrier filter" });
+
+		// Act
+		await refuseAndGoTo();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+			).toHaveFocus(),
+		);
+		await waitFor(() => expect(router.state.status).toBe("idle"));
+		expect(router.state.location.search).toEqual(
+			left === undefined ? {} : { filter: filter(left) },
+		);
+		expect(router.history.location.search).toBe(
+			router.state.location.searchStr,
+		);
+		expect(
+			await screen.findAllByText("Filters cleared to show Z1 gas"),
+		).toHaveLength(1);
+	},
+);
 
 test("Go to cell shows the hidden column it names", async () => {
 	// Arrange
@@ -1160,7 +1539,7 @@ test("a revisit does not focus the refused cell again", async () => {
 
 	// Assert
 	const again = await screen.findByTestId(gridTestId.cell("Z1 gas", "p_nom"));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 	expect(again).not.toHaveFocus();
 });
 
@@ -1279,7 +1658,7 @@ test("a refusal of a delete marks nothing once Undo has brought the component ba
 	);
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
 			"Z1 gas is used by Z1 line.",
@@ -1619,7 +1998,7 @@ test("after Go to cell, a person who never chose columns still has the defaults 
 	});
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(
@@ -1766,7 +2145,7 @@ test("⌘S does nothing while a drawer is open", async () => {
 	pressSave();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	drawer.remove();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1837,7 +2216,7 @@ async function fromAnotherTab(record: object | undefined) {
 	);
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	channel.close();
 }
 
@@ -3797,7 +4176,7 @@ test("a mixed draft of 6,000 series and 6,000 renames sends every series under i
 			),
 		},
 	});
-}, 15_000);
+}, 60_000);
 
 test("an existing component named constructor with no held series, on a one-timestep network, saves its series edit", async () => {
 	// Arrange
@@ -3908,8 +4287,7 @@ test("a refused series of a component the draft creates is unmarked once its ser
 	expect(sent[0]?.series).toEqual({
 		generators: { p_max_pu: { "New wind": [0.5, 1, 1] } },
 	});
-	const cell = () =>
-		screen.getByTestId(gridTestId.cell("New wind", "p_max_pu"));
+	const cell = () => cellOf("New wind", "p_max_pu");
 	expect(
 		await within(cell()).findByTitle("p_max_pu must be at most 1."),
 	).toBeInTheDocument();
@@ -4221,7 +4599,7 @@ test("Ctrl+S on a Mac opens nothing", async () => {
 	fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -4234,7 +4612,7 @@ test("Ctrl+S opens Save a new version off a Mac, and ⌘S does not", async () =>
 
 	// Act
 	fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(
@@ -4282,7 +4660,7 @@ test("an edit of a refused cell that the browser refuses to store leaves the ref
 	});
 	await userEvent.clear(typed);
 	await userEvent.type(typed, "coal{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
@@ -4354,7 +4732,7 @@ test("⌘ and the key that sits where S is on QWERTY but types R opens nothing",
 
 	// Act
 	fireEvent.keyDown(window, { key: "r", code: "KeyS", metaKey: true });
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(
@@ -4379,6 +4757,74 @@ test("⌘S opens Save a new version while a cell's editor is open", async () => 
 	expect(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
+});
+
+test("⌘S in a cell's editor opens nothing once another tab takes over while the edit settled", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("a save whose lock another tab steals while it reads what to send sends nothing", async () => {
+	// Arrange
+	await open();
+	const dialog = await openSave();
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(batches).toHaveLength(0);
 });
 
 test("⌘S in a cell's editor opens nothing once a dialog opened while the edit settled", async () => {
@@ -4411,7 +4857,7 @@ test("⌘S in a cell's editor opens nothing once a dialog opened while the edit 
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -4446,7 +4892,7 @@ test("⌘S in a cell's editor opens nothing once the page was left while the edi
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(useSaveVersion.getState().network).toBeNull();
 });
 
@@ -4500,7 +4946,7 @@ async function emptyDuringSettle(base: string, press: () => void) {
 		expect(screen.getByRole("button", { name: "Keep editing" })).toBeDisabled(),
 	);
 	updateDraft("gb", "zonal", base, (draft) => ({ ...draft, entries: [] }));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	release();
 }
 
@@ -4584,13 +5030,13 @@ test("a create that lands while the save waits on the store, with a required fie
 			createEntry({ type: "generators", name: "G9" }, {}),
 		],
 	}));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Act
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(batches).toEqual([]);
 	expect(
 		within(

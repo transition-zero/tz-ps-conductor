@@ -39,6 +39,7 @@ from tz_ps_models.float_array import (
     is_same_value,
     set_arrays_read_only,
 )
+from tz_ps_models.solve_options import SolveOptionChoice
 from tz_ps_models.types import NamedModel, StorableText
 from tz_ps_models.values import MetadataValue
 
@@ -91,7 +92,8 @@ class ValueType(StrEnum):
 
 
 class ParameterGroup(StrEnum):
-    """The section a client lists an attribute under, declared in column order."""
+    """The section a client lists an attribute under, declared in column order.
+    Shared by every framework, as ``TypeGlyph`` is."""
 
     BASICS = "basics"
     ELECTRICAL = "electrical"
@@ -278,9 +280,23 @@ class ParameterType(NamedModel):
         default=None,
         description=(
             "For an output, the input of the same component type it sits after and shares a "
-            "group with, or None"
+            "group with, or None. A result paired with a variable must hold its solved value"
         ),
     )
+
+    allowed_values: tuple[SolveOptionChoice, ...] | None = Field(
+        default=None,
+        description="The only values a string field may hold, or None where it may hold any",
+    )
+
+    @model_validator(mode="after")
+    def _validate_allowed_values_are_strings(self) -> ParameterType:
+        if self.allowed_values is not None and self.value_type is not ValueType.STRING:
+            raise ValueError(
+                f"{self.name!r} is a {self.value_type.value} field; only a string field "
+                "takes allowed values"
+            )
+        return self
 
 
 class Parameter(BaseModel):

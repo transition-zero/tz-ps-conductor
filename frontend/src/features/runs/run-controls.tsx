@@ -4,7 +4,9 @@ import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { writesNetwork } from "@/features/drafts/draft-lock";
 import { readDraftRecord } from "@/features/drafts/store";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
@@ -19,6 +21,7 @@ import {
 	runQueryOptions,
 } from "@/features/runs/utils";
 import { LogsSheet } from "@/features/solve/logs-sheet";
+import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { CustomSavePlay, PlayIcon, SaveIcon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -27,9 +30,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 export function RunControls({
 	project,
 	name,
+	quiet = false,
 }: {
 	project: string;
 	name: string;
+	// Full view's status, at the regular weight.
+	quiet?: boolean;
 }) {
 	const { t } = useLingui();
 	const { data } = useQuery(recentRunsQueryOptions(project, name));
@@ -62,8 +68,13 @@ export function RunControls({
 		return () => document.removeEventListener("keydown", onKey);
 	});
 	const { drafted, stale, unsavable, openSave } = useSolveGate(project, name);
+	const access = useDraftAccess();
+	const writer = access === "writer";
+	const reads = access === "reader";
+	if (reads && solving) setSolving(false);
 	useSaveShortcut(
 		() => openSave(false),
+		() => writer && writesNetwork(project, name),
 		() => readDraftRecord(project, name) !== undefined,
 	);
 	return (
@@ -73,7 +84,10 @@ export function RunControls({
 					<Button
 						ref={holdPill}
 						variant="ghost"
-						className="rounded-full aria-pressed:bg-accent aria-pressed:text-foreground"
+						className={cn(
+							"aria-pressed:bg-accent aria-pressed:text-foreground",
+							quiet && "font-normal",
+						)}
 						aria-pressed={logsFor?.id === run.id}
 						title={
 							logsFor?.id === run.id
@@ -90,10 +104,10 @@ export function RunControls({
 						ref={holdPill}
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
-						className={buttonVariants({
-							variant: "ghost",
-							className: "rounded-full",
-						})}
+						className={cn(
+							buttonVariants({ variant: "ghost" }),
+							quiet && "font-normal",
+						)}
 					>
 						{run ? (
 							<>
@@ -111,7 +125,7 @@ export function RunControls({
 						)}
 					</Link>
 				))}
-			{stale ? null : drafted ? (
+			{stale || (drafted && !writer) ? null : drafted ? (
 				<>
 					<Tooltip>
 						<TooltipTrigger
@@ -139,6 +153,7 @@ export function RunControls({
 			) : isInFlight(run) ? (
 				<Button
 					variant="outline"
+					disabled={!writer}
 					onClick={() =>
 						useCancelSolve.getState().open({ project, name, runId: run.id })
 					}
@@ -146,8 +161,12 @@ export function RunControls({
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button onClick={() => setSolving(true)}>
-					<PlayIcon className="fill-current" />
+				<Button
+					disabled={!writer}
+					onClick={() => setSolving(true)}
+					className="gap-2 pe-3"
+				>
+					<PlayIcon className="size-3.5 fill-current" />
 					{t`Solve`}
 				</Button>
 			)}

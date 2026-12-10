@@ -21,9 +21,11 @@ These are version 1.0.0-rc.2. Every version, and the Python wheel, is on the
 [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
 
 Each installer carries its own Python. Install [git](https://git-scm.com) too, or each
-network keeps only its latest version. The installers are unsigned, so Windows and macOS
-warn on the first open; [Installing](desktop/README.md#installing) says how to get past
-that, and how updates work.
+network keeps only its latest version. A release signs the Windows installer, and signs
+and notarizes the macOS app. A build from any other branch is unsigned, and Windows and
+macOS warn on its first open.
+[Installing](desktop/README.md#installing) says how to get past that, and how updates
+work.
 
 ## Quickstart
 

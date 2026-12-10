@@ -45,6 +45,7 @@ import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -88,6 +89,7 @@ let runRequests: number;
 let projectReads: number;
 
 beforeEach(() => {
+	overviewReads();
 	projects = [
 		getGetProjectResponseMock({ name: "Taken", network_count: 0 }),
 		getGetProjectResponseMock({ name: "Aurelia", network_count: 3 }),
@@ -520,7 +522,8 @@ async function openRenameFromMenu() {
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	);
-	return screen.findByRole("textbox", { name: "Project name" });
+	const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+	return within(dialog).getByRole("textbox", { name: "Name" });
 }
 
 async function renameTo(name: string) {
@@ -530,7 +533,7 @@ async function renameTo(name: string) {
 	return input;
 }
 
-test("Rename… in the ⋯ opens the title's editor with the name selected, and keeps focus there once the menu closes", async () => {
+test("Rename… in the ⋯ opens Rename project with the name selected, offers Rename only for a new name, and Cancel sends nothing", async () => {
 	// Arrange
 	let saves = 0;
 	server.use(
@@ -545,13 +548,25 @@ test("Rename… in the ⋯ opens the title's editor with the name selected, and 
 	const input = (await openRenameFromMenu()) as HTMLInputElement;
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-	expect(input).toBeInTheDocument();
-	expect(input).toHaveFocus();
+	const dialog = within(screen.getByRole("dialog", { name: "Rename project" }));
+	const submit = dialog.getByRole("button", { name: "Rename" });
+	await waitFor(() => expect(input).toHaveFocus());
 	expect(input).toHaveValue("Aurelia");
 	expect([input.selectionStart, input.selectionEnd]).toEqual([0, 7]);
-	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(submit).toBeDisabled();
+	await userEvent.clear(input);
+	await userEvent.type(input, "   ");
+	expect(submit).toBeDisabled();
+	await userEvent.type(input, "Aurelia v2");
+	expect(submit).toBeEnabled();
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull(),
+	);
+	expect(
+		screen.getByRole("button", { name: "Actions for Aurelia" }),
+	).toHaveFocus();
 	expect(saves).toBe(0);
 });
 
@@ -597,7 +612,8 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
 	).toBeVisible();
-	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(await screen.findByText("Renamed to Aurelia v2")).toBeVisible();
 	await screen.findByRole("grid", { name: "Networks" });
 	expect(
 		afterRename.filter((path) => /\/projects\/Aurelia(\/|$)/.test(path)),
@@ -666,14 +682,14 @@ test("renaming a project takes the drafts of its networks to the new name", asyn
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(stored("Aurelia v2", "A")).toMatchObject(drafted("a1"));
 	expect(stored("Aurelia v2", "B")).toMatchObject(drafted("b1"));
 	expect(stored("Aurelia", "A")).toBeUndefined();
 	expect(stored("Aurelia", "B")).toBeUndefined();
 	expect(stored("Taken", "C")).toEqual(drafted("t1"));
 	expect(stored("Aurelia v2", "C")).toBeUndefined();
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "Aurelia v2", name: "A" },
@@ -745,14 +761,14 @@ test("a project rename tells the person of each network's draft that stayed unde
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(stored("Aurelia", "A")).toEqual(drafted("a1"));
 	expect(stored("Aurelia v2", "A")).toEqual(drafted("theirs"));
 	expect(stored("Aurelia", "B")).toEqual(unreadable);
 	expect(stored("Aurelia v2", "B")).toBeUndefined();
 });
 
-test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
+test("a name already taken from the ⋯ keeps Rename project open with the server's word", async () => {
 	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -762,10 +778,12 @@ test("a name already taken from the ⋯ keeps the title's editor open with the s
 	const { router } = await openPage();
 
 	// Act
-	await renameTo("Taken");
+	const input = await renameTo("Taken");
 
 	// Assert
-	const input = await screen.findByRole("textbox", { name: "Project name" });
+	expect(
+		screen.getByRole("dialog", { name: "Rename project" }),
+	).toBeInTheDocument();
 	await waitFor(() =>
 		expect(input).toHaveAccessibleDescription(
 			"A project of that name already exists.",
@@ -844,10 +862,10 @@ test("a rename refused after leaving and coming back leaves the new edit's edito
 	const { router, queryClient } = await openPage();
 	await retitle("Aurelia v2");
 	await waitFor(() => expect(started).toBe(true));
-	await act(() =>
+	await act(async () =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project",
 			params: { project: "Aurelia" },
@@ -899,7 +917,7 @@ test("a refusal on a renamed project is gone from a newer project that took the 
 	];
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project",
 			params: { project: "Aurelia" },
@@ -974,7 +992,7 @@ test("an edit left open on one project's title, refused or not, goes no further 
 	await screen.findByRole("alert");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
 
@@ -1004,7 +1022,7 @@ test("a refusal that answers after another project opened leaves that project's 
 	);
 	const { router, queryClient } = await openPage();
 	await retitle("Aurelia v2");
-	await act(() =>
+	await act(async () =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
 	await screen.findByRole("button", { name: "Import a network" });
@@ -1030,7 +1048,7 @@ test("a rename still saving when another project opens leaves that project's tit
 	await retitle("Aurelia v2");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
 	await screen.findByRole("button", { name: "Import a network" });
@@ -1119,7 +1137,7 @@ test("a delete that lands after the person has left leaves them where they went"
 	server.use(getDeleteProjectMockHandler(() => held));
 	const { router } = await openPage();
 	await userEvent.click(await confirmDelete());
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 
 	// Act
 	release();
@@ -1160,13 +1178,13 @@ test("a delete that lands while another project opens leaves the person going th
 	releaseDelete();
 	await screen.findByText("Deleted Aurelia");
 	releaseTaken();
-	await act(() => going);
+	await act(async () => going);
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Taken"),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(router.state.location.pathname).toBe("/projects/Taken");
 });
 
@@ -1180,12 +1198,47 @@ test("a project whose own read answers 404 shows Not found", async () => {
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
 	);
 
 	// Assert
 	expect(await screen.findByText("Page not found")).toBeVisible();
+});
+
+test("a project read that fails shows the page's error inside the shell, and Try again reads it again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getGetProjectMockHandler(() => {
+			if (failing) throw problem(500, "The warehouse is down.");
+			return getGetProjectResponseMock({ name: "Aurelia" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	const alert = await screen.findByRole("alert");
+
+	// Assert
+	expect(
+		within(alert).getByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(alert).toHaveTextContent("The warehouse is down.");
+	expect(within(alert).getByRole("link", { name: "Go to Home" })).toBeVisible();
+	expect(screen.getByRole("banner")).toBeVisible();
+
+	// Act
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Aurelia", level: 1 }),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("while the project is read, nothing offers to make a network in it", async () => {
@@ -1226,7 +1279,7 @@ test("while the project is read, nothing offers to make a network in it", async 
 	expect(screen.queryByRole("button", { name: /Import a network/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /Blank network/ })).toBeNull();
 	release();
-	await act(() => navigated);
+	await act(async () => navigated);
 	expect(
 		await screen.findByRole("button", { name: "New network" }),
 	).toBeVisible();
@@ -1309,7 +1362,7 @@ test("a failed read of the networks shows the server's detail alone in place of 
 	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
 	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(screen.queryByText("Could not load networks")).toBeNull();
-	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toBeVisible();
@@ -1428,6 +1481,7 @@ test("a network imported into an empty project goes with it when the project is 
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: available,
 			network_files: {
 				...available,
@@ -1464,7 +1518,7 @@ test("a network imported into an empty project goes with it when the project is 
 	);
 	networks = [network("scigrid-de", 0)];
 	current = anImport({ status: "succeeded", network: networks[0] });
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(await screen.findByText("Imported scigrid-de")).toBeVisible();
 
 	// Act
@@ -1483,7 +1537,7 @@ test("Import from New network's menu opens with this project chosen", async () =
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 
 	// Assert
@@ -1514,9 +1568,9 @@ test("a search still being typed stays with its project when another opens", asy
 		to: "/projects/$project",
 		params: { project: "Taken" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(100));
-	await act(() => going);
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(100));
+	await act(async () => going);
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Taken");
@@ -1552,14 +1606,14 @@ test("a search whose wait ends while another project opens stays with its own pr
 		to: "/projects/$project",
 		params: { project: "Taken" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(async () => vi.advanceTimersByTimeAsync(100));
 	expect(router.state.status).toBe("pending");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseTaken();
-	await act(() => going);
+	await act(async () => going);
 
 	// Assert
 	await waitFor(() =>
@@ -1593,7 +1647,7 @@ test("a header click while another project opens leaves that project's order alo
 	// Act
 	await clickHeader("Name");
 	releaseTaken();
-	await act(() => going);
+	await act(async () => going);
 
 	// Assert
 	await waitFor(() =>
@@ -1626,14 +1680,14 @@ test("a search whose wait ends while one of its networks opens leaves the person
 		to: "/projects/$project/networks/$name",
 		params: { project: "Aurelia", name: "A" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(async () => vi.advanceTimersByTimeAsync(100));
 	expect(router.state.status).toBe("pending");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseNetwork();
-	await act(() => going);
+	await act(async () => going);
 
 	// Assert
 	await waitFor(() =>
@@ -1720,12 +1774,12 @@ test("typing in the search clears the ticks before the search lands", async () =
 	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
 		target: { value: "A" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(async () => vi.advanceTimersByTimeAsync(100));
 
 	// Assert
 	expect(bar()).toBeNull();
 	expect(router.state.location.search).toEqual({});
-	await act(() => vi.advanceTimersByTimeAsync(50));
+	await act(async () => vi.advanceTimersByTimeAsync(50));
 	vi.useRealTimers();
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ search: "A" }),
@@ -2195,7 +2249,7 @@ test("a refused network comes back without dropping a network that arrived durin
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
 	networks = [...networks, network("New", 0)];
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
 	await waitFor(() => expect(rowNames()).toContain("New"));
@@ -2208,7 +2262,7 @@ test("a refused network comes back without dropping a network that arrived durin
 	expect(
 		await screen.findByText("Could not delete A: A is busy."),
 	).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
 	expect(rowNames().sort()).toEqual(["A", "B", "C", "New"]);
 });
 
@@ -2240,7 +2294,7 @@ test("a network a read returns during its delete stays hidden, and gone when the
 		).getByRole("button", { name: "Delete" }),
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["C"]));
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
 	expect(rowNames()).toEqual(["C"]);
@@ -2252,7 +2306,7 @@ test("a network a read returns during its delete stays hidden, and gone when the
 	expect(
 		await screen.findByText("Could not delete B: B is busy."),
 	).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
 	expect(rowNames().sort()).toEqual(["B", "C"]);
 });
 
@@ -2337,7 +2391,7 @@ test("renaming a network from its row's ⋯ moves its draft to the new name", as
 
 	// Assert
 	expect(await screen.findByText("Renamed to A 2030")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A 2030")),
 	).toMatchObject({ baseVersion: "v1", entries: draft.entries });

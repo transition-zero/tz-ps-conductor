@@ -36,7 +36,8 @@ from tz_ps_models.expressions import (
 
 logger = logging.getLogger(__name__)
 
-_IMPORT_LOCATION = "constraints"
+_CONSTRAINTS_LOCATION = "constraints"
+_DERIVED_VALUES_LOCATION = "derived_values"
 
 # The one run-level function a solve gives; total_timestep_weight() reads the time axis.
 _OBJECTIVE = "objective"
@@ -178,10 +179,28 @@ def remove_refused_constraints(model: NetworkModel) -> None:
         return
     problems = list_constraint_problems(model, model.constraints)
     for problem in problems:
-        _log_problem(problem)
+        _log_problem(problem, _CONSTRAINTS_LOCATION)
     refused = {problem.index for problem in _list_errors(problems)}
     model.constraints = tuple(
         constraint for index, constraint in enumerate(model.constraints) if index not in refused
+    )
+
+
+def remove_refused_derived_values(model: NetworkModel) -> None:
+    """Take out each derived value the check refuses on ``model``, after logging every
+    problem it finds, as ``remove_refused_constraints`` does for a constraint.
+
+    A file can hold an expression this deployment refuses, and a kept one would raise
+    InvalidDerivedValuesError on every later save and solve of the network.
+    """
+    if not model.derived_values:
+        return
+    problems = list_derived_value_problems(model, model.derived_values)
+    for problem in problems:
+        _log_problem(problem, _DERIVED_VALUES_LOCATION)
+    refused = {problem.index for problem in _list_errors(problems)}
+    model.derived_values = tuple(
+        value for index, value in enumerate(model.derived_values) if index not in refused
     )
 
 
@@ -209,11 +228,11 @@ def _list_errors(problems: Sequence[ConstraintProblem]) -> list[ConstraintProble
     return [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
 
 
-def _log_problem(problem: ConstraintProblem) -> None:
+def _log_problem(problem: ConstraintProblem, location: str) -> None:
     where = "" if problem.position is None else f" (at position {problem.position})"
     prefix = "Left out: " if problem.severity is ProblemSeverity.ERROR else ""
     logger.warning(
         "%s",
         f"{prefix}{problem.message}{where}",
-        extra=NetworkFileWarning.build_log_extra(_IMPORT_LOCATION, problem.name, "expression"),
+        extra=NetworkFileWarning.build_log_extra(location, problem.name, "expression"),
     )

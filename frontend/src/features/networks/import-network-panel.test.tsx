@@ -27,7 +27,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	readStoredImports,
@@ -44,6 +51,7 @@ import {
 	UNSHOWN_ERROR,
 	VALUE_LEFT_OUT,
 } from "@/test/import-messages";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	cleanup,
@@ -149,6 +157,7 @@ const available = {
 const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
 	network_history: available,
 	run_measures: available,
+	workflow_runs: { is_available: true, reason: "configured", detail: "" },
 	mcp_server: available,
 	network_files: {
 		...available,
@@ -166,6 +175,7 @@ const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
 });
 
 beforeEach(() => {
+	overviewReads();
 	current = anImport({});
 	server.use(
 		importsPyPSANetCDF,
@@ -213,7 +223,7 @@ async function openDialog() {
 		}),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "New network" }),
@@ -290,16 +300,16 @@ test("a file that is not .nc is refused on the file card", async () => {
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
 
-test("a file over 1 GiB is refused on the file card", async () => {
+test("a file over 4 GiB is refused on the file card", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 
 	// Act
-	await chooseFile(dialog, ncFile("big.nc", 2 ** 30 + 1));
+	await chooseFile(dialog, ncFile("big.nc", 2 ** 32 + 1));
 
 	// Assert
 	expect(dialog.getByRole("alert")).toHaveTextContent(
-		"The file is larger than 1 GiB, the most the server takes.",
+		"The file is larger than 4 GiB, the most the server takes.",
 	);
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
@@ -338,6 +348,88 @@ test("the steps follow the import, and success opens the network", async () => {
 	expect(
 		screen.queryByRole("dialog", { name: "Importing scigrid-de 2" }),
 	).toBeNull();
+});
+
+test("an imported network's page opens while the read of that network is still in flight", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => release());
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "scigrid-de 2") await held;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name,
+				description: "Saved since the import",
+			});
+		}),
+	);
+	const { router } = await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			description: "As the import wrote it",
+		}),
+	});
+	await poll();
+
+	// Assert
+	// The header is drawn again once this tab is told it writes the draft.
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "scigrid-de 2" }),
+		).toBeVisible(),
+	);
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(screen.getByText("As the import wrote it")).toBeVisible();
+	release();
+	// The header redraw can replace the node findByText returned, so look it up afresh on each try.
+	await waitFor(() =>
+		expect(screen.getByText("Saved since the import")).toBeVisible(),
+	);
+});
+
+test("a failed read of the network an import opened replaces the page with the error", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+	onTestFinished(() => reported.mockRestore());
+	const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+	onTestFinished(() => warned.mockRestore());
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(500, "internal", "The stored network cannot be read."),
+		),
+	);
+	const { router } = await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			description: "As the import wrote it",
+		}),
+	});
+	await poll();
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(screen.getByText("The stored network cannot be read.")).toBeVisible();
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(screen.queryByText("As the import wrote it")).toBeNull();
 });
 
 test("a finished import forgets what was cached under its name", async () => {
@@ -594,9 +686,11 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
-	expect(
-		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "scigrid-de 2" }),
+		).toBeVisible(),
+	);
 });
 
 test("an import sent to the background from a missing page still toasts after leaving it", async () => {
@@ -616,7 +710,7 @@ test("an import sent to the background from a missing page still toasts after le
 	);
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	current = succeeded();
 	await trayPoll();
 
@@ -961,7 +1055,7 @@ test("Back off a missing page mid-import leaves the import to the background", a
 	await screen.findByRole("dialog", { name: "Importing scigrid-de 2" });
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	current = succeeded();
 	await trayPoll();
 
@@ -994,7 +1088,7 @@ test("leaving a missing page before the upload is accepted leaves the import to 
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	accept();
 	await waitFor(() =>
 		expect(useImportTray.getState().entries.map((entry) => entry.id)).toContain(
@@ -1224,7 +1318,7 @@ test("an Imported tile meant for another network does not show", async () => {
 	await importedTile();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "vn", name: "scigrid-de" },
@@ -1233,9 +1327,11 @@ test("an Imported tile meant for another network does not show", async () => {
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { level: 1, name: "scigrid-de" }),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "scigrid-de" }),
+		).toBeVisible(),
+	);
 	expect(router.history.location.state.imported).toBeDefined();
 	expect(
 		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
@@ -1432,7 +1528,7 @@ test("a failed import's toast closes on its own, since the tray keeps its reason
 	await screen.findByText("Couldn't import scigrid-de 2");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	await waitFor(() =>
@@ -1440,7 +1536,7 @@ test("a failed import's toast closes on its own, since the tray keeps its reason
 	);
 });
 
-test("Show in the Importing toast opens the tray, and Open there goes to the network and drops the entry", async () => {
+test("Show in the Importing toast opens the tray, and Open there goes to the network and keeps the entry", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { router } = await startImport();
@@ -1460,7 +1556,9 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
-	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
+	expect(useImportTray.getState().entries.map((entry) => entry.name)).toContain(
+		"scigrid-de 2",
+	);
 });
 
 test("Open in the tray forgets what this tab cached under the name, as another tab may have landed the import", async () => {
@@ -1675,18 +1773,18 @@ test("two chosen files show the queue without Name or Description, each named fo
 	).toBeEnabled();
 });
 
-test("a file over 1 GiB in the queue is marked and disables Import until it is removed", async () => {
+test("a file over 4 GiB in the queue is marked and disables Import until it is removed", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 	await chooseFiles(dialog, [
 		ncFile("a.nc"),
 		ncFile("b.nc"),
-		ncFile("big.nc", 2 ** 30 + 1),
+		ncFile("big.nc", 2 ** 32 + 1),
 	]);
 
 	// Assert
 	expect(
-		rowOf(dialog, "big.nc").getByText(/Over 1 GiB, the most the server takes/),
+		rowOf(dialog, "big.nc").getByText(/Over 4 GiB, the most the server takes/),
 	).toBeVisible();
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"Remove big.nc to import the other 2 files.",
@@ -1993,7 +2091,7 @@ test("Stop in the tray sends no further file, and the files not sent are listed 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 
 	// Assert
@@ -2343,7 +2441,7 @@ test("a list kept across a close goes back to its project, and counts the names 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),
@@ -2649,7 +2747,7 @@ test("a queue reopened mid-send closes the dialog when every file is accepted", 
 		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "New network" }),

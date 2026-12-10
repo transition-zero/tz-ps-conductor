@@ -14,7 +14,7 @@ on:
         options: [none, rc, beta]
         default: none
       dry_run:
-        description: Build and smoke-test only, from any branch, signing the Windows and macOS apps only from main; keep the wheel and the desktop installers as workflow artifacts, release nothing
+        description: Run the tests, then build and smoke-test only, from any branch, signing the Windows and macOS apps only from main; keep the wheel and the desktop installers as workflow artifacts, release nothing
         type: boolean
         default: false
 
@@ -30,6 +30,11 @@ defaults:
   run:
     shell: bash
 
+# Nothing is built unless every test leg passed on this commit, in this run, and no input
+# skips them (owner, 2026-12-08): the nightly's drift checks and backend tests, the read of
+# a storage root the last published release filled, and the frontend suites. A dry run runs
+# the same legs. Each leg matches the nightly's, but for the self-hosted Mac check,
+# which the macOS leg on GitHub's macos-15 does not need. A release takes about an hour.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -67,8 +72,104 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  versions:
     needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      all: ${{ steps.resolve.outputs.all }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Resolve the Python versions
+        id: resolve
+        working-directory: backend
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+  tests-linux:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      memory: true
+      os: ubuntu-latest
+      pythons: ${{ needs.versions.outputs.all }}
+      calliope_python: ${{ needs.versions.outputs.version }}
+
+  tests-windows:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      memory: true
+      os: windows-latest
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+
+  tests-macos:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      memory: true
+      os: macos-15
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+
+  reads-the-last-release-data:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-reads-the-last-release-data.yml
+    with:
+      python: ${{ needs.versions.outputs.version }}
+
+  drift:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-drift.yml
+    with:
+      python: ${{ needs.versions.outputs.version }}
+
+  frontend:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend.yml
+
+  frontend-sdk:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend-sdk.yml
+
+  e2e:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+
+  # A job runs only when every job it needs succeeded, so a failed or skipped leg stops
+  # the release here.
+  build:
+    needs:
+      - plan
+      - drift
+      - tests-linux
+      - tests-windows
+      - tests-macos
+      - reads-the-last-release-data
+      - frontend
+      - frontend-sdk
+      - e2e
     uses: ./.github/workflows/build-wheel.yml
     with:
       version: ${{ needs.plan.outputs.version }}
@@ -85,7 +186,6 @@ jobs:
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
       USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
-      TZ_HIGHS_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
       CSC_LINK: ${{ secrets.CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -129,11 +229,14 @@ jobs:
       # once every asset is attached. It deletes the draft on a failed upload, which leaves
       # the next attempt free to release the same version; --draft would leave it behind.
       # A pre-release is never GitHub's latest release, which a stable install reads.
+      # The notes and electron-updater name only the versioned installers, not the copies
+      # fixed_name_installers.py makes.
       - name: Tag the commit and release the wheel, the sdist and the desktop app
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
+          APP_VERSION: ${{ needs.plan.outputs.app_version }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
           PRERELEASE: ${{ inputs.prerelease != 'none' && '--prerelease' || '' }}
         run: |
@@ -141,8 +244,37 @@ jobs:
             ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
           python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
             --notes "$RUNNER_TEMP/generated.md" "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* $PRERELEASE --target "$GITHUB_SHA" --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+          python3 backend/ci_scripts/fixed_name_installers.py --version "$APP_VERSION" --out "$RUNNER_TEMP/fixed" \
+            "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/fixed.txt"
+          mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"
+          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* "${fixed[@]}" $PRERELEASE \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+
+  # PyPI never takes a version twice, so a failed upload leaves the GitHub release
+  # standing and this job is run again alone; skip-existing lets that run pass a file the
+  # first one uploaded. PyPI's trusted publisher names this file and the pypi environment,
+  # so renaming either stops the upload.
+  pypi:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tz-ps-conductor/${{ needs.plan.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tz-ps-conductor-${{ needs.plan.outputs.version }}
+          path: dist
+
+      - name: Upload the wheel and the sdist to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true
 
   prune:
     needs: [plan, release]

@@ -1,4 +1,9 @@
 import { linkOptions } from "@tanstack/react-router";
+import {
+	type ColumnFilters,
+	readColumnFilters,
+} from "@/features/components/column-filters";
+import { pageSearch } from "@/features/visualisation/dashboards";
 
 export function tabLinks(
 	project: string,
@@ -24,6 +29,10 @@ export function tabLinks(
 				to: "/projects/$project/networks/$name/components",
 				params,
 			}),
+			statistics: linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params,
+			}),
 			visualisation: linkOptions({
 				to: "/projects/$project/networks/$name/visualisation",
 				params,
@@ -44,6 +53,10 @@ export function tabLinks(
 		}),
 		components: linkOptions({
 			to: "/projects/$project/networks/$name/versions/$version/components",
+			params: at,
+		}),
+		statistics: linkOptions({
+			to: "/projects/$project/networks/$name/versions/$version/statistics",
 			params: at,
 		}),
 		visualisation: linkOptions({
@@ -75,6 +88,81 @@ export function componentTypeLink(
 			});
 }
 
+export function statisticsLink(
+	project: string,
+	name: string,
+	version: string | null,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params: { project, name },
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/statistics",
+				params: { project, name, version },
+			});
+}
+
+// The page filter stays in the address as the dashboard, the card and the version change.
+const keptPage = (search: Record<string, unknown>) => pageSearch(search);
+
+/** One dashboard of the Visualisation tab, at `version` or the current one. */
+export function dashboardLink(
+	project: string,
+	name: string,
+	version: string | null,
+	dashboard: string,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/visualisation/$dashboard",
+				params: { project, name, dashboard },
+				search: keptPage,
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",
+				params: { project, name, version, dashboard },
+				search: keptPage,
+			});
+}
+
+/**
+ * What a card's editor opens on: its Filters tab, its settings hidden for full view, and
+ * for the card `new` the kind of card being added.
+ */
+export interface CardSearch {
+	tab?: "filters";
+	panel?: "hidden";
+	kind?: "chart" | "table" | "metric" | "markdown";
+}
+
+/** A dashboard card in its editor, at `version` or the current one. */
+export function cardLink(
+	project: string,
+	name: string,
+	version: string | null,
+	dashboard: string,
+	card: string,
+	search: CardSearch = {},
+) {
+	const kept = (held: Record<string, unknown>) => ({
+		...keptPage(held),
+		...search,
+	});
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/visualisation/$dashboard/cards/$card",
+				params: { project, name, dashboard, card },
+				search: kept,
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard/cards/$card",
+				params: { project, name, version, dashboard, card },
+				search: kept,
+			});
+}
+
 /** The full series page for one attribute of a type, at `version` or the current one. */
 export function seriesPageLink(
 	project: string,
@@ -101,12 +189,18 @@ export function seriesPageLink(
 // as it mounts anyway, so there a hand-typed number reads as JSON writes it back:
 // `1e3` as `1000`, `1.50` as `1.5`.
 // `add`, any value, opens the Add panel on the current version.
+// A malformed `filter` is undefined rather than left out, as the router would then pass
+// on the raw one.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
 	only?: unknown;
 	add?: unknown;
+	filter?: ColumnFilters | undefined;
 } {
 	return {
 		...(search.only !== undefined && { only: search.only }),
 		...(search.add !== undefined && { add: search.add }),
+		...(search.filter !== undefined && {
+			filter: readColumnFilters(search.filter),
+		}),
 	};
 }

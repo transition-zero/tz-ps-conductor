@@ -20,18 +20,25 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import (
+    ComponentModel,
     ComponentTypeDisplay,
     ComponentTypeSection,
+    InvalidNetworkValuesError,
+    NetworkModel,
     TypeGlyph,
     TypeSection,
     TypeVisibility,
 )
 from tz_ps_models.parameter import Parameter, SeriesSupport, ValueKind
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.models import (
     Bus,
     Generator,
+    Line,
     Link,
     Process,
+    StorageUnit,
+    Store,
     Transformer,
     TransformerType,
 )
@@ -101,32 +108,32 @@ def _registry(row: Row, list_name: str = "widgets") -> dict[str, Any]:
 
 class TestGeneratorEmission:
     def test_module_set(self, registry_row: Row) -> None:
-        files = gen.build(_registry(registry_row))
+        files = gen.build(_registry(registry_row), allowed={})
         assert set(files) == {"widget.py", "__init__.py"}
 
     def test_registry_defaults_are_not_pydantic_defaults(self, registry_row: Row) -> None:
         """The sparse principle: defaults are documentation, never values."""
-        widget = gen.build(_registry(registry_row))["widget.py"]
+        widget = gen.build(_registry(registry_row), allowed={})["widget.py"]
         assert '"registry_default": "t"' in widget
         assert "default=None" in widget
         assert 'default="t"' not in widget
 
     def test_static_field_is_float_whatever_its_default(self, registry_row: Row) -> None:
-        widget = gen.build(_registry(registry_row))["widget.py"]
+        widget = gen.build(_registry(registry_row), allowed={})["widget.py"]
         assert "p_init: float | None" in widget
         assert "e_sum_min: float | None" in widget
         assert "ExtendedFloat" not in widget
 
     def test_output_fields_never_emitted(self, registry_row: Row) -> None:
-        widget = gen.build(_registry(registry_row))["widget.py"]
+        widget = gen.build(_registry(registry_row), allowed={})["widget.py"]
         assert "\n    p:" not in widget
 
     def test_discriminator_literal_after_name(self, registry_row: Row) -> None:
-        widget = gen.build(_registry(registry_row))["widget.py"]
+        widget = gen.build(_registry(registry_row), allowed={})["widget.py"]
         assert 'component_type: Literal["Widget"] = "Widget"' in widget
 
     def test_union_in_init(self, registry_row: Row) -> None:
-        init = gen.build(_registry(registry_row))["__init__.py"]
+        init = gen.build(_registry(registry_row), allowed={})["__init__.py"]
         assert 'Field(discriminator="component_type")' in init
         assert "Component: TypeAlias" in init
 
@@ -137,7 +144,7 @@ class TestGeneratorEmission:
         registry["components"]["Widget"]["attributes"] = [
             row for row in attributes if row["attribute"] != "name"
         ]
-        widget = gen.build(registry)["widget.py"]
+        widget = gen.build(registry, allowed={})["widget.py"]
         assert 'component_type: Literal["Widget"] = "Widget"' in widget
 
     @pytest.mark.parametrize("unit", ["", "n/a", " n/a ", "nan"])
@@ -146,7 +153,7 @@ class TestGeneratorEmission:
         registry["components"]["Widget"]["attributes"].append(
             registry_row(attribute="v_nom", unit=unit)
         )
-        init = gen.build(registry)["__init__.py"]
+        init = gen.build(registry, allowed={})["__init__.py"]
         entry = init.split('name="v_nom",')[1].split("),")[0]
         assert "is_output_field" in entry
         assert "unit=" not in entry
@@ -156,7 +163,7 @@ class TestGeneratorEmission:
         registry["components"]["Widget"]["attributes"].append(
             registry_row(attribute="v_nom", unit="kV", description="Nominal voltage.")
         )
-        files = gen.build(registry)
+        files = gen.build(registry, allowed={})
         assert 'unit="kV"' in files["__init__.py"]
         assert "[kV]" not in files["__init__.py"]
         assert "[kV]" not in files["widget.py"]
@@ -245,12 +252,12 @@ class TestSeriesFieldEmission:
         return registry
 
     def test_series_capable_field_emitted_as_classvar(self, registry_row: Row) -> None:
-        widget = gen.build(self._with_series(registry_row))["widget.py"]
+        widget = gen.build(self._with_series(registry_row), allowed={})["widget.py"]
         assert 'series_fields: ClassVar[frozenset[str]] = frozenset({"p_max_pu"})' in widget
         assert "from typing import ClassVar, Literal" in widget
 
     def test_piecewise_token_emits_a_series_capable_field(self, registry_row: Row) -> None:
-        widget = gen.build(self._with_piecewise(registry_row))["widget.py"]
+        widget = gen.build(self._with_piecewise(registry_row), allowed={})["widget.py"]
         assert 'series_fields: ClassVar[frozenset[str]] = frozenset({"marginal_cost"})' in widget
         assert "marginal_cost: float | FloatArray | None" in widget
 
@@ -262,13 +269,13 @@ class TestSeriesFieldEmission:
         assert "per-timestep series with one value per timestep" in gen._description(attr)
 
     def test_piecewise_token_projected_into_component_type_entry(self, registry_row: Row) -> None:
-        init = gen.build(self._with_piecewise(registry_row))["__init__.py"]
+        init = gen.build(self._with_piecewise(registry_row), allowed={})["__init__.py"]
         assert 'name="marginal_cost"' in init
         assert "value_type=ValueType.FLOAT" in init
         assert "series_support=SeriesSupport.OPTIONAL" in init
 
     def test_series_capability_projected_into_component_type_entry(self, registry_row: Row) -> None:
-        init = gen.build(self._with_series(registry_row))["__init__.py"]
+        init = gen.build(self._with_series(registry_row), allowed={})["__init__.py"]
         assert "parameter_types=(" in init
         assert 'name="p_max_pu"' in init
         assert "value_type=ValueType.FLOAT" in init
@@ -301,7 +308,7 @@ class TestSeriesFieldEmission:
         # Generating at all is half the behaviour: two component types disagreeing
         # about capability for one attribute name must not refuse the whole
         # projection.
-        init = gen.build(registry)["__init__.py"]
+        init = gen.build(registry, allowed={})["__init__.py"]
 
         assert init.count('name="phase_shift"') == 2
         # NONE is the emitter's default and is left off, so the capable one is
@@ -309,18 +316,18 @@ class TestSeriesFieldEmission:
         assert init.count("series_support=SeriesSupport.OPTIONAL") == 1
 
     def test_no_series_fields_when_no_capable_attribute(self, registry_row: Row) -> None:
-        widget = gen.build(_registry(registry_row))["widget.py"]
+        widget = gen.build(_registry(registry_row), allowed={})["widget.py"]
         assert "series_fields" not in widget  # inherits the empty base ClassVar
 
     def test_identity_fields_are_not_parameter_types(self, registry_row: Row) -> None:
         # name/component_type are the component's identity, not parameters.
-        init = gen.build(self._with_series(registry_row))["__init__.py"]
+        init = gen.build(self._with_series(registry_row), allowed={})["__init__.py"]
         assert 'name="name"' not in init
         assert 'name="component_type"' not in init
 
     def test_output_attributes_become_parameter_types(self, registry_row: Row) -> None:
         # outputs exist in the metamodel (is_output_field=True) but are not imported.
-        init = gen.build(self._with_series(registry_row))["__init__.py"]
+        init = gen.build(self._with_series(registry_row), allowed={})["__init__.py"]
         assert 'name="p"' in init  # Widget's `p` is an Output series
         assert "is_output_field=True" in init
 
@@ -339,7 +346,7 @@ class TestSeriesFieldEmission:
             ],
         }
         with pytest.raises(ValueError, match="conflicting"):
-            gen.build(registry)
+            gen.build(registry, allowed={})
 
     def test_same_parameter_name_may_be_input_or_output(self, registry_row: Row) -> None:
         # A parameter can be an input on one component and an output on another
@@ -356,7 +363,7 @@ class TestSeriesFieldEmission:
                 registry_row(attribute="e_sum_min", type="float", status="Output", default="-inf"),
             ],
         }
-        assert "gadget.py" in gen.build(registry)  # must not raise
+        assert "gadget.py" in gen.build(registry, allowed={})  # must not raise
 
 
 _COMMITMENT_COSTS = pytest.mark.parametrize(
@@ -737,3 +744,92 @@ class TestTheOrderOfAWrittenCurve:
                 bus2="c",
                 efficiency2={0.0: 0.0, 1.0: 0.5, "1.0": 0.9},
             )
+
+
+def _list_curve_messages(
+    component: ComponentModel, attribute: str, x_values: tuple[float, float]
+) -> list[str]:
+    component.set_parameter(
+        Parameter(
+            attribute=attribute, value_kind=ValueKind.CURVE, x_values=x_values, values=(0.5, 0.6)
+        )
+    )
+    buses = [Bus(name=name) for name in ("a", "b", "c")]
+    network = NetworkModel(name="n", framework_name=PyPSAFramework().name)
+    network.set_components([*buses, component])
+    try:
+        network.validate_values()
+    except InvalidNetworkValuesError as error:
+        return [problem.message for problem in error.problems]
+    return []
+
+
+_AT_A_BUS = {"name": "x", "bus": "a"}
+_BRANCH = {"name": "x", "bus0": "a", "bus1": "b"}
+
+
+@pytest.mark.parametrize(
+    "component_type", [Generator, Line, Link, Process, StorageUnit, Store, Transformer]
+)
+def test_a_curve_on_each_type_starts_at_0(component_type: type[ComponentModel]) -> None:
+    ports = _AT_A_BUS if component_type in (Generator, StorageUnit, Store) else _BRANCH
+
+    (message,) = _list_curve_messages(
+        component_type.model_validate(ports), "capital_cost", (100.0, 500.0)
+    )
+
+    assert "start at 0" in message
+
+
+def test_a_curve_on_a_component_stored_with_an_undeclared_field_starts_at_0() -> None:
+    # Arrange
+    generator = {"component_type": "Generator", "name": "x", "bus": "a", "my_field": 1.0}
+    curve = {
+        "component_type": "Generator",
+        "component_name": "x",
+        "attribute": "capital_cost",
+        "value_kind": "curve",
+        "x_values": [100.0, 500.0],
+        "values": [0.0, 4.0],
+    }
+    network = NetworkModel.model_validate(
+        {
+            "name": "n",
+            "framework_name": PyPSAFramework().name,
+            "components": [{"component_type": "Bus", "name": "a"}, generator],
+            "parameters": [curve],
+        }
+    )
+    assert type(network.components[1]) is ComponentModel
+
+    # Act / Assert
+    with pytest.raises(InvalidNetworkValuesError, match="start at 0"):
+        network.validate_values()
+
+
+@pytest.mark.parametrize(
+    ("component_type", "attribute", "fields", "capacity"),
+    [
+        (Generator, "marginal_cost", _AT_A_BUS, "p_nom"),
+        (Generator, "efficiency", _AT_A_BUS, "p_nom"),
+        (StorageUnit, "marginal_cost", _AT_A_BUS, "p_nom"),
+        (Store, "marginal_cost", _AT_A_BUS, "e_nom"),
+        (Link, "efficiency", _BRANCH, "p_nom"),
+        (Link, "efficiency2", {**_BRANCH, "bus2": "c"}, "p_nom"),
+        (Process, "rate0", _BRANCH, "p_nom"),
+        (Process, "rate2", {**_BRANCH, "bus2": "c"}, "p_nom"),
+    ],
+)
+def test_a_curve_along_a_capacity_reaches_1_and_needs_that_capacity_fixed(
+    component_type: type[ComponentModel], attribute: str, fields: dict[str, str], capacity: str
+) -> None:
+    def list_messages(is_extendable: bool, reach: float) -> list[str]:
+        held = {**fields, capacity: 100.0, f"{capacity}_extendable": is_extendable}
+        return _list_curve_messages(component_type.model_validate(held), attribute, (0.0, reach))
+
+    (short,) = list_messages(is_extendable=False, reach=0.8)
+    (free,) = list_messages(is_extendable=True, reach=1.0)
+
+    assert "reach 1" in short
+    assert f"{capacity!r} must be fixed" in free
+    assert list_messages(is_extendable=False, reach=1.0) == []

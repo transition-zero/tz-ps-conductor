@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import anyio
 import pytest
@@ -25,6 +25,8 @@ from tz_ps_testing.solved_handover import write_solved_handover
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse
 from tz_ps_conductor.seed import SEED_ENV_VAR
+
+T = TypeVar("T")
 
 _ENDED = ("succeeded", "failed", "cancelled")
 _HANG_SECONDS = 600
@@ -122,12 +124,29 @@ def call_until_ended(call_tool: Callable[..., CallToolResult]) -> Callable[..., 
 
 
 @pytest.fixture
-def tools(mcp_settings: McpSettings) -> dict[str, Tool]:
+def read_tools(mcp_settings: McpSettings) -> Callable[[], dict[str, Tool]]:
     async def read() -> dict[str, Tool]:
         async with Client(build_mcp_server(mcp_settings)) as client:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
 
-    return anyio.run(read)
+    return lambda: anyio.run(read)
+
+
+@pytest.fixture
+def tools(read_tools: Callable[[], dict[str, Tool]]) -> dict[str, Tool]:
+    return read_tools()
+
+
+@pytest.fixture
+def ask_mcp(mcp_settings: McpSettings) -> Callable[[Callable[[Client], Awaitable[T]]], T]:
+    def ask(question: Callable[[Client], Awaitable[T]]) -> T:
+        async def run() -> T:
+            async with Client(build_mcp_server(mcp_settings)) as client:
+                return await question(client)
+
+        return anyio.run(run)
+
+    return ask
 
 
 @pytest.fixture
@@ -176,3 +195,65 @@ def save_solved_network() -> Callable[..., str]:
         return str(solved.version_id)
 
     return save
+
+
+@pytest.fixture
+def solve_network(
+    call_tool: Callable[..., CallToolResult], call_until_ended: Callable[..., CallToolResult]
+) -> Callable[..., str]:
+    """Saves ``built`` into a new project ``aus``, solves it with ``arguments`` beside the
+    version, and answers the version the solve wrote."""
+
+    def solve(built: Network, **arguments: Any) -> str:
+        saved = Project.create("aus").save_network(built, title="create network")
+        started = call_tool(
+            "solve_network",
+            {
+                "project": "aus",
+                "network": built.name,
+                "version_id": str(saved.version_id),
+                **arguments,
+            },
+        )
+        assert not started.is_error, started.content
+        ended = call_until_ended("get_run", {"run_id": started.structured_content["run_id"]})
+        content = ended.structured_content
+        assert content["status"] == "succeeded", content
+        return str(content["output_version_id"])
+
+    return solve
+
+
+@pytest.fixture
+def letter_case_network() -> Network:
+    """Three buses with no line between them, two named ``bus A`` and ``bus a``, each with
+    a load and a generator of its own price. ``build B`` is extendable and holds 20 MW at a
+    capital cost of 10, so the objective holds 200 for capacity that exists. ``co2_cap``
+    binds nothing."""
+    built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = ["t0", "t1", "t2"]
+    built.add_component("Carrier", "gas", co2_emissions=0.2)
+    for bus, price in (("bus A", 10.0), ("bus B", 30.0), ("bus a", 50.0)):
+        built.add_component("Bus", bus)
+        built.add_component("Load", f"load at {bus}", bus=bus, p_set=[10.0, 20.0, 30.0])
+        built.add_component(
+            "Generator", f"gas at {bus}", bus=bus, carrier="gas", p_nom=100.0, marginal_cost=price
+        )
+    built.add_component(
+        "Generator",
+        "build B",
+        bus="bus B",
+        p_nom=20.0,
+        p_nom_extendable=True,
+        capital_cost=10.0,
+        marginal_cost=40.0,
+    )
+    built.add_component(
+        "GlobalConstraint",
+        "co2_cap",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=1000.0,
+    )
+    return built
