@@ -1143,6 +1143,29 @@ test("a reader that follows a rename reads the project's networks again", async 
 	});
 });
 
+test("a rename in place makes Home's recent runs read again, because each run names the network", async () => {
+	// Arrange
+	renameSucceeds();
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	const recentRuns = getListRunsQueryKey({ limit: 4 });
+	await queryClient.fetchQuery({
+		queryKey: recentRuns,
+		queryFn: () => page([]),
+	});
+	const before = queryClient.getQueryState(recentRuns)?.dataUpdatedAt;
+
+	// Act
+	await renameTo("zonal-2030");
+	await screen.findByText("Network renamed");
+
+	// Assert
+	const state = queryClient.getQueryState(recentRuns);
+	expect(
+		state?.isInvalidated || (state?.dataUpdatedAt ?? 0) > (before ?? 0),
+	).toBe(true);
+});
+
 test("a reader that follows a rename drops the old name's runs and reads the new name's", async () => {
 	// Arrange
 	void anotherTab().locks.request(

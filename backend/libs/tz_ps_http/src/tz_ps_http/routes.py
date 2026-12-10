@@ -5179,7 +5179,7 @@ def _build_run_resource(run: Run, attempt: Job, names: RunNetworkNames) -> schem
 
 
 def _build_run_network(run: Run, names: RunNetworkNames) -> NetworkRef | None:
-    network = names.find_current_ref(run)
+    network = names.find_current_reference(run)
     if network is None:
         return None
     return network.model_copy(update={"project": serialize_project_name(network.project)})

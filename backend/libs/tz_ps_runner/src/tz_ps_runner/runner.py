@@ -206,10 +206,9 @@ class Runner:
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_network_names(self) -> RunNetworkNames:
-        """The renames read once, for a caller that maps the network of each run of a
-        listing onto the name that network holds now."""
         return RunNetworkNames(
-            build_rename_timeline(self.projects.list_aliases(), self.networks.list_aliases())
+            build_rename_timeline(self.projects.list_aliases(), self.networks.list_aliases()),
+            self.networks,
         )
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:

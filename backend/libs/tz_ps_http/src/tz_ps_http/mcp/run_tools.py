@@ -272,7 +272,7 @@ def _build_run_state(view: RunView, names: RunNetworkNames) -> RunState:
     outcome = attempt.outcome
     failure = outcome if outcome is not None and outcome.is_failure else None
     reason = None if failure is None or failure.failure_reason is None else failure.failure_reason
-    network = names.find_current_ref(run)
+    network = names.find_current_reference(run)
     now = attempt.finished_at or datetime.now(run.created_at.tzinfo)
     return {
         "run_id": run.run_id,
@@ -304,7 +304,7 @@ def _build_run_state(view: RunView, names: RunNetworkNames) -> RunState:
 
 def _find_writes(view: RunView, names: RunNetworkNames) -> str | None:
     """None for a run whose input version is gone, or that solved a handover."""
-    network = names.find_current_ref(view.run)
+    network = names.find_current_reference(view.run)
     if network is None:
         return None
     try:

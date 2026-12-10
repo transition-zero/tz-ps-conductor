@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -432,8 +433,14 @@ class TestAListingAfterARename:
         assert listed == [second, first]
 
 
-def _find_current_ref(runner: Runner, run_id: str) -> NetworkRef | None:
-    return runner.read_run_network_names().find_current_ref(runner.get_run(run_id))
+def _wait_for_a_later_second() -> None:
+    """A git warehouse dates a network's creation to the whole second, so a network made
+    in the run's own second reads as created before it."""
+    time.sleep(1.0 - time.time() % 1.0 + 0.01)
+
+
+def _find_current_reference(runner: Runner, run_id: str) -> NetworkRef | None:
+    return runner.read_run_network_names().find_current_reference(runner.get_run(run_id))
 
 
 class TestTheNetworkARunNames:
@@ -445,7 +452,7 @@ class TestTheNetworkARunNames:
         backend.warehouse.projects.rename("acme", "zenith")
 
         # Act
-        named = _find_current_ref(runner, run_id)
+        named = _find_current_reference(runner, run_id)
 
         # Assert
         assert named is not None
@@ -459,7 +466,7 @@ class TestTheNetworkARunNames:
         backend.warehouse.networks.rename(OLD_KEY, "central")
 
         # Act
-        named = _find_current_ref(runner, run_id)
+        named = _find_current_reference(runner, run_id)
 
         # Assert
         assert named is not None
@@ -474,7 +481,7 @@ class TestTheNetworkARunNames:
         backend.warehouse.projects.rename("acme", "zenith")
 
         # Act
-        named = _find_current_ref(runner, run_id)
+        named = _find_current_reference(runner, run_id)
 
         # Assert
         assert named is not None
@@ -487,7 +494,7 @@ class TestTheNetworkARunNames:
         backend.warehouse.networks.rename(NETWORK_RENAMED, "peak")
 
         # Act
-        named = _find_current_ref(runner, run_id)
+        named = _find_current_reference(runner, run_id)
 
         # Assert
         assert named is not None
@@ -502,10 +509,11 @@ class TestTheNetworkARunNames:
         backend.warehouse.networks.rename(OLD_KEY, "central")
 
         # Act
-        named = _find_current_ref(runner, run_id)
+        named = _find_current_reference(runner, run_id)
 
         # Assert
         assert named is not None
+        assert (named.project, named.name) == ("acme", "central")
         assert named.version_id == network.version_id
 
     def test_no_rename_answers_the_name_the_run_was_submitted_under(
@@ -515,7 +523,7 @@ class TestTheNetworkARunNames:
         run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
 
         # Act
-        named = _find_current_ref(runner, run_id)
+        named = _find_current_reference(runner, run_id)
 
         # Assert
         assert named is not None
@@ -536,13 +544,34 @@ class TestTheNetworkARunNames:
         )
 
         # Act
-        named = (_find_current_ref(runner, old_run), _find_current_ref(runner, new_run))
+        named = (_find_current_reference(runner, old_run), _find_current_reference(runner, new_run))
 
         # Assert
         assert [None if ref is None else (ref.project, ref.name) for ref in named] == [
             ("acme", "central"),
             ("acme", "baseline"),
         ]
+
+    def test_a_name_a_new_network_took_from_a_deleted_one_is_not_followed(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+        _wait_for_a_later_second()
+        reused = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        assert reused is not None
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "baseline")
 
     def test_a_run_of_a_handover_names_no_network(self, runner: Runner) -> None:
         # Arrange
@@ -558,7 +587,7 @@ class TestTheNetworkARunNames:
         )
 
         # Act
-        named = runner.read_run_network_names().find_current_ref(run)
+        named = runner.read_run_network_names().find_current_reference(run)
 
         # Assert
         assert named is None

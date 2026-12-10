@@ -4169,7 +4169,9 @@ components:
       description: >-
         The stored network, at the version, a run was submitted for. `project` and
         `name` are the names that network holds now, so a rename since the run was
-        submitted answers the new names. `version_id` stays the version the run read.
+        submitted answers the new names. A name a later network took from a deleted one
+        stays as the run recorded it, because the rename that moved that name moved
+        another network. `version_id` stays the version the run read.
       required: [project, name]
       properties:
         project: {type: string}
@@ -10250,7 +10252,8 @@ paths:
         has now: a project or network renamed since the run was submitted lists it under
         the new name and no longer under the old, and the run's own `network` answers
         that new name too. A run whose network has since been deleted stays in the
-        unfiltered listing, under the names it was submitted with. `network` leaves out
+        unfiltered listing, and names that network by the last name it held. `network`
+        leaves out
         each run submitted before the network it names was created, or under that name
         before a rename moved the network there, and `project` each run submitted under
         its name before a rename moved the project there: such a run belongs to the
