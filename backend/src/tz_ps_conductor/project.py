@@ -2383,12 +2383,13 @@ class ProjectFactory:
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
         return self.warehouse.networks.list_summaries(
-            order, search=search, limit=limit, offset=offset
+            order, project=project, search=search, limit=limit, offset=offset
         )
 
 

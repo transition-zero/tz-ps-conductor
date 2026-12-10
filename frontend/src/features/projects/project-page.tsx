@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
 	getRouteApi,
 	notFound,
@@ -9,8 +9,8 @@ import {
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
-	getListNetworksQueryKey,
-	getListNetworksQueryOptions,
+	getListAllNetworksQueryKey,
+	listAllNetworks,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -35,18 +35,17 @@ import {
 import { SearchBox } from "@/components/search-box";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
-import { NETWORKS_SORTS } from "@/features/networks/constants";
+import {
+	NETWORKS_PAGE_SIZE,
+	NETWORKS_SORTS,
+} from "@/features/networks/constants";
 import { DeleteNetworksBar } from "@/features/networks/delete-networks-bar";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import {
-	filterByName,
-	lastUpdatedFirst,
-	networkRow,
-} from "@/features/networks/utils";
+import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectDetails } from "@/features/projects/project-details";
@@ -61,7 +60,22 @@ import { SearchIcon } from "@/ui/icons";
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
 export const projectNetworksQueryOptions = (project: string) =>
-	getListNetworksQueryOptions(project, { query: { retryOnMount: false } });
+	queryOptions({
+		queryKey: [...getListAllNetworksQueryKey({ project }), "all"],
+		retryOnMount: false,
+		queryFn: async ({ signal }) => {
+			const items: NetworkSummary[] = [];
+			for (;;) {
+				const page = await listAllNetworks(
+					{ project, limit: NETWORKS_PAGE_SIZE, offset: items.length },
+					{ signal },
+				);
+				items.push(...page.items);
+				if (page.items.length === 0 || items.length >= page.total)
+					return { items };
+			}
+		},
+	});
 
 export function ProjectPage() {
 	const { t } = useLingui();
@@ -112,7 +126,6 @@ export function ProjectPage() {
 		() =>
 			data?.items
 				.filter((network) => !gone?.includes(network.name))
-				.map(networkRow)
 				.sort(lastUpdatedFirst),
 		[data, gone],
 	);
@@ -273,7 +286,7 @@ function ProjectNetworks({
 			<DeleteNetworksBar
 				ticked={ticked}
 				shown={networks}
-				listPath={getListNetworksQueryKey(project)[0]}
+				listPath={getListAllNetworksQueryKey({ project })[0]}
 				grid={grid}
 				searchBox={searchBox}
 				onRemovingChange={onRemovingChange}

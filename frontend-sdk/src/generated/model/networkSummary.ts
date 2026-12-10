@@ -53,8 +53,8 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { NetworkSummaryComponentCounts } from './networkSummaryComponentCounts.ts';
+import type { NetworkSummaryLatestRunStatus } from './networkSummaryLatestRunStatus.ts';
 import type { NetworkSummaryStatus } from './networkSummaryStatus.ts';
-import type { NetworkSummaryUnfinishedRunStatus } from './networkSummaryUnfinishedRunStatus.ts';
 
 /**
  * A network as `Network` reports its current version, without its time axis, metadata, constraints or derived values.
@@ -66,13 +66,13 @@ export interface NetworkSummary {
   created_at: string;
   updated_at: string;
   version_id: string;
-  /** What the last solve made of the current version, as `Network.status`. A network saved after a solve reads `not_run`. */
+  /** Whether the current version holds results, and what the solve that produced them made of it, as `Network.status`. An import of a file that holds results reads `succeeded` with no run, and a network saved after a solve reads `not_run`. */
   status: NetworkSummaryStatus;
   /**
-     * The status of the network's latest run while it is unfinished, the run `list_runs` with `project`, `network` and `limit=1` answers; null once it ends, or when the network has no run. A client polls that query only for a network where this is not null.
+     * The status of the network's latest run, the run `list_runs` with `project`, `network` and `limit=1` answers; null when the network has no run. A run submitted before the network was created, or under its name before a rename moved it there, belongs to a deleted network that had the name, and is left out. A client polls that query only while this reads `queued` or `running`.
      * @nullable
      */
-  unfinished_run_status: NetworkSummaryUnfinishedRunStatus;
+  latest_run_status: NetworkSummaryLatestRunStatus;
   /** How many components the network holds of each type, keyed by the type's url token. A type it holds none of is absent, as is one the framework does not declare. */
   component_counts: NetworkSummaryComponentCounts;
   /**

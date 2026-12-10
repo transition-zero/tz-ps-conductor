@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -19,6 +19,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkKey,
     Outcome,
     RecordResult,
     Run,
@@ -70,7 +71,13 @@ from tz_ps_datawarehouse.errors import (
     UnknownJobError,
 )
 from tz_ps_datawarehouse.log_cap import LogCap
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunFilter,
+    RunNameSpan,
+    RunRequest,
+    RunSubmission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -301,6 +308,17 @@ class SqliteRunStore(DurableRunStore):
             dispatches = [build_job(row) for row in rows]
         logger.debug("listed pending dispatches: %d found", len(dispatches))
         return dispatches
+
+    def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        latest: dict[NetworkKey, RunView] = {}
+        for query in _STATEMENTS.build_latest_run_queries(spans_by_network):
+            with self._engine.connect() as connection:
+                for row in connection.execute(query.statement):
+                    latest[query.networks[row.network_place]] = build_run_view(row)
+        logger.debug("read the latest run of each network: %d found", len(latest))
+        return latest
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.

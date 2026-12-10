@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from itertools import batched
 from typing import Any, override
@@ -17,6 +17,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkKey,
     Outcome,
     RecordResult,
     Run,
@@ -77,6 +78,7 @@ from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     DurableRunStore,
     RunFilter,
+    RunNameSpan,
     RunRequest,
     RunSubmission,
 )
@@ -343,6 +345,17 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         dispatches = await self._list_jobs_of(_STATEMENTS.build_pending_dispatches_query())
         logger.debug("listed pending dispatches: %d found", len(dispatches))
         return dispatches
+
+    async def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        latest: dict[NetworkKey, RunView] = {}
+        for query in _STATEMENTS.build_latest_run_queries(spans_by_network):
+            async with self._engine.connect() as connection:
+                for row in await connection.execute(query.statement):
+                    latest[query.networks[row.network_place]] = build_run_view(row)
+        logger.debug("read the latest run of each network: %d found", len(latest))
+        return latest
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.

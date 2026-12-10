@@ -1,10 +1,10 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
-	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetProjectQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -50,6 +50,25 @@ const network = (
 		...overrides,
 	});
 
+const summary = (network: Network): NetworkSummary => ({
+	project: network.project,
+	name: network.name,
+	framework: network.framework,
+	created_at: network.created_at,
+	updated_at: network.updated_at,
+	version_id: network.version_id ?? "",
+	status: network.status ?? "not_run",
+	latest_run_status: null,
+	component_counts: network.component_counts ?? {},
+	snapshot_count: network.timesteps?.length ?? 0,
+});
+
+const page = (items: Network[]) => ({
+	...empty,
+	items: items.map(summary),
+	total: items.length,
+});
+
 let project: Project;
 let networks: Network[];
 let saved: unknown[];
@@ -75,13 +94,8 @@ beforeEach(() => {
 			project = { ...project, ...body };
 			return project;
 		}),
-		getListNetworksMockHandler(() => ({
-			...empty,
-			items: networks,
-			total: networks.length,
-		})),
+		getListAllNetworksMockHandler(() => page(networks)),
 		getListProjectsMockHandler(() => ({ ...empty, items: [project] })),
-		getListAllNetworksMockHandler(empty),
 		getListRunsMockHandler(empty),
 		getGetCapabilitiesMockHandler(),
 	);
@@ -349,9 +363,9 @@ test("while the networks load, Last solve says nothing rather than Not run", asy
 		release = resolve;
 	});
 	server.use(
-		getListNetworksMockHandler(async () => {
+		getListAllNetworksMockHandler(async () => {
 			await held;
-			return { ...empty, items: networks, total: networks.length };
+			return page(networks);
 		}),
 	);
 	const rendered = renderWithRouter({ initialLocation: "/projects/Aurelia" });
@@ -371,14 +385,14 @@ test("while the networks load, Last solve says nothing rather than Not run", asy
 	release();
 	await rendered;
 	await waitFor(() =>
-		expect(fact(drawer, "Last solve")).toHaveTextContent(/Succeeded/),
+		expect(fact(drawer, "Last solve")).toHaveTextContent(/Results, no run/),
 	);
 });
 
 test("a failed read of the networks leaves Last solve empty rather than Not run", async () => {
 	// Arrange
 	server.use(
-		getListNetworksMockHandler(() => {
+		getListAllNetworksMockHandler(() => {
 			throw problem(503, "The warehouse is locked.");
 		}),
 	);

@@ -47,6 +47,11 @@ def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
+def parse_project_query(project: Annotated[str | None, Query(min_length=1)] = None) -> str | None:
+    """The reserved project is named by its token here as it is in a path."""
+    return None if project is None else parse_project_segment(project)
+
+
 # The name the generated module names its entry function after, so a name outside it names
 # no workflow a run or a save could have made.
 WORKFLOW_NAME_PATTERN = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"

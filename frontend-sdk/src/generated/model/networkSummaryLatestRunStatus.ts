@@ -54,13 +54,16 @@
  */
 
 /**
- * The status of the network's latest run while it is unfinished, the run `list_runs` with `project`, `network` and `limit=1` answers; null once it ends, or when the network has no run. A client polls that query only for a network where this is not null.
+ * The status of the network's latest run, the run `list_runs` with `project`, `network` and `limit=1` answers; null when the network has no run. A run submitted before the network was created, or under its name before a rename moved it there, belongs to a deleted network that had the name, and is left out. A client polls that query only while this reads `queued` or `running`.
  * @nullable
  */
-export type NetworkSummaryUnfinishedRunStatus = typeof NetworkSummaryUnfinishedRunStatus[keyof typeof NetworkSummaryUnfinishedRunStatus] | null;
+export type NetworkSummaryLatestRunStatus = typeof NetworkSummaryLatestRunStatus[keyof typeof NetworkSummaryLatestRunStatus] | null;
 
 
-export const NetworkSummaryUnfinishedRunStatus = {
+export const NetworkSummaryLatestRunStatus = {
   queued: 'queued',
   running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+  cancelled: 'cancelled',
 } as const;

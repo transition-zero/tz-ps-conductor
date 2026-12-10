@@ -1361,12 +1361,14 @@ class NetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
-        """A page of every project's networks at their current versions, only those whose
-        name holds ``search`` in any case when it is not empty.
+        """A page of every project's networks at their current versions, only those in
+        ``project`` when it is given, and only those whose name holds ``search`` in any
+        case when it is not empty. The reserved project is named by "", as everywhere.
 
         ``NAME`` compares names in any case. Ties in ``order`` break by project, then name,
         where the project named "" sorts as ``_unassigned`` and names compare by code point.
@@ -1619,6 +1621,7 @@ class AsyncNetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,

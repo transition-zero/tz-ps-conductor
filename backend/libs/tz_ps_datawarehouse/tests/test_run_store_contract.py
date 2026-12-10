@@ -29,6 +29,7 @@ from tz_ps_models import (
     JobStatus,
     LogLine,
     LogSource,
+    NetworkKey,
     NetworkRef,
     NewVersionTarget,
     NulCharacterError,
@@ -331,6 +332,100 @@ def test_in_flight_leaves_out_a_run_whose_older_job_is_live_and_latest_has_ended
     # Assert
     assert listed == []
     assert counted == 0
+
+
+_BASELINE_KEY = NetworkKey(project="acme", name="baseline")
+_EXPANSION_KEY = NetworkKey(project="acme", name="expansion")
+
+
+def test_the_latest_run_of_each_network_is_its_newest_inside_its_spans(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    run_store.submit(_request_for(BASELINE))
+    newest = run_store.submit(_request_for(BASELINE)).run_id
+    expansion = run_store.submit(_request_for(EXPANSION)).run_id
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            _BASELINE_KEY: (RunNameSpan(project="acme", network="baseline"),),
+            _EXPANSION_KEY: (RunNameSpan(project="acme", network="expansion"),),
+        }
+    )
+
+    # Assert
+    assert {key: view.run.run_id for key, view in latest.items()} == {
+        _BASELINE_KEY: newest,
+        _EXPANSION_KEY: expansion,
+    }
+
+
+def test_the_latest_run_carries_the_status_of_its_newest_attempt(run_store: RunStore) -> None:
+    # Arrange
+    submitted = run_store.submit(_request_for(BASELINE))
+    run_store.record_outcome(submitted.job_id, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {_BASELINE_KEY: (RunNameSpan(project="acme", network="baseline"),)}
+    )
+
+    # Assert
+    assert latest[_BASELINE_KEY].latest_attempt.status is JobStatus.FAILED
+
+
+def test_a_network_with_no_run_inside_its_spans_is_left_out(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(_request_for(BASELINE))
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            _BASELINE_KEY: (RunNameSpan(project="acme", network="baseline"),),
+            _EXPANSION_KEY: (RunNameSpan(project="acme", network="expansion"),),
+            NetworkKey(project="acme", name="unspanned"): (),
+        }
+    )
+
+    # Assert
+    assert set(latest) == {_BASELINE_KEY}
+
+
+def test_one_name_two_networks_held_in_turn_each_read_their_own_run(run_store: RunStore) -> None:
+    """A rename frees a name, so the name alone cannot say which network a run belongs
+    to; only the spans can."""
+    # Arrange
+    deleted = run_store.submit(_request_for(BASELINE)).run_id
+    boundary = datetime.now(UTC)
+    renamed = run_store.submit(_request_for(BASELINE)).run_id
+    held_before = NetworkKey(project="acme", name="before")
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            held_before: (
+                RunNameSpan(project="acme", network="baseline", created_before=boundary),
+            ),
+            _BASELINE_KEY: (
+                RunNameSpan(project="acme", network="baseline", created_from=boundary),
+            ),
+        }
+    )
+
+    # Assert
+    assert {key: view.run.run_id for key, view in latest.items()} == {
+        held_before: deleted,
+        _BASELINE_KEY: renamed,
+    }
+
+
+def test_no_network_reads_no_run(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(_request_for(BASELINE))
+
+    # Act and assert
+    assert run_store.read_latest_runs({}) == {}
 
 
 def test_no_spans_keep_no_runs(run_store: RunStore) -> None:

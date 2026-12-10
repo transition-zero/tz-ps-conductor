@@ -155,7 +155,7 @@ Feature: Listing networks and projects by when they were last updated
       | versioned   |
       | unversioned |
 
-  Scenario Outline: A listed network says its latest run is unfinished, under the name it has now, on a <backend> warehouse
+  Scenario Outline: A listed network says its latest run is queued, under the name it has now, on a <backend> warehouse
     Given a running API whose runs wait in the queue against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     And project "acme" holds network "expansion"
@@ -163,9 +163,9 @@ Feature: Listing networks and projects by when they were last updated
     And project "acme" is renamed to "zenith"
     And every network is listed
     Then the API answers 200
-    And listed network "zenith"/"baseline" has an unfinished run that is "queued"
+    And listed network "zenith"/"baseline" has a latest run that is "queued"
     And listed network "zenith"/"baseline" was last solved as "not_run"
-    And listed network "zenith"/"expansion" has no unfinished run
+    And listed network "zenith"/"expansion" has no run
 
     Examples:
       | backend     |
@@ -179,14 +179,14 @@ Feature: Listing networks and projects by when they were last updated
     And the run starts solving
     And every network is listed
     Then the API answers 200
-    And listed network "acme"/"baseline" has an unfinished run that is "running"
+    And listed network "acme"/"baseline" has a latest run that is "running"
 
     Examples:
       | backend     |
       | versioned   |
       | unversioned |
 
-  Scenario Outline: A listed network whose latest run has ended has no unfinished run, though an earlier one waits, on a <backend> warehouse
+  Scenario Outline: A listed network reads the status of its latest run, though an earlier one waits, on a <backend> warehouse
     Given a running API whose runs wait in the queue against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
@@ -194,14 +194,14 @@ Feature: Listing networks and projects by when they were last updated
     And the second run is cancelled
     And every network is listed
     Then the API answers 200
-    And listed network "acme"/"baseline" has no unfinished run
+    And listed network "acme"/"baseline" has a latest run that is "cancelled"
 
     Examples:
       | backend     |
       | versioned   |
       | unversioned |
 
-  Scenario Outline: A network made under the name of a deleted one has no unfinished run of the deleted one's on a <backend> warehouse
+  Scenario Outline: A network made under the name of a deleted one has no run of the deleted one's on a <backend> warehouse
     Given a running API whose runs wait in the queue against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
@@ -210,14 +210,14 @@ Feature: Listing networks and projects by when they were last updated
     And network "baseline" is created in "acme" on the "pypsa" framework
     And every network is listed
     Then the API answers 200
-    And listed network "acme"/"baseline" has no unfinished run
+    And listed network "acme"/"baseline" has no run
 
     Examples:
       | backend     |
       | versioned   |
       | unversioned |
 
-  Scenario Outline: A network renamed into the name of a deleted one has no unfinished run of the deleted one's on a <backend> warehouse
+  Scenario Outline: A network renamed into the name of a deleted one has no run of the deleted one's on a <backend> warehouse
     Given a running API whose runs wait in the queue against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     And project "acme" holds network "expansion"
@@ -226,7 +226,32 @@ Feature: Listing networks and projects by when they were last updated
     And network "expansion" of "acme" is renamed to "baseline"
     And every network is listed
     Then the API answers 200
-    And listed network "acme"/"baseline" has no unfinished run
+    And listed network "acme"/"baseline" has no run
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A listing narrowed to one project holds that project's networks and counts only those
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And project "acme" holds network "expansion"
+    And project "zeta" holds network "outsider"
+    When every network is listed with "project=acme"
+    Then the API answers 200
+    And the network listing reads "acme"/"baseline", "acme"/"expansion"
+    And the network listing reports 2 networks in total
+
+  Scenario Outline: A network imported from a solved file holds results and has no run, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" exists for uploads
+    When "solved-network.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"iberia" was last solved as "succeeded"
+    And listed network "acme"/"iberia" has no run
 
     Examples:
       | backend     |

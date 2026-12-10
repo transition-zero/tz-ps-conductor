@@ -112,13 +112,19 @@ _ORDER_CLAUSES = {
 
 
 def build_summary_page_statements(
-    order: NetworkOrder, search: str
+    order: NetworkOrder, project: str | None, search: str
 ) -> tuple[str, str, tuple[str, ...]]:
-    where = "WHERE instr(name_sort, ?) > 0" if search else ""
-    matched: tuple[str, ...] = (normalise_name_case(search),) if search else ()
+    tests, matched = [], []
+    if project is not None:
+        tests.append("project = ?")
+        matched.append(project)
+    if search:
+        tests.append("instr(name_sort, ?) > 0")
+        matched.append(normalise_name_case(search))
+    where = f"WHERE {' AND '.join(tests)}" if tests else ""
     statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
     count = f"SELECT COUNT(*) FROM network_summary {where}"
-    return statement, count, matched
+    return statement, count, tuple(matched)
 
 
 @dataclass(frozen=True)
@@ -183,10 +189,16 @@ class NetworkIndex:
             )
 
     def read_summary_page(
-        self, order: NetworkOrder, *, search: str = "", limit: int, offset: int
+        self,
+        order: NetworkOrder,
+        *,
+        project: str | None = None,
+        search: str = "",
+        limit: int,
+        offset: int,
     ) -> tuple[list[IndexedNetwork], int]:
         """The rows of a page and the total, read in one transaction so they agree."""
-        statement, count, matched = build_summary_page_statements(order, search)
+        statement, count, matched = build_summary_page_statements(order, project, search)
         with self._open_connection() as connection:
             connection.execute("BEGIN")
             rows = connection.execute(statement, (*matched, limit, offset)).fetchall()

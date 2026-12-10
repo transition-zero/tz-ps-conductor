@@ -2811,7 +2811,7 @@ components:
       type: object
       required:
         [project, name, framework, created_at, updated_at, version_id, status,
-         unfinished_run_status, component_counts, snapshot_count]
+         latest_run_status, component_counts, snapshot_count]
       description: >-
         A network as `Network` reports its current version, without its time axis,
         metadata, constraints or derived values.
@@ -2826,16 +2826,20 @@ components:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible]
           description: >-
-            What the last solve made of the current version, as `Network.status`.
-            A network saved after a solve reads `not_run`.
-        unfinished_run_status:
+            Whether the current version holds results, and what the solve that
+            produced them made of it, as `Network.status`. An import of a file that
+            holds results reads `succeeded` with no run, and a network saved after a
+            solve reads `not_run`.
+        latest_run_status:
           type: [string, 'null']
-          enum: [queued, running, null]
+          enum: [queued, running, succeeded, failed, cancelled, null]
           description: >-
-            The status of the network's latest run while it is unfinished, the run
-            `list_runs` with `project`, `network` and `limit=1` answers; null once it
-            ends, or when the network has no run. A client polls that query only for
-            a network where this is not null.
+            The status of the network's latest run, the run `list_runs` with
+            `project`, `network` and `limit=1` answers; null when the network has no
+            run. A run submitted before the network was created, or under its name
+            before a rename moved it there, belongs to a deleted network that had the
+            name, and is left out. A client polls that query only while this reads
+            `queued` or `running`.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -5642,6 +5646,13 @@ paths:
           description: |
             Part of a network's name, in any case, every character literal. Trimmed; blank
             means no search. Applied before paging, so `total` counts the matches.
+        - name: project
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: |
+            One project's name, or `_unassigned` for the reserved project, which keeps only
+            that project's networks. Applied before paging, so `total` counts its networks.
       responses:
         '200':
           description: One page of networks in `sort` order, ties by project then name.

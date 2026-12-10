@@ -451,7 +451,7 @@ const summary = (
 	project: string,
 	name: string,
 	status: NetworkSummary["status"] = "succeeded",
-	unfinished: NetworkSummary["unfinished_run_status"] = null,
+	unfinished: NetworkSummary["latest_run_status"] = null,
 	updatedMinutesAgo = 10,
 ): NetworkSummary => ({
 	project,
@@ -461,7 +461,7 @@ const summary = (
 	updated_at: minutesAgo(updatedMinutesAgo),
 	version_id: "v1",
 	status,
-	unfinished_run_status: unfinished,
+	latest_run_status: unfinished,
 	component_counts: {},
 	snapshot_count: 0,
 });
@@ -543,7 +543,7 @@ test("typing 2030 on Home lists the matching networks from every project under N
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Networks")).toEqual([
-			"GB zonal 2030 centralSucceededGB zonal",
+			"GB zonal 2030 centralResults, no runGB zonal",
 			"SciGRID-DE 2030RunningSciGRID-DE",
 			"India 2030 high REInvalidIndia grid",
 		]),
@@ -595,13 +595,13 @@ test("inside gb, with 9 of its networks matching wind and 2 elsewhere, In gb lis
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("In gb")).toEqual(
-			Array.from({ length: 8 }, (_, at) => `wind ${at + 1}Not rungb`),
+			Array.from({ length: 8 }, (_, at) => `wind ${at + 1}No resultsgb`),
 		),
 	);
 	await waitFor(() =>
 		expect(groupRows("Other projects")).toEqual([
-			"de windSucceededde",
-			"vn windSucceededvn",
+			"de windResults, no runde",
+			"vn windResults, no runvn",
 		]),
 	);
 	expect(groups()).toEqual(["In gb", "Other projects"]);
@@ -696,10 +696,10 @@ test("when a held answer arrives under the same query, the selection returns to 
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["vn baseSucceededvn"]),
+		expect(groupRows("Networks")).toEqual(["vn baseResults, no runvn"]),
 	);
-	expect(selected()).toEqual(["vn baseSucceededvn"]);
-	expect(activeOption()).toBe("vn baseSucceededvn");
+	expect(selected()).toEqual(["vn baseResults, no runvn"]);
+	expect(activeOption()).toBe("vn baseResults, no runvn");
 });
 
 test("typing a further character keeps the earlier rows until the new answer, and never says No results found. in between", async () => {
@@ -717,7 +717,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 	);
 	await openAndType("/", "2030");
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030Results, no rungb"]),
 	);
 
 	// Act
@@ -728,7 +728,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 	await waitFor(() => expect(spinner()).not.toBeNull());
 
 	// Assert
-	expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]);
+	expect(groupRows("Networks")).toEqual(["gb 2030Results, no rungb"]);
 	expect(palette().queryByText("No results found.")).toBeNull();
 
 	// Act
@@ -736,7 +736,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030 highSucceededgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030 highResults, no rungb"]),
 	);
 });
 
@@ -784,7 +784,7 @@ test("a 500 on networks says Search failed. Keep typing to retry. in its group w
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]),
+		expect(groupRows("Networks")).toEqual(["new vnResults, no runvn"]),
 	);
 });
 
@@ -800,7 +800,7 @@ test("Enter on a network, from another network's Map tab, opens its Overview", a
 	);
 	await waitFor(() =>
 		expect(groupRows("Other projects")).toEqual([
-			"GB zonal 2030SucceededGB zonal",
+			"GB zonal 2030Results, no runGB zonal",
 		]),
 	);
 
@@ -988,9 +988,9 @@ test("after opening networks a, b, c, d and c again in turn, Recent lists c, d, 
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Recent")).toEqual([
-			"cSucceededgb",
-			"dSucceededgb",
-			"bSucceededgb",
+			"cResultsgb",
+			"dResultsgb",
+			"bResultsgb",
 		]),
 	);
 	expect(stored()).toEqual([
@@ -1024,7 +1024,7 @@ test("after b is deleted from another client, the next open lists d, c, and stor
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Recent")).toEqual(["dSucceededgb", "cSucceededgb"]),
+		expect(groupRows("Recent")).toEqual(["dResultsgb", "cResultsgb"]),
 	);
 	await waitFor(() =>
 		expect(stored()).toEqual([
@@ -1066,16 +1066,16 @@ test("inside gb with 7 networks, two of them recent, In gb lists the 4 others up
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Recent")).toEqual(["n1Succeededgb", "n4Succeededgb"]),
+		expect(groupRows("Recent")).toEqual(["n1Resultsgb", "n4Resultsgb"]),
 	);
 	expect(groupRows("In gb")).toEqual([
-		"n2Not rungb",
-		"n3Not rungb",
-		"n5Not rungb",
-		"n6Not rungb",
+		"n2No resultsgb",
+		"n3No resultsgb",
+		"n5No resultsgb",
+		"n6No resultsgb",
 	]);
 	expect(groups()).toEqual(["Recent", "In gb", "Projects", "Navigate"]);
-	expect(selected()).toEqual(["n1Succeededgb"]);
+	expect(selected()).toEqual(["n1Resultsgb"]);
 });
 
 test("with 6 projects, Projects lists the 4 updated last, newest first, the same four Home shows first", async () => {
@@ -1201,8 +1201,8 @@ test("a cached Recent network deleted since cannot be opened while its re-check 
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
-	expect(selected()).toEqual(["cSucceededgb"]);
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
+	expect(selected()).toEqual(["cResultsgb"]);
 });
 
 test("a cached Recent network whose re-check fails with 500 is left out, and storage still holds it", async () => {
@@ -1229,7 +1229,7 @@ test("a cached Recent network whose re-check fails with 500 is left out, and sto
 	await openWithKeys();
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
 	expect(stored()).toEqual([
 		{ project: "gb", name: "b" },
 		{ project: "gb", name: "c" },
@@ -1243,7 +1243,7 @@ test("reopening the palette before it has finished closing reads Recent again", 
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 	await openWithKeys();
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["bSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["bResultsgb"]));
 	const ctrlK = { key: "k", code: "KeyK", ctrlKey: true };
 
 	// Act
@@ -1253,7 +1253,7 @@ test("reopening the palette before it has finished closing reads Recent again", 
 	fireEvent.keyDown(document.activeElement ?? document.body, ctrlK);
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
 });
 
 test("a Recent lookup that fails with 500 is not retried, so its group leaves at once even where the app retries", async () => {
@@ -1294,9 +1294,9 @@ test("storage holding a network twice lists it once", async () => {
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Recent")).toEqual([
-			"bSucceededgb",
-			"cSucceededgb",
-			"dSucceededgb",
+			"bResultsgb",
+			"cResultsgb",
+			"dResultsgb",
 		]),
 	);
 });
@@ -1334,7 +1334,7 @@ test("nothing is selected while Recent is still loading, and its first row once 
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(selected()).toEqual(["bSucceededgb"]));
+	await waitFor(() => expect(selected()).toEqual(["bResultsgb"]));
 	expect(palette().getByRole("status")).toHaveTextContent("");
 });
 
@@ -1437,7 +1437,7 @@ test("a search answered within 150ms of being sent shows its rows and never a pl
 	await act(async () => vi.advanceTimersByTimeAsync(200));
 
 	// Assert
-	expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]);
+	expect(groupRows("Networks")).toEqual(["new vnResults, no runvn"]);
 	expect(drawn).toBe(false);
 });
 
@@ -1654,8 +1654,8 @@ test("inside gb with solar and wind cached, typing w leaves only wind in In gb a
 	await userEvent.type(opened.getByRole("combobox", { name: "Search" }), "w");
 
 	// Assert
-	expect(groupRows("In gb")).toEqual(["windNot rungb"]);
-	expect(rows()).not.toContain("solarNot rungb");
+	expect(groupRows("In gb")).toEqual(["windNo resultsgb"]);
+	expect(rows()).not.toContain("solarNo resultsgb");
 });
 
 test("a search still loading once the spinner shows says Loading… to a screen reader", async () => {
@@ -1719,7 +1719,7 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 	await openOnHomeAndClose(2);
 	server.use(networksThatExist(["b"]));
 	await openWithKeys();
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
 	await waitFor(() => expect(stored()).toEqual([{ project: "gb", name: "c" }]));
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(queryPalette()).toBeNull());
@@ -1758,7 +1758,7 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Recent")).toEqual(["bSucceededgb", "cSucceededgb"]),
+		expect(groupRows("Recent")).toEqual(["bResultsgb", "cResultsgb"]),
 	);
 	expect(stored()).toEqual([
 		{ project: "gb", name: "b" },
@@ -1978,7 +1978,7 @@ test("inside gb with no networks cached and a refetch that will find wind still 
 	refetch.release();
 
 	// Assert
-	await waitFor(() => expect(groupRows("In gb")).toEqual(["windNot rungb"]));
+	await waitFor(() => expect(groupRows("In gb")).toEqual(["windNo resultsgb"]));
 });
 
 test("clearing the box while placeholders are up shows the cached Projects at once", async () => {
@@ -2032,7 +2032,7 @@ test("when a late answer returns the selection to the first row, that row is scr
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(selected()).toEqual(["vn baseSucceededvn"]));
+	await waitFor(() => expect(selected()).toEqual(["vn baseResults, no runvn"]));
 	await waitFor(() =>
 		expect(scrolled.mock.contexts).toContain(
 			palette().getByRole("option", { name: /vn base/ }),
@@ -2128,7 +2128,7 @@ test("after a pick, the selection returns to the first row when the rows change"
 	await userEvent.keyboard("ne");
 	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
 	await userEvent.keyboard("{ArrowDown}");
-	expect(selected()).toEqual(["new bSucceededvn"]);
+	expect(selected()).toEqual(["new bResults, no runvn"]);
 
 	// Act
 	await userEvent.keyboard("w");
@@ -2137,7 +2137,7 @@ test("after a pick, the selection returns to the first row when the rows change"
 
 	// Assert
 	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
-	expect(selected()).toEqual(["new aSucceededvn"]);
+	expect(selected()).toEqual(["new aResults, no runvn"]);
 });
 
 test("inside gb, a gb network the server finds but the cached list lacks shows under In gb", async () => {
@@ -2169,8 +2169,8 @@ test("inside gb, a gb network the server finds but the cached list lacks shows u
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("In gb")).toEqual([
-			"wind newSucceededgb",
-			"wind aNot rungb",
+			"wind newResults, no rungb",
+			"wind aNo resultsgb",
 		]),
 	);
 	expect(groups()).toEqual(["In gb"]);
@@ -2191,7 +2191,7 @@ test("after clearing the box, a new search shows none of the rows from before it
 	);
 	const { router } = await openAndType("/", "2030");
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030Results, no rungb"]),
 	);
 	const box = palette().getByRole("combobox", { name: "Search" });
 

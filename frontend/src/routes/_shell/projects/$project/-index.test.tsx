@@ -7,11 +7,11 @@ import {
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryOptions,
-	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
@@ -20,7 +20,6 @@ import {
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
-	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 	getUpdateNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -43,6 +42,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { projectNetworksQueryOptions } from "@/features/projects/project-page";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { overviewReads } from "@/test/overview-reads";
@@ -83,6 +83,33 @@ function network(
 	});
 }
 
+const summary = (network: Network): NetworkSummary => ({
+	project: network.project,
+	name: network.name,
+	framework: network.framework,
+	created_at: network.created_at,
+	updated_at: network.updated_at,
+	version_id: network.version_id ?? "",
+	status: network.status ?? "not_run",
+	latest_run_status: null,
+	component_counts: network.component_counts ?? {},
+	snapshot_count: network.timesteps?.length ?? 0,
+});
+
+/** The project page's own read: every network of the project `project` names. */
+const listProjectNetworks = (
+	held: (project: string) => Network[] = (project) =>
+		networks.filter((n) => n.project === project),
+) =>
+	getListAllNetworksMockHandler(({ request }) => {
+		const project = new URL(request.url).searchParams.get("project");
+		if (project === null) return empty;
+		if (!projects.some((p) => p.name === project))
+			throw problem(404, "No such project.");
+		const items = held(project).map(summary);
+		return { ...empty, items, total: items.length };
+	});
+
 let projects: Project[];
 let networks: Network[];
 let runRequests: number;
@@ -111,18 +138,12 @@ beforeEach(() => {
 				network_count: networks.filter((n) => n.project === found.name).length,
 			};
 		}),
-		getListNetworksMockHandler(({ params }) => {
-			if (!projects.some((p) => p.name === params.project))
-				throw problem(404, "No such project.");
-			const items = networks.filter((n) => n.project === params.project);
-			return { ...empty, items, total: items.length };
-		}),
+		listProjectNetworks(),
 		getListProjectsMockHandler(() => ({
 			...empty,
 			items: projects,
 			total: projects.length,
 		})),
-		getListAllNetworksMockHandler(empty),
 		getListRunsMockHandler(({ request }) => {
 			if (!isActivityRead(request)) runRequests += 1;
 			return { ...empty, limit: 1 };
@@ -358,6 +379,53 @@ test("a search that matches nothing says so under the table's header", async () 
 	).toBeVisible();
 });
 
+test("the page reads the networks listing narrowed to its own project", async () => {
+	// Arrange
+	let asked: URL | undefined;
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			asked = new URL(request.url);
+			const items = networks
+				.filter((n) => n.project === "Aurelia")
+				.map(summary);
+			return { ...empty, items, total: items.length };
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["B", "A", "C"]));
+	expect(asked?.searchParams.get("project")).toBe("Aurelia");
+});
+
+test("Last solve reads the latest run, and says so where results have no run", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(() => ({
+			...empty,
+			items: [
+				{
+					...summary(network("ran", 0)),
+					status: "succeeded" as const,
+					latest_run_status: "succeeded" as const,
+				},
+				{ ...summary(network("imported", 1)), status: "succeeded" as const },
+			],
+			total: 2,
+		})),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	expect(await screen.findByText("Succeeded")).toBeVisible();
+	expect(screen.getByText("Results, no run")).toBeVisible();
+	expect(runRequests).toBe(0);
+});
+
 test("Last solve reads the current version's outcome without asking for runs", async () => {
 	// Act
 	await openPage();
@@ -482,7 +550,7 @@ test("Quick look over a row whose network is solving reads its newest run as the
 	networks = [
 		{
 			...network("A", 0, { framework: "pypsa" }),
-			unfinished_run_status: "running",
+			latest_run_status: "running",
 		} as Network,
 	];
 	const limits: (string | null)[] = [];
@@ -1271,7 +1339,7 @@ test("while the project is read, nothing offers to make a network in it", async 
 	).toBeVisible();
 	await waitFor(() =>
 		expect(
-			queryClient.getQueryState(getListNetworksQueryOptions("Aurelia").queryKey)
+			queryClient.getQueryState(projectNetworksQueryOptions("Aurelia").queryKey)
 				?.status,
 		).toBe("success"),
 	);
@@ -1350,7 +1418,7 @@ test("an unknown project shows Not found", async () => {
 test("a failed read of the networks shows the server's detail alone in place of the table, and keeps the search", async () => {
 	// Arrange
 	server.use(
-		getListNetworksMockHandler(() => {
+		getListAllNetworksMockHandler(() => {
 			throw problem(500, "The warehouse is locked.");
 		}),
 	);
@@ -2021,7 +2089,7 @@ test("a delete still running when another project opens leaves that project alon
 		getGetNetworkQueryKey("Taken", "A"),
 		networks.find((n) => n.project === "Taken"),
 	);
-	await queryClient.prefetchQuery(getListNetworksQueryOptions("Taken"));
+	await queryClient.prefetchQuery(projectNetworksQueryOptions("Taken"));
 	await tickRow("A");
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 	const dialog = await screen.findByRole("dialog", {
@@ -2198,9 +2266,9 @@ test("a refused network comes back even when the read after the delete fails", a
 			if (params.name === "B") throw problem(500, "B is busy.");
 			networks = networks.filter((n) => n.name !== params.name);
 		}),
-		getListNetworksMockHandler(() => {
+		listProjectNetworks(() => {
 			if (listFails) throw problem(503, "Down.");
-			return { ...empty, items: networks, total: networks.length };
+			return networks;
 		}),
 	);
 	await openPage();
@@ -2234,9 +2302,9 @@ test("a refused network comes back without dropping a network that arrived durin
 			listFails = true;
 			throw problem(500, "A is busy.");
 		}),
-		getListNetworksMockHandler(() => {
+		listProjectNetworks(() => {
 			if (listFails) throw problem(503, "Down.");
-			return { ...empty, items: networks, total: networks.length };
+			return networks;
 		}),
 	);
 	const { queryClient } = await openPage();
@@ -2250,7 +2318,7 @@ test("a refused network comes back without dropping a network that arrived durin
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
 	networks = [...networks, network("New", 0)];
 	await act(async () =>
-		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
+		queryClient.refetchQueries(projectNetworksQueryOptions("Aurelia")),
 	);
 	await waitFor(() => expect(rowNames()).toContain("New"));
 	expect(rowNames()).not.toContain("A");
@@ -2279,9 +2347,9 @@ test("a network a read returns during its delete stays hidden, and gone when the
 			listFails = true;
 			if (params.name === "B") throw problem(500, "B is busy.");
 		}),
-		getListNetworksMockHandler(() => {
+		listProjectNetworks(() => {
 			if (listFails) throw problem(503, "Down.");
-			return { ...empty, items: networks, total: networks.length };
+			return networks;
 		}),
 	);
 	const { queryClient } = await openPage();
@@ -2295,7 +2363,7 @@ test("a network a read returns during its delete stays hidden, and gone when the
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["C"]));
 	await act(async () =>
-		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
+		queryClient.refetchQueries(projectNetworksQueryOptions("Aurelia")),
 	);
 	expect(rowNames()).toEqual(["C"]);
 
@@ -2317,9 +2385,9 @@ test("while the networks load, placeholder rows stand in for the table", async (
 		release = resolve;
 	});
 	server.use(
-		getListNetworksMockHandler(async () => {
+		getListAllNetworksMockHandler(async () => {
 			await held;
-			return { ...empty, items: networks, total: networks.length };
+			return { ...empty, items: networks.map(summary), total: networks.length };
 		}),
 	);
 

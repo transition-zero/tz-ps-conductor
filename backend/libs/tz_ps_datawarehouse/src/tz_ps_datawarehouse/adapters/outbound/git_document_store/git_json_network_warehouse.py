@@ -2835,11 +2835,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
-        return self._index.list_summaries(order, search=search, limit=limit, offset=offset)
+        return self._index.list_summaries(
+            order, project=project, search=search, limit=limit, offset=offset
+        )
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         tips = self._read_current_tips(project)
