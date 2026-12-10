@@ -171,7 +171,7 @@ class TestImportPypsaNetworkWithANameNoNetworkCanHold:
         with pytest.raises(ValidationError) as refused:
             Network.import_network(FRAMEWORK_NAME, pypsa.Network(name="study"), name="a/b")
 
-        assert not isinstance(refused.value, SourceNameRefusedError)
+        assert "may not contain /" in str(refused.value)
 
     def test_a_file_with_such_a_name_is_refused_the_same_way(self, tmp_path: Path) -> None:
         path = tmp_path / "study.nc"
