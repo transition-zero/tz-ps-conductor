@@ -1482,6 +1482,10 @@ msgstr "{label}: {answer}"
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
 
+#: src/features/forms/field-help.tsx
+msgid "{linkText} (opens in a new tab)"
+msgstr "{linkText} (opens in a new tab)"
+
 #: src/features/series/fit.ts
 msgctxt "a list cut short"
 msgid "{list} and {more} more"
@@ -9610,6 +9614,13 @@ msgstr "The export is no longer on the server."
 #: src/features/networks/utils.ts
 msgid "The export ran out of memory."
 msgstr "The export ran out of memory."
+
+#: src/features/components/component-grid.tsx
+#: src/features/expressions/expression-editor.tsx
+#: src/features/networks/constraints-card.tsx
+#: src/features/statistics/custom-statistics-summary.tsx
+msgid "The expression language"
+msgstr "The expression language"
 
 #: src/features/components/components-page.tsx
 msgid "The field no longer has a value in the draft."
