@@ -1242,14 +1242,17 @@ export function ComponentGrid({
 				band: GREY_BAND,
 				muted: true,
 				children: identity?.map((column) =>
-					column.colId === "name" && editable
+					column.colId === "name"
 						? {
 								...column,
-								editable: (row: DraftRow) =>
-									row.status !== "deleted" &&
-									scope.current?.rename !== undefined &&
-									scope.current.editable(row),
-								editor: NameEditor,
+								...columnFilter("name", "text"),
+								...(editable && {
+									editable: (row: DraftRow) =>
+										row.status !== "deleted" &&
+										scope.current?.rename !== undefined &&
+										scope.current.editable(row),
+									editor: NameEditor,
+								}),
 							}
 						: column,
 				) ?? [

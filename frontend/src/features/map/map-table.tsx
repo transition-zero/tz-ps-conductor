@@ -493,10 +493,10 @@ export function MapTable({
 	const onShownChange = useCallback(
 		(count: number) => {
 			setShownRows(count);
-			if (!focusOnRows.current || count === 0) return;
+			const grid = useMapTable.getState().grid;
+			if (!focusOnRows.current || !grid?.hasShownRows()) return;
 			focusOnRows.current = false;
-			if (document.activeElement === container.current)
-				useMapTable.getState().grid?.focus();
+			if (document.activeElement === container.current) grid.focus();
 		},
 		[container],
 	);

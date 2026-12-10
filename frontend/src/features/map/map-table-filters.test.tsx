@@ -199,7 +199,7 @@ test("a value unticked under a bus filter stays hidden alone once the bus filter
 
 test("Open in Components carries the Map table's column filters", async () => {
 	// Arrange
-	await openTable();
+	const { router } = await openTable();
 	await hideWind();
 	await shows("G1");
 
@@ -209,6 +209,11 @@ test("Open in Components carries the Map table's column filters", async () => {
 	);
 
 	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${NETWORK}/components/generators`,
+		),
+	);
 	const grid = await screen.findByRole("grid", { name: "Generators" });
 	await within(grid).findByTestId(gridTestId.cell("G1", "name"));
 	expect(within(grid).queryByTestId(gridTestId.cell("G2", "name"))).toBeNull();
@@ -229,5 +234,59 @@ test("switching the Map table's type drops its column filters", async () => {
 	await userEvent.click(types.getByRole("button", { name: /^Generators/ }));
 
 	// Assert
+	await shows("G1", "G2");
+});
+
+test("the Map table's name column filters from its header", async () => {
+	// Arrange
+	await openTable();
+	await userEvent.click(
+		await within(table()).findByRole("button", { name: /^Filter name\b/ }),
+	);
+	const popover = within(
+		await screen.findByRole("dialog", { name: "Filter name" }),
+	);
+
+	// Act
+	await userEvent.click(popover.getByRole("checkbox", { name: /^G2/ }));
+
+	// Assert
+	await shows("G1");
+});
+
+test("reopening the Map table on its own type keeps its column filters", async () => {
+	// Arrange
+	await openTable();
+	await hideWind();
+	await shows("G1");
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Close table" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(screen.getByRole("group", { name: "Component types" })).getByRole(
+			"button",
+			{ name: /^Generators/ },
+		),
+	);
+
+	// Assert
+	await shows("G1");
+});
+
+test("coming back to the Map drops the table's column filters", async () => {
+	// Arrange
+	const { router } = await openTable();
+	await hideWind();
+	await shows("G1");
+	act(() => router.history.push(`${NETWORK}/components/generators`));
+	await waitFor(() => expect(screen.queryByTestId("map")).toBeNull());
+
+	// Act
+	act(() => router.history.push(`${NETWORK}/map?selected=generators/G1`));
+
+	// Assert
+	await screen.findByTestId("map");
 	await shows("G1", "G2");
 });
