@@ -17,12 +17,13 @@ import type { CellRange } from "@/components/data-grid/use-cell-range";
 // more than one cell it moves within the range, wrapping on to the next column. An editor that
 // has just written an edit passes `kept`, so the focus follows a re-sort that edit
 // causes. It opens over its cell, whose size `cell` gives, so an editor that fills it
-// reads as the cell itself.
+// reads as the cell itself: the popup sits outside the grid, so it takes the cell's font
+// size from `cell` rather than inheriting it.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
 	close: (move?: EditorMove, kept?: KeptEdit<TRow>) => void;
-	cell: { width: number; height: number };
+	cell: { width: number; height: number; fontSize: string };
 	// While its cell is scrolled out of the grid's view, the editor is hidden and takes
 	// no pointer, keeping its focus and text; a portal it opens must hide with it.
 	hidden: boolean;
@@ -196,7 +197,11 @@ export function PopupEditor<TRow>({
 						eGridCell.closest(".ag-root-wrapper"),
 					);
 			}}
-			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
+			cell={{
+				width: column.getActualWidth(),
+				height: eGridCell.offsetHeight,
+				fontSize: getComputedStyle(eGridCell).fontSize,
+			}}
 			hidden={hidden}
 		/>
 	);
