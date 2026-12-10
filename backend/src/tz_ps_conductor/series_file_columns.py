@@ -224,12 +224,13 @@ def _create_axis(connection: DuckDBPyConnection, timesteps: Sequence[str]) -> No
 
 
 def _create_labels(connection: DuckDBPyConnection, file: SeriesFile) -> None:
-    """Every label but a blank one. A row with a blank label may only be blank, which each
-    batch checks for its own columns, unless the axis holds ``""``."""
+    """Every label, a blank one as NULL. A row with a blank label may only be blank, which
+    each batch checks for its own columns, unless the axis holds ``""``."""
     with file.locate_unreadable():
         connection.execute(
-            f"CREATE OR REPLACE TABLE {_LABELS} AS SELECT label FROM {file.build_read(())} "
-            f"WHERE NOT {build_blank('label')}"
+            f"CREATE OR REPLACE TABLE {_LABELS} AS "
+            f"SELECT CASE WHEN NOT {build_blank('label')} THEN label END AS label "
+            f"FROM {file.build_read(())}"
         )
 
 
@@ -240,14 +241,16 @@ def _validate_labels(
     path = file.path
     if found := _find_one(
         connection,
-        f"SELECT label FROM {_LABELS} ANTI JOIN {_AXIS} USING (label) ORDER BY label",
+        f"SELECT label FROM {_LABELS} ANTI JOIN {_AXIS} USING (label) "
+        "WHERE label IS NOT NULL ORDER BY label",
     ):
         raise SeriesFileTimestepsMismatchError(
             path, f"{found[0]!r} is not a timestep of this network"
         )
     if found := _find_one(
         connection,
-        f"SELECT label, count(*) FROM {_LABELS} GROUP BY label HAVING count(*) > 1 ORDER BY label",
+        f"SELECT label, count(*) FROM {_LABELS} WHERE label IS NOT NULL GROUP BY label "
+        "HAVING count(*) > 1 ORDER BY label",
     ):
         raise SeriesFileTimestepsMismatchError(path, f"{found[0]!r} is on {found[1]} rows")
     if found := _find_one(
@@ -264,7 +267,9 @@ def _validate_empty_label(
     connection: DuckDBPyConnection, file: SeriesFile, columns: Sequence[Column]
 ) -> None:
     """A row with a blank label is the timestep ``""`` when it holds a value, and padding
-    when it does not, so this reads every column at once."""
+    when it does not, so this reads every column at once. A file whose only rows with a
+    blank label are padding leaves each column's ``""`` cell blank, which a batch refuses
+    for a column that holds values elsewhere."""
     count = 0
     if columns:
         with file.locate_unreadable():
@@ -272,7 +277,7 @@ def _validate_empty_label(
                 f"SELECT count(*) FROM {file.build_read(columns)} WHERE label = ''"
             ).fetchone()
         count = int(str(found[0])) if found else 0
-    if count == 0:
+    if count == 0 and not _find_one(connection, f"SELECT 1 FROM {_LABELS} WHERE label IS NULL"):
         raise SeriesFileTimestepsMismatchError(file.path, "no row holds the timestep ''")
     if count > 1:
         raise SeriesFileTimestepsMismatchError(file.path, f"'' is on {count} rows")
@@ -329,7 +334,9 @@ def _write_batch(
                    bool_or(axis.position IS NULL AND cells.text IS NOT NULL)
                        AS holds_unlabelled_values,
                    list({number} ORDER BY axis.position) FILTER (axis.position IS NOT NULL)
-                       AS numbers
+                       AS numbers,
+                   arg_min(axis.label, axis.position) FILTER ({number} IS NULL)
+                       AS first_blank_label
             FROM cells
             JOIN {_COLUMNS} AS columns USING (column_name)
             LEFT JOIN {_AXIS} AS axis USING (label)
@@ -356,9 +363,8 @@ def _validate_batch(connection: DuckDBPyConnection, path: Path, length: int) -> 
         )
     if found := _find_one(
         connection,
-        f"SELECT batch.position, batch.header, axis.label FROM {_BATCH} AS batch "
-        f"JOIN {_AXIS} AS axis ON axis.position = list_position(batch.numbers, NULL) - 1 "
-        "WHERE batch.holds_values ORDER BY batch.position",
+        f"SELECT position, header, first_blank_label FROM {_BATCH} "
+        "WHERE holds_values AND first_blank_label IS NOT NULL ORDER BY position",
     ):
         position, header, label = found
         column = Column(int(str(position)), str(header), None)
