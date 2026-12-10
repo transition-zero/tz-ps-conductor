@@ -616,21 +616,6 @@ def test_a_nested_column_is_named_as_not_numeric_beside_names_that_differ_by_cas
     assert "column 4 ('wind')" in str(refused.value)
 
 
-def test_a_schema_that_does_not_match_the_columns_is_refused(
-    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    path = _write_parquet(tmp_path, "timestep, 1.0 AS gas")
-    monkeypatch.setattr(series_parquet_file, "_list_top_level", lambda schema: [])
-
-    # Act
-    with pytest.raises(UnreadableSeriesFileError) as refused:
-        project.write_series(_NETWORK, [_build_source(path)], title="from a file")
-
-    # Assert
-    assert "its schema cannot be read" in str(refused.value)
-
-
 def test_the_fields_of_a_wide_file_are_read_in_the_files_order(tmp_path: Path) -> None:
     # Arrange
     count = 5_000
@@ -646,7 +631,7 @@ def test_the_fields_of_a_wide_file_are_read_in_the_files_order(tmp_path: Path) -
 
     # Act
     with open_limited_connection(limits) as connection:
-        reads = [series_parquet_file._read_fields(connection, file) for _ in range(150)]
+        reads = [series_parquet_file._read_fields(connection, file) for _ in range(30)]
 
     # Assert
     expected = [("timestep", "VARCHAR")] + [

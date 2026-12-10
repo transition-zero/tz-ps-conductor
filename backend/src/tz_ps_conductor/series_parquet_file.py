@@ -161,7 +161,7 @@ def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Fi
 
 
 def _list_top_level(schema: Sequence[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
-    """The schema's rows less the root, and less each nested field's descendants."""
+    """The schema's rows less each nested field's descendants."""
     fields: list[tuple[Any, ...]] = []
     index = 0
     while index < len(schema):
