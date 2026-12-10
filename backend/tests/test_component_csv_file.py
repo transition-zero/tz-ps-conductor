@@ -369,16 +369,32 @@ def test_a_quote_never_closed_is_refused(tmp_path: Path) -> None:
 
     # Assert
     assert isinstance(refused, UnreadableComponentFileError)
-    assert refused.reason == "it cannot be read as CSV at line 3: unexpected end of data"
+    assert refused.reason == (
+        "it cannot be read as CSV at line 3, column 2 ('carrier'): unexpected end of data"
+    )
 
 
-def test_text_after_a_quoted_fields_closing_quote_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("text", "where"),
+    [
+        ('name,carrier,p_nom\ngas,"wind"x,1\n', "line 2, column 2 ('carrier')"),
+        ('name,carrier,p_nom\ngas,"a\nb"c,1\n', "line 3, column 2 ('carrier')"),
+        ('name,carrier,p_nom\ngas,a,"1"x\n', "line 2, column 3 ('p_nom')"),
+        ('name,carrier\ngas,a,"x"y\n', "line 2, column 3"),
+        ('name,"carrier"x\ngas,a\n', "line 1, column 2"),
+        ('name,carrier,bus\ngas,"a"",b","c"x\n', "line 2, column 3 ('bus')"),
+        ('name,carrier,bus\ngas,a"b,"c"x\n', "line 2, column 3 ('bus')"),
+    ],
+)
+def test_text_after_a_quoted_fields_closing_quote_is_refused_naming_its_line_and_column(
+    tmp_path: Path, text: str, where: str
+) -> None:
     # Act
-    refused = _refuse(tmp_path, 'name,carrier\ngas,"a"b\nwind,c\n')
+    refused = _refuse(tmp_path, text)
 
     # Assert
     assert isinstance(refused, UnreadableComponentFileError)
-    assert refused.reason == "it cannot be read as CSV at line 2: ',' expected after '\"'"
+    assert refused.reason == f"it cannot be read as CSV at {where}: ',' expected after '\"'"
 
 
 def test_a_quoted_carriage_return_is_kept_in_its_cell(tmp_path: Path) -> None:
@@ -685,3 +701,13 @@ def test_a_curve_placeholder_in_an_attribute_that_takes_no_curve_is_refused_alik
         "row 2, column 2 ('p_nom') holds no finite number (a series or curve placeholder is "
         "not read from a file)"
     )
+
+
+@pytest.mark.parametrize("cell", ["1,234.5", "1,234,567"])
+def test_a_semicolon_file_reads_no_comma_in_a_float_as_grouping(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name;p_nom\ngas;{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"

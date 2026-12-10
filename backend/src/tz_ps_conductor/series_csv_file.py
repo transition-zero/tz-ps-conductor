@@ -27,7 +27,7 @@ _MOST_SNIFFED_CHARACTERS = 16 * 1024 * 1024
 """Where the sniff stops reading one record, so a quote that is never closed does not read
 the whole file into memory. DuckDB's read refuses such a file."""
 
-_PREFERRED_DELIMITERS = ",\t|;"
+PREFERRED_DELIMITERS = ",\t|;"
 
 _QUOTE_OR_LINE_END = re.compile('["\r\n]')
 
@@ -195,11 +195,11 @@ class _QuoteScan:
         before = text[index - 1] if index else self.previous
         after = text[index + 1 : index + 2]
         if not self.quoted:
-            self.quoted = before in _LINE_ENDS or before in _PREFERRED_DELIMITERS
+            self.quoted = before in _LINE_ENDS or before in PREFERRED_DELIMITERS
             return index + 1
         if after == '"':
             return index + 2
-        if not after or after in _LINE_ENDS or after in _PREFERRED_DELIMITERS:
+        if not after or after in _LINE_ENDS or after in PREFERRED_DELIMITERS:
             self.quoted = False
         return index + 1
 
@@ -255,7 +255,7 @@ def find_delimiter(records: Sequence[str]) -> str:
     Cells are split by ``_parse_fields``, so no delimiter's probe reads a long record as
     one cell."""
     filled = [record for record in records if record.strip()]
-    fitting = [delimiter for delimiter in _PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
+    fitting = [delimiter for delimiter in PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
     if "," in fitting and ";" in fitting and _holds_a_semicolon_number(filled):
         return ";"
     return fitting[0] if fitting else ","
