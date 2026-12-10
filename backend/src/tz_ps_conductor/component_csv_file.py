@@ -12,19 +12,19 @@ from typing import IO, Any
 from tz_ps_models import ComponentType, ParameterType, SeriesSupport, ValueType
 
 from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
-from tz_ps_conductor.csv_reading import (
-    DECIMAL_COMMA,
-    NUMBER,
-    find_delimiter,
-    normalise_guarded,
-    read_sample_records,
-)
 from tz_ps_conductor.errors import (
     ComponentFileInvalidCellError,
     ComponentFileNameMissingError,
     ComponentFileRepeatedColumnError,
     ComponentFileUnknownAttributeError,
     UnreadableComponentFileError,
+)
+from tz_ps_conductor.series_csv_file import (
+    DECIMAL_COMMA,
+    NUMBER,
+    find_delimiter,
+    normalise_guarded,
+    read_sample_records,
 )
 
 _NAME = "name"

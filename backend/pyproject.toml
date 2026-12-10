@@ -224,6 +224,12 @@ module = ["jsonschema.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# pyarrow ships no py.typed marker.
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 # fsspec ships no py.typed marker, so its exports type as Any.
 [[tool.mypy.overrides]]
 module = ["fsspec.*"]
