@@ -684,6 +684,9 @@ test("Quick look over a row whose network is solving reads its newest run as the
 		}),
 	);
 	await openPage();
+	// The row reads the newest run of a network that is solving, before Quick look opens.
+	await waitFor(() => expect(limits).toEqual(["1"]));
+	const readBeforeQuickLook = limits.length;
 
 	// Act
 	await userEvent.click(
@@ -695,7 +698,7 @@ test("Quick look over a row whose network is solving reads its newest run as the
 	await drawer.findByText("Last solve");
 
 	// Assert
-	await waitFor(() => expect(limits).not.toEqual([]));
+	expect(limits).toHaveLength(readBeforeQuickLook);
 	expect(new Set(limits)).toEqual(new Set(["1"]));
 });
 
