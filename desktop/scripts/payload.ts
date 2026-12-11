@@ -259,6 +259,84 @@ function directorySize(directory: string): number {
 		);
 }
 
+// Only these lose their tests and their C, Cython and stub sources, which nothing
+// outside them loads. A package left off keeps every file: bottleneck imports its own
+// tests when it loads, and the third-party notices tell users the LGPL ones (psycopg)
+// ship unmodified.
+const TRIMMED_PACKAGES = [
+	"dask",
+	"geopandas",
+	"matplotlib",
+	"networkx",
+	"numpy",
+	"pandas",
+	"pyarrow",
+	"scipy",
+	"shapely",
+	"xarray",
+];
+// The backend imports most of TRIMMED_PACKAGES only when it solves, so the app's own
+// import cannot show that one still loads without its tests.
+const LOADS_TRIMMED = `
+import tz_ps_app.__main__
+import dask.dataframe, geopandas, matplotlib, networkx, numpy, pandas, pyarrow.parquet
+import pypsa, scipy.optimize, scipy.sparse, shapely, xarray
+`;
+const UNUSED_STDLIB = ["ensurepip", "idlelib", "test", "tkinter", "turtledemo"];
+const UNLOADED_SUFFIXES = new Set([
+	".c",
+	".cc",
+	".cpp",
+	".h",
+	".hpp",
+	".pxd",
+	".pxi",
+	".pyi",
+	".pyx",
+]);
+
+function foldersIn(directory: string): string[] {
+	return readdirSync(directory, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+/** The Windows installer spends milliseconds on each file, so a file's count matters
+ * more than its size. */
+export function trimPayload(root: string, library: string): void {
+	for (const folder of [
+		path.join(root, "include"),
+		path.join(root, "tcl"),
+		...UNUSED_STDLIB.map((name) => path.join(library, name)),
+	]) {
+		rmSync(folder, { recursive: true, force: true });
+	}
+	const packages = TRIMMED_PACKAGES.map((name) =>
+		path.join(library, "site-packages", name),
+	).filter((folder) => existsSync(folder));
+	for (const folder of packages) {
+		for (const tests of foldersIn(folder).filter(
+			(found) => path.basename(found) === "tests",
+		)) {
+			rmSync(tests, { recursive: true, force: true });
+		}
+		for (const entry of readdirSync(folder, {
+			recursive: true,
+			withFileTypes: true,
+		})) {
+			if (entry.isFile() && UNLOADED_SUFFIXES.has(path.extname(entry.name))) {
+				rmSync(path.join(entry.parentPath, entry.name));
+			}
+		}
+		const deepestFirst = foldersIn(folder).sort((a, b) => b.length - a.length);
+		for (const empty of deepestFirst) {
+			if (readdirSync(empty).length === 0) {
+				rmSync(empty, { recursive: true });
+			}
+		}
+	}
+}
+
 const STATIC = "libs/tz_ps_app/src/tz_ps_app/static";
 
 export interface PayloadOptions {
@@ -324,7 +402,6 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		.filter((name) => name.endsWith(".whl"))
 		.map((name) => path.join(wheels, name));
 	run("uv", [...install, "--no-deps", ...built]);
-	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
 
 	// 3b. TZ-HiGHS in place of upstream HiGHS
 	const tzHighsWheels: string[] = [];
@@ -341,6 +418,10 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	]);
 	run("uv", [...install, "--no-deps", ...tzHighsWheels]);
 	run(python, ["-I", "-c", IS_TZ_HIGHS]);
+
+	// 3c. Without what the backend never loads
+	trimPayload(path.join(output, "python"), libraryIn(output));
+	run(python, ["-I", "-c", LOADS_TRIMMED]);
 
 	// 4. DuckDB's postgres extension, into the folder the backend loads it from
 	run(python, [

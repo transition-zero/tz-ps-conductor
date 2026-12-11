@@ -1,0 +1,34 @@
+diff --git a/templates/nsis/include/extractAppPackage.nsh b/templates/nsis/include/extractAppPackage.nsh
+index f5470bf52e923dc47266cea4684c76ef78ced451..09211389d9509f38e6dde77957495a192ae26581 100644
+--- a/templates/nsis/include/extractAppPackage.nsh
++++ b/templates/nsis/include/extractAppPackage.nsh
+@@ -90,6 +90,29 @@
+ !macroend
+ 
+ !macro extractUsing7za FILE
++  # Conductor: extract straight into $OUTDIR only when it is empty: a first install, or an
++  # update whose old uninstaller moved every file out. Nsis7z ignores a file it cannot
++  # write, so anything left there (an old app whose uninstaller could not run, or a file a
++  # standalone uninstall could not delete) takes the stock copy, which retries a locked
++  # file. The installer writes uninstallerIcon.ico just before this.
++  FindFirst $R0 $R1 "$OUTDIR\*.*"
++  CheckEmpty7za:
++    StrCmp $R1 "" ExtractInPlace7za
++    StrCmp $R1 "." NextEntry7za
++    StrCmp $R1 ".." NextEntry7za
++    StrCmp $R1 "uninstallerIcon.ico" NextEntry7za
++    FindClose $R0
++    Goto CopyExtract7za
++  NextEntry7za:
++    FindNext $R0 $R1
++    Goto CheckEmpty7za
++
++  ExtractInPlace7za:
++  FindClose $R0
++  Nsis7z::Extract "${FILE}"
++  Goto DoneExtract7za
++
++  CopyExtract7za:
+   Push $OUTDIR
+   CreateDirectory "$PLUGINSDIR\7z-out"
+   ClearErrors

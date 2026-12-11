@@ -13,3 +13,8 @@ overrides:
   # 8.x. node-gyp's streaming extract breaks under 8, but runs only to rebuild native
   # modules, which this app has none of. Remove once every parent allows 8.0.2 or later.
   "tar@<8.0.2": 8.0.5
+
+# pnpm refuses a patch for a version it no longer installs, so bumping electron-builder
+# (Dependabot's dev-dependencies group included) needs it remade with `pnpm patch`.
+patchedDependencies:
+  app-builder-lib@26.18.0: patches/app-builder-lib@26.18.0.patch
