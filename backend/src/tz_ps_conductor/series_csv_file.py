@@ -27,7 +27,7 @@ _MOST_SNIFFED_CHARACTERS = 16 * 1024 * 1024
 """Where the sniff stops reading one record, so a quote that is never closed does not read
 the whole file into memory. DuckDB's read refuses such a file."""
 
-_PREFERRED_DELIMITERS = ",\t|;"
+PREFERRED_DELIMITERS = ",\t|;"
 
 _QUOTE_OR_LINE_END = re.compile('["\r\n]')
 
@@ -42,15 +42,15 @@ _COPY_CHUNK_BYTES = 1024 * 1024
 _DUCKDB_MAX_LINE_SIZE = 2_000_000
 """DuckDB's own ``max_line_size``, kept as the floor."""
 
-_NUMBER = r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?"
+NUMBER = r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?"
 """As ``NUMBER`` in ``frontend/src/lib/csv.ts``, which ``readValue`` reads a cell by."""
 
-_DECIMAL_COMMA = r"[+-]?(\d+(,\d*)?|,\d+)([eE][+-]?\d+)?"
+DECIMAL_COMMA = r"[+-]?(\d+(,\d*)?|,\d+)([eE][+-]?\d+)?"
 
 _GUARDED = re.compile(r"^'+[=+\-@\t\r\n]")
 """As ``GUARDED`` in ``frontend/src/lib/formula-guard.ts``."""
 
-_UI_WHITESPACE = "".join(
+UI_WHITESPACE = "".join(
     chr(code_point)
     for code_point in (
         *range(0x09, 0x0E),
@@ -94,15 +94,15 @@ class SeriesCsvFile(SeriesSource):
             copy = Path(folder) / _COPY
             longest_record = _copy_file(self.path, copy)
             with _open_text(self.path, copy) as stream:
-                records = _read_sample_records(stream)
-            delimiter = _find_delimiter(records)
+                records = read_sample_records(stream)
+            delimiter = find_delimiter(records)
             headers = _parse_headers(self.path, records, delimiter)
             file = _CsvFile(
                 self.path, copy, delimiter, len(headers), longest_record, "" in self.timesteps
             )
             columns = list_named_columns(
                 self.path,
-                [_normalise_guarded(header) for header in headers],
+                [normalise_guarded(header) for header in headers],
                 frozenset(self.component_names),
             )
             write_columns(table, self, file, columns)
@@ -129,7 +129,7 @@ class _CsvFile:
         return build_blank(label)
 
     def build_cell(self, cell: str) -> str:
-        return f"nullif(trim({cell}, {encode_literal(_UI_WHITESPACE)}), '')"
+        return f"nullif(trim({cell}, {encode_literal(UI_WHITESPACE)}), '')"
 
     def build_number(self, text: str) -> str:
         return _build_number(text, decimal_comma=self.has_decimal_comma)
@@ -207,7 +207,7 @@ class _QuoteScan:
     def _read_quote(self, text: str, index: int) -> int:
         if not self.quoted:
             before = text[index - 1] if index else self.previous
-            self.quoted = before in _LINE_ENDS or before in _PREFERRED_DELIMITERS
+            self.quoted = before in _LINE_ENDS or before in PREFERRED_DELIMITERS
             return index + 1
         run = _QUOTE_RUN.match(text, index)
         end = run.end() if run else index + 1
@@ -219,7 +219,7 @@ class _QuoteScan:
         return end
 
     def _read_closing_quote(self, after: str) -> None:
-        if after in _LINE_ENDS or after in _PREFERRED_DELIMITERS:
+        if after in _LINE_ENDS or after in PREFERRED_DELIMITERS:
             self.quoted = False
 
 
@@ -269,20 +269,20 @@ def _open_text(path: Path, copy: Path) -> Iterator[IO[str]]:
         ) from unopened
 
 
-def _find_delimiter(records: Sequence[str]) -> str:
+def find_delimiter(records: Sequence[str]) -> str:
     """Sniffed from the first complete records: a delimiter fits when it splits each into
     the same number of cells, two or more. As ``set_timesteps`` reads a timestep file, a
     semicolon wins over a comma that also fits only when a cell reads as a number on it.
     Cells are split by ``_parse_fields``, so no delimiter's probe reads a long record as
     one cell."""
     filled = [record for record in records if record.strip()]
-    fitting = [delimiter for delimiter in _PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
+    fitting = [delimiter for delimiter in PREFERRED_DELIMITERS if _is_even_on(filled, delimiter)]
     if "," in fitting and ";" in fitting and _holds_a_semicolon_number(filled):
         return ";"
     return fitting[0] if fitting else ","
 
 
-def _read_sample_records(stream: IO[str]) -> list[str]:
+def read_sample_records(stream: IO[str]) -> list[str]:
     """The header record, then records that are not blank, until there are two and they
     hold ``_SNIFFED_CHARACTERS``. A record runs on while ``_QuoteScan`` finds it quoted,
     and is read a piece at a time into one buffer, never a string for each line: one that
@@ -365,7 +365,7 @@ def _parse_fields(record: str, delimiter: str) -> list[str]:
 
 def _holds_a_semicolon_number(records: Sequence[str]) -> bool:
     return any(
-        re.fullmatch(_NUMBER, cell.strip()) or re.fullmatch(_DECIMAL_COMMA, cell.strip())
+        re.fullmatch(NUMBER, cell.strip()) or re.fullmatch(DECIMAL_COMMA, cell.strip())
         for record in records
         for cell in _parse_fields(record, ";")
     )
@@ -384,7 +384,7 @@ def _parse_headers(path: Path, records: Sequence[str], delimiter: str) -> list[s
         ) from None
 
 
-def _normalise_guarded(text: str) -> str:
+def normalise_guarded(text: str) -> str:
     return text[1:] if _GUARDED.match(text) else text
 
 
@@ -397,7 +397,7 @@ def _build_unguarded(column: str) -> str:
 
 def _build_blank_row(columns: Sequence[Column]) -> str:
     return " AND ".join(
-        build_blank(f"trim({column.sql_name}, {encode_literal(_UI_WHITESPACE)})")
+        build_blank(f"trim({column.sql_name}, {encode_literal(UI_WHITESPACE)})")
         for column in columns
     )
 
@@ -406,14 +406,14 @@ def _build_number(text: str, *, decimal_comma: bool) -> str:
     """The number a cell's trimmed ``text`` stands for, as the UI's ``readValue`` reads it,
     or NULL. Not ``TRY_CAST``, which takes ``1_000`` and ``1e400``."""
     comma_branch = (
-        f"WHEN regexp_full_match({text}, '{_DECIMAL_COMMA}') "
+        f"WHEN regexp_full_match({text}, '{DECIMAL_COMMA}') "
         f"THEN {_build_finite(f"CAST(replace({text}, ',', '.') AS DOUBLE)")} "
         if decimal_comma
         else ""
     )
     return (
         "CASE "
-        f"WHEN regexp_full_match({text}, '{_NUMBER}') "
+        f"WHEN regexp_full_match({text}, '{NUMBER}') "
         f"THEN {_build_finite(f'CAST({text} AS DOUBLE)')} "
         f"{comma_branch}"
         f"WHEN lower({text}) = 'nan' THEN CAST('nan' AS DOUBLE) "

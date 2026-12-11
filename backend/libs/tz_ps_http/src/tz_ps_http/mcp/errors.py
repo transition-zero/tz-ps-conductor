@@ -79,6 +79,32 @@ class PatternLongerThanAxisError(McpError):
         )
 
 
+class NoSeriesGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give series or files: this call names no series to write")
+
+
+class UnknownSeriesFileTypeError(McpError):
+    def __init__(self, path: Path, extensions: Sequence[str]) -> None:
+        super().__init__(
+            f"{path.name} is not a series file this server can read; the file's extension "
+            f"must be {' or '.join(extensions)}"
+        )
+
+
+class NoComponentsGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give components or files: this call names no component to add")
+
+
+class UnknownComponentFileTypeError(McpError):
+    def __init__(self, path: Path, extension: str) -> None:
+        super().__init__(
+            f"{path.name} is not a component file this server can read; the file's extension "
+            f"must be {extension}"
+        )
+
+
 class UnknownImportFileTypeError(McpError):
     def __init__(self, path: Path, framework: str, extensions: list[str]) -> None:
         super().__init__(

@@ -23,8 +23,10 @@ The feature takes the values out of the conversation:
 - **`add_components` reads components from files.** Each file is a CSV of one type, with
   one row per component and one column per attribute.
 - **The tool descriptions, the server instructions and the `build_network_from_csvs`
-  prompt say how to use them:** write the files with a script when the client can,
-  otherwise use a pattern.
+  prompt say how to use them:** write the files with a script when the client can, or
+  pass the user's own file as it stands when it already has the wide shape, and otherwise
+  send the values inline. A pattern is for values that truly repeat, such as a daily
+  profile or a constant.
 
 Each call still saves one version and still takes `expected_version_id`. Decision 15
 settles how the files are named in a call, and how a call that mixes files and inline
@@ -154,4 +156,5 @@ and the blanks it accepts. Those rules must accept what the UI writes: `Infinity
 | A file the UI's `series:csv` read exports reads back as unchanged (decision 11) | `backend/tests`: `read_series_csv`, then the reader writes no version |
 | A wide file of about ten million values holds no Python float per value | a memory test like `tests/test_series_patch_memory.py` |
 | A component CSV adds its rows in one version with the inline components, and a cell that does not convert is refused, naming its row and column | conductor reader tests, and `test_build_networks.py` |
-| The instructions and the prompt tell a client to write files, or use a pattern | `libs/tz_ps_http/tests/test_mcp_reference.py` and `test_mcp_tools.py` |
+| A network is built from a component CSV and a series CSV, then solved, and a refused row adds none of the file's components | `tests/features/mcp_server.feature` |
+| The instructions and the prompt tell a client to write a file with a script, or pass the user's own file, otherwise send values or components inline, and to use a pattern only for values that repeat | `libs/tz_ps_http/tests/test_mcp_reference.py` and `test_mcp_tools.py` |
