@@ -13,6 +13,7 @@ import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/work
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	renderWithRouter,
 	screen,
@@ -420,6 +421,24 @@ test("creates nothing and says so when the browser cannot keep the draft", async
 	).toBeVisible();
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("drops the unkept draft's alert once the name changes", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).toHaveValue("new-workflow"));
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await dialog.findByText("Could not keep the workflow in this browser.");
+
+	// Act
+	await userEvent.type(name, "s");
+
+	// Assert
+	expect(
+		dialog.queryByText("Could not keep the workflow in this browser."),
+	).toBeNull();
 });
 
 test("drops the gone project's alert once the name changes", async () => {

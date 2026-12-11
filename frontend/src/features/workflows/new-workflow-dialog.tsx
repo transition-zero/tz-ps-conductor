@@ -194,6 +194,7 @@ function NewWorkflowForm({
 								onBlur={field.handleBlur}
 								onChange={(event) => {
 									setGone(false);
+									setUnkept(false);
 									field.handleChange(event.target.value);
 								}}
 							/>
