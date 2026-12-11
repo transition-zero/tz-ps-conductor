@@ -1050,3 +1050,79 @@ def test_check_in_an_unknown_project_is_not_found(client: TestClient) -> None:
 
     assert answered.status_code == 404
     assert answered.json()["type"].endswith("/project-not-found")
+
+
+def _build_raw_form(variable_default: str, keyword_value: str) -> str:
+    return (
+        '{"name": "raise-gas", "variables": [{"name": "base", "type": "NetworkRef", '
+        '"framework": "pypsa"}, {"name": "label", "type": "str", "default": '
+        f'"{variable_default}"}}], "steps": [{{"kind": "step", "id": "load", '
+        '"step": "workflow.load", "input": {"$var": "base"}}, {"kind": "step", "id": "raise", '
+        '"step": "workflow.change", "keywords": {"net": {"$output": "load"}, '
+        f'"component_type": "{keyword_value}", "name": "gas"}}}}]}}'
+    )
+
+
+def _answer_raw_check_create_and_save(client: TestClient, form: str) -> list[Any]:
+    renamed = form.replace(f'"name": "{_NAME}"', f'"name": "{_MOVED_NAME}"', 1)
+    checked = _post_raw(client, f"{_WORKFLOWS}:check", f'{{"workflow": {renamed}}}')
+    created = _post_raw(client, _WORKFLOWS, f'{{"title": "Odd", "workflow": {renamed}}}')
+    saved = client.put(
+        _WORKFLOW,
+        content=f'{{"title": "Odd", "workflow": {form}}}'.encode(),
+        headers={
+            "Content-Type": "application/json",
+            "If-Match": f'"{_read_version_id(client)}"',
+        },
+    )
+    return [checked, created, saved]
+
+
+def _assert_nothing_was_written(client: TestClient, first: str) -> None:
+    assert get(client, _MOVED).status_code == 404
+    assert len(get(client, f"{_WORKFLOW}/versions").json()["items"]) == 1
+    read = get(client, _WORKFLOW)
+    assert read.status_code == 200, read.text
+    assert read.json()["version"]["version_id"] == first
+
+
+def test_a_variable_default_that_cannot_be_encoded_is_refused_before_any_write(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    form = _build_raw_form("\\ud800", "Generator")
+
+    # Act
+    checked, created, saved = _answer_raw_check_create_and_save(client, form)
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["location"] == "body.workflow.variables.1.default"
+    assert refusal["step_id"] is None
+    for written in (created, saved):
+        assert written.status_code == 422, written.text
+        assert written.json()["errors"][0]["location"] == refusal["location"]
+    _assert_nothing_was_written(client, first)
+
+
+def test_a_keyword_value_that_cannot_be_encoded_is_refused_on_its_step_and_parameter(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    form = _build_raw_form("gas", "Gen\\ud800")
+
+    # Act
+    checked, created, saved = _answer_raw_check_create_and_save(client, form)
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "component_type")
+    assert refusal["location"] == "body.workflow.steps.1.keywords.component_type"
+    for written in (created, saved):
+        assert written.status_code == 422, written.text
+        assert written.json()["errors"] == [refusal]
+    _assert_nothing_was_written(client, first)

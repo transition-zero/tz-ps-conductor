@@ -633,11 +633,35 @@ def _build_value(given: JsonValue, annotation: Any, place: str, catalog: _StepCa
     Answers ``Any``: what a JSON value becomes is not known until it is read, and the
     builder is what checks it.
     """
+    _validate_encodable(given, place)
     if isinstance(given, dict):
         marked = _find_marker(given, place)
         if marked is not None:
             return _build_marked_value(marked, given, place, catalog)
     return _build_plain_value(given, annotation, place)
+
+
+def _validate_encodable(given: JsonValue, place: str) -> None:
+    """JSON can carry a lone surrogate, such as ``"\\ud800"``, which UTF-8 cannot encode, so
+    a module holding it could be neither stored nor answered."""
+    held: list[JsonValue] = [given]
+    while held:
+        value = held.pop()
+        if isinstance(value, dict):
+            held.extend(value.keys())
+            held.extend(value.values())
+        elif isinstance(value, list):
+            held.extend(value)
+        elif isinstance(value, str) and not _is_encodable(value):
+            raise InvalidWorkflowError(place, "this value holds text that UTF-8 cannot encode")
+
+
+def _is_encodable(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _find_marker(given: Mapping[str, JsonValue], place: str) -> str | None:
