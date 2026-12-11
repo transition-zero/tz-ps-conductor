@@ -27,7 +27,7 @@ from tz_ps_workflow._names import (
     build_previous_name,
     build_python_name,
 )
-from tz_ps_workflow.errors import ReservedNameError, locate_refusal
+from tz_ps_workflow.errors import ReservedNameError, WorkflowNameClashError, locate_refusal
 
 # The function that each kind of loop calls, and its own keywords, beside which each variable
 # that a body reads is passed.
@@ -40,14 +40,20 @@ _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
 def validate_module_names(graph: WorkflowGraph) -> None:
     """Every step reserves the name of its output, whether or not a later step reads it."""
     owners: dict[str, tuple[str, str | None]] = {}
+    workflow_name = build_python_name(graph.name)
     for step_id, module, name in iterate_imported_names_by_step(graph):
-        _add_names(owners, [(name, f"{name!r} imported from {module!r}")], step_id)
-    _add_names(owners, _iterate_workflow_names(graph))
+        _add_names(owners, [(name, f"{name!r} imported from {module!r}")], workflow_name, step_id)
+    _add_names(owners, _iterate_workflow_names(graph), workflow_name)
     for step in iterate_steps(graph.steps):
-        _add_names(owners, _iterate_step_names(step), step.step_id)
+        _add_names(owners, _iterate_step_names(step), workflow_name, step.step_id)
     abs_step_id = _find_abs_step_id(graph)
     if abs_step_id is not None:
-        _add_names(owners, [(ABS_NAME, "the built-in abs, which a condition calls")], abs_step_id)
+        _add_names(
+            owners,
+            [(ABS_NAME, "the built-in abs, which a condition calls")],
+            workflow_name,
+            abs_step_id,
+        )
     for loop in iterate_loops(graph.steps):
         with locate_refusal(loop.step_id):
             _validate_loop_keywords(graph, loop)
@@ -56,14 +62,18 @@ def validate_module_names(graph: WorkflowGraph) -> None:
 def _add_names(
     owners: dict[str, tuple[str, str | None]],
     names: Iterable[tuple[str, str]],
+    workflow_name: str,
     step_id: str | None = None,
 ) -> None:
     for name, owner in names:
         held, held_step_id = owners.setdefault(name, (owner, step_id))
         if held != owner:
-            refusal = ReservedNameError(
+            message = (
                 f"{owner} would take the name {name!r} in the generated module, which {held} holds"
             )
+            if name == workflow_name:
+                raise WorkflowNameClashError(message)
+            refusal = ReservedNameError(message)
             refusal.step_id = step_id or held_step_id
             raise refusal
 

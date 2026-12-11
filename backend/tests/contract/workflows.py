@@ -15,6 +15,7 @@ from tz_ps_testing.workflow_runs import build_raise_gas_workflow
 from tz_ps_workflow import _project_workflows
 from tz_ps_workflow.errors import NotGeneratedCodeError, ReservedNameError
 
+from tests.contract.conftest import InstallStepPackage
 from tests.steps.api_client import build_client_on, create_project, get, post, put
 
 _PROJECT = "Demo"
@@ -1280,5 +1281,97 @@ def test_a_nested_module_name_clash_is_placed_on_the_node_that_introduced_the_na
     assert checked.status_code == 200, checked.text
     refusal = checked.json()["refusal"]
     assert refusal["step_id"] == step_id
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+@pytest.mark.parametrize(
+    ("workflow_name", "steps"),
+    [
+        ("load", [_build_load_node("fetch")]),
+        ("abs", [_build_load_node("first"), _build_condition_node("if-far", [], [])]),
+    ],
+    ids=["load", "abs"],
+)
+def test_a_clash_with_the_workflow_s_own_name_is_placed_on_the_name(
+    client: TestClient, workflow_name: str, steps: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    _create(client)
+    form = _build_nested_clash_form("other", steps)
+    form["name"] = workflow_name
+    if workflow_name == "abs":
+        steps[1]["condition"] = {
+            "$compare": {"left": {"$abs": {"$var": "other"}}, "operator": ">", "right": 1.0}
+        }
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] is None
+    assert refusal["location"] == "body.workflow.name"
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+_MODE_STEPS = """
+from enum import StrEnum
+
+from tz_ps_conductor import Network
+
+from tz_ps_workflow import step
+
+
+class mode(StrEnum):
+    FAST = "fast"
+
+
+@step(name="odd.pick", version=1)
+def pick(net: Network) -> mode:
+    return mode.FAST
+"""
+
+
+def test_a_name_a_nested_loop_s_pass_type_imports_is_placed_on_that_loop(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package("odd-steps", {"odd_steps": _MODE_STEPS}, {"odd": "odd_steps"})
+    _create(client)
+    inner = {
+        "kind": "loop_until",
+        "id": "inner",
+        "max_passes": 2,
+        "on_limit": "stop",
+        "body": [
+            {"kind": "finished_when", "condition": {"$var": "is_on"}, "value": {"$loop_input": {}}}
+        ],
+    }
+    outer = _build_condition_node("if-on", [inner], [])
+    form = _build_nested_clash_form(
+        "mode",
+        [_build_load_node("fetch"), {"kind": "step", "id": "pick", "step": "odd.pick"}, outer],
+    )
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == "inner"
     assert saved.status_code == 422, saved.text
     assert saved.json()["errors"] == [refusal]

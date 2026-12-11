@@ -41,7 +41,7 @@ from tz_ps_workflow import (
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
-from tz_ps_workflow.errors import UnresolvedAnnotationError, WorkflowError
+from tz_ps_workflow.errors import UnresolvedAnnotationError, WorkflowError, WorkflowNameClashError
 from tz_ps_workflow.graph import (
     Absolute,
     Comparison,
@@ -96,9 +96,12 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     document the builder or a conversion refuses."""
     catalog = _StepCatalog.build()
     workflow = _build_named_workflow(form.name)
-    for index, variable in enumerate(form.variables):
-        _add_variable(workflow, variable, catalog, f"variables.{index}")
-    _replay_block(workflow, form.steps, catalog, "steps")
+    try:
+        for index, variable in enumerate(form.variables):
+            _add_variable(workflow, variable, catalog, f"variables.{index}")
+        _replay_block(workflow, form.steps, catalog, "steps")
+    except WorkflowNameClashError as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
     return workflow
 
 
@@ -426,6 +429,8 @@ def _run_builder_call(work: Callable[[], object], place: str) -> None:
     """
     try:
         work()
+    except WorkflowNameClashError:
+        raise
     except ValueError as refusal:
         if isinstance(refusal, WorkflowError):
             raise InvalidWorkflowError(

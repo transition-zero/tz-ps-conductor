@@ -77,8 +77,7 @@ def iterate_imported_names_by_step(graph: WorkflowGraph) -> Iterator[tuple[str |
     for step in iterate_steps(graph.steps):
         for module, name in _iterate_step_imports(step):
             yield step.step_id, module, name
-    for module, name in _iterate_loop_imports(graph):
-        yield None, module, name
+    yield from _iterate_loop_imports(graph)
 
 
 def _iterate_variable_imports(variable: Variable) -> Iterator[tuple[str, str]]:
@@ -122,10 +121,11 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
             yield function.__module__, function.__name__
 
 
-def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
+def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str | None, str, str]]:
     loop_types = build_loop_types(graph)
-    for annotation in (*loop_types.passed.values(), *loop_types.items.values()):
-        yield from iterate_annotation_imports(annotation)
+    for loop_id, annotation in (*loop_types.passed.items(), *loop_types.items.items()):
+        for module, name in iterate_annotation_imports(annotation):
+            yield loop_id, module, name
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:
