@@ -12,7 +12,6 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -30,7 +29,8 @@ export interface TypeSwitcherProps {
 	type: string;
 	declared: readonly ComponentTypeSummary[];
 	counts: Readonly<Record<string, number>>;
-	listCovered?: boolean;
+	// The rows a filter leaves of the type's, while it hides any.
+	shown?: number;
 }
 
 export function TypeSwitcher({
@@ -40,7 +40,7 @@ export function TypeSwitcher({
 	type,
 	declared,
 	counts,
-	listCovered = false,
+	shown,
 }: TypeSwitcherProps) {
 	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
@@ -62,17 +62,9 @@ export function TypeSwitcher({
 	// The list's own advanced-types toggle, so the two always agree.
 	const showAdvanced = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
-	const listHidden = useTypeList((state) => state.hidden);
-	const wide = useMediaQuery("(min-width: 64rem)");
-	const listShown = !listHidden && wide && !listCovered;
 	const glyph = current?.glyph;
 	const record = useDraftRecord(project, name, version === null);
-	const edits = typeCounts(
-		record && {
-			baseVersion: record.baseVersion,
-			entries: [...record.entries, ...(record.constraints ?? [])],
-		},
-	);
+	const edits = typeCounts(record);
 	const item = ({ token, glyph: shape, count }: ListedType) => {
 		const held = edits.get(token);
 		return (
@@ -96,30 +88,29 @@ export function TypeSwitcher({
 		);
 	};
 
+	const total = i18n.number(counts[type] ?? current?.count ?? 0);
+	const rows = shown === undefined ? undefined : i18n.number(shown);
+	const label = typeLabel(type);
 	const face = (
 		<>
 			{glyph !== undefined && <ComponentGlyph glyph={glyph} />}
-			<span className="truncate @max-3xl/toolbar:sr-only">
+			<span
+				aria-hidden={rows !== undefined}
+				className="truncate @max-3xl/toolbar:sr-only"
+			>
 				{typeLabel(type)}
 			</span>
 			<span
 				aria-hidden
 				className="text-xs font-normal text-foreground-faint tabular-nums"
 			>
-				{i18n.number(counts[type] ?? current?.count ?? 0)}
+				{rows === undefined ? total : t`${rows} of ${total}`}
 			</span>
+			{rows !== undefined && (
+				<span className="sr-only">{t`${label}, ${rows} of ${total} shown`}</span>
+			)}
 		</>
 	);
-	if (listShown)
-		return (
-			<span
-				title={typeLabel(type)}
-				className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm font-medium text-foreground"
-			>
-				{face}
-			</span>
-		);
-
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger

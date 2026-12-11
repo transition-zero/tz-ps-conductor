@@ -11,9 +11,12 @@ import type { ResourceType } from "maplibre-gl";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
+	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
+	BUS_PX,
 	FIT_MAX_ZOOM,
+	GLYPH_PX,
 	MAP_FONT_BOLD,
 	MAPLIBRE_MIN_ZOOM,
 	MAX_ZOOM,
@@ -23,6 +26,7 @@ import { clusterIndex } from "@/features/map/draw-zoom";
 import { MapPage } from "@/features/map/map-page";
 import type { MapData } from "@/features/map/map-reads";
 import { drawNetwork } from "@/features/map/network";
+import { useMapLayout } from "@/features/map/use-map-layout";
 import { PYPSA } from "@/test/components";
 import {
 	type DrawnFeature,
@@ -186,9 +190,9 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 		["linear"],
 		["zoom"],
 		7,
-		1,
+		BUS_PX / GLYPH_PX,
 		12,
-		1.6,
+		(1.6 * BUS_PX) / GLYPH_PX,
 	]);
 	expect(layer("markers").layout["icon-size"]).toEqual([
 		"interpolate",
@@ -229,7 +233,7 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 			.slice(4)
 			.filter((_, i) => i % 2 === 0)
 			.map(full),
-	).toEqual([13, 13, 14.2, 19]);
+	).toEqual([17.5, 17.5, 19.2, 26.2]);
 });
 
 test("an earlier version's framework is read at that version", async () => {
@@ -458,7 +462,7 @@ test("several buses without coordinates are counted in the plural", async () => 
 	expect(await screen.findByText("2 buses not shown")).toBeVisible();
 });
 
-test("a network without buses says so instead of drawing a map", async () => {
+test("a network without buses draws the map with its table open", async () => {
 	// Arrange
 	serveMap(networkMap({}));
 
@@ -466,8 +470,11 @@ test("a network without buses says so instead of drawing a map", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
 	// Assert
-	expect(await screen.findByText("This network has no buses")).toBeVisible();
-	expect(screen.queryByTestId("map")).toBeNull();
+	expect(await screen.findByTestId("map")).toBeInTheDocument();
+	expect(
+		await screen.findByRole("region", { name: "Component table" }),
+	).toBeVisible();
+	useMapLayout.setState({ split: false });
 });
 
 test("a network whose buses all lack coordinates says so instead of drawing a map", async () => {
@@ -647,7 +654,7 @@ test("a failed read offers Try again, which reads the map again", async () => {
 	expect(reads).toBe(2);
 });
 
-test("a basemap that fails to load leaves the network on a plain background with Retry", async () => {
+test("a basemap that fails to load leaves the network on the dot grid with Try again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -658,12 +665,11 @@ test("a basemap that fails to load leaves the network on a plain background with
 
 	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
-	expect(mapDouble.props?.mapStyle).not.toHaveProperty("glyphs");
-	expect(typeof mapDouble.props?.mapStyle).toBe("object");
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_FALLBACK);
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 });
 
-test("a device without WebGL2 says it can't draw the map, with no Retry", async () => {
+test("a device without WebGL2 says it can't draw the map, with no Try again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -680,10 +686,10 @@ test("a device without WebGL2 says it can't draw the map, with no Retry", async 
 	expect(screen.getByText(/hardware acceleration/)).toBeVisible();
 	expect(screen.queryByTestId("map")).toBeNull();
 	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
-	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
-test("Retry mounts the basemap again", async () => {
+test("Try again mounts the basemap again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -692,7 +698,7 @@ test("Retry mounts the basemap again", async () => {
 	const mounts = mapDouble.mounts;
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -718,7 +724,7 @@ test("a map read slower than the pending delay builds the map once", async () =>
 	expect(mapDouble.mounts).toBe(1);
 });
 
-test("a basemap that fails to load on a change of theme falls back with Retry", async () => {
+test("a basemap that fails to load on a change of theme falls back with Try again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -735,10 +741,10 @@ test("a basemap that fails to load on a change of theme falls back with Retry", 
 
 	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
-	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
-test("a basemap tile that fails after load shows Retry and keeps the basemap", async () => {
+test("a basemap tile that fails after load shows Try again and keeps the basemap", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -754,7 +760,7 @@ test("a basemap tile that fails after load shows Retry and keeps the basemap", a
 
 	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
-	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 	expect(mapDouble.mounts).toBe(mounts);
 });
@@ -774,7 +780,7 @@ test("an error from elsewhere after the basemap has loaded shows nothing", async
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 });
 
-test("Retry after a tile failure clears the pill and mounts the basemap again", async () => {
+test("Try again after a tile failure clears the pill and mounts the basemap again", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -787,7 +793,7 @@ test("Retry after a tile failure clears the pill and mounts the basemap again", 
 	const mounts = mapDouble.mounts;
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -829,15 +835,36 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Exit full view" })).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
+	expect(
+		screen.getByRole("button", { name: "Full view", pressed: true }),
+	).toBeVisible();
 
 	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
-	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Full view", pressed: false }),
+	).toBeVisible();
 	expect(mapDouble.mounts).toBe(mounts);
+});
+
+test("the pressed Full view button closes Full view", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Full view", pressed: true }),
+	);
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
 test("in Full view a file dragged over the window shows no overlay, and a drop does nothing", async () => {
@@ -1098,35 +1125,51 @@ test("Full view takes focus, so Esc closes it when its trigger never took focus"
 	expect(trigger).toHaveFocus();
 });
 
-test.each([
-	"Project gb, switch project",
-	"Network zonal, switch network",
-	"V1, open versions",
-])(
-	"the %s menu opens inside Full view, and Esc closes only the menu",
-	async (crumb) => {
-		// Arrange
-		serveMap(AURELIA);
-		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Full view" }),
-		);
-		const view = screen.getByRole("dialog", { name: "Map, full view" });
+test("the version menu opens inside Full view, and Esc closes only the menu", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const view = screen.getByRole("dialog", { name: "Map, full view" });
 
-		// Act
-		await userEvent.click(
-			await within(view).findByRole("button", { name: crumb }),
-		);
-		await within(view).findByRole("menu");
-		await userEvent.keyboard("{Escape}");
+	// Act
+	await userEvent.click(
+		await within(view).findByRole("button", { name: "V1, open versions" }),
+	);
+	await within(view).findByRole("menu");
+	await userEvent.keyboard("{Escape}");
 
-		// Assert
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-		expect(
-			screen.getByRole("dialog", { name: "Map, full view" }),
-		).toBeVisible();
-	},
-);
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("Full view's bar names the project and the network as plain links", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Assert
+	const view = within(screen.getByRole("dialog", { name: "Map, full view" }));
+	expect(view.getByRole("link", { name: "gb" })).toHaveAttribute(
+		"href",
+		"/projects/gb",
+	);
+	expect(view.getByRole("link", { name: "zonal" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal",
+	);
+	expect(
+		view.queryByRole("button", { name: "Network zonal, switch network" }),
+	).toBeNull();
+});
 
 test("Esc closes Full view after a click on its bar's text", async () => {
 	// Arrange
@@ -1168,7 +1211,7 @@ test("Tab stays inside Full view, and Esc then returns focus to its trigger", as
 	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });
 
-test("Esc closes Full view after Retry, which leaves with the pill", async () => {
+test("Esc closes Full view after Try again, which leaves with the pill", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1176,7 +1219,7 @@ test("Esc closes Full view after Retry, which leaves with the pill", async () =>
 		await screen.findByRole("button", { name: "Full view" }),
 	);
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
-	screen.getByRole("button", { name: "Retry" }).focus();
+	screen.getByRole("button", { name: "Try again" }).focus();
 
 	// Act
 	await userEvent.keyboard("{Enter}");
@@ -1379,7 +1422,7 @@ test("the tile failure is announced in a status that is there before it fails", 
 	// Assert
 	expect(status).toHaveTextContent("Map tiles didn't load");
 	expect(
-		screen.getByRole("button", { name: "Retry" }).closest("[role=status]"),
+		screen.getByRole("button", { name: "Try again" }).closest("[role=status]"),
 	).toBeNull();
 });
 

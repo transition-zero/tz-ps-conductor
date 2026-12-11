@@ -118,7 +118,7 @@ test("custom constraints added, edited in the grid and the form, duplicated and 
 	await expect(copy.getByText("Checks out")).toBeVisible();
 	await toDraft(copy, "Add to draft");
 	await openRowMenu(page, "wind_cap", "Edit…");
-	const edit = page.getByRole("form", { name: "Edit wind_cap" });
+	const edit = page.getByRole("form", { name: "wind_cap" });
 	await edit
 		.getByLabel("description", { exact: true })
 		.fill("Wind's output cap");

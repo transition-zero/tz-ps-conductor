@@ -337,6 +337,7 @@ and commit the result:
 | The Calliope registry | the pinned Calliope version | `make -C backend calliope-registry` |
 | The expression parser | `contracts/grammar/` | `make -C backend grammar` |
 | `backend/release/pyproject.toml` | every shipped workspace member | `make -C backend release-manifest` |
+| The package lists in `backend/pyproject.toml` and `backend/mutation.toml` | the packages under `backend/libs/` | `make -C backend member-lists` |
 
 The contract is the single source for both sides, so a backend change that alters it
 reaches the frontend by regeneration, never by hand-editing a client.
@@ -400,6 +401,7 @@ A subproject's own gates, when you want to run one of them alone:
 | `make -C backend registry-check` | That the committed PyPSA registry matches the pinned version. |
 | `make -C backend calliope-registry-check` | That the committed Calliope registry matches its source. |
 | `make -C backend grammar-check` | That the committed expression parser matches the grammar. |
+| `make -C backend member-lists-check` | That the package lists match the packages under `backend/libs/`. |
 | `make -C backend release-manifest-check` | That the committed release manifest matches the workspace. |
 | `make -C frontend-sdk check` | Drift against the contract, the lockfile, Biome, `tsc` and Vitest. |
 | `make -C frontend check` | Biome, the message catalogues, `tsc`, Vitest, the production build and the mock check. |
@@ -475,11 +477,16 @@ commit): `SKIP=trufflehog git commit ...`.
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
 hand with the part of the version to bump (the first release is `0.1.0`). It computes the
-next version from the newest release tag `vX.Y.Z`, builds the wheel, and calls
+next version from the newest release tag `vX.Y.Z`, then runs the tests the nightly runs:
+the backend's drift checks, its tests on Linux with every Python the backend supports and
+on Windows and GitHub's macOS runner with the floor Python, and the frontend, frontend SDK
+and end-to-end suites. It also runs the tests that read a storage root the last published
+release filled, which the nightly runs but does not wait on. The tests take most of the
+hour a release takes. Only when every one passes does it build the wheel and call
 `desktop.yml` to build the desktop app on Windows, Linux and macOS (Apple silicon). Only
 when every build has passed, it creates the release `vX.Y.Z` with all the files at once,
-so a failed build leaves no tag. The release then calls the Pages deploy, and deletes the
-version's release candidates and betas, with their tags.
+so a failed test or build leaves no tag. The release then calls the Pages deploy, and
+deletes the version's release candidates and betas, with their tags.
 
 **Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
 GitHub pre-release on its own update channel, also from `main` only. The bump is still from the
@@ -506,12 +513,44 @@ The app has "Contents: Read and write" alone and is installed on this repository
 key is never a repository or organisation secret, because a workflow on any branch could
 read one.
 
+**PyPI.** A release, a release candidate and a beta are also uploaded to
+[PyPI](https://pypi.org/project/tz-ps-conductor/), as the distribution `tz-ps-conductor` of
+the `transitionzero` organisation; a nightly never is, because PyPI keeps every file. The
+`pypi` job of `release.yml` uploads the wheel and the sdist the smoke test proved, once the
+GitHub release exists, and no job of the run waits on it. It names the `pypi` environment,
+which admits only `main` and has required reviewers, so the upload waits until one of them
+approves it. The run holds the `release` concurrency group until then, so the next
+`release.yml` run, a dry run included, waits until the upload is approved or rejected. The
+repository holds no PyPI token: PyPI trusts `release.yml` in that environment as a
+[trusted publisher](https://docs.pypi.org/trusted-publishers/), and the job mints a
+short-lived credential from its OIDC token.
+
+**Create the `pypi` environment, with its reviewers and its `main` rule, before adding the
+trusted publisher on PyPI.** GitHub creates an environment a job names but the repository
+lacks, with no reviewers and no branch rule, so an upload would then run unguarded.
+
+PyPI never takes a version twice. When the upload fails, the GitHub release stands; run the
+`pypi` job again, and it passes over a file PyPI already holds. When PyPI refuses the files
+themselves, fix the cause and release the next version. A release candidate stays on PyPI
+after its release: `pip` and `uv` install one only when asked. To withdraw a faulty
+version, yank it under **Manage**, **Releases** on the project's PyPI page, and release a
+fix as a new version; a yanked version still installs for anyone who pins it.
+
+`backend/release/README.md` is the page PyPI shows, and
+`backend/ci_scripts/generate_release_manifest.py` holds the rest of what it shows. Every
+build runs `make -C backend release-metadata-check`, which asks twine whether PyPI would
+accept the files' metadata, so a nightly or a dry run finds metadata PyPI would refuse.
+twine does not render a Markdown README, so read the page on PyPI after a release.
+
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
-since the last nightly. It then runs the backend's tests on Linux with every Python the
-backend supports (3.13 and 3.14), and on Windows and the self-hosted Mac with 3.13; see
+since the last nightly. It then runs the backend's drift checks, its tests on Linux with
+every Python the backend supports (3.13 and 3.14), and on Windows and GitHub's macOS runner
+with 3.13, and the frontend, frontend SDK and end-to-end suites; see
 [Continuous integration](#continuous-integration). Only when every one passes does it build
-the wheel and the desktop app for Windows, Linux and macOS. A failure, or a Mac that is
+the wheel and the desktop app for Windows, Linux and macOS. It also runs the tests that read
+a storage root the last published release filled, and reports them, but does not wait on
+them: a night they fail still releases. A failure of any other leg, or a Mac that is
 offline as the nightly starts, releases nothing that night and opens or updates the issue
 labelled `nightly-tests`, which the next passing night closes. A passing night publishes a
 pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
@@ -538,10 +577,11 @@ version, and a Mac build whose metadata lists no zip or whose `signed` stamp doe
 whether it signed.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
-builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
-Slack post or prune. A nightly dry run runs the backend's tests first and builds only if
-they pass, as a scheduled night does, and never touches the `nightly-tests` issue. The installers and
-metadata stay as workflow artifacts for 14 days.
+runs the same tests as a real run. Only if they pass does it build and smoke-test the
+wheel and every desktop target, and it creates no release, tag, PyPI upload, Slack post or
+prune. A release dry run takes about an hour, as a release does. A nightly dry run never
+touches the `nightly-tests` issue. The installers and metadata stay as workflow artifacts
+for 14 days.
 
 ```bash
 gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
@@ -550,6 +590,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 
 **After a release,** check that:
 
+- <https://pypi.org/project/tz-ps-conductor/> shows the version, once a reviewer has
+  approved the `pypi` job;
 - the release page lists the wheel, the sdist, and the three installers, the Mac's zip,
   three blockmaps and three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;
@@ -561,9 +603,9 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   the relaunch. A Mac's first update after a dmg install downloads the whole zip, so check
   the delta on the second: without clearing the updater's cache, update that copy again
   to the next release and check the log shows a differential download, not the full zip;
-- the **Download** links in the root README name this release's installers. They name
-  one version, and a stable release deletes its release candidates, so links left on a
-  candidate stop working.
+- the **Download** links in the root README fetch this release's installers. They point
+  at `releases/latest/download/` and the fixed names `fixed_name_installers.py` uploads, so
+  never pin them to a version: a stable release deletes its release candidates.
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
 On Windows, a user who installed a nightly that has since been pruned gets one full download

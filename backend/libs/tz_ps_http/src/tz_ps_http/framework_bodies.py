@@ -60,6 +60,7 @@ def build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMethod
         preconditions=[held.name for held in method.preconditions],
         writes=method.writes,
         has_objective=method.has_objective,
+        is_offered=method.is_offered,
         options=[build_solve_option(option, descriptions) for option in method.options.options],
     )
 
@@ -153,6 +154,9 @@ def _build_field_description(
         default_rank=parameter_type.default_rank,
         group=parameter_type.group,
         paired_input=parameter_type.paired_input,
+        allowed_values=None
+        if parameter_type.allowed_values is None
+        else list(parameter_type.allowed_values),
     )
 
 

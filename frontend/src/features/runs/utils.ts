@@ -1,6 +1,6 @@
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import type {
 	ExtendedFloat,
 	Run,
@@ -33,6 +33,19 @@ export function isInFlight(
 	run: Run | undefined,
 ): run is Run & { status: "queued" | "running" } {
 	return run?.status === "queued" || run?.status === "running";
+}
+
+/**
+ * Whether `run` ended since the read `before`: in flight then, or absent then and newer
+ * than every run it held. A run can start and end between two reads. An older one
+ * absent then is a run a delete brought into the page, and it ended long ago.
+ */
+export function hasEndedSince(before: readonly Run[], run: Run) {
+	if (isInFlight(run)) return false;
+	const was = before.find((each) => each.id === run.id);
+	if (was !== undefined) return isInFlight(was);
+	const submitted = Date.parse(run.submitted_at);
+	return before.every((each) => Date.parse(each.submitted_at) < submitted);
 }
 
 export const isPartlyConverged = (run: Run) =>
@@ -70,6 +83,12 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			isInFlight(run) &&
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
+
+// A run can start and end between two reads, so a new run counts whatever its status.
+const findNewRuns = (was: readonly Run[] | undefined, now: readonly Run[]) =>
+	was === undefined
+		? []
+		: now.filter((run) => !was.some((each) => each.id === run.id));
 
 const runsRefetchInterval = ({
 	state,
@@ -120,16 +139,28 @@ export const recentRunsQueryOptions = (project: string, network: string) => {
 
 /**
  * The newest runs on any network, for the activity tray. `GET /runs` has no status
- * filter, so a run in flight beyond these is not seen.
+ * filter, so a run in flight beyond these is not seen. `polls` keeps the read going with
+ * no run in flight, for a server whose MCP client can start one at any time.
  */
-export const activityRunsQueryOptions = () => {
+export const activityRunsQueryOptions = (polls = false) => {
 	const params = { limit: RUNS_PER_PAGE };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
 		queryFn: async ({ client, queryKey, signal }) => {
 			const was = client.getQueryData<RunPage>(queryKey)?.items;
 			const page = await listRuns(params, { signal });
-			if (hasSettled(was, page.items)) void refreshAfterRun(client);
+			const newRuns = findNewRuns(was, page.items);
+			if (
+				hasSettled(was, page.items) ||
+				newRuns.some((run) => !isInFlight(run))
+			)
+				void refreshAfterRun(client);
+			// Not this read: an invalidation of a read in flight cancels it and reads again.
+			if (newRuns.length > 0)
+				void client.invalidateQueries({
+					queryKey: getListRunsQueryKey(),
+					predicate: (query) => query.queryHash !== hashKey(queryKey),
+				});
 			return page;
 		},
 		staleTime: 0,
@@ -140,7 +171,9 @@ export const activityRunsQueryOptions = () => {
 		// A read that failed is tried again, so the tray can say when it cannot check.
 		refetchInterval: ({ state }) =>
 			!isClientError(state.error) &&
-			(state.error !== null || state.data?.items.some(isInFlight) === true)
+			(polls ||
+				state.error !== null ||
+				state.data?.items.some(isInFlight) === true)
 				? RUN_POLL_MS
 				: false,
 	});
@@ -212,19 +245,65 @@ export function findSolverOption(
 	return options.find((option) => SOLVER_OPTIONS.includes(option.name));
 }
 
+// Its booleans are drawn as tick boxes above Advanced, matched by the group's slug as
+// TOP_OPTIONS are by name.
+const AFTER_SOLVE_GROUP = "after-solve";
+
+const isAfter = (option: SolveOption) =>
+	option.group.slug === AFTER_SOLVE_GROUP && controlOf(option) === "switch";
+
 export function layOutOptions(options: readonly SolveOption[]) {
+	const after = options.filter(isAfter);
+	const others = options.filter((option) => !isAfter(option));
 	const isTop = (option: SolveOption) => TOP_OPTIONS.includes(option.name);
-	if (!options.some(isTop) && options.length <= SHOWN_WHOLE) {
-		return { top: [], rest: [...options], advanced: false };
+	if (!others.some(isTop) && others.length <= SHOWN_WHOLE) {
+		return { top: [], after, rest: others, advanced: false };
 	}
-	const rest = options.filter((option) => !isTop(option));
-	const isRows = (option: SolveOption) => controlOf(option) === "rows";
+	const rest = others.filter((option) => !isTop(option));
+	const groups = optionGroups(rest).map(({ slug }) => slug);
+	const group = (option: SolveOption) => groups.indexOf(option.group.slug);
+	const rank = (option: SolveOption) => CONTROL_RANK[controlOf(option)];
 	return {
-		top: options.filter(isTop),
-		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
+		top: others.filter(isTop),
+		after,
+		rest: [...rest].sort((a, b) => group(a) - group(b) || rank(a) - rank(b)),
 		advanced: true,
 	};
 }
+
+const CONTROL_RANK: Record<Control, number> = {
+	text: 0,
+	number: 0,
+	select: 0,
+	switch: 1,
+	rows: 2,
+};
+
+/**
+ * The options ticked in `params` that change the inputs once the solve succeeds, in the
+ * method's order.
+ */
+export function chosenFixes(
+	method: RunMethod | undefined,
+	params: Record<string, unknown>,
+): SolveOption[] {
+	return (method?.options ?? []).filter(
+		(option) =>
+			option.writes_inputs && (params[option.name] ?? option.default) === true,
+	);
+}
+
+/** `params` less the options that change the inputs, which a run chooses afresh. */
+export const withoutFixes = (
+	options: readonly SolveOption[],
+	params: Record<string, unknown>,
+) =>
+	Object.fromEntries(
+		Object.entries(params).filter(
+			([name]) =>
+				!options.some((option) => option.name === name && option.writes_inputs),
+		),
+	);
 
 /**
  * The groups the options are listed under, in the order they first appear.
@@ -518,18 +597,22 @@ export function networkRunsQueryOptions(project: string, network: string) {
 
 // A run authors a new version holding its input and its results, so the version it
 // solved, and each run back along that chain, solved the same inputs. A run whose
-// method writes inputs ends the chain, since its version's inputs are its own.
+// method writes inputs, or that succeeded with an option ticked that does, ends the
+// chain, since its version's inputs are its own.
 function solvedInputs(
 	methods: readonly RunMethod[],
 	runs: readonly Run[],
 	version: string,
 	resultsRunId: string | null | undefined,
 ): Set<string> {
-	const writesInputs = new Set(
-		methods
-			.filter((method) => method.writes === "inputs")
-			.map((method) => method.name),
-	);
+	const writesInputs = (run: Run) => {
+		const method = methods.find((each) => each.name === run.method);
+		return (
+			method?.writes === "inputs" ||
+			(run.status === "succeeded" &&
+				chosenFixes(method, run.solve_params).length > 0)
+		);
+	};
 	const inputs = new Set([version]);
 	let grew = true;
 	while (grew) {
@@ -543,7 +626,7 @@ function solvedInputs(
 				input != null &&
 				!inputs.has(input) &&
 				authoredOne &&
-				!writesInputs.has(run.method)
+				!writesInputs(run)
 			) {
 				inputs.add(input);
 				grew = true;

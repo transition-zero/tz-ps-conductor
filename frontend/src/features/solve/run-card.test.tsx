@@ -48,6 +48,7 @@ function option(
 		value_type,
 		default: null,
 		group: PYPSA,
+		writes_inputs: false,
 		...extra,
 	};
 }
@@ -60,6 +61,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			option("solver", "string", {
 				default: "highs",
@@ -84,6 +86,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: false,
+		is_offered: true,
 		options: [option("x_tol", "number")],
 	},
 	{
@@ -93,6 +96,7 @@ const METHODS = [
 		preconditions: ["has_results"],
 		writes: "inputs",
 		has_objective: false,
+		is_offered: true,
 		options: [],
 	},
 ] as RunMethod[];
@@ -165,6 +169,7 @@ beforeEach(() => {
 				name,
 				is_available: true,
 				reason: null,
+				warnings: [],
 				detail: "This method can run on this version.",
 			})),
 		})),
@@ -222,9 +227,11 @@ test("a succeeded run's header names its status, its id, its method, its solver 
 	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
 	expect(card.getByText("4f2a9c1e")).toBeVisible();
 	expect(optionsLine(card)).toBe("Optimise·HiGHS·Solve options: Defaults");
-	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
+	expect(
+		card.getByRole("link", { name: "View visualisations" }),
+	).toHaveAttribute(
 		"href",
-		"/projects/gb/networks/zonal/versions/id5/components",
+		"/projects/gb/networks/zonal/versions/id5/visualisation",
 	);
 });
 
@@ -284,7 +291,7 @@ test("a Calliope run's header names the backend the server named", async () => {
 	expect(optionsLine(card)).toBe("Optimise·TZ-HiGHS·Solve options: Defaults");
 });
 
-test("a succeeded run that wrote no version offers no View results", async () => {
+test("a succeeded run that wrote no version offers no View visualisations", async () => {
 	// Arrange
 	listed = [run("succeeded", { output_version_id: null })];
 
@@ -293,7 +300,7 @@ test("a succeeded run that wrote no version offers no View results", async () =>
 
 	// Assert
 	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("a run's chosen options are chips, one per option, with the solver it chose named before them", async () => {
@@ -449,7 +456,7 @@ test("a queued run waits on the Queued step, with Cancel solve as its one action
 			?.getAttribute("aria-current"),
 	).toBe("step");
 	expect(card.getByRole("button", { name: "Cancel solve" })).toBeVisible();
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("a running run shows its elapsed time and runs on the Running step", async () => {
@@ -494,7 +501,7 @@ test("a cancelled run ends on Cancelled and offers no action", async () => {
 	expect(steps(card)[2]).toBe("15:20:03 · 2sCancelled");
 	expect(card.queryByRole("button", { name: "Cancel solve" })).toBeNull();
 	expect(card.queryByRole("button", { name: "View log" })).toBeNull();
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 	expect(
 		screen.queryByRole("region", { name: /failed|Infeasible/ }),
 	).toBeNull();
@@ -724,7 +731,7 @@ test("Cancel solve closes when its run settles, and the next live run does not o
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("on storage that keeps no history, results a later edit replaced offer no View results", async () => {
+test("on storage that keeps no history, results a later edit replaced offer no View visualisations", async () => {
 	// Arrange
 	keepsHistory = false;
 	currentVersion = "id6";
@@ -735,7 +742,7 @@ test("on storage that keeps no history, results a later edit replaced offer no V
 
 	// Assert
 	await card.findByText("A later edit replaced this version.");
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("a live run is shown over a newer one that has finished, with Cancel solve", async () => {
@@ -847,7 +854,9 @@ test("on storage that keeps no history, a run that lands while the page is open 
 	await act(async () => queryClient.refetchQueries());
 
 	// Assert
-	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
+	expect(
+		await card.findByRole("link", { name: "View visualisations" }),
+	).toBeVisible();
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
 });
 
@@ -878,7 +887,9 @@ test("on storage that keeps no history, a network read before the run settled is
 	await act(async () => queryClient.refetchQueries());
 
 	// Assert
-	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
+	expect(
+		await card.findByRole("link", { name: "View visualisations" }),
+	).toBeVisible();
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
 });
 
@@ -905,7 +916,7 @@ test("on storage that keeps no history, a network read after the run settled tha
 	expect(
 		await card.findByText("A later edit replaced this version."),
 	).toBeVisible();
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("the Solver panel reads Solving… while the card shows a live run under a newer finished one", async () => {
@@ -1038,7 +1049,7 @@ test("a power flow that did not converge everywhere is partly converged, with a 
 	expect(
 		within(note).getByText("Largest error where converged: 0.004 MW"),
 	).toBeVisible();
-	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
+	expect(card.getByRole("link", { name: "View visualisations" })).toBeVisible();
 });
 
 test("a strip over more timesteps than it has cells marks a cell not converged when any timestep in it did not", async () => {
@@ -1108,7 +1119,7 @@ test("a method with no objective that gives a solve time shows it", async () => 
 	expect(outcome.getAllByText("None for this method")).toHaveLength(1);
 });
 
-test("a run whose method writes inputs offers Open vN to that version's Overview, and no View results", async () => {
+test("a run whose method writes inputs offers Open vN to that version's Overview, and no View visualisations", async () => {
 	// Arrange
 	currentVersion = "id6";
 	listed = [
@@ -1123,7 +1134,7 @@ test("a run whose method writes inputs offers Open vN to that version's Overview
 		"href",
 		"/projects/gb/networks/zonal/versions/id5",
 	);
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 	const outcome = within(card.getByRole("region", { name: "Outcome" }));
 	expect(outcome.getByText("Wrote inputs to")).toBeVisible();
 	expect(outcome.queryByText("Results in")).toBeNull();
@@ -1154,7 +1165,7 @@ test("Open vN on the version the network holds now opens that version, not whate
 	);
 });
 
-test("while the methods cannot be read, a finished run offers neither View results nor Open vN, and reads None for this method where it has no objective", async () => {
+test("while the methods cannot be read, a finished run offers neither View visualisations nor Open vN, and reads None for this method where it has no objective", async () => {
 	// Arrange
 	server.use(
 		getListFrameworkMethodsMockHandler(() => {
@@ -1174,7 +1185,7 @@ test("while the methods cannot be read, a finished run offers neither View resul
 	// Assert
 	const outcome = within(card.getByRole("region", { name: "Outcome" }));
 	expect(await outcome.findAllByText("None for this method")).toHaveLength(2);
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 	expect(card.queryByRole("link", { name: /^Open/ })).toBeNull();
 });
 
@@ -1189,7 +1200,7 @@ test.each([
 			),
 	],
 ])(
-	"while the version a fix run wrote %s, the card offers to open it by name, and Solve is secondary",
+	"while the version a fix run wrote %s, the card offers to open it by name, and Solve stays primary",
 	async (_, answer) => {
 		// Arrange
 		server.use(
@@ -1211,29 +1222,28 @@ test.each([
 			outcome.getByRole("link", { name: "the version it wrote" }),
 		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
 		const panel = within(screen.getByRole("region", { name: "Solver" }));
-		await waitFor(() =>
-			expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-				"bg-primary",
-			),
+		expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+			"bg-primary",
 		);
 	},
 );
 
-test("the page's Solve is secondary while the card offers Open vN", async () => {
+test("the page's Solve stays primary while the card offers Open vN, which is not", async () => {
 	// Arrange
 	listed = [
 		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
 	];
 
 	// Act
-	await openCard();
+	const card = await openCard();
 
 	// Assert
+	expect(await card.findByRole("link", { name: /^Open v/ })).toHaveClass(
+		"border-border-strong",
+	);
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
-	await waitFor(() =>
-		expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-			"bg-primary",
-		),
+	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+		"bg-primary",
 	);
 });
 
@@ -1302,13 +1312,13 @@ test("on storage that keeps no history, a network read sent before the run settl
 			offset: 0,
 		}),
 	);
-	await card.findByRole("link", { name: "View results" });
+	await card.findByRole("link", { name: "View visualisations" });
 	release();
 	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
-	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
+	expect(card.getByRole("link", { name: "View visualisations" })).toBeVisible();
 });
 
 test("a small number in the chips shows as entered, inside a mapping too", async () => {
@@ -1334,4 +1344,452 @@ test("a small number in the chips shows as entered, inside a mapping too", async
 		"mip_gap 0.00001",
 		"solver_options primal_feasibility_tolerance=0.000000001",
 	]);
+});
+
+const AFTER_THE_SOLVE: SolveOptionGroup = {
+	slug: "after-solve",
+	label: "After the solve",
+};
+
+function withFixTicks() {
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	const tick = (name: string) =>
+		option(name, "boolean", {
+			default: false,
+			group: AFTER_THE_SOLVE,
+			writes_inputs: true,
+		});
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						tick("fix_optimal_capacities"),
+						tick("fix_optimal_dispatch"),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+}
+
+test("a run whose ticked fixes applied names them after its solver, and its outcome reads Results and fixed inputs in", async () => {
+	// Arrange
+	withFixTicks();
+	versionBodies = {
+		id5: {
+			metadata: {
+				"fix_applied:fix_optimal_capacities": "capacities",
+				"fix_applied:fix_optimal_dispatch": "dispatch",
+			},
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_dispatch: true,
+				fix_optimal_capacities: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities and dispatch·Solve options: Defaults",
+		),
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results and fixed inputs in")).toBeVisible();
+	expect(await outcome.findByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5/components",
+	);
+});
+
+test("a ticked fix the run did not apply stays among the chosen options, beside the one it applied", async () => {
+	// Arrange
+	withFixTicks();
+	versionBodies = {
+		id5: {
+			metadata: { "fix_applied:fix_optimal_capacities": "capacities" },
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_capacities: true,
+				fix_optimal_dispatch: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities·Solve options:fix_optimal_dispatch true",
+		),
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results and fixed inputs in")).toBeVisible();
+});
+
+test("a ticked run whose record names no fix reads Results in", async () => {
+	// Arrange
+	withFixTicks();
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return { metadata: {} };
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+	);
+});
+
+test("a ticked run whose version cannot be read keeps its ticks among the chosen options and reads Results in", async () => {
+	// Arrange
+	withFixTicks();
+	let refused = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			refused = true;
+			return HttpResponse.json(
+				{
+					type: "/problems/version-not-found",
+					title: "Not found",
+					status: 404,
+					detail: "No such version.",
+				},
+				{ status: 404 },
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(refused).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+	);
+});
+
+test("a fix whose option defaults to ticked is named from the record though the run sent no ticks", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	versionBodies = {
+		id5: { metadata: { "fix_applied:fix_optimal_capacities": "capacities" } },
+	};
+	listed = [run("succeeded", { output_version_id: "id5", solve_params: {} })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
+		),
+	);
+});
+
+test("a record that is blank or runs over more than one line names no fix", async () => {
+	// Arrange
+	withFixTicks();
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return {
+				metadata: {
+					"fix_applied:fix_optimal_capacities": "   ",
+					"fix_applied:fix_optimal_dispatch": "dispatch\nand more",
+				},
+			};
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_capacities: true,
+				fix_optimal_dispatch: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities truefix_optimal_dispatch true",
+	);
+});
+
+test.each([
+	["a file separator", "capacities\x1cand dispatch"],
+	["a group separator", "capacities\x1dand dispatch"],
+	["a record separator", "capacities\x1eand dispatch"],
+	["a NUL", "capacities\0and dispatch"],
+])(
+	"a record holding %s names no fix, as the server reads it",
+	async (_, noun) => {
+		// Arrange
+		withFixTicks();
+		let read = false;
+		versionBodies = {
+			get id5() {
+				read = true;
+				return { metadata: { "fix_applied:fix_optimal_capacities": noun } };
+			},
+		};
+		listed = [
+			run("succeeded", {
+				output_version_id: "id5",
+				solve_params: { fix_optimal_capacities: true },
+			}),
+		];
+
+		// Act
+		const card = await openCard();
+
+		// Assert
+		await waitFor(() => expect(read).toBe(true));
+		const outcome = within(card.getByRole("region", { name: "Outcome" }));
+		expect(await outcome.findByText("Results in")).toBeVisible();
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		);
+	},
+);
+
+test("a run with no ticks shows its options and outcome while the power flow strip reads its version", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			await answered;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id5",
+					results_run_id: null,
+				}),
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			warnings: [NOT_CONVERGED],
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe("Optimise·HiGHS·Solve options: Defaults");
+	await act(async () => answer());
+});
+
+test("a fix ticked by sending null shows its effective value among the chosen options", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	versionBodies = {
+		get id5() {
+			return { metadata: {} };
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: null },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		),
+	);
+});
+
+test("while the record is read, a ticked run shows neither its ticks as chosen options nor what its outcome wrote", async () => {
+	// Arrange
+	withFixTicks();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			await answered;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id5",
+					results_run_id: null,
+					metadata: { "fix_applied:fix_optimal_capacities": "capacities" },
+				}),
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+	const card = await openCard();
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+
+	// Act
+	const pending = {
+		chip: card.queryByText("fix_optimal_capacities"),
+		results: outcome.queryByText(/^Results/),
+	};
+	await act(async () => answer());
+
+	// Assert
+	expect(pending).toEqual({ chip: null, results: null });
+	expect(await outcome.findByText("Results and fixed inputs in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
+	);
+});
+
+test("a fix ticked by its default that changed nothing is listed among the chosen options", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return { metadata: {} };
+		},
+	};
+	listed = [run("succeeded", { output_version_id: "id5", solve_params: {} })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		),
+	);
 });

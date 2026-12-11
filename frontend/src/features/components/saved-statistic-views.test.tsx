@@ -6,10 +6,12 @@ import type {
 	FrameworkMeasures,
 	MeasureDescription,
 	MeasureQuery,
-	RunMeasures,
+	NetworkMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getQueryNetworkMeasuresMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSavedViews } from "@/features/components/use-saved-views";
@@ -61,8 +63,8 @@ const MEASURES: FrameworkMeasures = {
 	built_ins: [],
 };
 
-const runMeasures = (names: readonly string[]): RunMeasures => ({
-	run_id: "run-1",
+const runMeasures = (names: readonly string[]): NetworkMeasures => ({
+	version_id: "v1",
 	timesteps: [],
 	group_by: ["component_type", "component"],
 	measures: names.map((name) => ({
@@ -104,7 +106,7 @@ function arrangeStatistics() {
 		resultsRunId: "run-1",
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
 			return runMeasures(body.measures ?? []);
 		}),
@@ -323,7 +325,7 @@ function arrangeTechs(outputs: ComponentOutputs) {
 		resultsRunId: "run-1",
 	});
 	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
+		getQueryNetworkMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
 			return runMeasures(body.measures ?? []);
 		}),

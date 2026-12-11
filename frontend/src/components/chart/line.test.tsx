@@ -1073,3 +1073,148 @@ test("axe finds nothing on a line with a band and a dashed entry", async () => {
 	// Assert
 	expect(results.violations).toEqual([]);
 });
+
+const shadeBox = () =>
+	document.querySelector<HTMLElement>("[data-slot=chart-shade]");
+
+function renderShaded(shade: ChartProps["shade"], store = createChartStore()) {
+	let rect: PlotRect | undefined;
+	stubPlotRect(WIDTH, HEIGHT);
+	const view = render(
+		<ChartStoreContext value={store}>
+			<Chart
+				type="line"
+				title="Dispatch"
+				entries={[LOAD]}
+				positions={HOURS}
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				shade={shade}
+				onPlot={(plot) => {
+					rect = plot;
+				}}
+			/>
+		</ChartStoreContext>,
+	);
+	const plotRect = () => {
+		if (!rect) throw new Error("the plot is drawn");
+		return rect;
+	};
+	return { ...view, plotRect };
+}
+
+const spanOf = (box: HTMLElement | null) => ({
+	left: Number.parseFloat(box?.style.left ?? "NaN"),
+	width: Number.parseFloat(box?.style.width ?? "NaN"),
+});
+
+test("a shade draws behind the lines, the plot's height, from its first snapshot to the one after its last", () => {
+	// Arrange
+	const { plotRect } = renderShaded({ from: 10, to: 20 });
+	const rect = plotRect();
+	const step = rect.width / (COUNT - 1);
+
+	// Act
+	const box = shadeBox();
+
+	// Assert
+	expect(spanOf(box).left).toBeCloseTo(rect.x + 10 * step);
+	expect(spanOf(box).width).toBeCloseTo(10 * step);
+	expect(box?.style.top).toBe(`${rect.y}px`);
+	expect(box?.style.height).toBe(`${rect.height}px`);
+	const panel = document.querySelector("[data-slot=chart-panel]");
+	if (!box || !panel) throw new Error("the shade and the panel are drawn");
+	expect(
+		box.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+});
+
+test("a shade that runs past the last position ends at the plot's edge, as wide as its snapshots", () => {
+	// Arrange
+	const { plotRect, rerender } = renderShaded({ from: COUNT - 1, to: COUNT });
+	const rect = plotRect();
+	const step = rect.width / (COUNT - 1);
+	const last = spanOf(shadeBox());
+
+	// Act
+	rerender(
+		<ChartStoreContext value={createChartStore()}>
+			<Chart
+				type="line"
+				title="Dispatch"
+				entries={[LOAD]}
+				positions={HOURS}
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				shade={{ from: COUNT - 2, to: COUNT }}
+			/>
+		</ChartStoreContext>,
+	);
+	const lastTwo = spanOf(shadeBox());
+
+	// Assert
+	expect(last.left + last.width).toBeCloseTo(rect.x + rect.width);
+	expect(last.width).toBeCloseTo(step);
+	expect(lastTwo.left + lastTwo.width).toBeCloseTo(rect.x + rect.width);
+	expect(lastTwo.width).toBeCloseTo(2 * step);
+});
+
+test("zooming keeps a shade on its snapshots, and one outside the window draws nothing", () => {
+	// Arrange
+	const store = createChartStore();
+	const { plotRect } = renderShaded({ from: 30, to: 32 }, store);
+
+	// Act
+	act(() => store.getState().zoom({ offset: 20, length: 20 }));
+
+	// Assert
+	const rect = plotRect();
+	const step = rect.width / 19;
+	expect(spanOf(shadeBox()).left).toBeCloseTo(rect.x + 10 * step);
+	expect(spanOf(shadeBox()).width).toBeCloseTo(2 * step);
+
+	// Act
+	act(() => store.getState().zoom({ offset: 0, length: 20 }));
+
+	// Assert
+	expect(shadeBox()).toBeNull();
+});
+
+test("a shade on the last snapshot of a window that holds only its own positions is one step wide", () => {
+	// Arrange
+	const store = createChartStore();
+	act(() => store.getState().zoom({ offset: 20, length: 20 }));
+	let rect: PlotRect | undefined;
+	stubPlotRect(WIDTH, HEIGHT);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart
+				type="line"
+				title="Dispatch"
+				entries={[
+					{ ...LOAD, values: LOAD.values.slice(20, 40), band: undefined },
+				]}
+				positions={{ kind: "time", snapshots: HOURS.snapshots.slice(20, 40) }}
+				period={HOURS.snapshots.map(({ label }) => label)}
+				timeWindowControl={false}
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				shade={{ from: 39, to: 40 }}
+				onPlot={(plot) => {
+					rect = plot;
+				}}
+			/>
+		</ChartStoreContext>,
+	);
+	if (!rect) throw new Error("the plot is drawn");
+
+	// Act
+	const box = spanOf(shadeBox());
+
+	// Assert
+	expect(box.width).toBeCloseTo(rect.width / 19);
+	expect(box.left + box.width).toBeCloseTo(rect.x + rect.width);
+});

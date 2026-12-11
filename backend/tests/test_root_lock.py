@@ -17,21 +17,22 @@ from tz_ps_conductor.root_lock import RootLock
 
 _CHILD = Path(__file__).resolve().parent / "support" / "root_lock_child.py"
 
-StartChild = Callable[[], str]
+StartChild = Callable[..., str]
 
 
-@pytest.fixture
-def start_child(tmp_path: Path) -> Iterator[StartChild]:
-    children: list[subprocess.Popen[str]] = []
+class _Children:
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._children: list[subprocess.Popen[str]] = []
 
-    def _start() -> str:
+    def start(self, *executor_ids: str) -> str:
         child = subprocess.Popen(
-            [sys.executable, str(_CHILD), str(tmp_path)],
+            [sys.executable, str(_CHILD), str(self._root), *executor_ids],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
         )
-        children.append(child)
+        self._children.append(child)
         stdout = child.stdout
         assert stdout is not None
         lines: list[str] = []
@@ -46,10 +47,22 @@ def start_child(tmp_path: Path) -> Iterator[StartChild]:
             raise
         return lines[0]
 
-    yield _start
-    for child in children:
-        child.kill()
-        child.wait(timeout=TIMEOUT_SECONDS)
+    def kill(self) -> None:
+        for child in self._children:
+            child.kill()
+            child.wait(timeout=TIMEOUT_SECONDS)
+
+
+@pytest.fixture
+def children(tmp_path: Path) -> Iterator[_Children]:
+    started = _Children(tmp_path)
+    yield started
+    started.kill()
+
+
+@pytest.fixture
+def start_child(children: _Children) -> StartChild:
+    return children.start
 
 
 if sys.platform == "win32":
@@ -120,3 +133,54 @@ def test_a_backend_that_fails_to_lock_closes_the_lock_file(
     assert failure.tb is not None
     assert failure.value.errno == errno.ENOLCK
     assert [lock_file.closed for lock_file in opened] == [True]
+
+
+def test_a_lock_names_the_executor_of_a_holder_that_ended_without_its_stop(
+    children: _Children, tmp_path: Path
+) -> None:
+    # Arrange
+    assert children.start("executor-1", "executor-2") == "held"
+    children.kill()
+
+    # Act
+    lock = RootLock(tmp_path, tmp_path / "state")
+
+    # Assert
+    try:
+        assert lock.find_unstopped_executor_id() == "executor-2"
+    finally:
+        lock.stop()
+
+
+def test_a_lock_names_no_executor_after_a_holder_that_stopped(tmp_path: Path) -> None:
+    # Arrange
+    stopped = RootLock(tmp_path, tmp_path / "state")
+    stopped.write_executor_id("executor-1")
+    stopped.stop()
+
+    # Act
+    lock = RootLock(tmp_path, tmp_path / "state")
+
+    # Assert
+    try:
+        assert lock.find_unstopped_executor_id() is None
+    finally:
+        lock.stop()
+
+
+def test_a_holder_that_writes_no_executor_keeps_the_one_the_lock_names(
+    children: _Children, tmp_path: Path
+) -> None:
+    # Arrange
+    assert children.start("executor-1") == "held"
+    children.kill()
+    RootLock(tmp_path, tmp_path / "state").stop()
+
+    # Act
+    lock = RootLock(tmp_path, tmp_path / "state")
+
+    # Assert
+    try:
+        assert lock.find_unstopped_executor_id() == "executor-1"
+    finally:
+        lock.stop()

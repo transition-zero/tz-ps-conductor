@@ -8,12 +8,25 @@ const NOTICES_FILE = "THIRD_PARTY_NOTICES.txt";
 // Fonts arrive through CSS, which the licence plugin does not scan.
 const FONT_PACKAGES = ["@fontsource/figtree", "@fontsource-variable/figtree"];
 
-// A package here ships no licence file and is listed as unresolved. Any other package
-// without one fails the build.
-const WITHOUT_LICENCE_FILE: Record<string, string> = {
-	"react-remove-scroll-bar":
-		"Declares MIT in its package.json and README, and ships no licence file.",
-};
+const LICENCE_TEXTS = path.join(
+	import.meta.dirname,
+	"..",
+	"..",
+	"backend",
+	"ci_scripts",
+	"licence_texts",
+);
+const MIT_HOLDER = "<year> <copyright holders>";
+
+/** A licence text `licence_texts/manifest.json` records for a package that ships none,
+ * pinned to one version. */
+export interface RecordedPackage {
+	readonly version: string;
+	readonly licence: string;
+	readonly source: string;
+	readonly copyright?: string;
+	readonly file?: string;
+}
 
 export interface Notice {
 	readonly name: string;
@@ -97,6 +110,46 @@ export function readFontNotice(nodeModules: string, name: string): Notice {
 	};
 }
 
+export function readRecordedPackages(
+	directory = LICENCE_TEXTS,
+): Record<string, RecordedPackage> {
+	return JSON.parse(
+		readFileSync(path.join(directory, "manifest.json"), "utf-8"),
+	).packages;
+}
+
+export function readRecordedText(
+	entry: RecordedPackage,
+	directory = LICENCE_TEXTS,
+): string {
+	const file = entry.file ?? `${entry.licence}.txt`;
+	const text = readFileSync(path.join(directory, file), "utf-8").trim();
+	return entry.copyright === undefined
+		? text
+		: text.replace(MIT_HOLDER, entry.copyright);
+}
+
+/** A notice without a licence file takes the text recorded for its exact version. */
+export function withRecordedText(
+	notice: Notice,
+	recorded: Record<string, RecordedPackage>,
+	directory = LICENCE_TEXTS,
+): Notice {
+	const entry = recorded[notice.name];
+	if (
+		notice.texts.length > 0 ||
+		entry === undefined ||
+		entry.version !== notice.version
+	) {
+		return notice;
+	}
+	const label = `[${entry.licence}, recorded from ${entry.source}]`;
+	return {
+		...notice,
+		texts: [`${label}\n${readRecordedText(entry, directory)}`],
+	};
+}
+
 function renderNotice(notice: Notice): string {
 	return [
 		`Name: ${notice.name}`,
@@ -108,39 +161,25 @@ function renderNotice(notice: Notice): string {
 }
 
 export function renderNotices(notices: readonly Notice[]): string {
-	const missing = notices.filter(
-		(notice) =>
-			notice.texts.length === 0 && !(notice.name in WITHOUT_LICENCE_FILE),
-	);
+	const missing = notices.filter((notice) => notice.texts.length === 0);
 	if (missing.length > 0) {
-		const names = missing.map((notice) => notice.name).join(", ");
+		const names = missing
+			.map((notice) => `${notice.name} ${notice.version}`)
+			.join(", ");
 		throw new Error(
-			`No licence file found for ${names}. Add the package to WITHOUT_LICENCE_FILE in scripts/third-party-notices.ts only with a reason.`,
+			`No licence file found for ${names}. Record a licence text for that version in backend/ci_scripts/licence_texts/manifest.json, with its source.`,
 		);
 	}
 	const sorted = [...notices].sort((a, b) => a.name.localeCompare(b.name));
-	const covered = sorted.filter((notice) => notice.texts.length > 0);
-	const unresolved = sorted.filter((notice) => notice.texts.length === 0);
 	const sections = [
 		"Third-party notices for the Conductor web interface\n\nThe web interface bundles the npm packages and fonts below, each with the licence files it ships.",
-		...covered.map(renderNotice),
+		...sorted.map(renderNotice),
 	];
-	if (unresolved.length > 0) {
-		sections.push(
-			[
-				"Unresolved\n\nThese packages ship no licence file. Each is listed with the licence it declares.",
-				...unresolved.map(
-					(notice) =>
-						`${renderNotice(notice)}\nNote: ${WITHOUT_LICENCE_FILE[notice.name]}`,
-				),
-			].join("\n\n"),
-		);
-	}
 	return `${sections.join("\n\n---\n\n")}\n`;
 }
 
 /** Writes `fileName` into the build output, and fails the build on a bundled package
- * without a licence file. */
+ * without a licence file or a recorded licence text. */
 export function thirdPartyNotices(fileName = NOTICES_FILE): Plugin[] {
 	const nodeModules = path.join(import.meta.dirname, "..", "node_modules");
 	const moduleIds = new Set<string>();
@@ -175,7 +214,11 @@ export function thirdPartyNotices(fileName = NOTICES_FILE): Plugin[] {
 				this.emitFile({
 					type: "asset",
 					fileName,
-					source: renderNotices(notices),
+					source: renderNotices(
+						notices.map((notice) =>
+							withRecordedText(notice, readRecordedPackages()),
+						),
+					),
 				});
 			},
 		},

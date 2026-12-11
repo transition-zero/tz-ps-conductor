@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,13 +77,23 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, object]) -> Iterator[ConductorServer]:
+def start_server(
+    storage: Mapping[str, object],
+    config: Mapping[str, object] | None = None,
+    *,
+    command: Sequence[str] | None = None,
+    ending_signal: int | None = None,
+) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
-    stops it by closing its standard input, so it exits as the desktop app stops it."""
+    stops it by closing its standard input, so it exits as the desktop app stops it.
+    `config` adds sections to the server's config file, and `command` runs another program in
+    its place, which must serve the same way. `ending_signal` is the signal the test ends the
+    server with itself: the server may then end by that signal, but never with an error code,
+    such as the code of a stop that overran its deadline."""
     process = subprocess.Popen(
-        [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
+        _build_command(command),
         cwd=BACKEND,
-        env=_build_environment(storage),
+        env=_build_environment(storage, config or {}),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -110,10 +120,17 @@ def start_server(storage: Mapping[str, object]) -> Iterator[ConductorServer]:
         _stop(process, output)
     # After the finally, so it never hides an error the scenario raised. A stop that
     # overran its deadline exits non-zero and would otherwise pass as a clean stop.
-    if process.returncode != 0:
+    if process.returncode not in _build_clean_exit_codes(ending_signal):
         raise AssertionError(
             f"tz-ps-conductor serve exited with {process.returncode} when stopped:\n{output.text}"
         )
+
+
+def _build_clean_exit_codes(ending_signal: int | None) -> set[int]:
+    if ending_signal is None:
+        return {0}
+    # Windows has no signals: os.kill ends the process with the number as its exit code.
+    return {0, ending_signal if os.name == "nt" else -ending_signal}
 
 
 def build_server_client(base_url: str) -> httpx2.Client:
@@ -151,6 +168,12 @@ def _build_output_note(output: _Output) -> str:
     return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
 
 
+def _build_command(command: Sequence[str] | None) -> list[str]:
+    if command is not None:
+        return list(command)
+    return [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"]
+
+
 def _find_executable() -> str:
     found = shutil.which("tz-ps-conductor", path=str(Path(sys.executable).parent))
     if found is None:
@@ -158,7 +181,9 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, object]) -> dict[str, str]:
+def _build_environment(
+    storage: Mapping[str, object], config: Mapping[str, object]
+) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -170,6 +195,7 @@ def _build_environment(storage: Mapping[str, object]) -> dict[str, str]:
             "http_server": {"host": "127.0.0.1", "port": 0},
             "logging": {"file": None},
             "updates": {"check_releases": False},
+            **config,
         }
     )
     environment.update(_build_coverage_environment())

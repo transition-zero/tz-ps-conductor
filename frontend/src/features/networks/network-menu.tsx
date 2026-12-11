@@ -10,7 +10,6 @@ import {
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { RenameDialog } from "@/components/rename-dialog";
 import {
 	holdNetwork,
 	reserveDraft,
@@ -21,6 +20,7 @@ import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { holdUnload } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
+import { RenameDialog } from "@/features/forms/rename-dialog";
 import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { renameInLists } from "@/features/networks/utils";
@@ -177,7 +177,7 @@ export function NetworkMenu({
 				>
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-84">
+				<DropdownMenuContent align="end" className="w-auto min-w-55">
 					{onQuickLook && (
 						<DropdownMenuItem onClick={onQuickLook}>
 							<InfoIcon />
