@@ -79,12 +79,12 @@ def _build_checked_for_each(
     loop_id: str, loop_list: LoopList, body: tuple[Step | FinishCheck, ...]
 ) -> ForEachStep:
     validate_step_id(loop_id)
-    if loop_list.start is None:
-        raise MissingArgumentError(
-            f"the loop {loop_id!r} has no step before it and no start, so its first pass has no "
-            "input"
-        )
     with locate_refusal(loop_id, "start"):
+        if loop_list.start is None:
+            raise MissingArgumentError(
+                f"the loop {loop_id!r} has no step before it and no start, so its first pass "
+                "has no input"
+            )
         start = _validate_reference(loop_id, "start", loop_list.start)
     with locate_refusal(loop_id, "items"):
         items = _validate_reference(loop_id, "items", loop_list.items)

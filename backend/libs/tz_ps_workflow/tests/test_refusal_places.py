@@ -4,7 +4,7 @@ import importlib
 from collections.abc import Callable
 
 import pytest
-from tz_ps_workflow import LoopBody, Output, Var, Workflow, WorkflowError
+from tz_ps_workflow import Branch, LoopBody, Output, Var, Workflow, WorkflowError
 from tz_ps_workflow.steps import (
     calculate,
     check_predicate,
@@ -273,3 +273,45 @@ def test_a_keyword_that_is_not_a_python_name_names_itself() -> None:
         )
 
     assert _find_place(refusal) == ("raise", "p nom")
+
+
+def test_a_first_for_each_with_no_start_names_its_start() -> None:
+    workflow = Workflow("raise-gas").add_network_variable("base", framework="pypsa")
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_for_each("years", items=Var("base"), body=LoopBody().add_step("solve", solve))
+
+    assert _find_place(refusal) == ("years", "start")
+
+
+def test_a_first_branch_step_with_no_input_names_that_step_and_its_input() -> None:
+    workflow = Workflow("raise-gas").add_variable("is_on", bool)
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_condition(
+            "if-on",
+            Var("is_on"),
+            then=Branch().add_step("solve", solve),
+            otherwise=Branch().add_step("solve-off", solve),
+        )
+
+    assert _find_place(refusal) == ("solve", "net")
+
+
+def test_a_first_branch_loop_with_no_start_names_that_loop_and_its_start() -> None:
+    workflow = Workflow("raise-gas").add_variable("is_on", bool)
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+    )
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_condition(
+            "if-on",
+            Var("is_on"),
+            then=Branch().add_loop_until("raise-loop", max_passes=3, body=body),
+            otherwise=Branch().add_step("solve-off", solve),
+        )
+
+    assert _find_place(refusal) == ("raise-loop", "start")

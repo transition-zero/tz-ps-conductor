@@ -13,7 +13,7 @@ from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_testing.workflow_runs import build_raise_gas_workflow
 from tz_ps_workflow import _project_workflows
-from tz_ps_workflow.errors import NotGeneratedCodeError
+from tz_ps_workflow.errors import NotGeneratedCodeError, ReservedNameError
 
 from tests.steps.api_client import build_client_on, create_project, get, post, put
 
@@ -1159,3 +1159,56 @@ def test_a_keyword_python_reads_as_another_name_is_refused_on_that_key(
     assert saved.status_code == 422, saved.text
     assert saved.json()["errors"] == [refusal]
     _assert_nothing_was_written(client, first)
+
+
+def test_check_places_an_inner_step_output_that_takes_a_variable_s_name_on_that_step(
+    client: TestClient,
+) -> None:
+    form = build_workflow_form(build_raise_gas_workflow(_NAME)._graph).model_dump(mode="json")
+    form["variables"].append({"name": "solve_output", "type": "int", "default": 1})
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert refusal is not None, answered.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("solve", None)
+
+
+def test_a_module_name_refused_on_a_step_as_the_code_is_built_is_placed_on_that_step(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse_on_save(_: object) -> None:
+        refusal = ReservedNameError("the output of the step 'save' would take a held name")
+        refusal.step_id = "save"
+        raise refusal
+
+    _create(client)
+    monkeypatch.setattr(_project_workflows, "validate_module_names", refuse_on_save)
+
+    # Act
+    answers = _answer_check_create_and_save(client, _FORM)
+
+    # Assert
+    refusal = _assert_the_writes_answer_the_check_s_refusal(client, answers)
+    assert (refusal["step_id"], refusal["location"]) == ("save", "body.workflow.steps")
+
+
+@pytest.mark.parametrize("start", [{}, {"start": None}], ids=["omitted", "null"])
+def test_check_places_a_first_for_each_with_no_start_on_its_start(
+    client: TestClient, start: dict[str, Any]
+) -> None:
+    loop = {
+        "kind": "for_each",
+        "id": "years",
+        "items": {"$var": "base"},
+        "body": [{"kind": "step", "id": "solve", "step": "workflow.solve"}],
+        **start,
+    }
+    form = {**_FORM, "steps": [loop]}
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert refusal is not None, answered.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("years", "start")

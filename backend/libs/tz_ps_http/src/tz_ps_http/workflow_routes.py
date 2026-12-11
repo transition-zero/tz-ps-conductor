@@ -341,11 +341,24 @@ def _run_and_locate_document_refusals[T](work: Callable[[], T]) -> T:
     module nested deeper than Python reads is refused at the steps before anything is
     stored."""
     try:
-        return _run_and_locate_name_refusals(work, "name")
+        return _run_and_locate_name_refusals(
+            lambda: _run_and_locate_step_name_refusals(work), "name"
+        )
     except RecursionError as refusal:
         raise InvalidWorkflowError("steps", NESTED_TOO_DEEP) from refusal
     except SyntaxError as refusal:
         raise InvalidWorkflowError("steps", refusal.msg) from refusal
+
+
+def _run_and_locate_step_name_refusals[T](work: Callable[[], T]) -> T:
+    try:
+        return work()
+    except ReservedNameError as refusal:
+        if refusal.step_id is None:
+            raise
+        raise InvalidWorkflowError(
+            "steps", str(refusal), refusal.step_id, refusal.parameter
+        ) from refusal
 
 
 def _copy_under_a_named_destination(

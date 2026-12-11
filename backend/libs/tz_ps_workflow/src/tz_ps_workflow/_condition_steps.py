@@ -4,6 +4,7 @@ import copy
 from dataclasses import dataclass, replace
 from typing import Final
 
+from tz_ps_workflow._arguments import find_input_name
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
 from tz_ps_workflow._graph import ConditionStep, ForEachStep, LoopStep, Step, StepCall
@@ -56,12 +57,15 @@ def _build_branch_steps(
 
 def _build_step_with_input(condition_id: str, step: Step, branch_input: Reference | None) -> Step:
     if isinstance(step, StepCall):
-        arguments = (
-            _build_value_with_input(condition_id, value, branch_input) for value in step.arguments
-        )
-        return replace(step, arguments=tuple(arguments))
+        with locate_refusal(step.step_id, find_input_name(step.function)):
+            arguments = tuple(
+                _build_value_with_input(condition_id, value, branch_input)
+                for value in step.arguments
+            )
+        return replace(step, arguments=arguments)
     if isinstance(step, LoopStep | ForEachStep):
-        start = _build_value_with_input(condition_id, step.start, branch_input)
+        with locate_refusal(step.step_id, "start"):
+            start = _build_value_with_input(condition_id, step.start, branch_input)
         return replace(step, start=start)
     nested_input = branch_input if _is_branch_input(step.branch_input) else step.branch_input
     with locate_refusal(step.step_id):
