@@ -42,6 +42,13 @@ class NetworkFilesCapability(Capability):
 
 
 @dataclass(frozen=True)
+class McpServerCapability(Capability):
+    allows_deletes: bool
+    """Whether the server offers an agent the tools that delete what no version brings
+    back. False whenever the server does not serve MCP."""
+
+
+@dataclass(frozen=True)
 class Capabilities:
     """Each capability is named for what a user can do, never for the adapter behind it."""
 
@@ -49,7 +56,7 @@ class Capabilities:
     run_measures: Capability
     network_files: NetworkFilesCapability
     workflow_runs: Capability
-    mcp_server: Capability
+    mcp_server: McpServerCapability
 
 
 def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
@@ -88,31 +95,37 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
 
 
 def build_mcp_server_capability(
-    serves_mcp: bool, own_port: int | None = None, failure: str | None = None
-) -> Capability:
+    serves_mcp: bool,
+    own_port: int | None = None,
+    failure: str | None = None,
+    allows_deletes: bool = False,
+) -> McpServerCapability:
     """``own_port`` is set when MCP is configured to listen apart from the API, as in the
     Docker image, which takes ``mcp.enabled`` from the data folder's ``config.json``.
-    ``failure`` is the error that turned MCP off at start-up."""
+    ``failure`` is the error that turned MCP off at start-up. ``allows_deletes`` is
+    ``mcp.allow_deletes``, and is answered only while the server serves MCP."""
     if failure is not None:
-        return Capability(
+        return McpServerCapability(
             False,
             CapabilityReason.INVALID_CONFIG,
             f"This server does not serve MCP, because its start failed: {failure}",
+            False,
         )
     if serves_mcp:
         where = "" if own_port is None else f" on port {own_port}"
-        return Capability(
+        return McpServerCapability(
             True,
             CapabilityReason.CONFIGURED,
             f"This server serves MCP at /api/mcp{where}.",
+            allows_deletes,
         )
     remedy = (
         "Set mcp.enabled to true and serve on a loopback host."
         if own_port is None
         else "Set mcp.enabled to true in config.json in the data folder, and restart."
     )
-    return Capability(
-        False, CapabilityReason.CONFIGURED, f"This server does not serve MCP. {remedy}"
+    return McpServerCapability(
+        False, CapabilityReason.CONFIGURED, f"This server does not serve MCP. {remedy}", False
     )
 
 

@@ -3,9 +3,10 @@ process that holds the storage root."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, TypedDict, TypeVar, cast
 
@@ -15,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
+    ComponentKey,
     ComponentSelection,
     ExtendedFloat,
     Framework,
@@ -25,7 +27,9 @@ from tz_ps_models import (
     ProjectRecord,
     SeriesSelection,
     TypeVisibility,
+    UnknownAttributeError,
     VersionId,
+    VersionInfo,
 )
 
 from tz_ps_conductor import (
@@ -51,26 +55,35 @@ from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
+    EmptyProjectNameError,
     EmptySeriesError,
     McpError,
     UnknownImportFileTypeError,
     UnreadableImportFileError,
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
+from tz_ps_http.mcp.input_tools import add_input_tools
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
+from tz_ps_http.mcp.series_files import SeriesCsv, read_series_csv
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
 from tz_ps_http.mcp.tool_support import (
     CREATES,
     READ_ONLY,
+    REMOVES,
+    RENAMES,
     REPLACES,
+    NamedVersion,
+    RefusalServer,
     ResponseCap,
     SavedVersion,
     as_version_id,
+    build_named_version,
     build_saved_version,
+    build_version_description,
     build_version_note,
     calculate_next_offset,
     get_declared_type,
@@ -79,7 +92,7 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
-from tz_ps_http.schemas import MAX_PAGE_LIMIT
+from tz_ps_http.schemas import MAX_PAGE_LIMIT, VersionTitle
 
 SERVER_NAME = "TZ Power System Conductor"
 MAX_SERIES_SUMMARY_PAGE = 500
@@ -101,18 +114,20 @@ _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportS
 class McpSettings:
     """``import_folder`` is the one folder a tool reads a file from, and ``export_folder``
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
-    ``chart_view`` is the HTML of the view show_chart binds, or None for no view."""
+    ``chart_view`` is the HTML of the view show_chart binds, or None for no view.
+    ``allows_deletes`` is ``mcp.allow_deletes``: delete_network is a tool only while it
+    is true."""
 
     import_folder: Path
     export_folder: Path
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
     chart_view: str | None = None
+    allows_deletes: bool = False
 
 
-class ListedNetwork(TypedDict):
+class ListedNetwork(NamedVersion):
     name: str
     framework: str
-    version_id: str
     created_at: str
     description: str
     timestep_count: int
@@ -144,10 +159,9 @@ class ProjectPage(TypedDict):
     projects: list[ProjectSummary]
 
 
-class ComponentPage(TypedDict):
+class ComponentPage(NamedVersion):
     project: str
     name: str
-    version_id: str
     type: str
     advanced: bool
     listed_under: str | None
@@ -195,6 +209,12 @@ class CopiedNetwork(NetworkFacts):
     source_version_id: str
 
 
+class DeletedNetwork(TypedDict):
+    project: str
+    name: str
+    deleted_version_count: int
+
+
 class SeriesToWrite(TypedDict):
     type: str
     attribute: str
@@ -216,7 +236,7 @@ class ImportState(TypedDict):
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
-    server = MCPServer(
+    server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
         extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
@@ -242,11 +262,19 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         ``project`` and ``network`` each keep only the names that hold the text, in any
         case. ``total`` counts every network they keep; pass ``next_offset`` back as
         ``offset`` while it is not null. A project with no network is not listed here;
-        list_projects lists it.
+        list_projects lists it. ``version_number`` and ``version_title`` name the current
+        version as Conductor's UI does; ``version_number_is_shared`` says another version
+        of the network holds the same number.
         """
+        factory = Project.build_default_factory()
         with raise_refusals_as_tool_errors():
             return cap.build_page_within_cap(
-                {}, "networks", _list_network_facts(project, network), offset, limit
+                {},
+                "networks",
+                _list_network_records(factory, project, network),
+                offset,
+                limit,
+                lambda record: _build_network_facts(record, _list_versions(factory, record)),
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -268,22 +296,21 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
         """Read one network's facts, with no values: the same facts as its list_networks
-        entry, plus its project.
+        entry, plus its project. read_timesteps reads the timestep labels and the snapshot
+        weightings.
 
         ``project`` and ``network`` are exact names. ``version_id`` omitted reads the
         current version.
         """
         try:
-            record = (
-                Project.build_default_factory()
-                .get(project)
-                .get_network_record(
-                    network, version_id=None if version_id is None else VersionId(version_id)
-                )
+            owner = Project.build_default_factory().get(project)
+            record = owner.get_network_record(
+                network, version_id=None if version_id is None else VersionId(version_id)
             )
+            history = owner.list_versions(network)
         except (ProjectNotFoundError, NetworkNotFoundError, VersionNotFoundError) as exc:
             raise ToolError(str(exc)) from exc
-        return _build_network_facts(record)
+        return _build_network_facts(record, history)
 
     @server.tool(annotations=READ_ONLY)
     def list_components(
@@ -318,6 +345,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 version_id=record.version.version_id,
                 components=ComponentSelection(declared.name, name_prefix, limit, offset),
             )
+            named = build_named_version(page.record.version, owner.list_versions(network))
         assert page.component_total is not None  # a selected read always counts its matches
         bodies = _list_component_bodies(page, declared.name)
         total = page.component_total
@@ -326,7 +354,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             return {
                 "project": owner.name,
                 "name": network,
-                "version_id": str(page.record.version.version_id),
+                **named,
                 "type": declared.url_token,
                 "advanced": declared.display.visibility is TypeVisibility.ON_EXPAND,
                 "listed_under": declared.display.parent,
@@ -354,6 +382,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest. A series' ``total`` is the plain sum of its finite values: it
         ignores the snapshot weightings, so for a power series it is not the energy.
+        read_input_series reads the values of a window of timesteps.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
         of theirs. The series come sorted by type, attribute and component; the page's
@@ -412,6 +441,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         writes nothing.
         """
         with raise_refusals_as_tool_errors():
+            # validate_project_name keeps the empty name, which is the unassigned project.
+            if not name:
+                raise EmptyProjectNameError
             project = Project.create(name, description)
         return {
             "name": project.name,
@@ -452,7 +484,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             record = owner.get_network_record(name, version_id=saved.version_id)
         return {
             "project": owner.name,
-            **_build_listed_network(record),
+            **_build_listed_network(record, [record.version]),
             "follow_up": _FOLLOW_UP if labels is None else _FOLLOW_UP_READY,
         }
 
@@ -485,17 +517,53 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 to_name=to_name,
                 version_id=source.version.version_id,
                 title=title,
-                description=description if description.strip() else build_version_note(ctx),
+                description=build_version_description(ctx, description),
             )
             record = Project.get(destination).get_network_record(
                 to_name, version_id=saved.version_id
             )
         return {
-            **_build_network_facts(record),
+            **_build_network_facts(record, [record.version]),
             "source_project": project,
             "source_name": name,
             "source_version_id": str(source.version.version_id),
         }
+
+    @server.tool(annotations=RENAMES)
+    def rename_network(
+        project: str, network: str, new_name: str, expected_version_id: str
+    ) -> NetworkFacts:
+        """Give a network a new name within its project. Every version, its results and
+        the runs that solved it go with it. A warehouse that keeps history saves the
+        rename as a new version, which the answer names. A ``new_name`` already in use
+        fails and changes nothing.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            record = owner.rename_network(network, new_name, expected_version_id=before)
+            history = owner.list_versions(new_name)
+        return _build_network_facts(record, history)
+
+    if settings.allows_deletes:
+
+        @server.tool(annotations=REMOVES)
+        def delete_network(project: str, network: str, expected_version_id: str) -> DeletedNetwork:
+            """Delete a network and every version of it. No version undoes this, so
+            confirm with the user first, naming the network and how many versions it
+            holds. The runs that solved it keep their records, and their results can no
+            longer be read.
+            """
+            with raise_refusals_as_tool_errors():
+                owner = Project.get(project)
+                before = validate_current_version(owner, network, expected_version_id)
+                version_count = len(owner.list_versions(network))
+                owner.delete_network(network, expected_version_id=before)
+            return {
+                "project": owner.name,
+                "name": network,
+                "deleted_version_count": version_count,
+            }
 
     @server.tool(annotations=REPLACES)
     def set_timesteps(
@@ -506,12 +574,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         timesteps: list[str] | None = None,
         span: TimeSpan | None = None,
         csv: TimeCsv | None = None,
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SavedVersion:
         """Replace a network's time axis, as a new version.
 
         Pass exactly one of ``timesteps``, ``span`` or ``csv``, as for create_network.
         The axis can change only while the network holds no series; write the series
         after it. An axis the network already holds writes nothing.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             labels = read_timesteps(timesteps, span, csv, allowed_folder=settings.import_folder)
@@ -522,11 +593,11 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             saved = owner.update_timesteps(
                 network,
                 labels,
-                title="set timesteps",
-                description=build_version_note(ctx),
+                title=title or "set timesteps",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner.name, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved, before)
 
     @server.tool(annotations=REPLACES)
     def write_series(
@@ -534,33 +605,45 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         project: str,
         network: str,
         expected_version_id: str,
-        series: list[SeriesToWrite],
+        series: list[SeriesToWrite] | None = None,
+        csv: SeriesCsv | None = None,
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SavedVersion:
         """Write time series onto components that exist, saved as one version.
 
-        Each entry names the component's ``type``, the ``attribute``, the ``component``
-        and one value for each timestep, in the network's timestep order. ``values``
-        null removes the series; an empty list is refused, and so is a series named
-        twice. A write that changes nothing writes no version.
+        Pass exactly one of ``series`` or ``csv``. Each entry of ``series`` names the
+        component's ``type``, the ``attribute``, the ``component`` and one value for
+        each timestep, in the network's timestep order. ``values`` null removes the
+        series; an empty list is refused, and so is a series named twice. ``csv`` reads
+        one attribute's series from a file in the import folder, so a long series does
+        not pass through the call; export_series writes such a file. A write that
+        changes nothing writes no version.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
+            if (series is None) == (csv is None):
+                raise McpError("Pass one of series or csv.")
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             summary = owner.write_series(
                 network,
-                _build_series_patch(spellings, series),
-                title="write series",
-                description=build_version_note(ctx),
+                _build_series_patch(spellings, series)
+                if series is not None
+                else _read_csv_patch(
+                    spellings,
+                    csv,
+                    record.timesteps,
+                    settings.import_folder,
+                    partial(_list_held_names, owner, network, before),
+                ),
+                title=title or "write series",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return {
-            "project": owner.name,
-            "name": network,
-            "version_id": str(summary.version.version_id),
-            "created": summary.created,
-        }
+        return build_saved_version(owner, network, summary.version, before)
 
     @server.tool(annotations=CREATES)
     @takes_framework
@@ -612,6 +695,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         )
         return _build_import_state(current)
 
+    add_input_tools(server, cap)
     add_edit_tools(server)
     add_version_tools(server, cap)
     add_run_tools(server, cap)
@@ -628,6 +712,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        "read_input_series reads one window of a series' values, read_timesteps the "
+        "timestep labels and the snapshot weightings, and list_constraints the custom "
+        "constraints. "
         f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
         "component-types: its fields, units, defaults and references, for the framework "
         "version this server runs. The methods and constraint-vocabulary resources there "
@@ -642,22 +729,41 @@ def _build_instructions(settings: McpSettings) -> str:
         "server, so they never pass through you. "
         "To build a network: create_project, "
         "create_network, set_timesteps, add_components in batches, then write_series. "
-        f"A file to import or a timestep CSV must be inside {settings.import_folder}; "
+        f"A file to import, a timestep CSV or a series CSV must be inside "
+        f"{settings.import_folder}; "
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
-        "version for the whole batch. Every tool that changes a network requires "
+        "version for the whole batch. update_constraints changes constraints by name, so "
+        "send only the constraint that changes; slice_timesteps takes the labels "
+        "read_timesteps answers. For a long series, export_series writes one attribute's "
+        f"series as a CSV into {settings.export_folder}, and write_series reads a CSV from "
+        "the import folder, so its values do not pass through you. Every tool that "
+        "changes a network requires "
         "expected_version_id, the version_id you last read with get_network or "
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
-        "a refusal names the current version. list_versions, compare_versions and "
-        "restore_version work with the history. "
+        "a refusal names the current version. Give each change a title that says what it "
+        "changes, as the user reads it in the History tab of Conductor's UI; a change with "
+        "no title takes a general one, such as update 3 component(s). "
+        "Name a version to the user by its version_number and title, as that tab does "
+        "(v3 - Raise the gas price), and not by its version_id. Where "
+        "version_number_is_shared is true, another version holds the same number: name the "
+        "time the version was made as well. "
+        "remove_components, set_timesteps and slice_timesteps discard data the next version "
+        "does not hold, and restore_version replaces the current inputs: before you call "
+        f"one, tell the user what it discards and confirm. {_build_deletes_note(settings)} "
+        "rename_network gives a network a new name and keeps its versions. "
+        "list_versions, compare_versions and "
+        "restore_version work with the history; compare_versions compares the values of a "
+        "series only when series_values names its type and attribute. "
         "To solve: solve_network on a version_id. The run continues in Conductor in the "
         "background, so tell the user the run you started, that they can keep working "
         "and ask you for its status, and that a quit of Conductor stops the solve. Then "
         "stop: call get_run only when the user asks for the status, and read results only "
         "once the run has ended. In a later chat, or after an answer you did not receive, "
-        "find the run with list_runs before you solve again. To read results: "
-        "get_results_summary, then "
+        "find the run with list_runs before you solve again. A solve that fails or finds "
+        "no solution also saves a version, which becomes the current version and holds no "
+        "results. To read results: get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "
         "Name the version you report, and when it is not the current version say so: those "
         "results are not a solve of the current inputs. Read every page you need before you "
@@ -687,6 +793,18 @@ def _build_instructions(settings: McpSettings) -> str:
         f"{FRAMEWORKS_URI}/<framework>/component-types/<type>/standard-types lists them "
         "for that type, and no component table does. "
         f"{_build_advanced_types_note()}"
+    )
+
+
+def _build_deletes_note(settings: McpSettings) -> str:
+    if settings.allows_deletes:
+        return (
+            "delete_network removes a network and every version of it, and no version "
+            "undoes that: confirm with the user each time, naming the network."
+        )
+    return (
+        "No tool deletes a network or a project: the user deletes one in Conductor's UI. "
+        "The setting mcp.allow_deletes adds a tool that deletes a network."
     )
 
 
@@ -749,10 +867,11 @@ def _build_project_summary(record: ProjectRecord) -> ProjectSummary:
     }
 
 
-def _list_network_facts(project_text: str | None, network_text: str | None) -> list[NetworkFacts]:
-    factory = Project.build_default_factory()
+def _list_network_records(
+    factory: ProjectFactory, project_text: str | None, network_text: str | None
+) -> list[NetworkRecord]:
     return [
-        _build_network_facts(record)
+        record
         for project_record in _list_records(factory)
         if _is_match(project_record.project.name, project_text)
         for record in sorted(
@@ -763,15 +882,21 @@ def _list_network_facts(project_text: str | None, network_text: str | None) -> l
     ]
 
 
-def _build_network_facts(record: NetworkRecord) -> NetworkFacts:
-    return {"project": record.key.project, **_build_listed_network(record)}
+def _list_versions(factory: ProjectFactory, record: NetworkRecord) -> list[VersionInfo]:
+    return factory.get(record.key.project).list_versions(record.key.name)
 
 
-def _build_listed_network(record: NetworkRecord) -> ListedNetwork:
+def _build_network_facts(record: NetworkRecord, history: Sequence[VersionInfo]) -> NetworkFacts:
+    return {"project": record.key.project, **_build_listed_network(record, history)}
+
+
+def _build_listed_network(record: NetworkRecord, history: Sequence[VersionInfo]) -> ListedNetwork:
+    """``history`` is every version of the network, to say when another shares the number
+    of the record's version."""
     return {
         "name": record.key.name,
         "framework": record.framework_name,
-        "version_id": str(record.version.version_id),
+        **build_named_version(record.version, history),
         "created_at": record.created_at.isoformat(),
         "description": record.description,
         "timestep_count": len(record.timesteps),
@@ -813,6 +938,37 @@ def _build_series_patch(
             raise DuplicateSeriesError(declared.name, attribute, component)
         by_component[component] = values
     return patch
+
+
+def _read_csv_patch(
+    spellings: ComponentTypeSpellings,
+    csv: SeriesCsv | None,
+    labels: Sequence[str],
+    import_folder: Path,
+    list_held_names: Callable[[str, list[str]], Collection[str]],
+) -> dict[str, dict[str, dict[str, list[ExtendedFloat]]]]:
+    assert csv is not None
+    declared = get_declared_type(spellings, csv.type)
+    parameter = declared.find_parameter_type(csv.attribute)
+    if parameter is None:
+        raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
+    file = validate_path_in_folder(csv.path, import_folder)
+    read = read_series_csv(
+        file,
+        labels,
+        csv.component_names,
+        parameter.unit,
+        list_held_names=partial(list_held_names, declared.name),
+    )
+    return {declared.url_token: {csv.attribute: read}}
+
+
+def _list_held_names(
+    owner: Project, network: str, version_id: VersionId, component_type: str, names: list[str]
+) -> set[str]:
+    keys = [ComponentKey(name=name, component_type=component_type) for name in names]
+    held = owner.list_held_component_keys(network, keys, version_id=version_id)
+    return {key.name for key in held}
 
 
 def _build_network_imports() -> NetworkImports:

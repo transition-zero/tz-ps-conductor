@@ -123,50 +123,38 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         """Show the user a chart of one formula of a network, as Conductor's Visualisation
         tab draws it, and answer the chart's numbers.
 
-        ``expression`` is a formula of Conductor's expression language. An input is
-        ``Type.attribute``. A result of a solved version is a measure of a component type,
-        ``measure(Type)``, or an output attribute. Arithmetic is allowed, such as
-        ``Type.attribute * Type.other``. The description of ``expression`` lists each
-        framework's measures and example charts.
+        ``expression`` is a formula of Conductor's expression language: an input
+        ``Type.attribute``, or for a solved version a measure ``measure(Type)`` or an
+        output attribute, with arithmetic such as ``Type.attribute * Type.other``. Its own
+        description lists each framework's measures and example charts.
 
-        ``group_by`` holds up to three keys, and their order decides the chart: the first
-        is the x axis, the second the colour, the third one panel for each value. A key is
-        ``time`` (first only), ``component``, ``component_type``, or an attribute of the
-        components. A quantity over time split by an attribute is ``["time", attribute]``
-        and ``stacked-area``; a total split by one is ``[attribute]`` and ``column``. A
-        ``pie`` or ``treemap`` takes one key that is not ``time``, and draws one slice or
-        tile for each of its groups.
+        ``group_by`` holds up to three keys, in order the x axis, the colour and one panel
+        for each value. A key is ``time`` (first only), ``component``, ``component_type``
+        or an attribute. Over time split by an attribute is ``["time", attribute]`` with
+        ``stacked-area``; a total split by one is ``[attribute]`` with ``column``. A
+        ``pie`` or ``treemap`` takes one key that is not ``time``.
 
-        ``aggregate`` reduces the components of one group, and is ``sum``, ``mean``,
-        ``max`` or ``min``. With ``time`` first, the period is cut into at most
-        ``max_points`` buckets, each reduced by ``over_time`` (``sum`` or ``mean``), so a
-        point is not a peak: a bucket of means hides the highest timestep in it. The buckets
-        split the timesteps by count, so they cover unequal spans of time when the snapshot
-        weightings differ. ``bucket_labels`` holds the timestep each bucket starts at.
-        ``version_id`` omitted reads the current version; a formula that reads a result
-        needs a solved version, which get_results_summary names.
+        ``aggregate`` (``sum``, ``mean``, ``max`` or ``min``) reduces the components of a
+        group. With ``time`` first, the timesteps are cut by count into at most
+        ``max_points`` buckets, each reduced by ``over_time`` (``sum`` or ``mean``): a
+        bucket of means hides its peak, and buckets cover unequal spans of time when the
+        snapshot weightings differ. ``bucket_labels`` holds the first timestep of each.
+        ``version_id`` omitted reads the current version; a result needs a solved
+        version, which get_results_summary names. Tell the user each of ``notes``.
 
-        ``notes`` holds what the user must know to read the chart, such as a key that no
-        component holds a value of. Tell the user each one.
-
-        One call draws one chart, and the chart shows in the chat at the place of the
-        call. So build a reply of several charts in this order: the text that introduces
-        a chart, the call, the text that explains what the chart shows, then the next
-        chart in the same way. Make each call on its own, never several in one batch or
-        script, and do not make every call first and write all the text after.
+        One call draws one chart, in the chat at the place of the call. For each chart,
+        write the text that introduces it, make the call, then explain what it shows.
+        Make each call on its own, never in a batch or a script, and never make every
+        call first.
 
         ``client_shows_view`` true means the user sees the chart: say in a sentence or
-        two what it shows, and do not repeat it as a table, an image or a chart of text
-        characters. False means the client declared no view, so the user sees no chart:
+        two what it shows, and do not repeat it. False means the user sees no chart:
         write the numbers as a table. Never draw a chart of text characters.
 
-        This tool writes no file, and no tool writes one chart as an image or as CSV:
-        export_results writes the whole solved network. No tool gives a link that opens
-        a chart in Conductor's UI, and the UI does not hold the charts this tool draws.
-        When the user asks for a chart file or for a link, say so. The user can make the
-        chart in the Visualisation tab of the network in Conductor's UI, which exports
-        a chart as PNG, SVG or CSV. A file you write yourself from this answer holds a
-        bucketed period's buckets, not every timestep, and only the largest groups of a
+        No tool writes a chart as a file or gives a link to one, and Conductor's UI does
+        not hold these charts: say so when asked. The user can make the chart in the
+        network's Visualisation tab, which exports PNG, SVG or CSV. A file you write from
+        this answer holds buckets, not every timestep, and only the largest groups of a
         limited key: say so.
         """
 

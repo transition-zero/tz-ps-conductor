@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import pairwise
 from numbers import Real
 from typing import Any, NamedTuple
 
@@ -187,3 +188,50 @@ class PartYearInvestment(NamedTuple):
             f"investment costs are charged for {self.hours:g} of the year's "
             f"{HOURS_IN_A_YEAR:g} hours"
         )
+
+
+class UnscaledInvestment(NamedTuple):
+    hours: float
+    """The summed weighting now."""
+
+    hours_before: float
+
+    weighting_name: str | None
+    """None where the framework names no money weighting, and each snapshot counts 1."""
+
+    @property
+    def location(self) -> str:
+        if self.weighting_name is None:
+            return "timesteps"
+        return f"snapshot_weightings.{self.weighting_name}"
+
+    @property
+    def message(self) -> str:
+        return (
+            f"investment costs are charged in full, and the timesteps now stand for "
+            f"{self.hours:g} hours, down from {self.hours_before:g}"
+        )
+
+
+class TimestepGaps(NamedTuple):
+    gap_count: int
+    """The places where two kept timesteps that are now next to each other were not."""
+
+    @property
+    def location(self) -> str:
+        return "timesteps"
+
+    @property
+    def message(self) -> str:
+        places = "1 place" if self.gap_count == 1 else f"{self.gap_count} places"
+        return (
+            f"the kept timesteps leave a gap at {places}, so a limit that links one "
+            "timestep to the next, such as a storage level or a ramp limit, links "
+            "timesteps that were not next to each other"
+        )
+
+
+def find_gaps(kept: Sequence[int]) -> TimestepGaps | None:
+    """A cut at the start or the end of the axis leaves no gap."""
+    count = sum(1 for before, after in pairwise(kept) if after != before + 1)
+    return TimestepGaps(count) if count else None

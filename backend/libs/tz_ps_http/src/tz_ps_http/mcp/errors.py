@@ -14,6 +14,14 @@ class McpError(Exception):
 class TimeAxisError(McpError): ...
 
 
+class EmptyProjectNameError(McpError):
+    def __init__(self) -> None:
+        super().__init__("name must be non-empty")
+
+
+class SeriesCsvError(McpError): ...
+
+
 class PathOutsideImportFolderError(McpError):
     def __init__(self, path: str, folder: Path) -> None:
         super().__init__(f"{path} is not inside the import folder {folder}")
@@ -145,6 +153,47 @@ class UncopiedValueError(McpError):
 class UnknownChangeGroupError(McpError):
     def __init__(self, group: str, other_groups: tuple[str, ...]) -> None:
         super().__init__(
-            f"{group!r} is not a group of changes; send a component type, or "
-            f"{' or '.join(repr(other) for other in other_groups)}"
+            f"{group!r} is not a group of changes; send a component type, or one of "
+            f"{', '.join(repr(other) for other in other_groups)}"
+        )
+
+
+class ConstraintToRemoveNotFoundError(McpError):
+    def __init__(self, network: str, name: str, held: Sequence[str]) -> None:
+        super().__init__(
+            f"network {network!r} holds no constraint {name!r} to remove; it holds "
+            f"{', '.join(held) or 'no constraint'}"
+        )
+
+
+class ConstraintNamedTwiceError(McpError):
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"constraint {name!r} is named more than once; name each constraint one time "
+            "across set and remove"
+        )
+
+
+class ComponentNamedTwiceError(McpError):
+    def __init__(self, type_name: str, name: str) -> None:
+        super().__init__(
+            f"{type_name} {name!r} is named more than once; name each component one time, "
+            "or set cascade"
+        )
+
+
+class NoSeriesToExportError(McpError):
+    def __init__(self, network: str, type_name: str, attribute: str) -> None:
+        super().__init__(
+            f"no {type_name} of network {network!r} holds a series for {attribute}; "
+            "summarise_series lists the series it holds"
+        )
+
+
+class UncomparedSeriesValuesError(McpError):
+    def __init__(self) -> None:
+        super().__init__(
+            "the two versions hold different timesteps, so their series values are not "
+            "compared; compare two versions of one time axis, or read each with "
+            "read_input_series"
         )
