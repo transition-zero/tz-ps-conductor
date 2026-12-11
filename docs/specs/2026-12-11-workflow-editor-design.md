@@ -245,6 +245,9 @@ lacks. It keeps every feature of the prototype.
   changes asks first. Discard asks first once a draft has edits (rung 4). A draft that
   was never saved offers Discard on its bar, which returns to the project: a design
   change from mockup 03, which shows only **Unsaved** there.
+  When moving or dropping a project's drafts fails, as when the browser is full, they
+  stay under the old name, and a new project given that name would show them. A later
+  rung that creates projects should clear them.
 - **Prototype interactions kept.** Drag to reorder steps; fold and unfold a frame and
   Collapse all; function signature and result editing, and a guard on deleting a
   function a call still uses. Each is an acceptance item of the rung that owns it.
