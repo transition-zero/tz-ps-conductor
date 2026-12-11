@@ -65,11 +65,20 @@ def list_import_sections(graph: WorkflowGraph) -> tuple[_Section, _Section]:
 
 
 def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
+    for _, module, name in iterate_imported_names_by_step(graph):
+        yield module, name
+
+
+def iterate_imported_names_by_step(graph: WorkflowGraph) -> Iterator[tuple[str | None, str, str]]:
+    """Each import with the step that needs it, or None where no one step does."""
     for variable in graph.variables:
-        yield from _iterate_variable_imports(variable)
+        for module, name in _iterate_variable_imports(variable):
+            yield None, module, name
     for step in iterate_steps(graph.steps):
-        yield from _iterate_step_imports(step)
-    yield from _iterate_loop_imports(graph)
+        for module, name in _iterate_step_imports(step):
+            yield step.step_id, module, name
+    for module, name in _iterate_loop_imports(graph):
+        yield None, module, name
 
 
 def _iterate_variable_imports(variable: Variable) -> Iterator[tuple[str, str]]:

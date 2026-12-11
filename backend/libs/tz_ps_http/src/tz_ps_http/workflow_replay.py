@@ -627,13 +627,19 @@ def _list_positional(parameters: Sequence[inspect.Parameter]) -> list[inspect.Pa
 
 
 def _build_value(given: JsonValue, annotation: Any, place: str, catalog: _StepCatalog) -> Any:
+    _validate_encodable(given, place)
+    return _build_nested_value(given, annotation, place, catalog)
+
+
+def _build_nested_value(
+    given: JsonValue, annotation: Any, place: str, catalog: _StepCatalog
+) -> Any:
     """A ``$`` marker is a reference, a change or a condition; anything else is a plain
     value, turned back by ``annotation``.
 
     Answers ``Any``: what a JSON value becomes is not known until it is read, and the
     builder is what checks it.
     """
-    _validate_encodable(given, place)
     if isinstance(given, dict):
         marked = _find_marker(given, place)
         if marked is not None:
@@ -690,24 +696,24 @@ def _build_marked_value(
         case "$pass_number":
             return PassNumber()
         case "$previous":
-            held = _build_value(given["$previous"], None, place, catalog)
+            held = _build_nested_value(given["$previous"], None, place, catalog)
             return _build_part(lambda: Previous(held), place)
         case "$abs":
-            value = _build_value(given["$abs"], None, place, catalog)
+            value = _build_nested_value(given["$abs"], None, place, catalog)
             return _build_part(lambda: Absolute(value), place)
         case "$subtract" | "$divide":
             left, right = _build_operands(given[marker], place, catalog)
             return _build_part(lambda: _OPERANDS[marker](left, right), place)
         case "$set" | "$add" | "$scale":
             change = _CHANGES[marker]
-            return change(_build_value(given[marker], change.operand_type, place, catalog))
+            return change(_build_nested_value(given[marker], change.operand_type, place, catalog))
         case "$compare":
             return _build_comparison(given["$compare"], place, catalog)
         case "$all" | "$any":
             joined = _build_joined(given[marker], place, catalog)
             return _build_part(lambda: All(*joined) if marker == "$all" else AnyOf(*joined), place)
         case "$not":
-            held = _build_value(given["$not"], None, place, catalog)
+            held = _build_nested_value(given["$not"], None, place, catalog)
             return _build_part(lambda: Not(held), place)
         case _:
             raise InvalidWorkflowError(place, f"this server does not know the marker {marker!r}")
@@ -742,7 +748,7 @@ def _build_output(given: Mapping[str, JsonValue], place: str) -> Output:
 def _build_operands(given: JsonValue, place: str, catalog: _StepCatalog) -> tuple[Any, Any]:
     if not isinstance(given, list) or len(given) != 2:
         raise InvalidWorkflowError(place, "arithmetic of two operands holds a list of two")
-    left, right = (_build_value(side, None, place, catalog) for side in given)
+    left, right = (_build_nested_value(side, None, place, catalog) for side in given)
     return left, right
 
 
@@ -752,8 +758,8 @@ def _build_comparison(given: JsonValue, place: str, catalog: _StepCatalog) -> Co
             place, "a comparison holds 'left', 'operator' and 'right', and nothing else"
         )
     operator = _read_operator(given["operator"], place)
-    left = _build_value(given["left"], None, place, catalog)
-    right = _build_value(given["right"], None, place, catalog)
+    left = _build_nested_value(given["left"], None, place, catalog)
+    right = _build_nested_value(given["right"], None, place, catalog)
     left, right = _read_against_each_other(left, right, given, place, catalog)
     built: Comparison = _build_part(lambda: Comparison(left, operator, right), place)
     return built
@@ -773,10 +779,10 @@ def _read_against_each_other(
     """
     held = catalog.find_declared_type(left)
     if held is not None:
-        return left, _build_value(given["right"], held, f"{place}.right", catalog)
+        return left, _build_nested_value(given["right"], held, f"{place}.right", catalog)
     held = catalog.find_declared_type(right)
     if held is not None:
-        return _build_value(given["left"], held, f"{place}.left", catalog), right
+        return _build_nested_value(given["left"], held, f"{place}.left", catalog), right
     return left, right
 
 
@@ -797,7 +803,7 @@ def _read_operator(given: JsonValue, place: str) -> ComparisonOperator:
 def _build_joined(given: JsonValue, place: str, catalog: _StepCatalog) -> list[Any]:
     if not isinstance(given, list):
         raise InvalidWorkflowError(place, "a joined condition holds a list of conditions")
-    return [_build_value(held, None, place, catalog) for held in given]
+    return [_build_nested_value(held, None, place, catalog) for held in given]
 
 
 def _read_text(given: JsonValue, place: str) -> str:

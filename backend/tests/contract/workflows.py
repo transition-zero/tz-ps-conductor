@@ -3,7 +3,7 @@ headers each route answers."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from typing import Any
 
@@ -1212,3 +1212,73 @@ def test_check_places_a_first_for_each_with_no_start_on_its_start(
     refusal = answered.json()["refusal"]
     assert refusal is not None, answered.text
     assert (refusal["step_id"], refusal["parameter"]) == ("years", "start")
+
+
+def _build_load_node(step_id: str) -> dict[str, Any]:
+    return {"kind": "step", "id": step_id, "step": "workflow.load", "input": {"$var": "base"}}
+
+
+def _build_nested_clash_form(variable: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "name": _NAME,
+        "variables": [
+            {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+            {"name": "is_on", "type": "bool"},
+            {"name": variable, "type": "float", "default": 1.0},
+        ],
+        "steps": steps,
+    }
+
+
+def _build_condition_node(
+    step_id: str, then: list[dict[str, Any]], otherwise: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return {
+        "kind": "condition",
+        "id": step_id,
+        "condition": {"$var": "is_on"},
+        "then": then,
+        "otherwise": otherwise,
+    }
+
+
+def _build_nested_abs_form() -> dict[str, Any]:
+    far = _build_condition_node("if-far", [], [])
+    far["condition"] = {
+        "$compare": {"left": {"$abs": {"$var": "abs"}}, "operator": ">", "right": 1.0}
+    }
+    outer = _build_condition_node("if-on", [far], [])
+    return _build_nested_clash_form("abs", [_build_load_node("first"), outer])
+
+
+def _build_nested_load_form() -> dict[str, Any]:
+    outer = _build_condition_node("if-on", [_build_load_node("fetch")], [_build_load_node("other")])
+    return _build_nested_clash_form("load", [outer])
+
+
+@pytest.mark.parametrize(
+    ("build_form", "step_id"),
+    [(_build_nested_abs_form, "if-far"), (_build_nested_load_form, "fetch")],
+    ids=["abs", "load"],
+)
+def test_a_nested_module_name_clash_is_placed_on_the_node_that_introduced_the_name(
+    client: TestClient, build_form: Callable[[], dict[str, Any]], step_id: str
+) -> None:
+    # Arrange
+    _create(client)
+    form = build_form()
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == step_id
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]

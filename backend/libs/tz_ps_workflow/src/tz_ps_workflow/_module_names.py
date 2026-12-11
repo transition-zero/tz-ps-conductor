@@ -16,7 +16,7 @@ from tz_ps_workflow._graph import (
     iterate_loops,
     iterate_steps,
 )
-from tz_ps_workflow._imports import iterate_imported_names
+from tz_ps_workflow._imports import iterate_imported_names_by_step
 from tz_ps_workflow._names import (
     ABS_NAME,
     CURRENT_PASS_NAME,
@@ -39,30 +39,43 @@ _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
 
 def validate_module_names(graph: WorkflowGraph) -> None:
     """Every step reserves the name of its output, whether or not a later step reads it."""
-    owners: dict[str, str] = {}
+    owners: dict[str, tuple[str, str | None]] = {}
+    for step_id, module, name in iterate_imported_names_by_step(graph):
+        _add_names(owners, [(name, f"{name!r} imported from {module!r}")], step_id)
     _add_names(owners, _iterate_workflow_names(graph))
     for step in iterate_steps(graph.steps):
-        with locate_refusal(step.step_id):
-            _add_names(owners, _iterate_step_names(step))
-    if any(isinstance(part, Absolute) for part in _iterate_condition_parts(graph)):
-        _add_names(owners, [(ABS_NAME, "the built-in abs, which a condition calls")])
+        _add_names(owners, _iterate_step_names(step), step.step_id)
+    abs_step_id = _find_abs_step_id(graph)
+    if abs_step_id is not None:
+        _add_names(owners, [(ABS_NAME, "the built-in abs, which a condition calls")], abs_step_id)
     for loop in iterate_loops(graph.steps):
         with locate_refusal(loop.step_id):
             _validate_loop_keywords(graph, loop)
 
 
-def _add_names(owners: dict[str, str], names: Iterable[tuple[str, str]]) -> None:
+def _add_names(
+    owners: dict[str, tuple[str, str | None]],
+    names: Iterable[tuple[str, str]],
+    step_id: str | None = None,
+) -> None:
     for name, owner in names:
-        held = owners.setdefault(name, owner)
+        held, held_step_id = owners.setdefault(name, (owner, step_id))
         if held != owner:
-            raise ReservedNameError(
+            refusal = ReservedNameError(
                 f"{owner} would take the name {name!r} in the generated module, which {held} holds"
             )
+            refusal.step_id = step_id or held_step_id
+            raise refusal
+
+
+def _find_abs_step_id(graph: WorkflowGraph) -> str | None:
+    for step in iterate_steps(graph.steps):
+        if any(isinstance(part, Absolute) for part in _iterate_step_condition_parts(step)):
+            return step.step_id
+    return None
 
 
 def _iterate_workflow_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
-    for module, name in iterate_imported_names(graph):
-        yield name, f"{name!r} imported from {module!r}"
     yield build_python_name(graph.name), f"the workflow {graph.name!r}"
     for variable in graph.variables:
         yield variable.name, f"the variable {variable.name!r}"
@@ -87,13 +100,12 @@ def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:
             yield name, f"{build_pass_read_text(read)} in the test of the loop {loop.step_id!r}"
 
 
-def _iterate_condition_parts(graph: WorkflowGraph) -> Iterator[object]:
-    for step in iterate_steps(graph.steps):
-        if isinstance(step, ConditionStep):
-            yield from iterate_condition_parts(step.condition)
-        elif isinstance(step, LoopStep):
-            for check in step.finish_checks:
-                yield from iterate_condition_parts(check.condition)
+def _iterate_step_condition_parts(step: Step) -> Iterator[object]:
+    if isinstance(step, ConditionStep):
+        yield from iterate_condition_parts(step.condition)
+    elif isinstance(step, LoopStep):
+        for check in step.finish_checks:
+            yield from iterate_condition_parts(check.condition)
 
 
 def _validate_loop_keywords(graph: WorkflowGraph, loop: Loop) -> None:

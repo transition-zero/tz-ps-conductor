@@ -315,3 +315,25 @@ def test_a_first_branch_loop_with_no_start_names_that_loop_and_its_start() -> No
         )
 
     assert _find_place(refusal) == ("raise-loop", "start")
+
+
+def test_a_nested_load_whose_import_clashes_with_a_variable_names_that_load() -> None:
+    # Arrange
+    workflow = (
+        Workflow("raise-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_on", bool)
+        .add_variable("load", float, default=1.0)
+    )
+
+    # Act
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_condition(
+            "if-on",
+            Var("is_on"),
+            then=Branch().add_step("fetch", load, Var("base")),
+            otherwise=Branch().add_step("fetch-off", load, Var("base")),
+        )
+
+    # Assert
+    assert _find_place(refusal) == ("fetch", None)
