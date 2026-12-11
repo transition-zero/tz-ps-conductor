@@ -91,6 +91,8 @@ export interface Run {
   solve_seconds?: number | null;
   /** Null for a run that reads a handover in place of a stored network. */
   network?: RunNetwork | null;
+  /** Whether the stored network this run names is no longer held, so the run cannot be opened. Its results then answer 409, with the type that fits the run: `results-expired` for one that succeeded. False for a run that reads a handover, which names no stored network, and false whenever the server could not read the network, since a failed read is no evidence that the network is gone. A network made again under a freed name does not hold the earlier runs, nor does one renamed into that name, so a run submitted before the current holder took the name reads as absent. */
+  is_network_absent: boolean;
   /** The method the run runs: the one it was submitted with, or the framework's default method. A run submitted before runs named a method reads as its framework's default method. */
   method: string;
   /** The solve params the run was submitted with, as sent; empty for a run solved with the framework's defaults. */

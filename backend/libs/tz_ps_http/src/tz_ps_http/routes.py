@@ -95,6 +95,7 @@ from tz_ps_models import (
     ReferenceStrength,
     Run,
     RunInput,
+    RunView,
     SavedStepOutput,
     SeriesAggregate,
     SeriesIdentity,
@@ -1254,8 +1255,8 @@ def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.W
     responses=schemas.build_problem_responses(404, 503),
     tags=["networks"],
     description=(
-        "Delete a network and every version of it. Its runs are kept, and their results "
-        "answer 409 results-expired."
+        "Delete a network and every version of it. Its runs are kept and read as "
+        "`is_network_absent`, and their results answer 409 results-expired."
     ),
 )
 def delete_network(
@@ -4864,7 +4865,7 @@ def create_run(
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     view = runner.get_run_view(submitted.run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.get(
@@ -4887,8 +4888,14 @@ def list_runs(
 ) -> schemas.RunPage:
     run_filter = _build_run_filter(project, network)
     views = runner.list_runs(run_filter, offset=offset, limit=limit)
+    absent = runner.read_run_ids_with_an_absent_network(views)
     return schemas.RunPage(
-        items=[_build_run_resource(view.run, view.latest_attempt) for view in views],
+        items=[
+            _build_run_resource(
+                view.run, view.latest_attempt, is_network_absent=view.run.run_id in absent
+            )
+            for view in views
+        ],
         total=runner.read_run_count(run_filter),
         limit=limit,
         offset=offset,
@@ -4920,7 +4927,7 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.post(
@@ -4941,7 +4948,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
 def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     runner.cancel(run_id)
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.get(
@@ -5157,13 +5164,21 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
+def _build_one_run_resource(runner: Runner, view: RunView) -> schemas.Run:
+    absent = runner.read_run_ids_with_an_absent_network([view])
+    return _build_run_resource(
+        view.run, view.latest_attempt, is_network_absent=view.run.run_id in absent
+    )
+
+
+def _build_run_resource(run: Run, attempt: Job, *, is_network_absent: bool) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
         network=_build_run_network(run.input),
+        is_network_absent=is_network_absent,
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,

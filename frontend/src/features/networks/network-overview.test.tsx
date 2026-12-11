@@ -2496,6 +2496,35 @@ test("Delete confirms, goes Home, then deletes the network", async () => {
 	expect(deleted).toBe(true);
 });
 
+test("Delete reads the run list the Activity tray keys on a limit alone", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	queryClient.setQueryData(getListRunsQueryKey({ limit: 200 }), {
+		items: [],
+		total: 0,
+	});
+	const order: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			order.push("delete");
+		}),
+		getListRunsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200")
+				order.push("tray");
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	expect(await screen.findByText("Deleted zonal")).toBeVisible();
+	// After the delete, so the tray cannot answer from what it cached before it.
+	await waitFor(() => expect(order).toContain("tray"));
+	expect(order.indexOf("tray")).toBeGreaterThan(order.indexOf("delete"));
+});
+
 test("a network reopened while its delete is in flight draws Not found once the delete lands", async () => {
 	// Arrange
 	let answer = () => {};

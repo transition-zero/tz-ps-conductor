@@ -4175,7 +4175,9 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, method, solve_params, warnings, facts]
+      required:
+        [id, status, submitted_at, method, solve_params, warnings, facts,
+         is_network_absent]
       properties:
         id: {type: string}
         status:
@@ -4228,6 +4230,17 @@ components:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
           description: Null for a run that reads a handover in place of a stored network.
+        is_network_absent:
+          type: boolean
+          description: >-
+            Whether the stored network this run names is no longer held, so the run
+            cannot be opened. Its results then answer 409, with the type that fits the
+            run: `results-expired` for one that succeeded. False for a run that reads a
+            handover, which names no stored network, and false whenever the server could
+            not read the network, since a failed read is no evidence that the network is
+            gone. A network made again under a freed name does not hold the earlier runs,
+            nor does one renamed into that name, so a run submitted before the current
+            holder took the name reads as absent.
         method:
           type: string
           description: >-
@@ -5767,7 +5780,8 @@ paths:
         With `cascade=true`, deletes every network and every stored workflow of the
         project and then the project. The code objects of the workflows stay, because a run
         of a stored version names the same object. Runs that solved those networks keep
-        their records, and their results answer 409 `results-expired`. A file-backed
+        their records and read as `is_network_absent`, and their results answer 409
+        `results-expired`. A file-backed
         warehouse deletes the records one at a time, so a cascade that fails part way can
         leave some of them deleted; sending it again finishes the job.
       parameters:
@@ -6165,8 +6179,8 @@ paths:
       description: |
         Deletes the network and every version of it, and the views it has saved.
         The name can then be used for a new network. Runs that solved it are kept:
-        `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
-        `results-expired`.
+        `GET /runs/{id}` still reports them with `is_network_absent` true, and
+        `GET /runs/{id}/results` answers 409 `results-expired`.
       responses:
         '204':
           description: Deleted.

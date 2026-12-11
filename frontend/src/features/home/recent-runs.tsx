@@ -13,11 +13,13 @@ import {
 	hasSettled,
 	isInFlight,
 	isPartlyConverged,
+	isWithoutItsNetwork,
 	refreshAfterRun,
 } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Skeleton } from "@/ui/skeleton";
+import { READ_RUNS, SHOWN_RUNS } from "./constants";
 import {
 	HomeSection,
 	HomeSectionContent,
@@ -26,34 +28,40 @@ import {
 	HomeSectionTitle,
 } from "./home-section";
 
+const listShownRuns = (items: Run[] = []) =>
+	items.filter((run) => !isWithoutItsNetwork(run)).slice(0, SHOWN_RUNS);
+
 export const recentRunsQueryOptions = () =>
 	getListRunsQueryOptions(
-		{ limit: 4 },
+		{ limit: READ_RUNS },
 		{
 			query: {
 				queryFn: async ({ client, queryKey, signal }) => {
 					const was = client.getQueryData<RunPage>(queryKey)?.items;
-					const page = await listRuns({ limit: 4 }, { signal });
+					const page = await listRuns({ limit: READ_RUNS }, { signal });
 					if (hasSettled(was, page.items)) {
 						void refreshAfterRun(client);
 					}
 					return page;
 				},
 				retryOnMount: false,
+				// Only the runs drawn below, so an unseen queued run does not poll.
 				refetchInterval: ({ state }) =>
-					state.data?.items.some(isInFlight) && !isClientError(state.error)
+					listShownRuns(state.data?.items).some(isInFlight) &&
+					!isClientError(state.error)
 						? RUN_POLL_MS
 						: false,
 			},
 		},
 	);
 
-const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
+const PLACEHOLDERS = Array.from({ length: SHOWN_RUNS }, (_, i) => `run-${i}`);
 
 export function RecentRuns() {
 	const { t } = useLingui();
 	const { data, error, refetch } = useQuery(recentRunsQueryOptions());
-	if (data?.items.length === 0) return null;
+	const shown = data && listShownRuns(data.items);
+	if (shown?.length === 0) return null;
 	return (
 		<HomeSection>
 			<HomeSectionHeader>
@@ -63,8 +71,8 @@ export function RecentRuns() {
 				<HomeSectionError error={error} onRetry={() => void refetch()} />
 			) : (
 				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-					{data
-						? data.items.map((run) => <RunCard key={run.id} run={run} />)
+					{shown
+						? shown.map((run) => <RunCard key={run.id} run={run} />)
 						: PLACEHOLDERS.map((key) => (
 								<Skeleton key={key} className="min-h-24 rounded-xl" />
 							))}

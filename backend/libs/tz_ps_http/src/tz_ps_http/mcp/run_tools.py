@@ -68,6 +68,7 @@ class RunState(TypedDict):
     project: str | None
     network: str | None
     input_version_id: str | None
+    is_network_absent: bool
     output_version_id: str | None
     failure_reason: str | None
     error: str | None
@@ -223,7 +224,8 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
 
         ``project``, ``network`` and ``version_id`` each keep the runs of that input.
         ``is_in_flight`` keeps the runs that have not ended. Pass ``next_offset`` back as
-        ``offset`` while it is not null.
+        ``offset`` while it is not null. A run whose ``is_network_absent`` is true names a
+        network that is no longer held, so it cannot be opened.
         """
         kept = RunFilter(
             project=project,
@@ -237,9 +239,13 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
             # A second read: a run submitted between the two moves ``total`` and
             # ``next_offset`` on from what the page holds.
             total = runner.read_run_count(kept)
+            absent = runner.read_run_ids_with_an_absent_network(views)
 
         def build_page(count: int) -> RunPage:
-            runs = [_build_run_state(view) for view in views[:count]]
+            runs = [
+                _build_run_state(view, is_network_absent=view.run.run_id in absent)
+                for view in views[:count]
+            ]
             return {
                 "total": total,
                 "offset": offset,
@@ -264,10 +270,12 @@ def _build_followed_run(
     runner: Runner, run_id: str, log: RunLogPage | None, view: RunView | None = None
 ) -> FollowedRun:
     held = view or runner.get_run_view(run_id)
-    return {**_build_run_state(held), "writes": _find_writes(held), "log": log}
+    absent = runner.read_run_ids_with_an_absent_network([held])
+    state = _build_run_state(held, is_network_absent=held.run.run_id in absent)
+    return {**state, "writes": _find_writes(held), "log": log}
 
 
-def _build_run_state(view: RunView) -> RunState:
+def _build_run_state(view: RunView, *, is_network_absent: bool) -> RunState:
     run, attempt = view.run, view.latest_attempt
     outcome = attempt.outcome
     failure = outcome if outcome is not None and outcome.is_failure else None
@@ -281,6 +289,7 @@ def _build_run_state(view: RunView) -> RunState:
         "project": None if network is None else network.project,
         "network": None if network is None else network.name,
         "input_version_id": None if network is None else _as_text(network.version_id),
+        "is_network_absent": is_network_absent,
         "output_version_id": _as_text(run.output_version_id),
         "failure_reason": None if reason is None else reason.value,
         "error": None

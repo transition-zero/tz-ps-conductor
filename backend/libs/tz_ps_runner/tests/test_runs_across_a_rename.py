@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     DuckdbLimits,
     DurableRunStore,
     RunFilter,
@@ -34,8 +36,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
+    HandoverInput,
+    HandoverTarget,
+    NetworkAlias,
     NetworkKey,
     NetworkModel,
+    NetworkRecord,
     NetworkRef,
     NewVersionTarget,
     ProjectModel,
@@ -50,6 +56,7 @@ from tz_ps_ports import (
     SolveTask,
 )
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
+from tz_ps_testing.handover_keys import build_handover_keys
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 from tz_ps_testing.warehouses import build_warehouse_dependencies
@@ -686,3 +693,228 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         # Assert
         assert reopened.get_run(solved.run_id).output_version_id is not None
         assert _read_objective(reopened, solved.run_id) == 1
+
+
+def _read_absent_run_ids(runner: Runner, *run_ids: str) -> set[str]:
+    views = [runner.get_run_view(run_id) for run_id in run_ids]
+    return runner.read_run_ids_with_an_absent_network(views)
+
+
+class TestARunWhoseNetworkIsAbsent:
+    def test_a_run_of_a_stored_network_is_not_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_run_of_a_deleted_network_is_absent(self, runner: Runner, backend: _Backend) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.networks.delete(OLD_KEY)
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == {run_id}
+
+    def test_a_run_of_a_network_a_project_cascade_deleted_is_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.projects.delete("acme", cascade=True)
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == {run_id}
+
+    def test_a_run_of_a_network_whose_project_was_renamed_is_not_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == set()
+
+    def test_a_rename_read_failure_leaves_the_run_as_it_was(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+
+        def refuse(*_: object, **__: object) -> list[NetworkAlias]:
+            raise CorruptRecordError("the warehouse cannot read the aliases")
+
+        monkeypatch.setattr(runner.networks, "list_aliases", refuse)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_second_rename_read_that_fails_leaves_a_deleted_network_absent(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+        read_the_aliases = runner.networks.list_aliases
+        reads = 0
+
+        def refuse_the_second_read(*args: object, **kwargs: object) -> list[NetworkAlias]:
+            nonlocal reads
+            reads += 1
+            if reads > 1:
+                raise CorruptRecordError("the warehouse cannot read the aliases")
+            return list(read_the_aliases())
+
+        monkeypatch.setattr(runner.networks, "list_aliases", refuse_the_second_read)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == {run_id}
+
+    def test_a_rename_that_lands_during_the_read_leaves_the_run_as_it_was(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The aliases are read once for the whole page, so a rename that commits after
+        # that read leaves the run's key with no record while the read still answers it.
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        stale = list(backend.warehouse.networks.list_aliases())
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        read_the_aliases = runner.networks.list_aliases
+        reads = 0
+
+        def answer_the_stale_aliases_first(*args: object, **kwargs: object) -> list[NetworkAlias]:
+            nonlocal reads
+            reads += 1
+            return stale if reads == 1 else list(read_the_aliases())
+
+        monkeypatch.setattr(runner.networks, "list_aliases", answer_the_stale_aliases_first)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_network_made_again_under_the_name_leaves_the_earlier_run_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        old_run = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+        time.sleep(1.1)  # git dates a commit to the whole second
+        remade = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        new_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=remade.version_id)
+        )
+
+        # Act
+        absent = _read_absent_run_ids(runner, old_run, new_run)
+
+        # Assert
+        assert absent == {old_run}
+
+    def test_a_run_of_a_renamed_network_is_not_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == set()
+
+    def test_a_run_of_a_network_renamed_then_deleted_is_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        backend.warehouse.networks.delete(NETWORK_RENAMED)
+
+        # Assert
+        assert _read_absent_run_ids(runner, run_id) == {run_id}
+
+    def test_a_run_that_reads_a_handover_is_never_absent(self, runner: Runner) -> None:
+        # Arrange
+        submission = runner.runs.submit(
+            RunRequest(
+                method="optimize",
+                input=HandoverInput(framework="faux", keys=build_handover_keys("in/one")),
+                target=HandoverTarget(keys=build_handover_keys("out/one")),
+            )
+        )
+
+        # Act
+        absent = _read_absent_run_ids(runner, submission.run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_storage_failure_leaves_the_run_as_it_was(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        def refuse(*_: object, **__: object) -> NetworkRecord:
+            raise CorruptRecordError("the warehouse cannot read the record")
+
+        monkeypatch.setattr(runner.networks, "get_record", refuse)
+
+        # Act
+        absent = _read_absent_run_ids(runner, run_id)
+
+        # Assert
+        assert absent == set()
+
+    def test_a_network_renamed_into_a_freed_name_leaves_the_earlier_run_absent(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # The replacement is made before the run, so its creation time alone says nothing:
+        # only the window in which it held the name tells the two networks apart.
+        # Arrange
+        backend.warehouse.projects.create(ProjectModel(name="acme"))
+        backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="central", framework_name="faux"),
+            "create network",
+        )
+        version = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        old_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=version.version_id)
+        )
+        backend.warehouse.networks.delete(OLD_KEY)
+
+        # Act
+        backend.warehouse.networks.rename(NetworkKey(project="acme", name="central"), "baseline")
+
+        # Assert
+        assert _read_absent_run_ids(runner, old_run) == {old_run}

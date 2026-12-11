@@ -1104,6 +1104,7 @@ class Run(BaseModel):
     error: str | None = None
     failure_reason: FailureReason | None = None
     network: NetworkRef | None = None
+    is_network_absent: bool
     output_version_id: str | None = None
     submitted_at: datetime
     started_at: datetime | None = None

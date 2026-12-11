@@ -149,6 +149,23 @@ def test_a_key_used_for_another_request_is_refused(call_tool: CallTool, three_no
     assert "retry-1" in _text(result)
 
 
+def test_the_tools_report_a_run_whose_network_was_deleted(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    assert _content(call_tool("get_run", {"run_id": ended["run_id"]}))["is_network_absent"] is False
+
+    # Act
+    Project.get("aus").delete_network("grid")
+
+    # Assert
+    listed = _content(call_tool("list_runs", {}))["runs"]
+    assert [run["is_network_absent"] for run in listed] == [True]
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"]}))
+    assert read["is_network_absent"] is True
+
+
 def test_list_runs_finds_a_run_by_the_version_it_read(
     call_tool: CallTool, three_node: str, solve: Callable[..., Any]
 ) -> None:

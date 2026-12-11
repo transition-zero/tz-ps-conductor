@@ -31,6 +31,7 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { READ_RUNS } from "@/features/home/constants";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
 import { heardElsewhere } from "@/test/other-tabs";
@@ -54,6 +55,7 @@ function run(id: string, status: Run["status"], startedMinutesAgo: number) {
 		id,
 		status,
 		network: { project: "gb", name: id, version_id: "v1" },
+		is_network_absent: false,
 		started_at: minutesAgo(startedMinutesAgo),
 		submitted_at: minutesAgo(startedMinutesAgo),
 	});
@@ -323,6 +325,78 @@ test("while MCP is served, a failed read of the capabilities stops the project l
 	expect(reads).toBe(stopped);
 });
 
+test("Recent runs leaves out a run of a deleted network and fills its place", async () => {
+	// Arrange
+	const listed = [
+		{ ...run("gone", "succeeded", 1), is_network_absent: true },
+		...["r1", "r2", "r3", "r4"].map((id, at) => run(id, "succeeded", at + 2)),
+	];
+	// The handler honours `limit`, so the section only fills its four cards if it reads
+	// more runs than it draws.
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			const asked = Number(new URL(request.url).searchParams.get("limit"));
+			return page(listed.slice(0, asked));
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Recent runs")).findAllByRole("link");
+	expect(cards.map((card) => card.textContent)).toEqual([
+		expect.stringMatching(/^r1/),
+		expect.stringMatching(/^r2/),
+		expect.stringMatching(/^r3/),
+		expect.stringMatching(/^r4/),
+	]);
+});
+
+test("Recent runs does not poll for a queued run it read but does not draw", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	// Arrange
+	let reads = 0;
+	const listed = [
+		...["r1", "r2", "r3", "r4"].map((id, at) => run(id, "succeeded", at + 2)),
+		run("queued-but-unseen", "queued", 1),
+	];
+	// Only Home's own read: the tray keys its list on a different limit, and it polls for
+	// the queued run by design.
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === String(READ_RUNS))
+				reads += 1;
+			return page(listed);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
+	const stopped = reads;
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(stopped);
+});
+
+test("Recent runs is not drawn when every run it read names a deleted network", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([{ ...run("gone", "succeeded", 1), is_network_absent: true }]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	await screen.findByRole("region", { name: "Projects" });
+	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
+});
+
 test("a power flow that partly converged says so on its card, and a clean success does not", async () => {
 	// Arrange
 	server.use(
@@ -478,7 +552,13 @@ test("a run with no stored network reads Workflow run and does not link", async 
 	// Arrange
 	server.use(
 		getListRunsMockHandler(
-			page([getGetRunResponseMock({ status: "succeeded", network: null })]),
+			page([
+				getGetRunResponseMock({
+					status: "succeeded",
+					network: null,
+					is_network_absent: false,
+				}),
+			]),
 		),
 	);
 

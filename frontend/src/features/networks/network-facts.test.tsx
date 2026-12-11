@@ -156,6 +156,7 @@ function run(status: Run["status"], versionId: string): Run {
 		submitted_at: "2026-11-01T00:00:00Z",
 		started_at: "2026-11-01T00:00:00Z",
 		network: { project: "gb", name: "zonal", version_id: versionId },
+		is_network_absent: false,
 		method: "optimize",
 		solve_params: {},
 		warnings: [],
