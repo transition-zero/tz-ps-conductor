@@ -24,7 +24,6 @@ from tz_ps_workflow import (
     StoredWorkflow,
     WorkflowRun,
     get_workflow_run,
-    validate_stored_workflow_name,
 )
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
@@ -84,11 +83,9 @@ _Workflows = Annotated[ProjectWorkflows, Depends(build_project_workflows)]
 def create_workflow(
     workflows: _Workflows, body: schemas.StoredWorkflowCreate, response: Response
 ) -> schemas.StoredWorkflow:
-    stored = _run_and_locate_name_refusals(
-        lambda: workflows.add(
-            build_workflow(body.workflow), title=body.title, description=body.description
-        ),
-        "name",
+    workflow = build_workflow(body.workflow)
+    stored = _run_and_locate_document_refusals(
+        lambda: workflows.add(workflow, title=body.title, description=body.description)
     )
     return _build_answer(workflows, stored, response)
 
@@ -98,28 +95,21 @@ def create_workflow(
     operation_id="check_workflow",
     response_model=schemas.WorkflowCheck,
     responses=schemas.build_problem_responses(404, 422),
-    dependencies=[Depends(build_project_workflows)],
     tags=_TAGS,
     description=(
         "Answer the module a save of this document would store, or the one refusal it "
         "would answer, with the step and parameter it belongs to. Nothing is written."
     ),
 )
-def check_workflow(body: schemas.WorkflowCheckRequest) -> schemas.WorkflowCheck:
+def check_workflow(
+    workflows: _Workflows, body: schemas.WorkflowCheckRequest
+) -> schemas.WorkflowCheck:
     try:
-        code = _build_checked_code(body.workflow)
+        workflow = build_workflow(body.workflow)
+        code = _run_and_locate_document_refusals(lambda: workflows.check(workflow))
     except InvalidWorkflowError as refusal:
         return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal))
     return schemas.WorkflowCheck(code=code, refusal=None)
-
-
-def _build_checked_code(form: WorkflowForm) -> str:
-    workflow = build_workflow(form)
-    _run_and_locate_name_refusals(lambda: validate_stored_workflow_name(form.name), "name")
-    try:
-        return workflow.build_stored_module_text()
-    except RecursionError as refusal:
-        raise InvalidWorkflowError("steps", NESTED_TOO_DEEP) from refusal
 
 
 @router.put(
@@ -150,15 +140,14 @@ def save_workflow(
     # writes nothing.
     workflow = build_workflow(body.workflow)
 
-    stored = _run_and_locate_name_refusals(
+    stored = _run_and_locate_document_refusals(
         lambda: workflows.save(
             workflow,
             title=body.title,
             description=body.description,
             expected_version_id=expected,
             moved_from=name,
-        ),
-        "name",
+        )
     )
     return _build_answer(workflows, stored, response)
 
@@ -345,6 +334,17 @@ def _run_and_locate_name_refusals[T](write: Callable[[], T], location: str) -> T
         return write()
     except (MalformedNameError, ReservedNameError) as refusal:
         raise InvalidWorkflowError(location, str(refusal)) from refusal
+
+
+def _run_and_locate_document_refusals[T](work: Callable[[], T]) -> T:
+    """Every write of a document generates its module and has Python read it first, so a
+    module nested deeper than Python reads is refused at the steps before it is stored."""
+    try:
+        return _run_and_locate_name_refusals(work, "name")
+    except RecursionError as refusal:
+        raise InvalidWorkflowError("steps", NESTED_TOO_DEEP) from refusal
+    except SyntaxError as refusal:
+        raise InvalidWorkflowError("steps", refusal.msg) from refusal
 
 
 def _copy_under_a_named_destination(

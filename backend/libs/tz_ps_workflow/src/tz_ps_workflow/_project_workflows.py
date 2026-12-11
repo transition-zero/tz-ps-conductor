@@ -119,6 +119,14 @@ class ProjectWorkflows:
         Project.get(project)
         return cls(project, get_warehouse().workflows)
 
+    def check(self, workflow: Workflow) -> str:
+        """The code a create of ``workflow`` would store, refused as the create would refuse
+        it. Writes nothing. Raises ``SyntaxError`` or ``RecursionError`` for a workflow whose
+        module Python cannot read, as ``add`` and ``save`` do before they write."""
+        graph = workflow._graph
+        validate_stored_workflow_name(graph.name)
+        return _build_code(graph)
+
     def add(self, workflow: Workflow, *, title: str, description: str = "") -> StoredWorkflow:
         """Store a workflow's first version. Raises WorkflowAlreadyExistsError if the name
         is taken."""
@@ -284,17 +292,24 @@ class ProjectWorkflows:
         return _build_stored(record, Workflow._build_around(graph))
 
     def _build_save(self, graph: WorkflowGraph, title: str, description: str) -> WorkflowSave:
-        validate_module_names(graph)
-        _validate_every_step_is_installed(graph)
         return WorkflowSave(
             key=self._build_key(graph.name),
-            code=build_stored_module_text(graph),
+            code=_build_code(graph),
             title=title,
             description=description,
         )
 
     def _build_key(self, name: str) -> WorkflowKey:
         return WorkflowKey(self.project, name)
+
+
+def _build_code(graph: WorkflowGraph) -> str:
+    validate_module_names(graph)
+    _validate_every_step_is_installed(graph)
+    code = build_stored_module_text(graph)
+    # The generator nests a block per condition, and Python reads at most 100 levels.
+    compile(code, "<workflow>", "exec")
+    return code
 
 
 def _validate_the_source_version(

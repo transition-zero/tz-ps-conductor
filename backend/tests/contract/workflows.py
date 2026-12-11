@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_testing.workflow_runs import build_raise_gas_workflow
-from tz_ps_workflow import Workflow
+from tz_ps_workflow import _project_workflows
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 from tests.steps.api_client import build_client_on, create_project, get, post, put
@@ -719,18 +719,90 @@ def test_a_check_of_an_expression_nested_beyond_the_body_limit_answers_422(
     assert answered.json()["type"].endswith("/validation-failed")
 
 
-def test_a_check_whose_module_is_nested_too_deeply_answers_a_refusal(
+def _build_nested_conditions(depth: int) -> dict[str, Any]:
+    def build_load(step_id: str) -> dict[str, Any]:
+        return {"kind": "step", "id": step_id, "step": "workflow.load", "input": {"$var": "base"}}
+
+    node = build_load("load")
+    for index in range(depth):
+        node = {
+            "kind": "condition",
+            "id": f"if-{index}",
+            "condition": {"$var": "is_on"},
+            "then": [node],
+            "otherwise": [build_load(f"load-{index}")],
+        }
+    return {
+        "name": _NAME,
+        "variables": [*_FORM["variables"], {"name": "is_on", "type": "bool"}],
+        "steps": [node],
+    }
+
+
+def _answer_check_create_and_save(client: TestClient, form: Mapping[str, Any]) -> list[Any]:
+    """The document takes another name, so the create is of a workflow the project does not
+    hold and the save also moves the one it does."""
+    renamed = {**form, "name": _MOVED_NAME}
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": renamed})
+    created = post(client, _WORKFLOWS, {"title": "Deep", "workflow": renamed})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Deep", "workflow": renamed},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+    return [checked, created, saved]
+
+
+def _read_version_id(client: TestClient) -> str:
+    version_id: str = get(client, _WORKFLOW).json()["version"]["version_id"]
+    return version_id
+
+
+def _assert_the_writes_answer_the_check_s_refusal(
+    client: TestClient, answers: list[Any]
+) -> dict[str, Any]:
+    checked, created, saved = answers
+    assert checked.status_code == 200, checked.text
+    refusal: dict[str, Any] = checked.json()["refusal"]
+    for written in (created, saved):
+        assert written.status_code == 422, written.text
+        assert written.json()["errors"] == [refusal]
+    assert get(client, _MOVED).status_code == 404
+    assert len(get(client, f"{_WORKFLOW}/versions").json()["items"]) == 1
+    return refusal
+
+
+def test_a_module_python_cannot_read_is_refused_alike_by_check_and_every_write(
+    client: TestClient,
+) -> None:
+    # Arrange
+    _create(client)
+    form = _build_nested_conditions(100)
+
+    # Act
+    answers = _answer_check_create_and_save(client, form)
+
+    # Assert
+    refusal = _assert_the_writes_answer_the_check_s_refusal(client, answers)
+    assert refusal["location"] == "body.workflow.steps"
+    assert refusal["message"] == "too many levels of indentation"
+
+
+def test_a_module_nested_too_deeply_to_generate_is_refused_alike_by_check_and_every_write(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Arrange
     def build_too_deep(_: object) -> str:
         raise RecursionError
 
-    monkeypatch.setattr(Workflow, "build_stored_module_text", build_too_deep)
+    _create(client)
+    monkeypatch.setattr(_project_workflows, "build_stored_module_text", build_too_deep)
 
-    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": _FORM})
+    # Act
+    answers = _answer_check_create_and_save(client, _FORM)
 
-    assert answered.status_code == 200, answered.text
-    refusal = answered.json()["refusal"]
+    # Assert
+    refusal = _assert_the_writes_answer_the_check_s_refusal(client, answers)
     assert refusal["location"] == "body.workflow.steps"
     assert refusal["message"] == "this document is nested too deeply"
 
