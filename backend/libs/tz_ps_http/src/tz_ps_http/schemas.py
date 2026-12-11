@@ -101,6 +101,13 @@ class LocatedError(BaseModel):
     message: str
 
 
+class PlacedError(LocatedError):
+    step_id: str | None
+    """The step the refusal belongs to, or null where it names none."""
+    parameter: str | None
+    """The parameter of that step, or null where the refusal names none."""
+
+
 class PositionedError(LocatedError):
     position: int
     """The 0-based offset, in code points, of the character at fault in the text the

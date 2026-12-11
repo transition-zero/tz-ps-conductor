@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 from tz_ps_http.errors import UnconvertibleGraphError
+from tz_ps_http.workflow_forms import build_workflow_form
+from tz_ps_testing.workflow_runs import build_raise_gas_workflow
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 from tests.steps.api_client import build_client_on, create_project, get, post, put
@@ -34,6 +36,13 @@ _FORM: Mapping[str, Any] = {
         },
     ],
 }
+
+
+def _build_form_with_no_pass_allowed() -> dict[str, Any]:
+    form = build_workflow_form(build_raise_gas_workflow(_NAME)._graph).model_dump(mode="json")
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 0
+    return form
 
 
 def _build_create(title: str = "First") -> dict[str, Any]:
@@ -597,3 +606,26 @@ def test_a_read_at_a_reserved_version_is_refused_and_an_empty_one_reads_the_curr
     answered = get(client, f"{_WORKFLOW}?version=")
     assert answered.status_code == 200, answered.text
     assert answered.json()["version"]["version_id"] == current
+
+
+def test_a_refused_save_names_the_step_and_parameter(client: TestClient) -> None:
+    form = _build_form_with_no_pass_allowed()
+
+    answered = post(client, _WORKFLOWS, {"title": "Broken", "workflow": form})
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    refusal = body["errors"][0]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise-loop", "max_passes")
+    assert refusal["location"].startswith("body.workflow.")
+
+
+def test_a_refused_save_of_an_unknown_step_names_the_node(client: TestClient) -> None:
+    form = {**_FORM, "steps": [{**_FORM["steps"][0], "step": "nope.nothing"}, _FORM["steps"][1]]}
+
+    answered = post(client, _WORKFLOWS, {"title": "Broken", "workflow": form})
+
+    assert answered.status_code == 422, answered.text
+    refusal = answered.json()["errors"][0]
+    assert (refusal["step_id"], refusal["parameter"]) == ("load", None)

@@ -126,7 +126,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
-from tz_ps_http.schemas import PROBLEM_JSON, LocatedError, PositionedError
+from tz_ps_http.schemas import PROBLEM_JSON, LocatedError, PlacedError, PositionedError
 
 logger = logging.getLogger(__name__)
 
@@ -268,18 +268,26 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
 
 
 def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
-    """One `LocatedError` naming the path in the document, under `body.workflow`, so a
+    """One `PlacedError` naming the path in the document, under `body.workflow`, so a
     client points at the node the builder refused. A location that already starts at the
     body names a field of a request that carries no document, such as a copy's
     destination name."""
     refusal = cast(InvalidWorkflowError, exc)
+    return {"errors": [build_placed_error(refusal).model_dump()]}
+
+
+def build_placed_error(refusal: InvalidWorkflowError) -> PlacedError:
     held = (
         (refusal.location,)
         if refusal.location.startswith("body.")
         else ("body", "workflow", refusal.location)
     )
-    located = LocatedError(location=build_location(held), message=str(refusal))
-    return {"errors": [located.model_dump()]}
+    return PlacedError(
+        location=build_location(held),
+        message=str(refusal),
+        step_id=refusal.step_id,
+        parameter=refusal.parameter,
+    )
 
 
 def _build_refused_series(exc: Exception) -> dict[str, Any]:

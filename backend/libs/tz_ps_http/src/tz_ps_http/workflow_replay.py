@@ -186,19 +186,34 @@ def _replay_node(
     catalog: _StepCatalog,
     place: str,
 ) -> None:
-    match node:
-        case WorkflowStepNode():
-            _replay_step(block, node, catalog, place)
-        case WorkflowConditionNode():
-            _replay_condition(block, node, catalog, place)
-        case WorkflowLoopUntilNode():
-            _replay_loop(block, node, catalog, place)
-        case WorkflowFinishedWhenNode():
-            _replay_finished_when(block, node, catalog, place)
-        case WorkflowForEachNode():
-            _replay_for_each(block, node, catalog, place)
-        case _:
-            assert_never(node)
+    try:
+        match node:
+            case WorkflowStepNode():
+                _replay_step(block, node, catalog, place)
+            case WorkflowConditionNode():
+                _replay_condition(block, node, catalog, place)
+            case WorkflowLoopUntilNode():
+                _replay_loop(block, node, catalog, place)
+            case WorkflowFinishedWhenNode():
+                _replay_finished_when(block, node, catalog, place)
+            case WorkflowForEachNode():
+                _replay_for_each(block, node, catalog, place)
+            case _:
+                assert_never(node)
+    except InvalidWorkflowError as refusal:
+        if refusal.step_id is None and not isinstance(node, WorkflowFinishedWhenNode):
+            refusal.step_id = node.id
+            refusal.parameter = _find_keyword_at(refusal.location, place)
+        raise
+
+
+def _find_keyword_at(location: str, place: str) -> str | None:
+    """The innermost node to refuse sets its own place first, so a refusal that reaches the
+    node it belongs to is placed here, on a keyword where its location names one."""
+    prefix = f"{place}.keywords."
+    if not location.startswith(prefix):
+        return None
+    return location.removeprefix(prefix).split(".", 1)[0]
 
 
 def _replay_step(
@@ -362,7 +377,12 @@ def _run_builder_call(work: Callable[[], object], place: str) -> None:
     try:
         work()
     except ValueError as refusal:
-        raise InvalidWorkflowError(place, str(refusal)) from refusal
+        raise InvalidWorkflowError(
+            place,
+            str(refusal),
+            getattr(refusal, "step_id", None),
+            getattr(refusal, "parameter", None),
+        ) from refusal
     except RecursionError as refusal:
         raise InvalidWorkflowError(place, "this document is nested too deeply") from refusal
 
