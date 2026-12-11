@@ -30,7 +30,7 @@ def _is_calliope_importable() -> bool:
 
 class CalliopeSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     framework = FRAMEWORK_NAME
-    measures_revision = "1"
+    measures_revision = "2"
 
     def __init__(self, dependencies: SolverDependencies) -> None:
         self._limits = dependencies.limits

@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 import duckdb
 import numpy as np
 from pandas import DataFrame
-from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, RUN_VALUES_URL, SERIES_URL
-from tz_ps_models import COMPUTED_MEASURES_KEY, RUN_VALUES_COLUMNS, SERIES_COLUMNS
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
+from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover, SolveLimits
 
 from tz_ps_solver_support._duckdb import (
@@ -19,6 +20,7 @@ from tz_ps_solver_support._duckdb import (
     open_connection,
 )
 from tz_ps_solver_support._output_document import SolvedFrame, SolvedNetwork
+from tz_ps_solver_support._run_value_parts import RunValueParts, write_run_values_object
 
 _TIMESTEP_INDEX = "timestep_index"
 
@@ -30,32 +32,41 @@ _NO_ROWS = (
 """A solve that produced no series still writes the object, because the warehouse groups
 it to discover which series the handover holds and does not ask whether it is there."""
 
-_RUN_VALUE_TYPES = {
-    "kind": "VARCHAR",
-    "name": "VARCHAR",
-    "component_type": "VARCHAR",
-    "component_name": "VARCHAR",
-    "bus": "VARCHAR",
-    "timestep_index": "INTEGER",
-    "value": "DOUBLE",
-}
-
-_REGISTERED_RUN_VALUES = "solved_run_values"
-
 
 def write_output_handover(
     handover: NetworkHandover, solved: SolvedNetwork, limits: SolveLimits | None
 ) -> None:
-    try:
+    with open_connection(handover, limits) as connection:
+        write_output_handover_through(connection, handover, solved)
+
+
+def write_output_handover_through(
+    connection: duckdb.DuckDBPyConnection, handover: NetworkHandover, solved: SolvedNetwork
+) -> None:
+    """``connection`` is one ``open_connection`` opened over ``handover``."""
+    write_solved_series_through(connection, handover, solved)
+    if handover.run_values is not None:
+        with _discard_on_failure(handover.discard):
+            write_run_values_object(connection, solved.run_values, solved.measures)
+
+
+def write_solved_series_through(
+    connection: duckdb.DuckDBPyConnection, handover: NetworkHandover, solved: SolvedNetwork
+) -> None:
+    """The topology and the series, and not the run values."""
+    with _discard_on_failure(handover.discard):
         _write_topology(handover, solved.document)
-        with open_connection(handover, limits) as connection:
-            _write_series(connection, solved.frames)
-            if handover.run_values is not None:
-                _write_run_values(connection, solved.run_values, solved.measures)
+        _write_series(connection, solved.frames)
+
+
+@contextmanager
+def _discard_on_failure(discard: Callable[[], None]) -> Iterator[None]:
+    """A write through a handover commits when its stream closes, so a half written object
+    outlives the failure unless this takes it back out."""
+    try:
+        yield
     except Exception as error:
-        # A write through a handover commits when its stream closes, so a half
-        # written object outlives the failure unless this takes it back out.
-        handover.discard()
+        discard()
         if isinstance(error, duckdb.OutOfMemoryException):
             raise build_out_of_memory_error(error) from error
         raise
@@ -78,46 +89,13 @@ def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFra
 
 
 def write_run_values(
-    handover: NetworkHandover,
-    run_values: DataFrame,
-    measures: Sequence[str],
-    limits: SolveLimits | None,
+    handover: NetworkHandover, run_values: RunValueParts, measures: Sequence[str]
 ) -> None:
-    """Writes the handover's run values object alone, for work that reads a solved
-    network rather than solving one. ``measures`` names every measure computed, as
-    ``SolvedNetwork.measures`` does."""
-    try:
-        with open_connection(handover, limits) as connection:
-            _write_run_values(connection, run_values, measures)
-    except Exception as error:
-        if handover.run_values is not None:
-            handover.run_values.discard()
-        if isinstance(error, duckdb.OutOfMemoryException):
-            raise build_out_of_memory_error(error) from error
-        raise
-
-
-def _write_run_values(
-    connection: duckdb.DuckDBPyConnection, run_values: DataFrame | None, measures: Sequence[str]
-) -> None:
-    """Written whether or not the solve computed any, so that a version's empty set of run
-    values reads apart from one written before they existed."""
-    if run_values is None:
-        projection = ", ".join(
-            f"NULL::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
-        )
-        query = f"SELECT {projection} WHERE false"
-    else:
-        connection.register(_REGISTERED_RUN_VALUES, run_values)
-        projection = ", ".join(
-            f"{name}::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
-        )
-        query = f"SELECT {projection} FROM {_REGISTERED_RUN_VALUES}"
-    metadata = f"KV_METADATA {{{COMPUTED_MEASURES_KEY}: {encode_sql_literal(','.join(measures))}}}"
-    connection.execute(
-        f"COPY ({query}) TO {encode_sql_literal(RUN_VALUES_URL)} "
-        f"({PARQUET_COPY_OPTIONS}, {metadata})"
-    )
+    """Writes the handover's run values object alone, through the connection the parts were
+    opened over, which must be over ``handover``."""
+    target = handover.run_values
+    with _discard_on_failure(target.discard if target is not None else lambda: None):
+        run_values.write_object(measures)
 
 
 def _build_every_frame_query(frames: tuple[SolvedFrame, ...]) -> str:

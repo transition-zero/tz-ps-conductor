@@ -5,8 +5,10 @@ its ``total_generation``."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
+import duckdb
 import pandas as pd
 import pytest
 from tz_ps_calliope import CalliopeFramework
@@ -16,10 +18,31 @@ from tz_ps_models import (
     NetworkModel,
     ObjectKey,
     SeriesIdentity,
+    TimestepWindow,
 )
-from tz_ps_ports import MeasuresRequest, NetworkHandover, SolverDependencies, SolveRequest
-from tz_ps_solver_calliope import CalliopeSolver
-from tz_ps_solver_support import open_connection
+from tz_ps_ports import (
+    MeasuresRequest,
+    NetworkHandover,
+    SolveLimits,
+    SolverDependencies,
+    SolveRequest,
+)
+from tz_ps_solver_calliope import CalliopeSolver, _measures
+from tz_ps_solver_calliope._measures import (
+    MeasuredOutputs,
+    is_measured_series,
+    read_constants,
+    write_measure_values,
+)
+from tz_ps_solver_support import (
+    HeldSeries,
+    open_connection,
+    open_run_value_parts,
+    read_input_document,
+    read_wide_frames,
+)
+from tz_ps_testing.duckdb_connections import set_connection_recorder
+from tz_ps_testing.held_memory import set_held_memory_recorder
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -29,6 +52,15 @@ from tz_ps_conductor.network import Network
 _TIMESTEPS = [str(timestep) for timestep in pd.date_range("2005-01-01", periods=4, freq="h")]
 _DEMAND = [100.0, 80.0, 60.0, 100.0]
 _SUPPLIERS = ("ccgt", "peaker")
+
+_QUERY_LIMIT_BYTES = 256 * 1024**2
+
+_TEXT_COLUMNS = ("kind", "name", "component_type", "component_name", "bus")
+
+_MEASURE_ROWS = (
+    "SELECT name, component_type, component_name, timestep_index, value "
+    "FROM read_parquet('handover://run_values') WHERE kind = 'measure'"
+)
 
 
 def _build_network() -> NetworkModel:
@@ -273,3 +305,167 @@ def test_measures_written_later_are_the_solves_own_and_only_those_asked_for(
         _read_over_time(solved, "opex", "peaker@region1")
     )
     assert _read_totals(version, "capex") == {}
+
+
+def _read_measure_rows(written: NetworkHandover) -> dict[tuple[Any, ...], float]:
+    with open_connection(written, None) as connection:
+        return {row[:-1]: row[-1] for row in connection.execute(_MEASURE_ROWS).fetchall()}
+
+
+def test_measures_read_one_timestep_window_at_a_time_are_the_solves_own(
+    store: InMemoryObjectStore,
+    solved: NetworkHandover,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    windows: list[TimestepWindow] = []
+    _set_recording_window_builder(monkeypatch, windows)
+    # Too little room for one timestep's rows, so each window reads one timestep.
+    limits = SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
+    solver = CalliopeSolver(SolverDependencies(object_store=store, limits=limits))
+    every_measure = frozenset(measure.name for measure in CalliopeFramework().measures)
+
+    # Act
+    solver.write_measures(MeasuresRequest("run-1", every_measure, version))
+
+    # Assert
+    assert windows == [TimestepWindow(index, index + 1) for index in range(len(_TIMESTEPS))]
+    assert _read_measure_rows(version) == pytest.approx(_read_measure_rows(solved))
+
+
+def _set_recording_window_builder(
+    monkeypatch: pytest.MonkeyPatch, windows: list[TimestepWindow]
+) -> None:
+    build_windows = _measures._build_windows
+
+    def record_windows(*arguments: Any) -> list[TimestepWindow]:
+        built = build_windows(*arguments)
+        windows.extend(built)
+        return built
+
+    monkeypatch.setattr(_measures, "_build_windows", record_windows)
+
+
+def test_every_text_column_of_a_part_holds_each_name_once_as_a_category(
+    store: InMemoryObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    document = read_input_document(version)
+    with open_connection(version, None) as connection:
+        series = HeldSeries(tuple(read_wide_frames(connection, document.timesteps)))
+    outputs = MeasuredOutputs(document.model, read_constants(document.model), series, None)
+    frames: list[pd.DataFrame] = []
+    with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:
+        monkeypatch.setattr(parts, "write_part", frames.append)
+
+        # Act
+        write_measure_values(outputs, parts)
+
+    # Assert
+    assert frames
+    assert {str(frame[column].dtype) for frame in frames for column in _TEXT_COLUMNS} == {
+        "category"
+    }
+
+
+def _write_measure_rows(version: NetworkHandover, series: HeldSeries) -> list[tuple[Any, ...]]:
+    model = read_input_document(version).model
+    with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:
+        write_measure_values(MeasuredOutputs(model, read_constants(model), series, None), parts)
+        paths = [str(path) for path in parts.paths]
+        return connection.execute("SELECT * FROM read_parquet(?) ORDER BY ALL", [paths]).fetchall()
+
+
+def test_the_measures_of_the_declared_series_alone_are_those_of_every_series(
+    store: InMemoryObjectStore, solved: NetworkHandover
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    timesteps = read_input_document(version).timesteps
+    with open_connection(version, None) as connection:
+        every = tuple(read_wide_frames(connection, timesteps))
+    declared = tuple(
+        wide for wide in every if is_measured_series(wide.component_type, wide.attribute)
+    )
+
+    # Act
+    rows = _write_measure_rows(version, HeldSeries(declared))
+
+    # Assert
+    assert len(declared) < len(every)
+    assert rows == _write_measure_rows(version, HeldSeries(every))
+
+
+def test_a_stored_version_s_measures_are_written_through_one_duckdb_connection(
+    store: InMemoryObjectStore, solved: NetworkHandover, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    opened: list[object] = []
+    set_connection_recorder(monkeypatch, opened)
+
+    # Act
+    CalliopeSolver(SolverDependencies(object_store=store)).write_measures(
+        MeasuresRequest("run-1", frozenset({"supply", "opex"}), version)
+    )
+
+    # Assert
+    assert len(opened) == 1
+
+
+def test_a_solve_opens_one_duckdb_connection_for_its_input_and_one_for_what_it_hands_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, _build_network())
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    opened: list[object] = []
+    set_connection_recorder(monkeypatch, opened)
+
+    # Act
+    CalliopeSolver(SolverDependencies(object_store=store)).solve(
+        SolveRequest("run-1", {}, source, output, method="plan")
+    )
+
+    # Assert
+    assert len(opened) == 2
+
+
+def test_a_solve_writes_its_solved_series_before_it_sizes_the_measure_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, _build_network())
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    is_written: list[bool] = []
+    set_held_memory_recorder(monkeypatch, store, ObjectKey("out/series.parquet"), is_written)
+    limits = SolveLimits(64 * 1024**2, tmp_path / "spill", 1024**3)
+
+    # Act
+    CalliopeSolver(SolverDependencies(object_store=store, limits=limits)).solve(
+        SolveRequest("run-1", {}, source, output, method="plan")
+    )
+
+    # Assert
+    assert is_written == [True]

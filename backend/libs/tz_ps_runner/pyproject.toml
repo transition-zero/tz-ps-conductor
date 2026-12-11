@@ -3,7 +3,13 @@ name = "tz-ps-runner"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
 license = "Apache-2.0"
-dependencies = ["pydantic>=2.12", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
+dependencies = [
+    "pydantic>=2.12",
+    "tz-ps-models",
+    "tz-ps-ports",
+    "tz-ps-datawarehouse",
+    "tz-ps-solver-support",
+]
 
 [dependency-groups]
 # Its tests run against the real SqliteRunStore; the runtime dependency above is on
@@ -21,6 +27,7 @@ packages = ["src/tz_ps_runner"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-solver-support = { workspace = true }
 tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]

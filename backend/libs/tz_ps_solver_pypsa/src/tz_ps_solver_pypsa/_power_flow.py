@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,7 +31,7 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._measures import build_measure_values, list_measure_names
+from tz_ps_solver_pypsa._measures import write_solved_with_measures
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa.statics import build_component_types_by_name, list_output_attributes
 
@@ -85,12 +85,11 @@ def solve_power_flow(
         ),
         frames=frames,
     )
-    if request.output_handover.run_values is not None:
-        _clear_unwritten_outputs(read.network, declared_types, held)
-        solved = replace(
-            solved, run_values=build_measure_values(read.network), measures=list_measure_names()
-        )
-    write_output_handover(request.output_handover, solved, limits)
+    if request.output_handover.run_values is None:
+        write_output_handover(request.output_handover, solved, limits)
+        return
+    _clear_unwritten_outputs(read.network, declared_types, held)
+    write_solved_with_measures(request, solved, read.network, None, limits)
 
 
 def _run_pf(
