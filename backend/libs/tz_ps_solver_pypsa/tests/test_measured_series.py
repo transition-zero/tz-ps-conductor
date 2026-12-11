@@ -7,6 +7,7 @@ import importlib.util
 import logging
 from typing import Any
 
+import duckdb
 import pypsa
 import pytest
 from pypsa.definitions.structures import Dict
@@ -141,7 +142,7 @@ def test_every_series_pypsa_s_statistics_read_for_a_measure_is_declared() -> Non
     touched = _record_reads(network)
 
     # Act
-    with open_run_value_parts(None) as parts:
+    with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:
         write_measure_values(MeasuredNetwork(network, series, None), parts)
 
     # Assert

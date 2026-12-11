@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from uuid import uuid4
 
 import duckdb
 import numpy as np
@@ -34,27 +35,33 @@ class WideFrame:
     frame: DataFrame
 
 
-def _is_every_pair_kept(component_type: str, attribute: str) -> bool:
-    return True
-
-
-@dataclass(frozen=True)
-class FrameSelection:
-    """Which pairs of component type and attribute a read keeps, and which timesteps."""
-
-    is_kept: Callable[[str, str], bool] = field(default=_is_every_pair_kept)
-    window: TimestepWindow = WHOLE_AXIS
-
-
-EVERY_FRAME = FrameSelection()
-
-
 @dataclass(frozen=True)
 class _TypeAndAttribute:
     """The component type and attribute that name one series group in the parquet."""
 
     component_type: str
     attribute: str
+
+
+@dataclass(frozen=True)
+class _PlannedFrame:
+    pair: _TypeAndAttribute
+    names: tuple[str, ...]
+    names_table: str
+    """The temporary table of ``names``, which places each value in its column."""
+
+
+@dataclass(frozen=True)
+class FramePlan:
+    """The series groups a read keeps, each with its component names and checked against
+    the whole horizon, so a read of one window repeats none of that work."""
+
+    timesteps: tuple[str, ...]
+    frames: tuple[_PlannedFrame, ...]
+
+    @property
+    def column_count(self) -> int:
+        return sum(len(planned.names) for planned in self.frames)
 
 
 @dataclass(frozen=True)
@@ -74,19 +81,46 @@ class _FrameRange:
 
 
 def read_wide_frames(
+    connection: duckdb.DuckDBPyConnection, timesteps: Sequence[str]
+) -> Iterator[WideFrame]:
+    plan = read_frame_plan(connection, timesteps, _is_every_pair_kept)
+    yield from read_planned_frames(connection, plan, WHOLE_AXIS)
+
+
+def read_frame_plan(
     connection: duckdb.DuckDBPyConnection,
     timesteps: Sequence[str],
-    selection: FrameSelection = EVERY_FRAME,
-) -> Iterator[WideFrame]:
-    """A frame of a window holds the window's timesteps alone, but is checked against the
-    whole horizon, so a series that is short outside the window is still refused."""
-    frame_range = _FrameRange.build_from(selection.window, len(timesteps))
+    is_kept: Callable[[str, str], bool],
+) -> FramePlan:
+    """Each table it creates lives as long as ``connection``, under a name of this plan's
+    own."""
+    prefix = f"{_FRAME_NAMES}_{uuid4().hex}"
     try:
-        for pair in _read_pairs(connection):
-            if selection.is_kept(pair.component_type, pair.attribute):
-                yield _read_one_frame(connection, pair, timesteps, frame_range)
+        pairs = _read_pairs(connection)
+        kept = [pair for pair in pairs if is_kept(pair.component_type, pair.attribute)]
+        frames = tuple(
+            _create_planned_frame(connection, pair, len(timesteps), f"{prefix}_{position}")
+            for position, pair in enumerate(kept)
+        )
     except duckdb.OutOfMemoryException as error:
         raise build_out_of_memory_error(error) from error
+    return FramePlan(tuple(timesteps), frames)
+
+
+def read_planned_frames(
+    connection: duckdb.DuckDBPyConnection, plan: FramePlan, window: TimestepWindow
+) -> Iterator[WideFrame]:
+    """A frame of a window holds the window's timesteps alone."""
+    frame_range = _FrameRange.build_from(window, len(plan.timesteps))
+    try:
+        for planned in plan.frames:
+            yield _read_one_frame(connection, planned, plan.timesteps, frame_range)
+    except duckdb.OutOfMemoryException as error:
+        raise build_out_of_memory_error(error) from error
+
+
+def _is_every_pair_kept(component_type: str, attribute: str) -> bool:
+    return True
 
 
 def _read_pairs(connection: duckdb.DuckDBPyConnection) -> list[_TypeAndAttribute]:
@@ -101,34 +135,45 @@ def _read_pairs(connection: duckdb.DuckDBPyConnection) -> list[_TypeAndAttribute
     ]
 
 
-def _read_one_frame(
+def _create_planned_frame(
     connection: duckdb.DuckDBPyConnection,
     pair: _TypeAndAttribute,
+    timestep_count: int,
+    names_table: str,
+) -> _PlannedFrame:
+    names = _create_frame_names(connection, pair, names_table)
+    _validate_series_is_not_ragged(connection, pair, len(names), timestep_count)
+    return _PlannedFrame(pair, tuple(names), names_table)
+
+
+def _read_one_frame(
+    connection: duckdb.DuckDBPyConnection,
+    planned: _PlannedFrame,
     timesteps: Sequence[str],
     frame_range: _FrameRange,
 ) -> WideFrame:
-    names = _create_frame_names(connection, pair)
-    _validate_series_is_not_ragged(connection, pair, len(names), len(timesteps))
-    grid = _FrameGrid.build_empty(frame_range.length, len(names))
-    _read_into_grid(connection, pair, frame_range, grid)
-    frame = grid.build_frame(pair, timesteps[frame_range.start : frame_range.stop], names)
-    return WideFrame(pair.component_type, pair.attribute, frame)
+    grid = _FrameGrid.build_empty(frame_range.length, len(planned.names))
+    _read_into_grid(connection, planned, frame_range, grid)
+    frame = grid.build_frame(
+        planned.pair, timesteps[frame_range.start : frame_range.stop], planned.names
+    )
+    return WideFrame(planned.pair.component_type, planned.pair.attribute, frame)
 
 
 def _create_frame_names(
-    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute
+    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute, names_table: str
 ) -> list[str]:
     """The lexical order is the column order of the frame, and ``name_index`` is the column
     each value goes in. ``gen_10`` sorts before ``gen_2``."""
     connection.execute(
-        f"CREATE OR REPLACE TEMP TABLE {_FRAME_NAMES} AS SELECT component_name, "
+        f"CREATE OR REPLACE TEMP TABLE {names_table} AS SELECT component_name, "
         "(row_number() OVER (ORDER BY component_name) - 1)::BIGINT AS name_index FROM "
         f"(SELECT DISTINCT component_name FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
         f"WHERE component_type = {encode_sql_literal(pair.component_type)} "
         f"AND attribute = {encode_sql_literal(pair.attribute)})"
     )
     found = connection.execute(
-        f"SELECT component_name FROM {_FRAME_NAMES} ORDER BY name_index"
+        f"SELECT component_name FROM {names_table} ORDER BY name_index"
     ).fetchall()
     return [str(name) for (name,) in found]
 
@@ -166,7 +211,7 @@ def _validate_series_is_not_ragged(
 
 def _read_into_grid(
     connection: duckdb.DuckDBPyConnection,
-    pair: _TypeAndAttribute,
+    planned: _PlannedFrame,
     frame_range: _FrameRange,
     grid: _FrameGrid,
 ) -> None:
@@ -181,14 +226,14 @@ def _read_into_grid(
     batches = connection.execute(
         "SELECT (stored.timestep_index::BIGINT - ?) * ? + names.name_index AS position, "
         f"stored.value FROM read_parquet({encode_sql_literal(SERIES_URL)}) AS stored "
-        f"JOIN {_FRAME_NAMES} AS names USING (component_name) "
+        f"JOIN {planned.names_table} AS names USING (component_name) "
         "WHERE stored.component_type = ? AND stored.attribute = ? "
         "AND stored.timestep_index >= ? AND stored.timestep_index < ?",
         [
             frame_range.start,
             grid.name_count,
-            pair.component_type,
-            pair.attribute,
+            planned.pair.component_type,
+            planned.pair.attribute,
             frame_range.start,
             frame_range.stop,
         ],

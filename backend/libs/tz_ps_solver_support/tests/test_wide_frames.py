@@ -8,9 +8,9 @@ import pytest
 from tz_ps_models import SERIES_COLUMNS, FailureReason, ObjectKey, TimestepWindow
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits
 from tz_ps_solver_support import (
-    FrameSelection,
     RaggedSeriesError,
     open_connection,
+    read_handover_series,
     read_wide_frames,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -163,12 +163,20 @@ def test_a_timestep_index_below_zero_is_refused() -> None:
         list(read_wide_frames(connection, _TIMESTEPS))
 
 
+def _is_every_pair_kept(component_type: str, attribute: str) -> bool:
+    return True
+
+
+def _read_window(connection: duckdb.DuckDBPyConnection, window: TimestepWindow) -> list[Any]:
+    series = read_handover_series(connection, _TIMESTEPS, _is_every_pair_kept)
+    return [wide.frame for wide in series.iterate_frames(window)]
+
+
 def test_a_window_s_frame_holds_the_window_s_timesteps_alone() -> None:
     handover = _write_output_handover(_rows_out_of_lexical_order())
-    selection = FrameSelection(window=TimestepWindow(1, 3))
 
     with open_connection(handover, None) as connection:
-        frame = next(read_wide_frames(connection, _TIMESTEPS, selection)).frame
+        frame = _read_window(connection, TimestepWindow(1, 3))[0]
 
     assert frame.to_dict(orient="list") | {"index": list(frame.index)} == {
         "gen_1": [1.0, 2.0],
@@ -181,15 +189,17 @@ def test_a_window_s_frame_holds_the_window_s_timesteps_alone() -> None:
 def test_a_read_keeps_only_the_pairs_its_selection_keeps() -> None:
     rows: list[Row] = [("Generator", "gen_1", "p", step, 1.0) for step in range(3)]
     rows += [("Generator", "gen_1", "p_max_pu", step, 2.0) for step in range(3)]
-    selection = FrameSelection(is_kept=lambda component_type, attribute: attribute == "p")
 
     with open_connection(_write_output_handover(rows), None) as connection:
+        series = read_handover_series(
+            connection, _TIMESTEPS, lambda component_type, attribute: attribute == "p"
+        )
         found = [
             (frame.component_type, frame.attribute)
-            for frame in read_wide_frames(connection, _TIMESTEPS, selection)
+            for frame in series.iterate_frames(TimestepWindow(0, 3))
         ]
 
-    assert found == [("Generator", "p")]
+    assert (found, series.column_count) == ([("Generator", "p")], 1)
 
 
 def test_a_series_short_outside_the_window_is_refused() -> None:
@@ -199,7 +209,7 @@ def test_a_series_short_outside_the_window_is_refused() -> None:
         open_connection(_write_output_handover(rows), None) as connection,
         pytest.raises(RaggedSeriesError, match="Generator"),
     ):
-        list(read_wide_frames(connection, _TIMESTEPS, FrameSelection(window=TimestepWindow(0, 2))))
+        _read_window(connection, TimestepWindow(0, 2))
 
 
 def test_a_duplicate_in_one_window_standing_in_for_a_missing_one_in_another_is_refused() -> None:
@@ -218,7 +228,7 @@ def test_a_duplicate_in_one_window_standing_in_for_a_missing_one_in_another_is_r
         open_connection(_write_output_handover(rows), None) as connection,
         pytest.raises(RaggedSeriesError, match="distinct coordinate"),
     ):
-        list(read_wide_frames(connection, _TIMESTEPS, FrameSelection(window=TimestepWindow(0, 2))))
+        _read_window(connection, TimestepWindow(0, 2))
 
 
 class _OutOfMemoryConnection:
@@ -293,6 +303,22 @@ def test_a_frame_of_more_rows_takes_no_more_statements() -> None:
     large = _count_statements_of_a_read(_GENERATED_FRAME_NAMES, _TIMESTEPS_OVER_THREE_BATCHES)
 
     assert (small, large) == (5, 5)
+
+
+def test_each_window_reads_its_frame_in_one_statement_and_checks_nothing_again() -> None:
+    """A window that read the pairs, the names and the checks again would read the whole
+    handover again, so the time of a write grew with the number of windows."""
+    handover = _write_a_generated_frame(_GENERATED_FRAME_NAMES, 6)
+    labels = [f"h{index}" for index in range(6)]
+    with open_connection(handover, None) as plain:
+        counting = _CountingConnection(plain)
+        connection = cast("duckdb.DuckDBPyConnection", counting)
+        series = read_handover_series(connection, labels, _is_every_pair_kept)
+        planned = counting.statements
+        for start in range(0, 6, 2):
+            list(series.iterate_frames(TimestepWindow(start, start + 2)))
+
+    assert counting.statements - planned == 3
 
 
 _MEMORY_LIMIT_BYTES = 64 * 1024 * 1024

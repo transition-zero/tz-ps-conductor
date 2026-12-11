@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
 from typing import Any, Final, cast
@@ -18,11 +18,13 @@ from tz_ps_solver_support import (
     HeldSeries,
     RunValueParts,
     SolvedNetwork,
+    TimestepFootprint,
     WideFrame,
     WindowSeries,
-    calculate_measure_windows,
+    build_measure_windows,
+    open_connection,
     open_run_value_parts,
-    write_output_handover,
+    write_output_handover_through,
 )
 
 from tz_ps_solver_pypsa.errors import UnweightedMeasureError
@@ -32,6 +34,10 @@ _COMPONENT = "component"
 _NAME = "name"
 
 _BUS = "bus"
+
+_PORT = "port"
+
+_COST_TYPE = "cost_type"
 
 _BUS_TYPE = "Bus"
 
@@ -105,6 +111,15 @@ _OPEX_COST_TYPES_BY_WEIGHTING: dict[str | None, list[str]] = {
 stands for. PyPSA's per-snapshot ``opex`` adds the cost types up unweighted, so each group
 is weighted on its own before they are added."""
 
+_COST_TYPES_BY_OPEX_MEASURE = {
+    "opex": [
+        cost_type
+        for cost_types in _OPEX_COST_TYPES_BY_WEIGHTING.values()
+        for cost_type in cost_types
+    ],
+    **{name: [cost_type] for name, cost_type in _OPEX_PARTS.items()},
+}
+
 _OVER_TIME = {"groupby": _GROUPS, "groupby_time": False, "nice_names": False, "round": 0}
 """``round=0`` here and on the totals, because PyPSA rounds every statistic to five decimal
 places by default, and a value rounded before it is weighted does not add up to its total."""
@@ -158,17 +173,22 @@ class MeasuredNetwork:
         self._weightings = network.snapshot_weightings.copy()
         self._held: list[tuple[str, str]] = []
 
-    def calculate_windows(self, measures: Sequence[Measure]) -> list[TimestepWindow]:
-        rows = _calculate_rows_per_timestep(self.network, measures)
-        return calculate_measure_windows(self._limits, len(self._snapshots), rows)
+    def build_windows(self, measures: Sequence[Measure]) -> list[TimestepWindow]:
+        footprint = TimestepFootprint(
+            _calculate_rows_per_timestep(self.network, measures), self._series.column_count
+        )
+        return build_measure_windows(self._limits, len(self._snapshots), footprint)
 
-    def set_window(self, window: TimestepWindow) -> None:
+    def iterate_window_frames(self, window: TimestepWindow) -> Iterator[WideFrame]:
+        return self._series.iterate_frames(window)
+
+    def set_window(self, window: TimestepWindow, frames: Iterable[WideFrame]) -> None:
         snapshots = self._snapshots[window.start : window.stop]
         if not self.network.snapshots.equals(snapshots):
             self._clear_held_series()
             self.network.set_snapshots(cast("Sequence[object]", snapshots))
             self.network.snapshot_weightings = self._weightings.loc[snapshots]
-        for wide in self._series.iterate_frames(window):
+        for wide in frames:
             self.network.components[wide.component_type].dynamic[wide.attribute] = wide.frame
             self._held.append((wide.component_type, wide.attribute))
 
@@ -195,14 +215,14 @@ def write_measure_values(
     network is left set to the last window.
     """
     measures = _list_measures(names)
-    sums = _MeasureSums(parts)
-    for position, window in enumerate(measured.calculate_windows(measures)):
-        measured.set_window(window)
+    sums = _MeasureSums(parts, measures)
+    for position, window in enumerate(measured.build_windows(measures)):
+        measured.set_window(window, measured.iterate_window_frames(window))
         if position == 0:
             _write_static_rows(measured.network, measures, parts)
         for measure in measures:
-            _add_window_values(measured.network, measure, window, sums)
-    sums.write_total_rows()
+            _write_window_values(measured.network, measure, window, sums)
+    sums.write_total_rows(measured.network)
 
 
 def write_solved_with_measures(
@@ -212,15 +232,19 @@ def write_solved_with_measures(
     constraint_values: pd.DataFrame | None,
     limits: SolveLimits | None,
 ) -> None:
-    """Works the measures out one window at a time inside the solve's own limit, and leaves
-    ``network`` set to the last window."""
-    with open_run_value_parts(limits) as parts:
+    """Sizes each window from the solve limit less the query limit, which leaves out what
+    the solve process already holds, and leaves ``network`` set to the last window."""
+    handover = request.output_handover
+    with (
+        open_connection(handover, limits) as connection,
+        open_run_value_parts(connection, limits) as parts,
+    ):
         measured = MeasuredNetwork(network, build_held_series(network), limits)
         write_measure_values(measured, parts)
         if constraint_values is not None:
             parts.write_part(constraint_values)
         solved = replace(solved, run_values=parts, measures=list_measure_names())
-        write_output_handover(request.output_handover, solved, limits)
+        write_output_handover_through(connection, handover, solved)
 
 
 def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
@@ -254,22 +278,26 @@ def _calculate_ports_by_type(network: pypsa.Network) -> dict[str, int]:
 
 
 class _MeasureSums:
-    """Each window's timestep rows go to the parts at once; the totals and the two halves of
-    each load-weighted price are summed until the last window."""
+    """Each window's timestep rows go to the parts at once. The totals of each term, and the
+    two halves of each load-weighted price, are summed until the last window."""
 
-    def __init__(self, parts: RunValueParts) -> None:
+    def __init__(self, parts: RunValueParts, measures: Sequence[Measure]) -> None:
         self._parts = parts
-        self._totals: dict[str, pd.Series] = {}
+        self._term_totals: dict[str, pd.Series | None] = {
+            measure.name: None for measure in measures if measure.is_over_time
+        }
         self._price_halves: tuple[pd.Series, pd.Series] | None = None
 
     def write_timestep_rows(self, name: str, over_time: pd.DataFrame, start: int) -> None:
         self._parts.write_part(_build_timestep_rows(name, over_time, start))
 
-    def add_totals(self, name: str, totals: pd.Series) -> None:
-        held = self._totals.get(name)
-        self._totals[name] = totals if held is None else held.add(totals, fill_value=0.0)
+    def update_term_totals(self, name: str, term_totals: pd.Series) -> None:
+        held = self._term_totals[name]
+        self._term_totals[name] = (
+            term_totals if held is None else _calculate_sum_keeping_missing(held, term_totals)
+        )
 
-    def add_price_halves(self, numerators: pd.Series, denominators: pd.Series) -> None:
+    def update_price_halves(self, numerators: pd.Series, denominators: pd.Series) -> None:
         """The numerators add up across windows and so do the denominators, where the
         prices they make do not."""
         if self._price_halves is None:
@@ -278,13 +306,26 @@ class _MeasureSums:
             held_numerators, held_denominators = self._price_halves
             self._price_halves = (held_numerators + numerators, held_denominators + denominators)
 
-    def write_total_rows(self) -> None:
-        for name, totals in self._totals.items():
-            self._parts.write_part(_build_total_rows(name, totals))
+    def write_total_rows(self, network: pypsa.Network) -> None:
+        for name, term_totals in self._term_totals.items():
+            if term_totals is not None:
+                totals = _calculate_bus_totals(network, name, term_totals)
+                self._parts.write_part(_build_total_rows(name, totals))
         if self._price_halves is not None:
             prices = _calculate_load_weighted_prices(*self._price_halves)
             if not prices.empty:
                 self._parts.write_part(_build_total_rows(_LOAD_WEIGHTED_PRICE, prices))
+
+
+def _calculate_sum_keeping_missing(held: pd.Series, added: pd.Series) -> pd.Series:
+    """A term absent from one window adds nothing there, and a NaN stays NaN, as it does in
+    PyPSA's weighted sum over the whole horizon."""
+    if added.empty:
+        return held
+    if held.empty:
+        return added
+    index = held.index.union(added.index)
+    return held.reindex(index, fill_value=0.0) + added.reindex(index, fill_value=0.0)
 
 
 def _write_static_rows(
@@ -292,24 +333,28 @@ def _write_static_rows(
 ) -> None:
     for measure in measures:
         if not measure.is_over_time and measure.name != _LOAD_WEIGHTED_PRICE:
-            totals = _read_totals(network, measure, _build_statistic(network, measure))
+            statistic = _build_statistic(network, measure)
+            totals: pd.Series = statistic(
+                groupby=_GROUPS, nice_names=False, drop_zero=False, round=0
+            ).dropna()
             if not totals.empty:
                 parts.write_part(_build_total_rows(measure.name, totals))
 
 
-def _add_window_values(
+def _write_window_values(
     network: pypsa.Network, measure: Measure, window: TimestepWindow, sums: _MeasureSums
 ) -> None:
     if measure.name == _LOAD_WEIGHTED_PRICE:
-        sums.add_price_halves(*_read_price_halves(network))
+        sums.update_price_halves(*_calculate_price_halves(network))
         return
     if not measure.is_over_time:
         return
     statistic = _build_statistic(network, measure)
-    totals = _read_totals(network, measure, statistic)
+    term_totals = _read_term_totals(measure.name, statistic)
+    totals = _calculate_bus_totals(network, measure.name, term_totals)
     if totals.empty:
         return
-    sums.add_totals(measure.name, totals)
+    sums.update_term_totals(measure.name, term_totals)
     over_time = _build_contributions(network, measure.name, statistic)
     kept = pd.DataFrame(over_time).reindex(index=totals.index, columns=network.snapshots)
     sums.write_timestep_rows(measure.name, kept.fillna(0.0), window.start)
@@ -332,16 +377,71 @@ def _build_statistic(network: pypsa.Network, measure: Measure) -> Callable[..., 
     return statistic
 
 
-def _read_totals(
-    network: pypsa.Network, measure: Measure, statistic: Callable[..., Any]
-) -> pd.Series:
+def _read_term_totals(name: str, statistic: Callable[..., Any]) -> pd.Series:
+    """One total for each term PyPSA weights over time: each port, and for an opex measure
+    each cost type at each port. A term's total is NaN when one of its values is missing, and
+    PyPSA's sum of the terms then reads that NaN as zero, so the windows keep the NaN until
+    ``_calculate_bus_totals`` makes the same sum."""
+    cost_types = _COST_TYPES_BY_OPEX_MEASURE.get(name)
+    if cost_types is None:
+        return _read_port_totals(statistic)
+    by_cost_type = {
+        cost_type: totals
+        for cost_type in cost_types
+        if not (totals := _read_cost_type_totals(partial(statistic, cost_types=[cost_type]))).empty
+    }
+    if not by_cost_type:
+        return pd.Series(dtype=np.float64)
+    term_totals: pd.Series = pd.concat(by_cost_type, names=[_COST_TYPE])
+    return term_totals
+
+
+def _read_cost_type_totals(statistic: Callable[..., Any]) -> pd.Series:
+    """PyPSA's ``opex`` sums a port's terms before it groups the ports, which reads a term
+    with a missing value as zero, so this reads that term as NaN in place of its sum."""
+    totals = _read_port_totals(statistic)
+    holes = _read_port_totals(partial(statistic, groupby_time=_has_missing_value))
+    return totals.mask(holes.reindex(totals.index, fill_value=0) > 0)
+
+
+def _has_missing_value(values: pd.Series) -> bool:
+    return bool(values.isna().any())
+
+
+def _read_port_totals(statistic: Callable[..., Any]) -> pd.Series:
     totals: pd.Series = statistic(
-        groupby=_GROUPS, nice_names=False, drop_zero=False, round=0
-    ).dropna()
-    if measure.name in _OPEX_PARTS:
-        return totals.reindex(
-            _read_costed_components(network, _OPEX_PARTS[measure.name]), fill_value=0.0
-        )
+        groupby=_build_port_grouping,
+        groupby_method="first",
+        nice_names=False,
+        drop_zero=False,
+        round=0,
+    )
+    return totals
+
+
+def _build_port_grouping(
+    network: pypsa.Network, component_type: str, port: str = "", nice_names: bool = False
+) -> list[pd.Series]:
+    """PyPSA calls this for each port. Each group holds one port, and ``first`` keeps its
+    total, NaN included."""
+    static = network.components[component_type].static
+    names = static.index
+    return [
+        pd.Series(names, index=names, name=_NAME),
+        static[f"bus{port}"].rename(_BUS),
+        pd.Series(port, index=names, name=_PORT),
+    ]
+
+
+def _calculate_bus_totals(network: pypsa.Network, name: str, term_totals: pd.Series) -> pd.Series:
+    """PyPSA gives a statistic with nothing to measure no bus level."""
+    totals = (
+        term_totals
+        if term_totals.empty
+        else term_totals.groupby(level=[_COMPONENT, _NAME, _BUS]).sum().dropna()
+    )
+    if name in _OPEX_PARTS:
+        return totals.reindex(_read_costed_components(network, _OPEX_PARTS[name]), fill_value=0.0)
     return totals
 
 
@@ -364,7 +464,7 @@ def _read_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiI
     )
 
 
-def _read_price_halves(network: pypsa.Network) -> tuple[pd.Series, pd.Series]:
+def _calculate_price_halves(network: pypsa.Network) -> tuple[pd.Series, pd.Series]:
     """The sums above and below PyPSA's ``prices(weighting="load")``, as it works them out."""
     prices = network.components["Bus"].dynamic["marginal_price"]
     weights = (

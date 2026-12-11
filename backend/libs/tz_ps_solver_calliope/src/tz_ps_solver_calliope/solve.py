@@ -40,7 +40,6 @@ from tz_ps_models import (
 )
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
-    HandoverSeries,
     HeldSeries,
     SolvedNetwork,
     SolvedParameter,
@@ -48,9 +47,11 @@ from tz_ps_solver_support import (
     build_output_document,
     open_connection,
     open_run_value_parts,
+    read_handover_series,
     read_input_document,
     read_wide_frames,
     write_output_handover,
+    write_output_handover_through,
     write_run_values,
 )
 
@@ -184,11 +185,15 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     constraint_values = build_constraint_values(
         document.model, solved.constraints, solved.timesteps
     )
-    with open_run_value_parts(limits) as parts:
+    handover = request.output_handover
+    with (
+        open_connection(handover, limits) as connection,
+        open_run_value_parts(connection, limits) as parts,
+    ):
         write_measure_values(outputs, parts)
         parts.write_part(constraint_values)
         solved_network = replace(solved_network, run_values=parts, measures=list_measure_names())
-        write_output_handover(request.output_handover, solved_network, limits)
+        write_output_handover_through(connection, handover, solved_network)
 
 
 def _run_capacity_fix(
@@ -222,12 +227,12 @@ def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | Non
     constants = read_constants(document.model)
     with (
         open_connection(request.handover, limits) as connection,
-        open_run_value_parts(limits) as parts,
+        open_run_value_parts(connection, limits) as parts,
     ):
-        series = HandoverSeries(connection, document.timesteps, is_measured_series)
+        series = read_handover_series(connection, document.timesteps, is_measured_series)
         outputs = MeasuredOutputs(document.model, constants, series, limits)
         write_measure_values(outputs, parts, request.measures)
-        write_run_values(request.handover, parts, list_measure_names(request.measures), limits)
+        write_run_values(request.handover, parts, list_measure_names(request.measures))
 
 
 def _build_constants(

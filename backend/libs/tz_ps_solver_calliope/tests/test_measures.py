@@ -18,6 +18,7 @@ from tz_ps_models import (
     NetworkModel,
     ObjectKey,
     SeriesIdentity,
+    TimestepWindow,
 )
 from tz_ps_ports import (
     MeasuresRequest,
@@ -26,7 +27,7 @@ from tz_ps_ports import (
     SolverDependencies,
     SolveRequest,
 )
-from tz_ps_solver_calliope import CalliopeSolver
+from tz_ps_solver_calliope import CalliopeSolver, _measures
 from tz_ps_solver_calliope._measures import (
     MeasuredOutputs,
     is_measured_series,
@@ -51,6 +52,8 @@ _DEMAND = [100.0, 80.0, 60.0, 100.0]
 _SUPPLIERS = ("ccgt", "peaker")
 
 _QUERY_LIMIT_BYTES = 256 * 1024**2
+
+_TEXT_COLUMNS = ("kind", "name", "component_type", "component_name", "bus")
 
 _MEASURE_ROWS = (
     "SELECT name, component_type, component_name, timestep_index, value "
@@ -308,10 +311,14 @@ def _read_measure_rows(written: NetworkHandover) -> dict[tuple[Any, ...], float]
 
 
 def test_measures_read_one_timestep_window_at_a_time_are_the_solves_own(
-    store: InMemoryObjectStore, solved: NetworkHandover, tmp_path: Path
+    store: InMemoryObjectStore,
+    solved: NetworkHandover,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
     version = _write_solved_version(store)
+    windows = _record_windows(monkeypatch)
     # Too little room for one timestep's rows, so each window reads one timestep.
     limits = SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
     solver = CalliopeSolver(SolverDependencies(object_store=store, limits=limits))
@@ -321,19 +328,52 @@ def test_measures_read_one_timestep_window_at_a_time_are_the_solves_own(
     solver.write_measures(MeasuresRequest("run-1", every_measure, version))
 
     # Assert
+    assert windows == [TimestepWindow(index, index + 1) for index in range(len(_TIMESTEPS))]
     assert _read_measure_rows(version) == pytest.approx(_read_measure_rows(solved))
+
+
+def _record_windows(monkeypatch: pytest.MonkeyPatch) -> list[TimestepWindow]:
+    windows: list[TimestepWindow] = []
+    build_windows = _measures._build_windows
+
+    def record_windows(*arguments: Any) -> list[TimestepWindow]:
+        built = build_windows(*arguments)
+        windows.extend(built)
+        return built
+
+    monkeypatch.setattr(_measures, "_build_windows", record_windows)
+    return windows
+
+
+def test_every_text_column_of_a_part_holds_each_name_once_as_a_category(
+    store: InMemoryObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    document = read_input_document(version)
+    with open_connection(version, None) as connection:
+        series = HeldSeries(tuple(read_wide_frames(connection, document.timesteps)))
+    outputs = MeasuredOutputs(document.model, read_constants(document.model), series, None)
+    frames: list[pd.DataFrame] = []
+    with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:
+        monkeypatch.setattr(parts, "write_part", frames.append)
+
+        # Act
+        write_measure_values(outputs, parts)
+
+    # Assert
+    assert frames
+    assert {str(frame[column].dtype) for frame in frames for column in _TEXT_COLUMNS} == {
+        "category"
+    }
 
 
 def _write_measure_rows(version: NetworkHandover, series: HeldSeries) -> list[tuple[Any, ...]]:
     model = read_input_document(version).model
-    with open_run_value_parts(None) as parts:
+    with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:
         write_measure_values(MeasuredOutputs(model, read_constants(model), series, None), parts)
         paths = [str(path) for path in parts.paths]
-        return (
-            duckdb.connect()
-            .execute("SELECT * FROM read_parquet(?) ORDER BY ALL", [paths])
-            .fetchall()
-        )
+        return connection.execute("SELECT * FROM read_parquet(?) ORDER BY ALL", [paths]).fetchall()
 
 
 def test_the_measures_of_the_declared_series_alone_are_those_of_every_series(

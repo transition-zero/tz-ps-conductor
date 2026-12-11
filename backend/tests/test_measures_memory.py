@@ -22,7 +22,7 @@ _MEASURES_LIMIT_BYTES = 1024**3
 _TIMESTEP_COUNT = 10_000
 
 _RUN_VALUE_ROWS = 70_930_489
-"""On one Apple Silicon Mac the write grew the RSS by 849 MB and 866 MB, and by 1.77 GB in
+"""On one Apple Silicon Mac the write grew the RSS by 787 MB and 789 MB, and by 1.83 GB in
 one window."""
 
 
@@ -30,7 +30,7 @@ def test_the_measures_write_of_a_version_too_large_for_one_window_stays_in_its_l
     tmp_path: Path,
 ) -> None:
     # Act
-    measured = _measure_write(tmp_path)
+    measured = _run_measured_write(tmp_path)
 
     # Assert
     assert measured["run_value_rows"] == _RUN_VALUE_ROWS
@@ -41,7 +41,7 @@ def test_the_measures_write_of_a_version_too_large_for_one_window_stays_in_its_l
     )
 
 
-def _measure_write(root: Path) -> dict[str, int]:
+def _run_measured_write(root: Path) -> dict[str, int]:
     finished = subprocess.run(
         [sys.executable, str(_CHILD), str(root), str(_TIMESTEP_COUNT), str(_MEASURES_LIMIT_BYTES)],
         capture_output=True,

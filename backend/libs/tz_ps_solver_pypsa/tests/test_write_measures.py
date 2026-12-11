@@ -5,14 +5,19 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Collection
 from typing import Any
 
 import pypsa
 import pytest
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
-from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey, SeriesIdentity
+from tz_ps_models import (
+    COMPUTED_MEASURES_KEY,
+    NetworkModel,
+    ObjectKey,
+    SeriesIdentity,
+    TimestepWindow,
+)
 from tz_ps_ports import (
     MeasuresRequest,
     NetworkHandover,
@@ -20,6 +25,7 @@ from tz_ps_ports import (
     SolverDependencies,
     SolveRequest,
 )
+from tz_ps_pypsa.measures import MEASURES
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -32,7 +38,17 @@ requires_pypsa = pytest.mark.skipif(
 
 ASKED = frozenset({"supply", "revenue", "opex"})
 
-_QUERY_LIMIT_BYTES = 256 * 1024**2
+EVERY_MEASURE = frozenset(measure.name for measure in MEASURES)
+
+SUMMED = 1e-9
+"""The windows add their totals in another order than PyPSA does."""
+
+_HOLES = (
+    (SeriesIdentity("Generator", "north_wind", "p"), 2),
+    (SeriesIdentity("Bus", "south", "marginal_price"), 3),
+    (SeriesIdentity("Line", "tie", "p0"), 1),
+)
+"""A missing value in a supply, a price and a flow, each in another window."""
 
 _RUN_VALUE_ROWS = (
     "SELECT name, component_type, component_name, bus, timestep_index, value "
@@ -46,10 +62,12 @@ def _read(handover: NetworkHandover, query: str) -> list[tuple[Any, ...]]:
 
 
 def _write_solved_version(
-    store: InMemoryObjectStore, model: NetworkModel, output: NetworkHandover
+    store: InMemoryObjectStore,
+    output: NetworkHandover,
+    holes: Collection[tuple[SeriesIdentity, int]],
 ) -> NetworkHandover:
     """The stored version of a run, as the warehouse's handover writes it: the inputs, and
-    the outputs the solve handed over."""
+    the outputs the solve handed over, with no value at each of ``holes``."""
     inputs = NetworkHandover(
         store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
     )
@@ -69,6 +87,8 @@ def _write_solved_version(
             "GROUP BY ALL",
         ):
             series[SeriesIdentity(component_type, name, attribute)] = values
+    for identity, timestep in holes:
+        series[identity][timestep] = None
     version = NetworkHandover(
         store,
         topology=ObjectKey("version/topology.json"),
@@ -81,7 +101,9 @@ def _write_solved_version(
     return version
 
 
-def _write_old_version(model: NetworkModel) -> tuple[InMemoryObjectStore, NetworkHandover]:
+def _write_old_version(
+    model: NetworkModel, holes: Collection[tuple[SeriesIdentity, int]] = ()
+) -> tuple[InMemoryObjectStore, NetworkHandover]:
     """The stored version of a run whose solve wrote no run values."""
     logging.getLogger("linopy").setLevel(logging.WARNING)
     store = InMemoryObjectStore()
@@ -94,7 +116,7 @@ def _write_old_version(model: NetworkModel) -> tuple[InMemoryObjectStore, Networ
     )
     solver = PyPSASolver(SolverDependencies(object_store=store))
     solver.solve(SolveRequest("run-1", {}, source, output, method="optimize"))
-    return store, _write_solved_version(store, model, output)
+    return store, _write_solved_version(store, output, holes)
 
 
 @pytest.fixture(scope="module")
@@ -161,22 +183,62 @@ def test_a_measure_worked_out_from_the_stored_version_matches_pypsa_s_statistics
     )
 
 
+def _write_whole_and_windowed(
+    store: InMemoryObjectStore,
+    version: NetworkHandover,
+    limits: SolveLimits,
+    recorded_windows: list[TimestepWindow],
+) -> tuple[dict[tuple[Any, ...], float], dict[tuple[Any, ...], float]]:
+    """Every measure of ``version`` in one window, then in the windows ``limits`` makes, which
+    ``recorded_windows`` then holds alone."""
+    request = MeasuresRequest("run-1", EVERY_MEASURE, version)
+    PyPSASolver(SolverDependencies(object_store=store)).write_measures(request)
+    whole = {row[:-1]: row[-1] for row in _read(version, _RUN_VALUE_ROWS)}
+    recorded_windows.clear()
+    PyPSASolver(SolverDependencies(object_store=store, limits=limits)).write_measures(request)
+    return whole, {row[:-1]: row[-1] for row in _read(version, _RUN_VALUE_ROWS)}
+
+
+def _list_one_timestep_windows(timestep_count: int) -> list[TimestepWindow]:
+    return [TimestepWindow(start, start + 1) for start in range(timestep_count)]
+
+
 @requires_pypsa
-def test_measures_read_one_timestep_window_at_a_time_are_those_read_whole(
-    old_run: tuple[NetworkHandover, pypsa.Network],
-    build_three_node_network: Callable[..., NetworkModel],
-    tmp_path: Path,
+@pytest.mark.parametrize("network", ["build_weighted_network", "build_committable_network"])
+def test_every_measure_of_a_stored_version_in_one_timestep_windows_is_the_whole_horizon_s(
+    network: str,
+    request: pytest.FixtureRequest,
+    limits_of_one_timestep: SolveLimits,
+    recorded_windows: list[TimestepWindow],
 ) -> None:
     # Arrange
-    store, version = _write_old_version(build_three_node_network())
-    # Too little room for one timestep's rows, so each window reads one timestep.
-    limits = SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
-    solver = PyPSASolver(SolverDependencies(object_store=store, limits=limits))
+    model: NetworkModel = request.getfixturevalue(network)()
+    store, version = _write_old_version(model)
 
     # Act
-    solver.write_measures(MeasuresRequest("run-1", ASKED, version))
+    whole, windowed = _write_whole_and_windowed(
+        store, version, limits_of_one_timestep, recorded_windows
+    )
 
     # Assert
-    whole = {row[:-1]: row[-1] for row in _read(old_run[0], _RUN_VALUE_ROWS)}
-    windowed = {row[:-1]: row[-1] for row in _read(version, _RUN_VALUE_ROWS)}
-    assert windowed == pytest.approx(whole, rel=1e-9, abs=1e-9)
+    assert recorded_windows == _list_one_timestep_windows(len(model.timesteps))
+    assert windowed == pytest.approx(whole, rel=SUMMED, abs=SUMMED)
+
+
+@requires_pypsa
+def test_a_stored_series_missing_a_value_gives_the_same_measures_in_any_windows(
+    build_weighted_network: Callable[[], NetworkModel],
+    limits_of_one_timestep: SolveLimits,
+    recorded_windows: list[TimestepWindow],
+) -> None:
+    # Arrange
+    store, version = _write_old_version(build_weighted_network(), _HOLES)
+
+    # Act
+    whole, windowed = _write_whole_and_windowed(
+        store, version, limits_of_one_timestep, recorded_windows
+    )
+
+    # Assert
+    assert recorded_windows == _list_one_timestep_windows(6)
+    assert windowed == pytest.approx(whole, rel=SUMMED, abs=SUMMED)

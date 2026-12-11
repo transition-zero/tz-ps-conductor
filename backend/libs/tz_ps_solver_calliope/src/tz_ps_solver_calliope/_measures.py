@@ -18,7 +18,12 @@ from tz_ps_calliope.measures import MEASURES
 from tz_ps_calliope.registry import load_registry
 from tz_ps_models import Measure, NetworkModel, RunValueKind, TimestepWindow
 from tz_ps_ports import SolveLimits
-from tz_ps_solver_support import RunValueParts, WindowSeries, calculate_measure_windows
+from tz_ps_solver_support import (
+    RunValueParts,
+    TimestepFootprint,
+    WindowSeries,
+    build_measure_windows,
+)
 
 FloatArray = NDArray[np.float64]
 Holder = tuple[str, str]
@@ -96,7 +101,7 @@ def write_measure_values(
             _write_total_rows(parts, measure.name, _STATIC_CALCULATIONS[measure.name](reader))
     over_time = [measure for measure in measures if measure.name in _FAMILY_BY_MEASURE]
     totals: dict[str, dict[Holder, float]] = {measure.name: {} for measure in over_time}
-    for window in _calculate_windows(outputs, reader, over_time):
+    for window in _build_windows(outputs, reader, over_time):
         series = {
             (wide.component_type, wide.attribute): wide.frame
             for wide in outputs.series.iterate_frames(window)
@@ -104,7 +109,7 @@ def write_measure_values(
         for measure in over_time:
             values = _calculate_series_sum(reader, series, measure.name)
             parts.write_part(_build_timestep_rows(measure.name, values, window.start))
-            _add_totals(totals[measure.name], values)
+            _update_totals(totals[measure.name], values)
     for name, held in totals.items():
         _write_total_rows(parts, name, held)
 
@@ -113,13 +118,12 @@ def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
     return tuple(measure.name for measure in MEASURES if names is None or measure.name in names)
 
 
-def _calculate_windows(
+def _build_windows(
     outputs: MeasuredOutputs, reader: _OutputReader, over_time: Sequence[Measure]
 ) -> list[TimestepWindow]:
     rows_per_timestep = len(list(reader.iterate_holders())) * len(over_time)
-    return calculate_measure_windows(
-        outputs.limits, len(outputs.model.timesteps), rows_per_timestep
-    )
+    footprint = TimestepFootprint(rows_per_timestep, outputs.series.column_count)
+    return build_measure_windows(outputs.limits, len(outputs.model.timesteps), footprint)
 
 
 def _calculate_series_sum(
@@ -129,7 +133,7 @@ def _calculate_series_sum(
     return reader.calculate_series_sum(series, _FAMILY_BY_MEASURE[name], scale)
 
 
-def _add_totals(totals: dict[Holder, float], values: _Values) -> None:
+def _update_totals(totals: dict[Holder, float], values: _Values) -> None:
     for holder, window_values in values.items():
         totals[holder] = totals.get(holder, 0.0) + float(window_values.sum())
 
@@ -276,14 +280,23 @@ def _build_frame(
         {
             "kind": _build_repeated(RunValueKind.MEASURE.value, count),
             "name": _build_repeated(name, count),
-            "component_type": np.repeat([holder[0] for holder in holders], repeats),
-            "component_name": np.repeat([holder[1] for holder in holders], repeats),
+            "component_type": _build_categorical([holder[0] for holder in holders], repeats),
+            "component_name": _build_categorical([holder[1] for holder in holders], repeats),
             "bus": pd.Categorical.from_codes(
                 np.full(count, -1, dtype=np.int8), categories=pd.Index([], dtype=str)
             ),
             "timestep_index": timesteps,
             "value": np.asarray(values, dtype=np.float64),
         }
+    )
+
+
+def _build_categorical(values: list[str], repeats: int) -> pd.Categorical[str]:
+    """Each name once, and a code for each row, so a long name costs no more for each row
+    than a short one, as ``RUN_VALUE_ROW_BYTES`` assumes."""
+    categories, codes = np.unique(np.asarray(values, dtype=object), return_inverse=True)
+    return pd.Categorical.from_codes(
+        np.repeat(codes.astype(np.int32), repeats), categories=pd.Index(categories, dtype=str)
     )
 
 

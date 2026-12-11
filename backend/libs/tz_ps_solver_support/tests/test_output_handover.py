@@ -26,6 +26,7 @@ from tz_ps_solver_support import (
     open_connection,
     open_run_value_parts,
     write_output_handover,
+    write_output_handover_through,
     write_run_values,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -98,10 +99,13 @@ def _build_supply_rows(timesteps: list[int | None], values: list[float]) -> Data
 def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> None:
     handover = _handover_with_run_values()
 
-    with open_run_value_parts(None) as parts:
+    with (
+        open_connection(handover, None) as connection,
+        open_run_value_parts(connection, None) as parts,
+    ):
         parts.write_part(_build_supply_rows([None, 0, 1], [900.0, 500.0, 400.0]))
         solved = SolvedNetwork(dict(_DOCUMENT), (), run_values=parts)
-        write_output_handover(handover, solved, None)
+        write_output_handover_through(connection, handover, solved)
 
     assert _run_values_in(handover) == (
         list(RUN_VALUES_COLUMNS),
@@ -116,10 +120,13 @@ def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> Non
 def test_every_part_of_the_run_values_goes_into_the_one_object() -> None:
     handover = _handover_with_run_values()
 
-    with open_run_value_parts(None) as parts:
+    with (
+        open_connection(handover, None) as connection,
+        open_run_value_parts(connection, None) as parts,
+    ):
         parts.write_part(_build_supply_rows([0, 1], [500.0, 400.0]))
         parts.write_part(_build_supply_rows([None], [900.0]))
-        write_run_values(handover, parts, ["supply"], None)
+        write_run_values(handover, parts, ["supply"])
 
     assert _run_values_in(handover)[1] == [
         ("measure", "supply", "Generator", "gen_1", "north", None, 900.0),
@@ -131,11 +138,32 @@ def test_every_part_of_the_run_values_goes_into_the_one_object() -> None:
 def test_the_parts_sit_under_the_spill_directory_until_the_block_ends(tmp_path: Path) -> None:
     limits = SolveLimits(64 * 1024**2, tmp_path / "spill")
 
-    with open_run_value_parts(limits) as parts:
+    with duckdb.connect() as connection, open_run_value_parts(connection, limits) as parts:
         parts.write_part(_build_supply_rows([0], [500.0]))
         held = [path.is_relative_to(limits.spill_directory) for path in parts.paths]
 
     assert (held, list(limits.spill_directory.iterdir())) == ([True], [])
+
+
+def test_the_parts_are_written_through_the_job_s_one_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A connection of their own would hold a second query allowance beside the job's."""
+    handover = _handover_with_run_values()
+
+    with open_connection(handover, None) as connection, monkeypatch.context() as patched:
+        patched.setattr(duckdb, "connect", _refuse_a_second_connection)
+        with open_run_value_parts(connection, None) as parts:
+            parts.write_part(_build_supply_rows([0], [500.0]))
+            write_run_values(handover, parts, ["supply"])
+
+    assert _run_values_in(handover)[1] == [
+        ("measure", "supply", "Generator", "gen_1", "north", 0, 500.0)
+    ]
+
+
+def _refuse_a_second_connection(*arguments: Any, **settings: Any) -> duckdb.DuckDBPyConnection:
+    raise AssertionError("a second DuckDB connection was opened")
 
 
 def test_a_solve_that_computed_no_run_values_still_writes_their_object() -> None:

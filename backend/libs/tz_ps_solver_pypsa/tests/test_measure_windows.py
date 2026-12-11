@@ -6,16 +6,14 @@ from __future__ import annotations
 import importlib.util
 import logging
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any, cast
 
 import pandas as pd
 import pypsa
 import pytest
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, TimestepWindow
 from tz_ps_ports import SolveLimits
-from tz_ps_pypsa import FRAMEWORK_NAME
 
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
@@ -24,125 +22,7 @@ requires_pypsa = pytest.mark.skipif(
 SUMMED = 1e-9
 """The windows add their totals in another order than PyPSA does."""
 
-_QUERY_LIMIT_BYTES = 256 * 1024**2
-
-_TIMESTEPS = ["t0", "t1", "t2", "t3", "t4", "t5"]
-
-
-def _build_limits_of_one_timestep(tmp_path: Path) -> SolveLimits:
-    """Too little room for even one timestep's rows, so each window holds one timestep."""
-    return SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
-
-
-def _build_weighted_network() -> NetworkModel:
-    """Weighted 3.0 at most snapshots and unlike the default 1.0 at the rest, with a line
-    that congests, so each price, each rent and each weighting differs between windows."""
-    return NetworkModel.model_validate(
-        {
-            "name": "windowed",
-            "framework_name": FRAMEWORK_NAME,
-            "timesteps": _TIMESTEPS,
-            "snapshot_weightings": {
-                "objective": [3.0, 3.0, 1.5, 3.0, 2.0, 3.0],
-                "generators": [3.0, 2.5, 3.0, 3.0, 0.5, 3.0],
-            },
-            "components": [
-                {"component_type": "Bus", "name": "north"},
-                {"component_type": "Bus", "name": "south"},
-                {
-                    "component_type": "Load",
-                    "name": "south_load",
-                    "bus": "south",
-                    "p_set": [40.0, 90.0, 30.0, 70.0, 20.0, 60.0],
-                },
-                {
-                    "component_type": "Load",
-                    "name": "north_load",
-                    "bus": "north",
-                    "p_set": [10.0, 15.0, 5.0, 20.0, 10.0, 5.0],
-                },
-                {
-                    "component_type": "Generator",
-                    "name": "north_wind",
-                    "bus": "north",
-                    "p_nom_extendable": True,
-                    "capital_cost": 20.0,
-                    "marginal_cost": 1.0,
-                    "p_max_pu": [0.9, 0.2, 0.7, 0.4, 1.0, 0.1],
-                },
-                {
-                    "component_type": "Generator",
-                    "name": "south_gas",
-                    "bus": "south",
-                    "p_nom": 200.0,
-                    "marginal_cost": 70.0,
-                },
-                {
-                    "component_type": "Line",
-                    "name": "tie",
-                    "bus0": "north",
-                    "bus1": "south",
-                    "x": 0.1,
-                    "s_nom": 35.0,
-                },
-                {
-                    "component_type": "Store",
-                    "name": "north_store",
-                    "bus": "north",
-                    "e_nom": 30.0,
-                    "e_cyclic": True,
-                    "marginal_cost_storage": 0.5,
-                },
-                {
-                    "component_type": "StorageUnit",
-                    "name": "south_battery",
-                    "bus": "south",
-                    "p_nom": 10.0,
-                    "max_hours": 2.0,
-                    "cyclic_state_of_charge": True,
-                },
-            ],
-        }
-    )
-
-
-def _build_committable_network() -> NetworkModel:
-    """The unit runs at no less than 30 MW, so it stops at each demand of 10 MW and starts
-    at each of 80 MW: two starts at 300 and two stops at 200, one in each window."""
-    return NetworkModel.model_validate(
-        {
-            "name": "committable",
-            "framework_name": FRAMEWORK_NAME,
-            "timesteps": ["t0", "t1", "t2", "t3"],
-            "snapshot_weightings": {"objective": [2.0, 3.0, 1.0, 4.0]},
-            "components": [
-                {"component_type": "Bus", "name": "b"},
-                {
-                    "component_type": "Load",
-                    "name": "demand",
-                    "bus": "b",
-                    "p_set": [10.0, 80.0, 10.0, 80.0],
-                },
-                {
-                    "component_type": "Generator",
-                    "name": "backup",
-                    "bus": "b",
-                    "p_nom": 200.0,
-                    "marginal_cost": 100.0,
-                },
-                {
-                    "component_type": "Generator",
-                    "name": "unit",
-                    "bus": "b",
-                    "committable": True,
-                    "p_nom": 100.0,
-                    "p_min_pu": 0.3,
-                    "start_up_cost": 300.0,
-                    "shut_down_cost": 200.0,
-                },
-            ],
-        }
-    )
+_WEIGHTED_STATISTICS = ("supply", "withdrawal", "revenue", "opex")
 
 
 def _solve(model: NetworkModel) -> pypsa.Network:
@@ -155,66 +35,103 @@ def _solve(model: NetworkModel) -> pypsa.Network:
 def _read_rows(frame: pd.DataFrame) -> dict[tuple[Any, ...], float]:
     keys = ["name", "component_type", "component_name", "bus", "timestep_index"]
     return {
-        _replace_missing(cast("tuple[Any, ...]", key)): float(value)
+        _normalise_missing(cast("tuple[Any, ...]", key)): float(value)
         for key, value in frame.set_index(keys)["value"].items()
     }
 
 
-def _replace_missing(key: tuple[Any, ...]) -> tuple[Any, ...]:
+def _normalise_missing(key: tuple[Any, ...]) -> tuple[Any, ...]:
     return tuple(None if pd.isna(part) else part for part in key)
 
 
+def _list_one_timestep_windows(timestep_count: int) -> list[TimestepWindow]:
+    return [TimestepWindow(start, start + 1) for start in range(timestep_count)]
+
+
 def _read_whole_and_windowed(
-    network: pypsa.Network, build_measure_frame: Callable[..., pd.DataFrame], tmp_path: Path
+    model: NetworkModel,
+    build_measure_frame: Callable[..., pd.DataFrame],
+    limits: SolveLimits,
+    recorded_windows: list[TimestepWindow],
 ) -> tuple[dict[tuple[Any, ...], float], dict[tuple[Any, ...], float]]:
-    """The whole horizon first, since the windows leave the network set to the last."""
-    whole = _read_rows(build_measure_frame(network))
-    windowed = _read_rows(
-        build_measure_frame(network, None, _build_limits_of_one_timestep(tmp_path))
+    """Each from a solve of its own, since the windows leave the network set to the last.
+    ``recorded_windows`` then holds the windowed write's windows alone."""
+    whole = _read_rows(build_measure_frame(_solve(model)))
+    network = _solve(model)
+    recorded_windows.clear()
+    return whole, _read_rows(build_measure_frame(network, None, limits))
+
+
+def _read_pypsa_totals(network: pypsa.Network) -> dict[tuple[str, str, str, str], float]:
+    """PyPSA's own totals, from a network no window has touched."""
+    totals: dict[tuple[str, str, str, str], float] = {}
+    for name in _WEIGHTED_STATISTICS:
+        found = getattr(network.statistics, name)(
+            groupby=["name", "bus"], nice_names=False, drop_zero=False, round=0
+        )
+        totals.update({(name, *key): float(value) for key, value in found.items()})
+    prices = network.statistics.prices(weighting="load", round=0)
+    totals.update(
+        {("load_weighted_price", "Bus", bus, bus): float(value) for bus, value in prices.items()}
     )
-    return whole, windowed
-
-
-@pytest.fixture(scope="module")
-def weighted() -> pypsa.Network:
-    return _solve(_build_weighted_network())
+    return totals
 
 
 @requires_pypsa
 def test_every_measure_of_one_timestep_windows_is_the_whole_horizon_s(
-    weighted: pypsa.Network, build_measure_frame: Callable[..., pd.DataFrame], tmp_path: Path
+    build_weighted_network: Callable[[], NetworkModel],
+    build_measure_frame: Callable[..., pd.DataFrame],
+    limits_of_one_timestep: SolveLimits,
+    recorded_windows: list[TimestepWindow],
 ) -> None:
-    whole, windowed = _read_whole_and_windowed(weighted, build_measure_frame, tmp_path)
+    whole, windowed = _read_whole_and_windowed(
+        build_weighted_network(), build_measure_frame, limits_of_one_timestep, recorded_windows
+    )
 
+    assert recorded_windows == _list_one_timestep_windows(6)
     assert windowed == pytest.approx(whole, rel=SUMMED, abs=SUMMED)
 
 
 @requires_pypsa
-def test_the_windows_cover_a_price_a_rent_and_every_weighting(
-    build_measure_frame: Callable[..., pd.DataFrame], tmp_path: Path
+def test_the_totals_of_one_timestep_windows_carry_every_weighting_as_pypsa_does(
+    build_weighted_network: Callable[[], NetworkModel],
+    build_measure_frame: Callable[..., pd.DataFrame],
+    limits_of_one_timestep: SolveLimits,
+    recorded_windows: list[TimestepWindow],
 ) -> None:
-    """Without this, the equality above could hold over measures that are all zero."""
-    windowed = build_measure_frame(
-        _solve(_build_weighted_network()), None, _build_limits_of_one_timestep(tmp_path)
-    )
+    """Against PyPSA's own statistics, so a writer that flattened every weighting to 1.0
+    would fail here even where its windows agreed with its whole horizon."""
+    # Arrange
+    expected = _read_pypsa_totals(_solve(build_weighted_network()))
 
-    totals = windowed.loc[windowed["timestep_index"].isna()].groupby("name")["value"].sum()
+    # Act
+    windowed = build_measure_frame(_solve(build_weighted_network()), None, limits_of_one_timestep)
 
-    covered = totals.reindex(["load_weighted_price", "congestion_rent", "supply", "opex"])
-    assert (covered.fillna(0.0) != 0).all()
+    # Assert
+    totals = windowed.loc[windowed["timestep_index"].isna()]
+    found = {
+        (row.name, row.component_type, row.component_name, row.bus): row.value
+        for row in totals.itertuples()
+        if (row.name, row.component_type, row.component_name, row.bus) in expected
+    }
+    assert recorded_windows == _list_one_timestep_windows(6)
+    assert found == pytest.approx(expected, rel=SUMMED, abs=1e-6)
 
 
 @requires_pypsa
 def test_a_committable_unit_s_start_up_and_shut_down_opex_add_back_across_windows(
-    build_measure_frame: Callable[..., pd.DataFrame], tmp_path: Path
+    build_committable_network: Callable[[], NetworkModel],
+    build_measure_frame: Callable[..., pd.DataFrame],
+    limits_of_one_timestep: SolveLimits,
+    recorded_windows: list[TimestepWindow],
 ) -> None:
-    # Arrange
-    network = _solve(_build_committable_network())
-
     # Act
-    whole, windowed = _read_whole_and_windowed(network, build_measure_frame, tmp_path)
+    whole, windowed = _read_whole_and_windowed(
+        build_committable_network(), build_measure_frame, limits_of_one_timestep, recorded_windows
+    )
 
     # Assert
+    assert recorded_windows == _list_one_timestep_windows(4)
     assert windowed == pytest.approx(whole, rel=SUMMED, abs=SUMMED)
     assert [
         windowed[(name, "Generator", "unit", "b", None)]
