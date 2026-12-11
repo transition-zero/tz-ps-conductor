@@ -933,6 +933,22 @@ test("the Network card of a draft that deletes every bus offers to add one", asy
 	expect(card.queryByTestId("map")).toBeNull();
 });
 
+test("a reader's Network card of a draft that deletes every bus offers no Add bus", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	seedDraft([deletes("buses", "North"), deletes("buses", "South")]);
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("No buses yet.")).toBeVisible();
+	expect(card.queryByRole("link", { name: "Add bus" })).toBeNull();
+});
+
 test("the Network card of a draft the network has moved past draws the saved map", async () => {
 	// Arrange
 	current = { ...current, component_counts: { buses: 2, lines: 1 } };
@@ -1017,6 +1033,25 @@ test("the Network card of a network with buses draws its draft when the framewor
 	expect(marked("buses")).toEqual(["East"]);
 });
 
+test("the Network card of a draft that deletes every bus offers to add one when the framework's types cannot be read", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw unavailable();
+		}),
+	);
+	seedDraft([deletes("buses", "North"), deletes("buses", "South")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("No buses yet.")).toBeVisible();
+	expect(card.getByRole("link", { name: "Add bus" })).toBeVisible();
+});
+
 test("the Network card holds its place while the draft's map loads, without offering to add a bus", async () => {
 	// Arrange
 	current = { ...current, component_counts: {} };
@@ -1077,7 +1112,6 @@ const unavailable = () =>
 		{ status: 503 },
 	);
 
-// The save writes v3, whose network then reads `after`, and whose map answers `saved()`.
 function serveSave(
 	before: MapData,
 	after: Partial<Network>,
@@ -1099,6 +1133,22 @@ function serveSave(
 		getEditComponentsWithFormDataMockHandler(write),
 	);
 	return asked;
+}
+
+function holdNetworkReread() {
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v1")
+				return earlier;
+			if (current.version_id === "v3") await held;
+			return current;
+		}),
+	);
+	return release;
 }
 
 async function saveFromOverview() {
@@ -1313,6 +1363,67 @@ test("Save of a draft that deletes every bus offers to add one on the Network ca
 	expect(await card.findByText("No buses yet.")).toBeVisible();
 	await waitFor(() => expect(card.queryByTestId("map")).toBeNull());
 	expect(card.getByRole("link", { name: "Add bus" })).toBeVisible();
+});
+
+test("Save of a draft that deletes every bus never draws its buses again while the network is read again", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	serveSave(PLOTTED, { component_counts: {} }, () => networkMap({}));
+	const release = holdNetworkReread();
+	seedDraft([deletes("buses", "North"), deletes("buses", "South")]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await card.findByText("No buses yet.");
+	const empty: boolean[] = [];
+	const watch = new MutationObserver(() =>
+		empty.push(
+			card.queryByText("No buses yet.") !== null &&
+				card.queryByTestId("map") === null,
+		),
+	);
+	watch.observe(document.body, { childList: true, subtree: true });
+
+	// Act
+	await saveFromOverview();
+	await saved();
+	await act(async () => delay(100));
+	release();
+	await act(async () => delay(50));
+
+	// Assert
+	watch.disconnect();
+	expect(empty).not.toContain(false);
+	expect(card.getByText("No buses yet.")).toBeVisible();
+});
+
+test("Save from the Overview counts the saved version's map while the network is read again", async () => {
+	// Arrange
+	current = { ...current, component_counts: { buses: 2, lines: 1 } };
+	serveSave(PLOTTED, { component_counts: { buses: 3, lines: 1 } }, () =>
+		networkMap({
+			buses: [
+				{ name: "North", x: 10, y: 54 },
+				{ name: "South", x: 11.5, y: 48 },
+				{ name: "East", x: 14, y: 52 },
+			],
+			lines: [{ name: "n-s", bus0: "North", bus1: "South", s_nom: 500 }],
+		}),
+	);
+	const release = holdNetworkReread();
+	seedDraft([ADD_EAST[0]]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await waitFor(() => expect(marked("buses")).toEqual(["East"]));
+
+	// Act
+	await saveFromOverview();
+	await saved();
+	await waitFor(() => expect(marked("buses")).toEqual([]));
+
+	// Assert
+	expect(drawnBusNames()?.sort()).toEqual(["East", "North", "South"]);
+	expect(card.getByText("3 buses · 1 branch")).toBeVisible();
+	release();
 });
 
 test("Save whose new map cannot be read leaves the Network card its counts", async () => {

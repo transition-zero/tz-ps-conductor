@@ -94,28 +94,35 @@ export function NetworkCard({
 	}>();
 	const [noWebGL, setNoWebGL] = useState(false);
 	// Save clears the draft before the network reaches the version it wrote, so the
-	// draft's drawing stays until a map of another version can be drawn.
+	// draft's drawing stays until a map of another version can be drawn, or the network
+	// reads no buses.
 	const held =
 		last !== undefined &&
 		last.view === view &&
-		last.buses > 0 &&
+		(last.buses > 0 || savedBuses > 0) &&
 		(saving || (wrote !== last.wrote && wrote?.version != null)) &&
 		(source === undefined
 			? map.error === null
 			: source.version_id === last.version);
+	// Save leaves the network's counts as they were until it is read again.
+	const counted =
+		draftedMap ??
+		(wrote?.version != null && source?.version_id === wrote.version
+			? source
+			: undefined);
 	const shown = held
 		? last
 		: {
 				drawn,
-				buses: draftedMap?.buses.name.length ?? savedBuses,
+				buses: counted?.buses.name.length ?? savedBuses,
 				branches:
-					draftedMap === undefined
+					counted === undefined
 						? (counts.lines ?? 0) +
 							(counts.links ?? 0) +
 							(counts.transformers ?? 0)
-						: draftedMap.lines.name.length +
-							draftedMap.links.name.length +
-							draftedMap.transformers.name.length,
+						: counted.lines.name.length +
+							counted.links.name.length +
+							counted.transformers.name.length,
 			};
 	if (
 		!held &&
@@ -148,7 +155,7 @@ export function NetworkCard({
 	)
 		setLast(undefined);
 	const { buses, branches } = shown;
-	if (buses === 0 && !drawsBuses) return null;
+	if (buses === 0 && savedBuses === 0 && !drawsBuses) return null;
 	const tabs = tabLinks(network.project, network.name, version ?? null);
 	const countsText = t`${plural(buses, { one: "# bus", other: "# buses" })} · ${plural(branches, { one: "# branch", other: "# branches" })}`;
 	const countsLine = (
@@ -175,7 +182,7 @@ export function NetworkCard({
 			(drawsSaved && savedBuses > 0 && map.error !== null))
 	)
 		body = text(countsLine);
-	else if (!held && buses === 0 && draft.status !== "pending")
+	else if (buses === 0 && draft.status !== "pending")
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
