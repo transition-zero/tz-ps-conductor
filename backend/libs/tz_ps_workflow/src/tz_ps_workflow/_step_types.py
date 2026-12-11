@@ -78,10 +78,15 @@ class StepSignature:
 
 # The largest integer that JSON.parse reads exactly.
 _MAX_SAFE_INTEGER: Final = 2**53 - 1
-# A margin well inside the depth that response serialisation accepts.
+# Margins well inside the depth that response serialisation accepts.
 _MAX_DEFAULT_DEPTH: Final = 64
+_MAX_TYPE_DEPTH: Final = 32
 _UNKNOWN: Final = StepValueType(kind=StepValueKind.UNKNOWN)
 _UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=False)
+
+
+class _TypeTooDeepError(Exception):
+    pass
 
 
 def build_step_signature(function: Callable[..., object]) -> StepSignature:
@@ -131,7 +136,7 @@ def _read_default(value: object) -> tuple[bool, object]:
 
 def _build_guarded_type(annotation: object) -> StepValueType:
     try:
-        return _build_type(annotation, frozenset())
+        return _build_type(annotation, frozenset(), 0)
     except Exception:
         return _UNKNOWN
 
@@ -153,16 +158,18 @@ def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> S
     if parameter.kind in _KEYWORDLESS_KINDS:
         return _UNKNOWN
     # A tuple literal is one the form replay refuses, so no control can write one.
-    value_type = _build_type(annotation, frozenset())
+    value_type = _build_type(annotation, frozenset(), 0)
     return _UNKNOWN if _holds_tuple(value_type) or _holds_unknown(value_type) else value_type
 
 
-def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
+def _build_type(annotation: object, seen: frozenset[type], depth: int) -> StepValueType:
+    if depth > _MAX_TYPE_DEPTH:
+        raise _TypeTooDeepError
     if _is_expression(annotation):
         return StepValueType(kind=StepValueKind.EXPRESSION)
     plain, is_nullable = _build_without_none(_remove_annotation(annotation))
     core = _remove_annotation(plain)
-    built = _build_core(core, seen)
+    built = _build_core(core, seen, depth)
     if built is None:
         return StepValueType(kind=StepValueKind.UNKNOWN, is_nullable=is_nullable)
     return StepValueType(
@@ -174,15 +181,15 @@ def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
     )
 
 
-def _build_core(annotation: object, seen: frozenset[type]) -> StepValueType | None:
+def _build_core(annotation: object, seen: frozenset[type], depth: int) -> StepValueType | None:
     scalar = _build_scalar(annotation)
     if scalar is not None:
         return scalar
-    collection = _build_collection(annotation, seen)
+    collection = _build_collection(annotation, seen, depth)
     if collection is not None:
         return collection
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return _build_model(annotation, seen)
+        return _build_model(annotation, seen, depth)
     return None
 
 
@@ -200,46 +207,56 @@ def _build_scalar(annotation: object) -> StepValueType | None:
 
 def _build_enum(annotation: type[Enum]) -> StepValueType | None:
     values = tuple(member.value for member in annotation)
-    if not all(isinstance(value, str) and _is_utf8(value) for value in values):
+    if not all(isinstance(value, str) and is_utf8(value) for value in values):
         return None
     return StepValueType(kind=StepValueKind.ENUM, allowed_values=values)
 
 
-def _build_collection(annotation: object, seen: frozenset[type]) -> StepValueType | None:
+def _build_collection(
+    annotation: object, seen: frozenset[type], depth: int
+) -> StepValueType | None:
     origin, arguments = get_origin(annotation), get_args(annotation)
     if origin is tuple:
         # A tuple of any length, tuple[float, ...], has no one control: its members are a list.
-        return None if Ellipsis in arguments else _build_items(StepValueKind.TUPLE, arguments, seen)
+        if Ellipsis in arguments:
+            return None
+        return _build_items(StepValueKind.TUPLE, arguments, seen, depth)
     if origin is list:
-        return _build_items(StepValueKind.LIST, arguments, seen)
+        return _build_items(StepValueKind.LIST, arguments, seen, depth)
     if origin is dict and arguments[:1] == (str,):
-        return _build_mapping(arguments[1:], seen)
+        return _build_mapping(arguments[1:], seen, depth)
     return None
 
 
-def _build_mapping(values: tuple[object, ...], seen: frozenset[type]) -> StepValueType | None:
+def _build_mapping(
+    values: tuple[object, ...], seen: frozenset[type], depth: int
+) -> StepValueType | None:
     # A JSON control gives JSON, so a dict of anything else has no control.
     if values and values[0] is not JsonValue:
-        held = _build_type(values[0], seen)
+        held = _build_type(values[0], seen, depth + 1)
         if _holds_unknown(held) or _holds_tuple(held):
             return None
     return StepValueType(kind=StepValueKind.MAPPING)
 
 
 def _build_items(
-    kind: StepValueKind, members: tuple[object, ...], seen: frozenset[type]
+    kind: StepValueKind, members: tuple[object, ...], seen: frozenset[type], depth: int
 ) -> StepValueType | None:
     if not members:
         return None
-    return StepValueType(kind=kind, items=tuple(_build_type(held, seen) for held in members))
+    return StepValueType(
+        kind=kind, items=tuple(_build_type(held, seen, depth + 1) for held in members)
+    )
 
 
-def _build_model(annotation: type[BaseModel], seen: frozenset[type]) -> StepValueType | None:
+def _build_model(
+    annotation: type[BaseModel], seen: frozenset[type], depth: int
+) -> StepValueType | None:
     if annotation in seen:
         return None
     deeper = seen | {annotation}
     fields = tuple(
-        StepField(name=name, type=_build_type(held.annotation, deeper))
+        StepField(name=name, type=_build_type(held.annotation, deeper, depth + 1))
         for name, held in annotation.model_fields.items()
     )
     return StepValueType(kind=StepValueKind.MODEL, fields=fields)
@@ -299,7 +316,7 @@ def _build_default(value: object, depth: int = 0) -> tuple[bool, object]:
         case int():
             return (True, value) if abs(value) <= _MAX_SAFE_INTEGER else (False, None)
         case str():
-            return (True, value) if _is_utf8(value) else (False, None)
+            return (True, value) if is_utf8(value) else (False, None)
         case float():
             return (True, value) if math.isfinite(value) else (False, None)
         case BaseModel():
@@ -312,7 +329,7 @@ def _build_default(value: object, depth: int = 0) -> tuple[bool, object]:
             return False, None
 
 
-def _is_utf8(value: str) -> bool:
+def is_utf8(value: str) -> bool:
     try:
         value.encode("utf-8")
     except UnicodeEncodeError:
@@ -329,7 +346,7 @@ def _build_default_members(values: list[object], depth: int) -> tuple[bool, obje
 
 def _build_default_entries(entries: Mapping[Any, object], depth: int) -> tuple[bool, object]:
     # A key that is not a str would write as one, and WorkflowValue reserves a leading ``$``.
-    if not all(type(key) is str and _is_utf8(key) and not key.startswith("$") for key in entries):
+    if not all(type(key) is str and is_utf8(key) and not key.startswith("$") for key in entries):
         return False, None
     built = {key: _build_default(entry, depth + 1) for key, entry in entries.items()}
     if not all(is_readable for is_readable, _ in built.values()):

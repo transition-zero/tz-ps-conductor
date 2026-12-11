@@ -676,14 +676,37 @@ def test_a_step_with_an_unreadable_parameter_describes_it_as_unknown_in_a_run_gr
 
 
 @pytest.mark.inspects_code
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [("surrogate_label", (None, None, None)), ("surrogate_name", None)],
-)
-def test_a_step_whose_text_does_not_encode_still_describes_in_a_run_graph(
-    install_step_package: InstallStepPackage, name: str, expected: tuple[None, None, None] | None
+def test_a_step_whose_label_group_and_description_do_not_encode_describes_them_as_none(
+    install_step_package: InstallStepPackage,
 ) -> None:
     # Arrange
+    graph = _build_unreadable_graph(install_step_package, "surrogate_label")
+
+    # Act
+    descriptions = build_step_descriptions(graph)
+
+    # Assert
+    (description,) = descriptions.values()
+    json.loads(description.model_dump_json())
+    assert _read_names(description)[1:] == (None, None, None)
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize("name", unreadable_default_steps.UNDESCRIBABLE_STEPS)
+def test_a_run_graph_that_calls_a_step_that_cannot_be_described_is_refused(
+    install_step_package: InstallStepPackage, name: str
+) -> None:
+    # Arrange
+    graph = _build_unreadable_graph(install_step_package, name)
+
+    # Act and assert
+    with pytest.raises(UnconvertibleGraphError, match="which no usable step of this server is"):
+        build_workflow_form(graph)
+    with pytest.raises(UnconvertibleGraphError, match="which no usable step of this server is"):
+        build_step_descriptions(graph)
+
+
+def _build_unreadable_graph(install_step_package: InstallStepPackage, name: str) -> WorkflowGraph:
     install_step_package(
         "unreadable-steps",
         {"unreadable_steps": unreadable_default_steps.SOURCE},
@@ -691,19 +714,7 @@ def test_a_step_whose_text_does_not_encode_still_describes_in_a_run_graph(
     )
     function = getattr(importlib.import_module("unreadable_steps"), name)
     call = StepCall("held", function, (Var("base"),), ())
-    graph = WorkflowGraph("unreadable", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
-
-    # Act
-    descriptions = build_step_descriptions(graph)
-
-    # Assert
-    for description in descriptions.values():
-        json.loads(description.model_dump_json())
-    if expected is None:
-        assert descriptions == {}
-    else:
-        (description,) = descriptions.values()
-        assert _read_names(description)[1:] == expected
+    return WorkflowGraph("unreadable", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
 
 
 def test_a_step_that_no_usable_step_of_the_server_holds_is_refused(

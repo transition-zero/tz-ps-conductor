@@ -1,7 +1,7 @@
 SOURCE = r"""
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, create_model
 from tz_ps_workflow import step
 
 LOOP = []
@@ -10,6 +10,16 @@ LOOP.append(LOOP)
 DEEP = {}
 for _ in range(300):
     DEEP = {"a": DEEP}
+
+
+DEEP_MODEL = create_model("Level0", leaf=(float, 0.0))
+for _index in range(1, 128):
+    DEEP_MODEL = create_model(f"Level{_index}", inner=(DEEP_MODEL, ...))
+
+# Deferred, because building the validator refuses the name.
+SURROGATE_FIELD = create_model(
+    "SurrogateField", __config__=ConfigDict(defer_build=True), **{"\ud800": (float, 0.0)}
+)
 
 
 class Surrogate(StrEnum):
@@ -101,6 +111,26 @@ def circle(value: float, held: list[str] = LOOP) -> float:
     return value
 
 
+@step(name="unreadable.deep_model", version=1)
+def deep_model(value: float, held: DEEP_MODEL | None = None) -> float:
+    return value
+
+
+@step(name="unreadable.surrogate_field", version=1)
+def surrogate_field(value: float, held: SURROGATE_FIELD | None = None) -> float:
+    return value
+
+
+@step(name="unreadable.number_label", version=1, label=17)
+def number_label(value: float) -> float:
+    return value
+
+
+@step(name="unreadable.text_version", version="v1")
+def text_version(value: float) -> float:
+    return value
+
+
 @step(name="unreadable.readable", version=1)
 def readable(value: float, factor: float = 2.0) -> float:
     return value
@@ -119,4 +149,7 @@ UNREADABLE_STEPS = (
     "circle",
     "tuple_value_default",
     "nested_unknown_default",
+    "deep_model",
 )
+
+UNDESCRIBABLE_STEPS = ("surrogate_name", "surrogate_field", "number_label", "text_version")

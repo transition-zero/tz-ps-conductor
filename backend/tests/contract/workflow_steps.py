@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import importlib
+from pathlib import Path
 from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
+from tz_ps_models import WorkflowRunRequest
 from tz_ps_testing import unreadable_default_steps
 from tz_ps_testing.fixtures import InstallStepPackage
+from tz_ps_testing.workflow_runs import write_run_code
+from tz_ps_workflow import Var, Workflow
+
+from tests.steps.workflow_run_reads import create_workflow_run
+from tz_ps_conductor.dependencies import get_object_store
 
 _STEPS_URL = "/api/workflow-steps"
 _VARIABLE_TYPES_URL = "/api/workflow-variable-types"
@@ -62,6 +70,14 @@ from tz_ps_workflow import step
 def added(value: float) -> float:
     return value
 """
+
+
+def _install_unreadable_steps(install_step_package: InstallStepPackage) -> None:
+    install_step_package(
+        "unreadable-steps",
+        {"unreadable_steps": unreadable_default_steps.SOURCE},
+        {"unreadable": "unreadable_steps"},
+    )
 
 
 def _find_step(body: dict[str, Any], name: str) -> dict[str, Any]:
@@ -165,24 +181,52 @@ def test_a_step_whose_label_group_and_description_do_not_encode_lists_them_as_nu
 
 
 @pytest.mark.inspects_code
-def test_a_step_whose_name_does_not_encode_is_left_out(
+def test_a_step_that_cannot_be_described_is_left_out_and_every_other_is_listed(
     in_process_client: TestClient, install_step_package: InstallStepPackage
 ) -> None:
     # Arrange
-    install_step_package(
-        "unreadable-steps",
-        {"unreadable_steps": unreadable_default_steps.SOURCE},
-        {"unreadable": "unreadable_steps"},
-    )
+    _install_unreadable_steps(install_step_package)
+    describable = (*unreadable_default_steps.UNREADABLE_STEPS, "surrogate_label", "readable")
 
     # Act
     response = in_process_client.get(_STEPS_URL)
 
     # Assert
     assert response.status_code == 200, response.text
-    assert [
-        item["name"] for item in response.json()["items"] if "surrogate_name" in item["name"]
-    ] == []
+    listed = {item["name"] for item in response.json()["items"]}
+    assert {name for name in listed if name.startswith("unreadable.")} == {
+        f"unreadable.{name}" for name in describable
+    }
+    assert "workflow.load" in listed
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize("name", unreadable_default_steps.UNDESCRIBABLE_STEPS)
+def test_the_graph_of_a_run_that_calls_a_step_that_cannot_be_described_answers_409(
+    in_process_client: TestClient,
+    install_step_package: InstallStepPackage,
+    tmp_path: Path,
+    name: str,
+) -> None:
+    # Arrange
+    _install_unreadable_steps(install_step_package)
+    function = getattr(importlib.import_module("unreadable_steps"), name)
+    workflow = Workflow("odd").add_variable("start", float).add_step("held", function, Var("start"))
+    path = tmp_path / "odd.py"
+    workflow.write(path)
+    code_hash = write_run_code(get_object_store(), path.read_text(encoding="utf-8"))
+    run_id = create_workflow_run(
+        WorkflowRunRequest(
+            project="Demo", workflow_name="odd", code_hash=code_hash, values={"start": 1.0}
+        )
+    )
+
+    # Act
+    response = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+
+    # Assert
+    assert response.status_code == 409, response.text
+    assert response.json()["type"].endswith("/workflow-run-unreadable")
 
 
 @pytest.mark.inspects_code

@@ -22,6 +22,7 @@ from tz_ps_workflow import (
     StepValueType,
     UnknownArgumentError,
     Var,
+    is_utf8,
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
@@ -160,7 +161,7 @@ def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescr
     installs it."""
     catalog = _build_step_catalog()
     steps = (catalog.get_step(call) for call in list_step_calls(graph))
-    return {step.name: build_step_description(step) for step in steps if is_describable(step)}
+    return {step.name: build_step_description(step) for step in steps}
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,7 @@ class _StepCatalog:
     steps: Mapping[tuple[str, str], StepDescription]
 
     def get_step(self, call: StepCall) -> StepDescription:
-        """A step whose name two packages announce is not usable, so it is not here."""
+        """A step whose name two packages announce, or that cannot be described, is not here."""
         function = call.function
         found = self.steps.get((function.__module__, function.__name__))
         if found is None:
@@ -180,7 +181,9 @@ class _StepCatalog:
 
 
 def _build_step_catalog() -> _StepCatalog:
-    return _StepCatalog({(step.module, step.function_name): step for step in list_steps()})
+    return _StepCatalog(
+        {(step.module, step.function_name): step for step in list_steps() if is_describable(step)}
+    )
 
 
 @dataclass(frozen=True)
@@ -312,7 +315,12 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
 
 
 def is_describable(step: StepDescription) -> bool:
-    return _is_utf8(step.name)
+    # A step package can hold anything, and one step must not fail the catalog or a run graph.
+    try:
+        build_step_description(step).model_dump_json()
+    except Exception:
+        return False
+    return True
 
 
 def build_step_description(step: StepDescription) -> WorkflowStepDescription:
@@ -329,16 +337,8 @@ def build_step_description(step: StepDescription) -> WorkflowStepDescription:
     )
 
 
-def _is_utf8(text: str) -> bool:
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
 def _keep_utf8(text: str | None) -> str | None:
-    return text if text is None or _is_utf8(text) else None
+    return text if text is None or is_utf8(text) else None
 
 
 def _build_step_parameter(parameter: StepParameter) -> WorkflowStepParameter:
