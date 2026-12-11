@@ -338,6 +338,79 @@ test("deleting the project drops its unsaved workflows", async () => {
 	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual(["Other"]);
 });
 
+const refuseWorkflowDrafts = () => {
+	const setItem = Storage.prototype.setItem;
+	const refused = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(function (this: Storage, key, value) {
+			if (key === "conductor:workflow-drafts")
+				throw new DOMException("Full.", "QuotaExceededError");
+			setItem.call(this, key, value);
+		});
+	onTestFinished(() => refused.mockRestore());
+};
+
+test("a rename the browser cannot move the unsaved workflows for still follows the new name", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	const { router, details } = await openDetails();
+	refuseWorkflowDrafts();
+
+	// Act
+	await renameInDetails(details, "Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByText(
+			"Could not move this project's unsaved workflows in this browser.",
+		),
+	).toBeVisible();
+});
+
+test("a delete the browser cannot remove the unsaved workflows for still leaves the project", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	server.use(getDeleteProjectMockHandler());
+	const { router, details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Actions for Aurelia" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
+		"Aurelia",
+	);
+	refuseWorkflowDrafts();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
+	expect(
+		screen.getByText(
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toBeVisible();
+});
+
 test("a name already taken keeps the details open on the typed name with the server's word", async () => {
 	// Arrange
 	server.use(

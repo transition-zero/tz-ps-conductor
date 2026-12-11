@@ -133,8 +133,16 @@ export function ProjectMenuDialogs() {
 		if (held.value !== undefined) return held.value;
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
-		await useWorkflowDrafts.getState().dropProject(name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		await useWorkflowDrafts
+			.getState()
+			.dropProject(name)
+			.catch(() =>
+				toast.add({
+					title: t`Could not remove this project's unsaved workflows in this browser.`,
+					type: "error",
+				}),
+			);
 		await onDeleted?.();
 		removePath(queryClient, getGetProjectQueryKey(name)[0]);
 		queryClient.removeQueries({

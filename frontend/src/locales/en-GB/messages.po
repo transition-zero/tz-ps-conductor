@@ -3948,6 +3948,10 @@ msgstr "Could not load your networks"
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
+#: src/features/projects/use-rename-project.ts
+msgid "Could not move this project's unsaved workflows in this browser."
+msgstr "Could not move this project's unsaved workflows in this browser."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Could not read the current version."
 msgstr "Could not read the current version."
@@ -4014,6 +4018,10 @@ msgstr "Could not read your draft."
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
 msgstr "Could not refresh the solver's output."
+
+#: src/features/projects/project-menu.tsx
+msgid "Could not remove this project's unsaved workflows in this browser."
+msgstr "Could not remove this project's unsaved workflows in this browser."
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
