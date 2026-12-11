@@ -80,7 +80,11 @@ from tz_ps_conductor.figures_backfill import FiguresBackfill
 from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
-from tz_ps_conductor.measures_backfill import MeasuresBackfill, build_measures_retry_token
+from tz_ps_conductor.measures_backfill import (
+    MEASURES_JOB,
+    MeasuresBackfill,
+    build_measures_retry_token,
+)
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
@@ -285,6 +289,29 @@ def stop_runner() -> None:
     with _lock:
         stop_durable_runner()
         _runner = None
+
+
+def run_measures_backfill() -> None:
+    """Gives every stored version the measures its framework declares and it lacks, and
+    answers once no version lacks one. ``ci_scripts/build_elec_scale_fixture.py`` fills a
+    storage root with it, so a measure case reads the rows a backfill wrote. The service
+    does the same work on the scheduled job instead, two minutes at a time."""
+    backfill = _build_measures_backfill()
+    while backfill.find_next_version_missing_measures() is not None:
+        # A firing's window closes with work still left, and the call after it opens one
+        # of its own, so a part that answers False here is not the end of the work.
+        backfill.run_scheduled_job(MEASURES_JOB.name)
+
+
+def _build_measures_backfill() -> MeasuresBackfill:
+    storage = get_config(StorageConfig)
+    object_store = get_object_store()
+    return MeasuresBackfill(
+        get_warehouse(),
+        build_solvers(storage, object_store),
+        HandoverSpace(object_store, build_solved_network_writer(storage)),
+        get_measures_retry_token(),
+    )
 
 
 def get_persistence() -> Persistence:

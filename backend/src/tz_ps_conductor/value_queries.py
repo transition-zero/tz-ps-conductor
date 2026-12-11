@@ -701,21 +701,27 @@ def _holds_a_formula(framework: Framework, call: Call) -> bool:
     )
 
 
+def is_shape_answerable_as_one_number(query: ValueQuery) -> bool:
+    """Whether this request's shape admits the compiled aggregate, which answers one
+    number. The formula is the other half, which ``find_unsupported_part`` answers, so a
+    caller asks both.
+
+    Only a request for one number does: nothing is grouped and the query counts nothing.
+    Anything else takes ``_find_grouped_plan``, which answers one figure for each group. A
+    count reads the components of each group, which one number does not carry. A time
+    window reaches the plan already applied to the values it reads, so the formula reduces
+    the snapshots the window names.
+    """
+    return not query.group_by and query.aggregate is not Aggregate.COUNT
+
+
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
-    """The plan that answers this request in storage, or None where no plan answers it
-    this way.
-
-    Only a request for one number takes this path: the formula states its own reduction,
-    nothing is grouped and the query counts nothing. A formula that states no reduction
-    takes ``_find_grouped_plan`` instead, which lets the query reduce it. A count reads
-    the components the formula answers over, which one number does not carry.
-
-    A time window reaches here already applied to ``values``, so the formula reduces the
-    snapshots the window names.
-    """
-    if query.group_by or query.aggregate is Aggregate.COUNT:
+    """The plan that answers this request in storage, or None where no plan answers it this
+    way. A formula that states no reduction takes ``_find_grouped_plan`` instead, which lets
+    the query reduce it."""
+    if not is_shape_answerable_as_one_number(query):
         return None
     plan = _build_plan(expression, values, query)
     if isinstance(plan, UnsupportedPart) or plan.reduction is None:

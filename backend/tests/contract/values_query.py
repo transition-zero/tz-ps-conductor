@@ -75,6 +75,7 @@ from tests.steps.api_client import (
     put,
     use_storage,
 )
+from tests.support.value_queries import WEIGHTING_NAMES, write_snapshot_weightings
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor import (
     Network,
@@ -207,7 +208,7 @@ def inputs(client: TestClient) -> TestClient:
         _expect_ok(response)
     series = {name: values for name, _, _, _, values in _GENERATORS if values is not None}
     _expect_ok(patch(client, f"{network_url()}/series", {"generators": {"p_max_pu": series}}))
-    _write_weightings(client, _WEIGHTS)
+    write_snapshot_weightings(client, _WEIGHTS)
     return client
 
 
@@ -227,7 +228,7 @@ def solved_on_two_weightings(client: TestClient) -> str:
 
 
 def _build_weightings(weights: list[float]) -> dict[str, list[float]]:
-    return {name: weights for name in ("objective", "generators", "stores")}
+    return {name: weights for name in WEIGHTING_NAMES}
 
 
 def _build_solved(client: TestClient) -> str:
@@ -259,11 +260,6 @@ def _solve_three_node(client: TestClient, weightings: Mapping[str, list[float]])
     run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
     return run_id
-
-
-def _write_weightings(client: TestClient, weights: list[float]) -> None:
-    body = {"weightings": _build_weightings(weights)}
-    _expect_ok(put(client, f"{network_url()}/snapshot-weightings", body))
 
 
 def _query(client: TestClient, body: Mapping[str, Any], version: str | None = None) -> Any:
@@ -1666,7 +1662,7 @@ def test_a_reduction_inside_the_formula_weighs_a_static_value_as_a_series(
     zero and holds no value at any snapshot, as a series of it does. Read as one number, it
     would hold one, and the sum over time would answer 0 where it holds nothing."""
     # Arrange
-    _write_weightings(inputs, [0.0] * len(_SNAPSHOTS))
+    write_snapshot_weightings(inputs, [0.0] * len(_SNAPSHOTS))
     body = {
         "expression": f"Generator.p_max_pu + mean({_COST}, over=time)",
         "group_by": ["time"],
@@ -1695,7 +1691,7 @@ def test_a_mean_over_snapshots_that_weigh_nothing_holds_no_value(
     weighs nothing it holds no value. One number read once, with no snapshot under it,
     would hold the number."""
     # Arrange
-    _write_weightings(inputs, [0.0] * len(_SNAPSHOTS))
+    write_snapshot_weightings(inputs, [0.0] * len(_SNAPSHOTS))
     expected = _answer_on_the_declared_plan(inputs, body, monkeypatch)
 
     # Act
@@ -1722,7 +1718,7 @@ def test_an_infinity_at_a_snapshot_that_weighs_nothing_holds_a_nan(
     unbounded = {"component_type": "Generator", "name": "g5", "carrier": "gas", "bus": "b1"}
     for response in add_components(inputs, ({**unbounded, "marginal_cost": "Infinity"},)):
         _expect_ok(response)
-    _write_weightings(inputs, [0.0, 1.0, 1.0, 1.0])
+    write_snapshot_weightings(inputs, [0.0, 1.0, 1.0, 1.0])
     expected = _answer_on_the_declared_plan(inputs, body, monkeypatch)
 
     # Act
@@ -4582,7 +4578,7 @@ def every_preset(client: TestClient) -> TestClient:
     for response in add_components(client, bodies):
         _expect_ok(response)
     _expect_ok(patch(client, f"{network_url()}/series", series))
-    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    write_snapshot_weightings(client, _THREE_NODE_WEIGHTS)
     run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
     return client

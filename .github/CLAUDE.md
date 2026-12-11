@@ -76,7 +76,10 @@ what it does.
   a newer push cancels them, and on `main` Windows, macOS and the newer Pythons run only
   in the nightly. The nightly's `build` needs the same legs, the frontend suites
   included, but for the leg above, and its macOS leg also waits on the self-hosted Mac
-  check, so a frontend break fails a night before it blocks a release.
+  check, so a frontend break fails a night before it blocks a release. The nightly's
+  `build` waits on one leg a release does not: the formula query gate, which stops a night
+  when a read is at least ten times slower than its reference (owner, 2026-12-08). A
+  release waits on no benchmark, because that leg holds the one self-hosted Mac for hours.
   `backend/tests/test_release_workflow.py` fails when the two `build` jobs need other
   legs, a shared leg differs, or the nightly's tracking issue or Slack alert leaves a leg
   out.

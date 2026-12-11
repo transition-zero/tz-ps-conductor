@@ -45,6 +45,7 @@ from pathlib import Path
 from tempfile import TemporaryFile
 from typing import IO, Any, NamedTuple, NoReturn
 
+from opentelemetry import trace
 from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
@@ -110,8 +111,15 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
 from tz_ps_datawarehouse.git_installed import is_git_installed
+from tz_ps_datawarehouse.phases import (
+    BYTE_COUNT_ATTRIBUTE,
+    ENTRY_COUNT_ATTRIBUTE,
+    GIT_EXTRACTION_SPAN,
+)
 
 logger = logging.getLogger(__name__)
+
+_tracer = trace.get_tracer(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
@@ -1508,6 +1516,16 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     """
     if not destinations:
         return
+    with _tracer.start_as_current_span(GIT_EXTRACTION_SPAN) as span:
+        _extract_blobs_into(root, commit_sha, destinations)
+        # The byte count stats every extracted file, so it is read only where a provider
+        # records the span, and its own cost then falls inside that span's time.
+        if span.is_recording():
+            span.set_attribute(ENTRY_COUNT_ATTRIBUTE, len(destinations))
+            span.set_attribute(BYTE_COUNT_ATTRIBUTE, _read_extracted_bytes(destinations))
+
+
+def _extract_blobs_into(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
     for destination in destinations.values():
         destination.parent.mkdir(parents=True, exist_ok=True)
     names = list(destinations)
@@ -1546,6 +1564,12 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
         # Read once the process block has waited: git writes its last word as it stops.
         errors.seek(0)
         _raise_when_git_failed(["cat-file", "--batch"], process.returncode, errors.read())
+
+
+def _read_extracted_bytes(destinations: Mapping[str, Path]) -> int:
+    return sum(
+        destination.stat().st_size for destination in destinations.values() if destination.exists()
+    )
 
 
 def _add_git_errors(message: str, errors: IO[bytes]) -> str:
@@ -1605,7 +1629,13 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
 
 
 def extract_blob(root: Path, blob_sha: str, destination: Path) -> Path:
-    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    """One blob, under the span a copy of several is timed under, so a read that copies a
+    version's run values reports what that copy cost rather than leaving it out."""
+    with _tracer.start_as_current_span(GIT_EXTRACTION_SPAN) as span:
+        write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+        if span.is_recording():
+            span.set_attribute(ENTRY_COUNT_ATTRIBUTE, 1)
+            span.set_attribute(BYTE_COUNT_ATTRIBUTE, _read_extracted_bytes({blob_sha: destination}))
     return destination
 
 

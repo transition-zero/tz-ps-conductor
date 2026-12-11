@@ -31,6 +31,9 @@ dependencies = [
     "tz-ps-datawarehouse[sqlite,postgresql]",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
+    # The expression catalogue reads the operators and the function table, so that a new
+    # atom cannot reach a parsed tree without joining the inventory.
+    "tz-ps-expressions",
     # The durable recovery test reads in one process what another wrote, so the
     # fixtures need a store that outlives a process.
     "tz-ps-local-objectstore",
@@ -57,6 +60,7 @@ tz-ps-pypsa = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-durable-runner = { workspace = true }
+tz-ps-expressions = { workspace = true }
 tz-ps-local-objectstore = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
