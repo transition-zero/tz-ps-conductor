@@ -222,6 +222,95 @@ test("answers not found for a workflow deleted since it was last opened", async 
 	expect(await screen.findByText("No workflow named raise-gas")).toBeVisible();
 });
 
+test("answers not found for a workflow deleted while another was open", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(({ params }) => {
+			workflowReads += 1;
+			return storedWorkflow(String(params.name));
+		}),
+	);
+	const { router } = await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "retire-coal" },
+	});
+	await screen.findByRole("button", {
+		name: "Workflow retire-coal, switch workflow",
+	});
+	server.use(
+		getGetWorkflowMockHandler(({ params }) => {
+			if (params.name === "raise-gas") throw problem(404, "No such workflow.");
+			return storedWorkflow(String(params.name));
+		}),
+	);
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+	});
+
+	// Assert
+	expect(await screen.findByText("No workflow named raise-gas")).toBeVisible();
+});
+
+test("reads the stored workflow again when the URL leaves its draft", async () => {
+	// Arrange
+	serveStored("raise-gas");
+	const { router } = await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+	draftWorkflow("Demo", "raise-gas");
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+		search: { draft: true },
+	});
+	expect(await screen.findByText("Unsaved")).toBeVisible();
+	const before = workflowReads;
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+	});
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText("Unsaved")).toBeNull());
+	expect(workflowReads).toBe(before + 1);
+});
+
+test("reads the stored workflow once while only the dock tab changes", async () => {
+	// Arrange
+	serveStored("raise-gas");
+	await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+
+	// Act
+	await userEvent.click(screen.getByRole("tab", { name: "Step" }));
+
+	// Assert
+	expect(await screen.findByText("Select a step.")).toBeVisible();
+	expect(workflowReads).toBe(1);
+});
+
+test.each(["", "?draft=true"])(
+	"invents no draft named constructor%s",
+	async (search) => {
+		// Arrange
+		draftWorkflow("Demo", "raise-gas");
+
+		// Act
+		await open("constructor", search);
+
+		// Assert
+		expect(
+			await screen.findByText("No workflow named constructor"),
+		).toBeVisible();
+	},
+);
+
 test("answers not found for an unknown name with Back to Demo", async () => {
 	// Act
 	await open("raise-gass");
