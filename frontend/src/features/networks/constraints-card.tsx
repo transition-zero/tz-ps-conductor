@@ -18,6 +18,7 @@ import {
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { FieldHelp } from "@/features/forms/field-help";
 import {
 	OverviewList,
@@ -103,7 +104,13 @@ function CustomRows({
 						</span>
 						<ChevronRight className="size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover:opacity-100" />
 					</Link>
-					<FieldHelp label={constraint.name}>
+					<FieldHelp
+						label={constraint.name}
+						link={{
+							href: EXPRESSION_LANGUAGE_URL,
+							text: t`The expression language`,
+						}}
+					>
 						<code className="font-mono text-xs whitespace-pre-wrap">
 							{constraint.expression}
 						</code>

@@ -578,6 +578,7 @@ def _build_durable_runner_dependencies(
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         scheduled_jobs=_find_scheduled_jobs(_build_tidy_up_jobs(solvers, handover)),
+        executor_mark=_root_lock,
     )
 
 

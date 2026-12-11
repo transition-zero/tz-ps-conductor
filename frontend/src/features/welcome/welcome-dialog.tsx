@@ -659,8 +659,11 @@ function DataStep({
 						className="mt-1"
 					/>
 					<div className="flex flex-col gap-0.5">
-						<label htmlFor="welcome-usage-data" className="font-medium">
-							{t`Share usage data with TransitionZero`}
+						<label
+							htmlFor="welcome-usage-data"
+							className="font-medium text-pretty"
+						>
+							{t`Share usage data with TransitionZero and our analytics provider`}
 						</label>
 						<p id="welcome-usage-data-hint" className="text-muted-foreground">
 							{t`Help us improve Conductor, and see the occasional tip or survey.`}
@@ -747,7 +750,7 @@ function McpConnect({ url }: { url: string }) {
 			<div className="flex flex-col gap-2">
 				<p className="text-sm text-muted-foreground">{t`Prompt your agent:`}</p>
 				<div className="relative rounded-lg border bg-muted/50 p-4 pe-12">
-					<pre className="font-mono text-sm break-all whitespace-pre-wrap">
+					<pre className="font-mono text-sm wrap-anywhere whitespace-pre-wrap">
 						{prompt}
 					</pre>
 					<Button

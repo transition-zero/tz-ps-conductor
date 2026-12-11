@@ -253,12 +253,12 @@ export function CustomisePanel(props: CustomiseProps) {
 	);
 }
 
-/** The card header's Customise, which opens the card's editor. */
 export function CustomiseButton({
 	settings,
 	catalogue,
 	network,
 	folded = false,
+	open,
 	className,
 	triggerRef,
 	onClick,
@@ -268,6 +268,8 @@ export function CustomiseButton({
 	network: Network;
 	// The card is too narrow for the label, so its tooltip names it.
 	folded?: boolean;
+	/** In the editor, whether its panel shows; left out on the dashboard. */
+	open?: boolean;
 	className?: string;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
 	onClick: () => void;
@@ -287,6 +289,7 @@ export function CustomiseButton({
 						type="button"
 						ref={triggerRef}
 						onClick={onClick}
+						aria-expanded={open}
 						aria-label={
 							customised && on
 								? t`Customise, changed from its preset, ${on}`
@@ -1116,7 +1119,7 @@ export function CustomiseOption({
 		<div className={cn("flex flex-col gap-1.5", className)}>
 			<Label
 				htmlFor={id}
-				className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:text-muted-foreground"
+				className="flex items-center gap-1.75 leading-5 [&_svg]:size-3.75 [&_svg]:text-muted-foreground"
 			>
 				{icon}
 				{label}
@@ -1168,7 +1171,7 @@ export function CustomiseSelect({
 					if (next !== null && next !== value) onChange(next);
 				}}
 			>
-				<SelectTrigger id={id} className="w-full">
+				<SelectTrigger id={id} className="w-full data-[size=default]:h-8">
 					<SelectValue>
 						{(current: string) => {
 							const item = items.find((each) => each.value === current);
@@ -1227,7 +1230,7 @@ export function CustomiseValue({
 			<ComboboxTrigger
 				id={id}
 				disabled={disabled}
-				className="flex h-7.5 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
+				className="flex h-8 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
 			>
 				{children}
 			</ComboboxTrigger>
@@ -1291,7 +1294,7 @@ export function CustomiseHeader({
 	return (
 		<div
 			className={cn(
-				"flex min-h-14 shrink-0 items-center gap-0.5 border-b py-2.5 ps-4 pe-2.5",
+				"flex h-11 shrink-0 items-center gap-0.5 border-b ps-4 pe-2",
 				className,
 			)}
 		>

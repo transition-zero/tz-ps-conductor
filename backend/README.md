@@ -46,28 +46,31 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Running a release
 
 Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
-from one process. A release is a wheel attached to a GitHub release of this repository; the
+from one process. Each release is on [PyPI](https://pypi.org/project/tz-ps-conductor/),
+and its wheel is also attached to the GitHub release; the
 [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
-versions. Download one, install it with
-[uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+versions. Install it with [uv](https://docs.astral.sh/uv/getting-started/installation/),
+then serve it:
 
 ```bash
-curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
-uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install tz-ps-conductor
 tz-ps-conductor serve
 ```
 
 `uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
-fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl`
-into a virtualenv works too.
+fetches a supported Python when the machine has none. `uv tool upgrade tz-ps-conductor`
+moves it to the latest release. An install made from a downloaded wheel keeps that wheel
+as its source, so `uv tool upgrade` does not move it to PyPI; run
+`uv tool install tz-ps-conductor` once to switch it, or
+`uv tool install 'tz-ps-conductor[postgresql]'` to keep the PostgreSQL driver.
+`pip install tz-ps-conductor` into a virtualenv works too.
 
 The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
 `postgresql` extra, which adds the driver, and follow
 [A PostgreSQL warehouse](#a-postgresql-warehouse):
 
 ```bash
-uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
+uv tool install 'tz-ps-conductor[postgresql]'
 ```
 
 `tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
@@ -850,10 +853,17 @@ reason `retries_exhausted`.
 - **Recovery is a take-over, `takeover_seconds` after a process stops.** Each launch has an
   executor id of its own and writes a heartbeat every `heartbeat_seconds`. A live process
   continues the work of a process whose last heartbeat is older than `takeover_seconds`:
-  its solves and imports, and each workflow run whose step packages it has. A restarted
-  process does not know its old id, so its own interrupted work continues after that
-  limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
-  the process starts, so the take-over runs without waiting for traffic.
+  its solves and imports, and each workflow run whose step packages it has. The HTTP app's
+  lifespan builds the runner when the process starts, so the take-over runs without
+  waiting for traffic.
+- **The next server on a storage root continues a solve at once.** A server that stops
+  ends each solve process and each workflow run, and removes its heartbeat. A server that
+  ends without its stop, such as a kill, leaves its executor id in
+  `<root_path>/state/conductor.lock`, and the next server on that root removes the
+  heartbeat of that id when it starts. A stop during an import, an export or a backfill
+  keeps the heartbeat, so all work of that process then continues after
+  `takeover_seconds`, 5 minutes by default. So does the work of a notebook that is killed,
+  because a notebook takes no root lock.
 - **A process paused for longer than `takeover_seconds` looks stopped.** A live process
   then takes over its workflow runs and runs the current step again. When the paused
   process continues, it also runs that step to the end, so the side effects of the step
