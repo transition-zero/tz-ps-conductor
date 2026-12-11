@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from typing import Final
 
+from tz_ps_models.expressions import Period
 from tz_ps_models.query_body import TimeWindow
 
 _LABEL: Final = re.compile(
@@ -93,18 +95,43 @@ def _build_bucket_key(time: int, buckets: TimeBuckets, first_day: int) -> int:
     return moment.year * 12 + moment.month
 
 
+@dataclass(frozen=True)
+class UnreadableLabel:
+    label: str
+    is_out_of_order: bool
+    """True for a date earlier in real time than the label before it, and False for a
+    label that is not a date."""
+
+
+_BUCKETS_BY_PERIOD: Final = {Period.DAY: TimeBuckets.DAILY, Period.MONTH: TimeBuckets.MONTHLY}
+
+
+def build_period_keys(labels: Sequence[str], period: Period) -> list[int] | UnreadableLabel:
+    """A key for each label, the same for two labels in one ``period`` of the wall clock, as
+    a chart buckets them; or the first label no period can be read from."""
+    times = _read_times(labels)
+    if isinstance(times, UnreadableLabel):
+        return times
+    return [_build_bucket_key(time, _BUCKETS_BY_PERIOD[period], 0) for time in times]
+
+
 def _parse_labels(labels: Sequence[str]) -> list[int] | None:
     """Every label's wall-clock time in milliseconds, and None unless every label is a date
     and none is earlier in real time than the one before."""
+    times = _read_times(labels)
+    return None if isinstance(times, UnreadableLabel) else times
+
+
+def _read_times(labels: Sequence[str]) -> list[int] | UnreadableLabel:
     times: list[int] = []
     latest_instant: int | None = None
     for label in labels:
         read = _read_label(label)
         if read is None:
-            return None
+            return UnreadableLabel(label, is_out_of_order=False)
         wall, instant = read
         if latest_instant is not None and instant < latest_instant:
-            return None
+            return UnreadableLabel(label, is_out_of_order=True)
         latest_instant = instant
         times.append(wall)
     return times

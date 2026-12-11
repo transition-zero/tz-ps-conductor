@@ -36,6 +36,20 @@ class ExpressionProblem:
     severity: ProblemSeverity = ProblemSeverity.ERROR
 
 
+class Period(StrEnum):
+    """A calendar period a reduction works over, one row for each."""
+
+    DAY = "day"
+    MONTH = "month"
+
+
+@dataclass(frozen=True)
+class TimeAxis:
+    labels: tuple[str, ...]
+    weightings: tuple[float, ...]
+    """What a sum over time multiplies each timestep's value by."""
+
+
 class FilterOperator(StrEnum):
     EQUAL = "="
     NOT_EQUAL = "!="
@@ -259,6 +273,10 @@ class ConstraintLookup(ExpressionLookup, ReferenceRules, Protocol):
     """What a custom constraint's check reads of a framework and of one network."""
 
     def calculate_match_count(self, quantity: Quantity) -> MatchCount: ...
+
+    def find_time_axis(self) -> TimeAxis | None:
+        """None where no network is at hand."""
+        ...
 
 
 class ValueLookup(ExpressionLookup, ReferenceRules, Protocol):

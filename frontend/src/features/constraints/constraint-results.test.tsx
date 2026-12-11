@@ -1371,6 +1371,39 @@ test("a per-timestep constraint's cells are its timesteps, and one per component
 	);
 });
 
+test("a constraint with a row for each window shows one cell for each window, named by the window's first timestep", async () => {
+	// Arrange
+	const daily: Constraint = {
+		name: "daily_gas",
+		expression: 'sum(Generator["gas"].p, over=day) <= 1600',
+	};
+	solved(
+		[daily],
+		[
+			{
+				name: "daily_gas",
+				value: { dimensions: ["time"], rows: [byHour([1600, null, 1200])] },
+				slack: { dimensions: ["time"], rows: [byHour([0, null, 400])] },
+				dual: { dimensions: ["time"], rows: [byHour([-60, null, 0])] },
+				binding: { dimensions: ["time"], rows: [byHour([1, null, 0])] },
+			},
+		],
+	);
+	await open(PAGE, "daily_gas");
+	await shown("daily_gas", ["2 cells", "min 0", "min -60", "1 of 2"]);
+
+	// Act
+	const days = await openCells("daily_gas");
+
+	// Assert
+	await waitFor(() =>
+		expect(panelRows(days)).toEqual([
+			["t1", "1,600", "0", "-60", "Yes"],
+			["t3", "1,200", "400", "0", "No"],
+		]),
+	);
+});
+
 test("a cell is matched by its component's type as well as its name", async () => {
 	// Arrange
 	const both = (generator: number, link: number): CellValues => ({

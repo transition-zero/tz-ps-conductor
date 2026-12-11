@@ -19,6 +19,7 @@ from tz_ps_models.expressions import (
     MatchCount,
     Quantity,
     Reference,
+    TimeAxis,
 )
 from tz_ps_models.parameter import ParameterType, ReferenceKind, SeriesSupport, ValueType
 
@@ -122,6 +123,9 @@ class NetworkLookup:
 
     def has_network(self) -> bool:
         return self._network is not None
+
+    def find_time_axis(self) -> TimeAxis | None:
+        return None if self._network is None else self._network.build_time_axis()
 
     def has_series(self) -> bool:
         """False for a model built without its series, which reads every series-held input

@@ -16,6 +16,7 @@ import {
 	ExpressionParser,
 	FactorContext,
 	SenseContext,
+	WindowContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
@@ -41,6 +42,10 @@ interface ExpectedEntry {
 }
 
 const END_TOKEN = "EOF";
+/** The one name after `over=` that takes a size. */
+export const ROLLING = "rolling";
+/** The calendar periods `over=` takes as a window. */
+export const PERIODS = ["day", "month"];
 const AFTER_A_VALUE = new Set([END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"]);
 
 const SENSE_REFUSALS = new Map([
@@ -165,7 +170,8 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 }
 
 // What the grammar takes but an expression refuses: a strict or single-`=` sense, a
-// single-`=` comparison, a number too large to hold, and a second `over=` in one call.
+// single-`=` comparison, a number too large to hold, a second `over=` in one call, and a
+// window's size after a name that takes none or that is not a whole number.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
@@ -182,6 +188,18 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
 			yield tokenRefusal(refusal("number_too_large"), number.symbol);
+		}
+	} else if (node instanceof WindowContext) {
+		const size = node.NUMBER();
+		const open = node.LPAR();
+		if (size !== null && open !== null && node.name().getText() !== ROLLING) {
+			yield {
+				message: refusal("window_size"),
+				position: open.symbol.start,
+				end: endOf(node),
+			};
+		} else if (size !== null && !/^[0-9]+$/.test(size.getText())) {
+			yield tokenRefusal(refusal("window_size_whole"), size.symbol);
 		}
 	} else if (node instanceof ArgumentsContext) {
 		const [, second] = node

@@ -19,6 +19,7 @@ from tz_ps_models.expressions import (
     ProblemSeverity,
     Quantity,
     Reference,
+    TimeAxis,
 )
 from tz_ps_models.framework import ComponentModelFramework
 
@@ -65,6 +66,9 @@ class _Lookup:
 
     def read_value(self, component_type: str, name: str, attribute: str) -> object:
         return 1.0
+
+    def find_time_axis(self) -> TimeAxis | None:
+        return None
 
 
 class _HeatFramework(ComponentModelFramework):

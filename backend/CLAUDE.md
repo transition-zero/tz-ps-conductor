@@ -592,6 +592,9 @@ section keeps only what none of them states.
   by file, so a partition split over several files reads the same on both backends and in
   an older app. `_series_files.py` holds the split, and a partition written before it is
   read as it stands and split at its first series save.
+- **An addition to the expression grammar needs no migration** (owner, 2026-12-11, #3445).
+  An older app refuses a stored expression it cannot parse, so it can neither save nor
+  solve that network, and its import of an exported file removes the constraint and logs it.
 
 ### Runs & durability
 

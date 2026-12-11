@@ -56,6 +56,7 @@ from tz_ps_models.errors import (
     StructuredTimestepsError,
     UndeclaredComponentWarning,
 )
+from tz_ps_models.expressions import TimeAxis
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
@@ -821,6 +822,16 @@ class NetworkModel(NamedModel):
         return build_full_snapshot_weightings(
             self.snapshot_weightings, self._list_declared_weighting_names(), len(self.timesteps)
         )
+
+    def build_time_axis(self) -> TimeAxis:
+        """Each timestep with the framework's ``energy_weighting_name`` weighting, or 1 where
+        it names none or is not registered."""
+        framework = self._find_framework()
+        name = None if framework is None else framework.energy_weighting_name
+        weightings = (
+            (1.0,) * len(self.timesteps) if name is None else self.build_snapshot_weightings()[name]
+        )
+        return TimeAxis(tuple(self.timesteps), tuple(weightings))
 
     def set_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
         """Replace every weighting: a name left out is 1 at every snapshot. A change drops

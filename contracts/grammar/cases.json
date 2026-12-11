@@ -577,7 +577,7 @@
       "refusal": {
         "position": 22,
         "end": 23,
-        "message": "Expected `components` or `time` after `over=`, but found `)`."
+        "message": "Expected `components`, `time`, `day` or `month` after `over=`, but found `)`."
       }
     },
     {
@@ -690,6 +690,78 @@
         "position": 8,
         "end": 19,
         "message": "This value has no closing \"."
+      }
+    },
+    {
+      "text": "sum(Generator[\"gas\"].p, over=day) <= 1600",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator[\"gas\"].p, over=month) <= 1600",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator[\"gas\"].p, over=rolling(24)) <= 1600",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p, over = rolling ( 24 ) ) <= 5",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p, over=week) <= 5",
+      "valid": true
+    },
+    {
+      "text": "sum(day.p, over=day) <= rolling(1)",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p, over=day(3)) <= 5",
+      "refusal": {
+        "position": 25,
+        "end": 28,
+        "message": "Only `rolling` takes a size, as in `over=rolling(24)`."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=rolling(2.5)) <= 5",
+      "refusal": {
+        "position": 30,
+        "end": 33,
+        "message": "A rolling window's size is a whole number of timesteps."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=rolling(1e3)) <= 5",
+      "refusal": {
+        "position": 30,
+        "end": 33,
+        "message": "A rolling window's size is a whole number of timesteps."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=rolling()) <= 5",
+      "refusal": {
+        "position": 30,
+        "end": 31,
+        "message": "Expected a count of timesteps, but found `)`."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=rolling(-1)) <= 5",
+      "refusal": {
+        "position": 30,
+        "end": 31,
+        "message": "Expected a count of timesteps, but found `-`."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=day month) <= 5",
+      "refusal": {
+        "position": 26,
+        "end": 31,
+        "message": "Expected `,` or `)`, but found `month`."
       }
     }
   ],
@@ -881,6 +953,10 @@
         "end": 20,
         "message": "Expected `+`, `-`, `*`, `/` or the end of the expression, but found `>`."
       }
+    },
+    {
+      "text": "sum(Generator.p, over=day)",
+      "valid": true
     }
   ],
   "checks": {
@@ -1256,7 +1332,7 @@
         "refusal": {
           "position": 22,
           "end": 27,
-          "message": "`over` takes `components` or `time`."
+          "message": "`over` takes `components`, `time`, `day` or `month`."
         }
       },
       {
@@ -1375,6 +1451,174 @@
           "position": 4,
           "end": 18,
           "message": "Name an attribute after `Generator`."
+        }
+      },
+      {
+        "text": "sum(Generator[\"g\"].p, over=day) <= 1600",
+        "shape": {
+          "components": false,
+          "time": true,
+          "window": "day"
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=month) <= Generator.p_nom",
+        "shape": {
+          "components": true,
+          "time": true,
+          "window": "month"
+        }
+      },
+      {
+        "text": "sum(Generator[\"g\"].p, over=day) <= 0.5 * sum(Load[\"l\"].p_set, over=day)",
+        "shape": {
+          "components": false,
+          "time": true,
+          "window": "day"
+        }
+      },
+      {
+        "text": "mean(Generator.p, over=day) >= min(Generator.p_max_pu, over=day)",
+        "shape": {
+          "components": true,
+          "time": true,
+          "window": "day"
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=day) <= count(Generator.p_max_pu, over=day)",
+        "shape": {
+          "components": true,
+          "time": true,
+          "window": "day"
+        }
+      },
+      {
+        "text": "sum(sum(Generator.p, over=day), over=components) <= 5",
+        "shape": {
+          "components": false,
+          "time": true,
+          "window": "day"
+        }
+      },
+      {
+        "text": "sum(sum(Generator.p, over=components), over=day) <= 5",
+        "shape": {
+          "components": false,
+          "time": true,
+          "window": "day"
+        }
+      },
+      {
+        "text": "abs(max(Generator.p_max_pu, over=month)) <= Generator.p_nom",
+        "shape": {
+          "components": true,
+          "time": true,
+          "window": "month"
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=week) <= 5",
+        "refusal": {
+          "position": 22,
+          "end": 26,
+          "message": "`over` takes `components`, `time`, `day` or `month`."
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=year) <= 5",
+        "refusal": {
+          "position": 22,
+          "end": 26,
+          "message": "`over` takes `components`, `time`, `day` or `month`."
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=rolling) <= 5",
+        "refusal": {
+          "position": 22,
+          "end": 29,
+          "message": "`over` takes `components`, `time`, `day` or `month`."
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=rolling(24)) <= 5",
+        "refusal": {
+          "position": 22,
+          "end": 33,
+          "message": "A rolling window can't be used yet."
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=rolling ( 24 )) <= 5",
+        "refusal": {
+          "position": 22,
+          "end": 36,
+          "message": "A rolling window can't be used yet."
+        }
+      },
+      {
+        "text": "abs(Generator.efficiency, over=day) >= 1",
+        "refusal": {
+          "position": 31,
+          "end": 34,
+          "message": "`abs` takes no `over=`."
+        }
+      },
+      {
+        "text": "sum(Generator[\"g\"].p, over=day) <= Generator[\"g\"].p",
+        "refusal": {
+          "position": 32,
+          "end": 34,
+          "message": "One side has a value for each day and the other a value for each timestep. Reduce the other side with `over=day` too, or over all of time."
+        }
+      },
+      {
+        "text": "Generator[\"g\"].p - sum(Generator[\"g\"].p, over=month) >= 0",
+        "refusal": {
+          "position": 17,
+          "end": 18,
+          "message": "One side has a value for each month and the other a value for each timestep. Reduce the other side with `over=month` too, or over all of time."
+        }
+      },
+      {
+        "text": "sum(Generator[\"g\"].p, over=day) <= sum(Generator[\"g\"].p, over=month)",
+        "refusal": {
+          "position": 32,
+          "end": 34,
+          "message": "One side has a value for each day and the other a value for each month. Use the same window on both sides."
+        }
+      },
+      {
+        "text": "max(sum(Generator.p_max_pu, over=day), over=time) <= 5",
+        "refusal": {
+          "position": 0,
+          "end": 49,
+          "message": "This value is already reduced for each day, so `max` can't reduce it over time again."
+        }
+      },
+      {
+        "text": "sum(sum(Generator.p, over=day)) <= 5",
+        "refusal": {
+          "position": 0,
+          "end": 31,
+          "message": "This value is already reduced for each day, so `sum` can't reduce it over time again."
+        }
+      },
+      {
+        "text": "sum(sum(Generator.p, over=month), over=day) <= 5",
+        "refusal": {
+          "position": 0,
+          "end": 43,
+          "message": "This value is already reduced for each month, so `sum` can't reduce it over time again."
+        }
+      },
+      {
+        "text": "sum(Generator.p_nom, over=day) <= 5",
+        "refusal": {
+          "position": 26,
+          "end": 29,
+          "message": "`over=day` needs a value over time."
         }
       }
     ],
@@ -1944,6 +2188,54 @@
         "shape": {
           "components": false,
           "time": false
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=day)",
+        "refusal": {
+          "position": 22,
+          "end": 25,
+          "message": "A window such as `over=day` works only in a constraint."
+        }
+      },
+      {
+        "text": "sum(supply(Generator), over=month)",
+        "refusal": {
+          "position": 28,
+          "end": 33,
+          "message": "A window such as `over=month` works only in a constraint."
+        }
+      },
+      {
+        "text": "mean(Generator.p, over=rolling(24))",
+        "refusal": {
+          "position": 23,
+          "end": 34,
+          "message": "A window such as `over=rolling(24)` works only in a constraint."
+        }
+      },
+      {
+        "text": "supply(Generator, over=day)",
+        "refusal": {
+          "position": 23,
+          "end": 26,
+          "message": "`supply` takes no `over=`."
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price > 1, 1, over=day)",
+        "refusal": {
+          "position": 38,
+          "end": 41,
+          "message": "`where` takes no `over=`."
+        }
+      },
+      {
+        "text": "total_timestep_weight(over=month)",
+        "refusal": {
+          "position": 27,
+          "end": 32,
+          "message": "`total_timestep_weight` takes no `over=`."
         }
       }
     ]

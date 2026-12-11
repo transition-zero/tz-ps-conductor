@@ -10,7 +10,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The total of the values, over components and time or over one of them."
+      "description": "The total of the values, over components and time or over one of them. In a constraint, also for each day or each month."
     },
     "mean": {
       "arguments": [
@@ -22,7 +22,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The average of the values, over components and time or over one of them."
+      "description": "The average of the values, over components and time or over one of them. In a constraint, also for each day or each month."
     },
     "min": {
       "arguments": [
@@ -34,7 +34,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The smallest of the values, over components and time or over one of them."
+      "description": "The smallest of the values, over components and time or over one of them. In a constraint, also for each day or each month."
     },
     "max": {
       "arguments": [
@@ -46,7 +46,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The largest of the values, over components and time or over one of them."
+      "description": "The largest of the values, over components and time or over one of them. In a constraint, also for each day or each month."
     },
     "count": {
       "arguments": [
@@ -58,7 +58,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": false,
-      "description": "How many values there are, or how many cells a condition holds for."
+      "description": "How many values there are, or how many cells a condition holds for. In a constraint, also for each day or each month."
     },
     "abs": {
       "arguments": [

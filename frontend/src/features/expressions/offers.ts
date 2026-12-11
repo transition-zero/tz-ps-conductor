@@ -4,7 +4,10 @@ import {
 	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "@tz-ps-conductor/sdk/expressions/completion";
-import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
+import {
+	type ExpressionMode,
+	PERIODS,
+} from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	AttributeKind,
 	ConstraintQuantity,
@@ -91,7 +94,10 @@ export function offersOf(
 		return mode === "derived" ? keywordOffers(completion) : [];
 	}
 	if (completion.kind === "over") {
-		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
+		// A window is a constraint's alone, so only a constraint offers one.
+		const values =
+			mode === "constraint" ? [...DIMENSIONS, ...PERIODS] : DIMENSIONS;
+		return offersFor(completion, values).map((text) => ({ text }));
 	}
 	if (completion.kind === "attribute") {
 		// An attribute is offered only once its label has loaded.

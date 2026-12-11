@@ -129,7 +129,7 @@ export function completionAt(
 	}
 	const afterDot = tokens[caret - 1]?.type === ExpressionParser.DOT;
 	switch (name.ruleList.at(-1)) {
-		case ExpressionParser.RULE_argument:
+		case ExpressionParser.RULE_window:
 			return { kind: "over", from, typed: raw };
 		case ExpressionParser.RULE_reference: {
 			const owner = afterDot ? ownerBeforeDot(tokens, caret - 1) : undefined;

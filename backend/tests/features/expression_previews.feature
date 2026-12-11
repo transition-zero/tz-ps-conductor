@@ -65,3 +65,4 @@ Feature: Preview what a reference in an expression reads
       | a result            | Bus.marginal_price | constraint    | 4        | 18       | `Bus.marginal_price` is a result, which a constraint can't use. |
       | an unknown attribute | Generator.p_nim   | derived value | 10       | 15       | `Generator.p_nim` is not an attribute.                     |
       | text that is not one | Generator.        | derived value | 10       | 10       | Expected an attribute, but found the end.                  |
+      | a window            | sum(Generator.p, over=day) | derived value | 22 | 25     | A window such as `over=day` works only in a constraint.    |
