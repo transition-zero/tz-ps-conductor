@@ -4903,8 +4903,9 @@ components:
       additionalProperties: false
       required: [location, message, step_id, parameter]
       description: |
-        An item of the `errors` of `/problems/invalid-workflow`: a refusal and the step
-        and parameter it belongs to.
+        A refusal and the step and parameter it belongs to: an item of the `errors` of
+        `/problems/invalid-workflow`, and the `refusal` of a check, which is the item a
+        save of the same document would answer.
       properties:
         location: {type: string}
         message: {type: string}
@@ -4917,19 +4918,6 @@ components:
       required: [workflow]
       properties:
         workflow: {$ref: '#/components/schemas/WorkflowForm'}
-
-    WorkflowRefusal:
-      type: object
-      additionalProperties: false
-      required: [location, message, step_id, parameter]
-      description: |
-        What a save would answer for the same document, as one item of its 422. `location`
-        is the path a save answers, under `body.workflow`.
-      properties:
-        location: {type: string}
-        message: {type: string}
-        step_id: {type: [string, 'null']}
-        parameter: {type: [string, 'null']}
 
     WorkflowCheck:
       type: object
@@ -4944,7 +4932,7 @@ components:
           description: The module text a save would store.
         refusal:
           oneOf:
-            - {$ref: '#/components/schemas/WorkflowRefusal'}
+            - {$ref: '#/components/schemas/PlacedError'}
             - {type: 'null'}
 
     StoredWorkflowUpdate:

@@ -103,9 +103,7 @@ class LocatedError(BaseModel):
 
 class PlacedError(LocatedError):
     step_id: str | None
-    """The step the refusal belongs to, or null where it names none."""
     parameter: str | None
-    """The parameter of that step, or null where the refusal names none."""
 
 
 class PositionedError(LocatedError):
@@ -1338,16 +1336,12 @@ class WorkflowCheckRequest(BaseModel):
     workflow: WorkflowForm
 
 
-class WorkflowRefusal(PlacedError):
-    """What a save would answer for the same document, as one item of its 422."""
-
-
 class WorkflowCheck(BaseModel):
     """Exactly one of `code` and `refusal` is null."""
 
     code: str | None
     """The module text a save would store."""
-    refusal: WorkflowRefusal | None
+    refusal: PlacedError | None
 
 
 class StoredWorkflowRestore(BaseModel):

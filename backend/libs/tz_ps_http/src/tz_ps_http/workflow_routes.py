@@ -45,7 +45,7 @@ from tz_ps_http.segments import (
     parse_version_segment,
 )
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
-from tz_ps_http.workflow_replay import build_workflow
+from tz_ps_http.workflow_replay import NESTED_TOO_DEEP, build_workflow
 from tz_ps_http.workflow_run_resources import build_workflow_run_resource
 
 router = APIRouter()
@@ -107,21 +107,19 @@ def create_workflow(
 )
 def check_workflow(body: schemas.WorkflowCheckRequest) -> schemas.WorkflowCheck:
     try:
-        workflow = build_workflow(body.workflow)
-        _validate_stored_name(body.workflow.name)
+        code = _build_checked_code(body.workflow)
     except InvalidWorkflowError as refusal:
-        placed = build_placed_error(refusal)
-        return schemas.WorkflowCheck(
-            code=None, refusal=schemas.WorkflowRefusal(**placed.model_dump())
-        )
-    return schemas.WorkflowCheck(code=workflow.build_stored_module_text(), refusal=None)
+        return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal))
+    return schemas.WorkflowCheck(code=code, refusal=None)
 
 
-def _validate_stored_name(name: str) -> None:
+def _build_checked_code(form: WorkflowForm) -> str:
+    workflow = build_workflow(form)
+    _run_and_locate_name_refusals(lambda: validate_stored_workflow_name(form.name), "name")
     try:
-        validate_stored_workflow_name(name)
-    except (MalformedNameError, ReservedNameError) as refusal:
-        raise InvalidWorkflowError("name", str(refusal)) from refusal
+        return workflow.build_stored_module_text()
+    except RecursionError as refusal:
+        raise InvalidWorkflowError("steps", NESTED_TOO_DEEP) from refusal
 
 
 @router.put(
@@ -338,13 +336,11 @@ def copy_workflow(
     return _build_answer(workflows, stored, response)
 
 
-def _run_and_locate_name_refusals(
-    write: Callable[[], StoredWorkflow], location: str
-) -> StoredWorkflow:
+def _run_and_locate_name_refusals[T](write: Callable[[], T], location: str) -> T:
     """A name a stored workflow cannot take, such as the editor's own route name, is
-    refused by ``ProjectWorkflows`` with the workflow package's own error. The problem
-    mapping holds no entry for it, so the request would answer 500 for a name the client
-    sent. ``location`` is the field that carried the name."""
+    refused with the workflow package's own error. The problem mapping holds no entry for
+    it, so the request would answer 500 for a name the client sent. ``location`` is the
+    field that carried the name."""
     try:
         return write()
     except (MalformedNameError, ReservedNameError) as refusal:

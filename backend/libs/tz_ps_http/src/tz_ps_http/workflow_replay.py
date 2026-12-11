@@ -41,13 +41,14 @@ from tz_ps_workflow import (
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
-from tz_ps_workflow.errors import UnresolvedAnnotationError
+from tz_ps_workflow.errors import UnresolvedAnnotationError, WorkflowError
 from tz_ps_workflow.graph import (
     Absolute,
     Comparison,
     ComparisonOperator,
     Division,
     Subtraction,
+    find_input_name,
     get_annotations,
     remove_metadata,
 )
@@ -74,6 +75,7 @@ _OPERANDS: Final[Mapping[str, type[Subtraction | Division]]] = {
     "$subtract": Subtraction,
     "$divide": Division,
 }
+NESTED_TOO_DEEP: Final = "this document is nested too deeply"
 _COMPARISON_OPERATORS: Final[frozenset[str]] = frozenset(get_args(ComparisonOperator))
 
 _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
@@ -83,6 +85,8 @@ _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
     "int": int,
     "str": str,
 }
+_NODE_PARAMETERS: Final = frozenset({"max_passes", "items", "start"})
+_BLOCK_FIELDS: Final = frozenset({"then", "otherwise", "body"})
 _UNION_ORIGINS: Final = frozenset({Union, UnionType})
 _CONTAINER_ORIGINS: Final = frozenset({list, set, frozenset, dict})
 
@@ -201,19 +205,53 @@ def _replay_node(
             case _:
                 assert_never(node)
     except InvalidWorkflowError as refusal:
-        if refusal.step_id is None and not isinstance(node, WorkflowFinishedWhenNode):
-            refusal.step_id = node.id
-            refusal.parameter = _find_keyword_at(refusal.location, place)
+        _place_refusal(refusal, node, place, catalog)
         raise
 
 
-def _find_keyword_at(location: str, place: str) -> str | None:
-    """The innermost node to refuse sets its own place first, so a refusal that reaches the
-    node it belongs to is placed here, on a keyword where its location names one."""
-    prefix = f"{place}.keywords."
-    if not location.startswith(prefix):
-        return None
-    return location.removeprefix(prefix).split(".", 1)[0]
+def _place_refusal(
+    refusal: InvalidWorkflowError, node: WorkflowNode, place: str, catalog: _StepCatalog
+) -> None:
+    """A refusal the replay raised itself names no step, and belongs to the innermost node
+    whose place holds its location; a finished-when test belongs to its loop."""
+    if refusal.step_id is not None or isinstance(node, WorkflowFinishedWhenNode):
+        return
+    if refusal.location != place and not refusal.location.startswith(f"{place}."):
+        return
+    path = refusal.location.removeprefix(place).removeprefix(".")
+    if _is_in_a_child_node(node, path):
+        return
+    refusal.step_id = node.id
+    refusal.parameter = _find_parameter(node, path, catalog)
+
+
+def _is_in_a_child_node(node: WorkflowNode, path: str) -> bool:
+    field, _, rest = path.partition(".")
+    if field not in _BLOCK_FIELDS:
+        return False
+    index = rest.partition(".")[0]
+    children = getattr(node, field, ())
+    return not (
+        index.isdigit()
+        and int(index) < len(children)
+        and isinstance(children[int(index)], WorkflowFinishedWhenNode)
+    )
+
+
+def _find_parameter(node: WorkflowNode, path: str, catalog: _StepCatalog) -> str | None:
+    field = path.partition(".")[0]
+    if not isinstance(node, WorkflowStepNode):
+        return field if field in _NODE_PARAMETERS else None
+    if field == "input":
+        function = catalog.functions.get(node.step)
+        return None if function is None else find_input_name(function)
+    if field == "keywords" and node.keywords is not MISSING:
+        rest = path.removeprefix("keywords.")
+        return next(
+            (name for name in node.keywords if rest == name or rest.startswith(f"{name}.")),
+            None,
+        )
+    return None
 
 
 def _replay_step(
@@ -377,14 +415,13 @@ def _run_builder_call(work: Callable[[], object], place: str) -> None:
     try:
         work()
     except ValueError as refusal:
-        raise InvalidWorkflowError(
-            place,
-            str(refusal),
-            getattr(refusal, "step_id", None),
-            getattr(refusal, "parameter", None),
-        ) from refusal
+        if isinstance(refusal, WorkflowError):
+            raise InvalidWorkflowError(
+                place, str(refusal), refusal.step_id, refusal.parameter
+            ) from refusal
+        raise InvalidWorkflowError(place, str(refusal)) from refusal
     except RecursionError as refusal:
-        raise InvalidWorkflowError(place, "this document is nested too deeply") from refusal
+        raise InvalidWorkflowError(place, NESTED_TOO_DEEP) from refusal
 
 
 @dataclass(frozen=True)

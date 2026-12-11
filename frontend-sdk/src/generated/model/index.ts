@@ -381,7 +381,6 @@ export * from './workflowLoopUntilNode.ts';
 export * from './workflowLoopUntilNodeKind.ts';
 export * from './workflowNode.ts';
 export * from './workflowPage.ts';
-export * from './workflowRefusal.ts';
 export * from './workflowRun.ts';
 export * from './workflowRunCreate.ts';
 export * from './workflowRunCreateSolveParams.ts';
