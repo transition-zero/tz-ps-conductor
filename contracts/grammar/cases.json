@@ -741,6 +741,22 @@
       }
     },
     {
+      "text": "sum(Generator.p, over=rolling(999999999)) <= 5",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p, over=rolling(0000000024)) <= 5",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p, over=rolling(1000000000)) <= 5",
+      "refusal": {
+        "position": 30,
+        "end": 40,
+        "message": "This number is too large."
+      }
+    },
+    {
       "text": "sum(Generator.p, over=rolling()) <= 5",
       "refusal": {
         "position": 30,

@@ -113,6 +113,19 @@ def test_a_refusal_does_not_depend_on_what_was_parsed_before() -> None:
     assert raised.value.message == "Expected `,` or `]`, but found the end."
 
 
+def test_a_rolling_size_too_long_for_python_to_read_is_refused_as_too_large() -> None:
+    # Arrange
+    text = f"sum(Generator.p, over=rolling({'9' * 5000})) <= 5"
+
+    # Act
+    with pytest.raises(ConstraintSyntaxError) as raised:
+        parse_constraint(text)
+
+    # Assert
+    assert raised.value.message == "This number is too large."
+    assert (raised.value.position, raised.value.end) == (30, 5030)
+
+
 @pytest.mark.parametrize("case", _load_check_cases())
 def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, Any]) -> None:
     # Arrange
