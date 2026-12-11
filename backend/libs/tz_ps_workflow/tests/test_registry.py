@@ -60,6 +60,21 @@ class Bomb:
 BOMB = Bomb()
 
 
+class Foreign:
+    def __eq__(self, other):
+        raise RuntimeError("no comparison")
+
+    __hash__ = None
+
+
+@step(name="bomb.foreign", version=1)
+def foreign(value: float) -> float:
+    return value
+
+
+foreign.__module__ = Foreign()
+
+
 @step(name="bomb.fine", version=1)
 def fine(value: float) -> float:
     return value

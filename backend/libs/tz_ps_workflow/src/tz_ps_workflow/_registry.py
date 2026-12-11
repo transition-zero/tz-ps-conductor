@@ -278,4 +278,7 @@ def _describe_member(
 
 
 def _build_cause(error: Exception) -> str:
-    return f"{type(error).__name__}: {error}"
+    try:
+        return f"{type(error).__name__}: {error}"
+    except Exception:
+        return type(error).__name__

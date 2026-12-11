@@ -54,6 +54,7 @@ _FINISH_CHECK_PLACE: Final = "a finished-when test"
 
 logger = logging.getLogger(__name__)
 
+# Dedupes the log only, per process; tests reset it.
 _logged_left_out: set[tuple[str, str]] = set()
 
 

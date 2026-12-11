@@ -110,6 +110,21 @@ class Unordered(str):
 BOMB = Bomb()
 
 
+class Foreign:
+    def __eq__(self, other):
+        raise RuntimeError("no comparison")
+
+    __hash__ = None
+
+
+@step(name="hostile.foreign", version=1)
+def foreign(value: float) -> float:
+    return value
+
+
+foreign.__module__ = Foreign()
+
+
 @step(name=Unordered("hostile.bad"), version=1)
 def bad(value: float) -> float:
     return value
@@ -118,6 +133,32 @@ def bad(value: float) -> float:
 @step(name="hostile.fine", version=1)
 def fine(value: float) -> float:
     return value
+"""
+
+
+_UNPRINTABLE_ERROR_MODULE = """\
+class Unprintable(Exception):
+    def __str__(self):
+        raise RuntimeError("no text")
+
+    def __repr__(self):
+        raise RuntimeError("no repr")
+
+
+raise Unprintable()
+"""
+
+_LAZY_EXPORT_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="lazy.fine", version=1)
+def fine(value: float) -> float:
+    return value
+
+
+def __getattr__(name):
+    raise ImportError("the optional dependency of " + name + " is missing")
 """
 
 
@@ -317,6 +358,47 @@ def test_a_hostile_step_module_leaves_the_step_list_and_the_run_graph_answering(
 
 
 @pytest.mark.inspects_code
+def test_a_broken_module_whose_error_cannot_be_printed_leaves_the_catalog_answering(
+    in_process_client: TestClient, install_step_package: InstallStepPackage, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package("added-steps", {"added_steps": _ONE_STEP}, {"added": "added_steps"})
+    install_step_package(
+        "unprintable-steps",
+        {"unprintable_steps": _UNPRINTABLE_ERROR_MODULE},
+        {"unprintable": "unprintable_steps"},
+    )
+    run_id = _create_run_calling(importlib.import_module("added_steps").added, tmp_path)
+
+    # Act
+    listed = in_process_client.get(_STEPS_URL)
+    graph = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+
+    # Assert
+    assert listed.status_code == 200, listed.text
+    assert _find_step(listed.json(), "added.step")["name"] == "added.step"
+    assert graph.status_code == 200, graph.text
+
+
+@pytest.mark.inspects_code
+def test_the_graph_of_a_run_that_names_a_lazy_export_that_fails_answers_409(
+    in_process_client: TestClient, install_step_package: InstallStepPackage, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package("lazy-steps", {"lazy_steps": _LAZY_EXPORT_STEPS}, {"lazy": "lazy_steps"})
+    run_id = _create_run_calling(
+        importlib.import_module("lazy_steps").fine, tmp_path, rename=("fine", "lazy")
+    )
+
+    # Act
+    response = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+
+    # Assert
+    assert response.status_code == 409, response.text
+    assert response.json()["type"].endswith("/workflow-run-unreadable")
+
+
+@pytest.mark.inspects_code
 def test_the_step_list_describes_each_step_once(
     in_process_client: TestClient, install_step_package: InstallStepPackage
 ) -> None:
@@ -347,11 +429,16 @@ def test_the_graph_of_a_run_describes_each_step_once(
     assert response.json()["step_descriptions"]["once.step"]["label"] == "Once"
 
 
-def _create_run_calling(function: Callable[..., object], tmp_path: Path) -> str:
+def _create_run_calling(
+    function: Callable[..., object], tmp_path: Path, rename: tuple[str, str] | None = None
+) -> str:
     workflow = Workflow("odd").add_variable("start", float).add_step("held", function, Var("start"))
     path = tmp_path / "odd.py"
     workflow.write(path)
-    code_hash = write_run_code(get_object_store(), path.read_text(encoding="utf-8"))
+    code = path.read_text(encoding="utf-8")
+    if rename is not None:
+        code = code.replace(*rename)
+    code_hash = write_run_code(get_object_store(), code)
     return create_workflow_run(
         WorkflowRunRequest(
             project="Demo", workflow_name="odd", code_hash=code_hash, values={"start": 1.0}
