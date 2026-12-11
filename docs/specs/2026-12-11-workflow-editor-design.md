@@ -106,6 +106,9 @@ lacks. It keeps every feature of the prototype.
    the prototype. Two people may edit at once; whoever saves second gets the
    newer-version banner. There is no server-side draft, editor lock or "someone else is
    editing" state, unlike a network.
+   Known risk: the desktop app falls back to another port when its own is taken, which
+   changes the page's origin, so the browser's drafts and the dock width are not found
+   until it runs on its own port again.
 
 ## Proposed: Claude's calls, for the owner to check
 
@@ -239,7 +242,9 @@ lacks. It keeps every feature of the prototype.
   rules (`use-workflow-draft`, `use-editor-store`, `stale.ts`) are reused as logic. The
   badge reads **Unsaved · N changes**, not "Draft", so it is not read as a network's
   shared draft. It keeps the look of `draft-header-controls`. Leaving with unsaved
-  changes asks first.
+  changes asks first. Discard asks first once a draft has edits (rung 4). A draft that
+  was never saved offers Discard on its bar, which returns to the project: a design
+  change from mockup 03, which shows only **Unsaved** there.
 - **Prototype interactions kept.** Drag to reorder steps; fold and unfold a frame and
   Collapse all; function signature and result editing, and a guard on deleting a
   function a call still uses. Each is an acceptance item of the rung that owns it.
