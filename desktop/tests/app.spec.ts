@@ -3078,6 +3078,31 @@ test("Let AI agents connect writes mcp.enabled, and turning it off writes it fal
 	await app.close();
 });
 
+test("Let AI agents delete networks shows only while agents may connect, and writes mcp.allow_deletes", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "AI Agents");
+	const deletes = settings.getByRole("checkbox", {
+		name: "Let AI agents delete networks",
+	});
+
+	// Assert
+	await expect(deletes).toBeHidden();
+
+	// Act
+	await settings
+		.getByRole("checkbox", { name: "Let AI agents connect" })
+		.check();
+	await deletes.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		mcp: { enabled: true, allow_deletes: true },
+	});
+	await app.close();
+});
+
 test("AI Agents shows the running backend's MCP address in one setup prompt, and copies it", async () => {
 	// Arrange
 	const { app, page } = await launchOnFakeBackend({ mcp: { enabled: true } });

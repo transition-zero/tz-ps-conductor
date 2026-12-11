@@ -1,8 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import pairwise
+
+from tz_ps_models.snapshot_weightings import TimestepGaps as TimestepGaps
 
 from tz_ps_conductor.errors import RefusedTimestep, TimestepsSliceRefusedError
+
+
+class TimestepGapsWarning(UserWarning): ...
+
+
+def find_gaps(kept: Sequence[int]) -> TimestepGaps | None:
+    """A cut at the start or the end of the axis leaves no gap."""
+    count = sum(1 for before, after in pairwise(kept) if after != before + 1)
+    return TimestepGaps(count) if count else None
 
 
 def build_kept_indices(timesteps: Sequence[str], keep: Sequence[str]) -> tuple[int, ...]:

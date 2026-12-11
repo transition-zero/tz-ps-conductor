@@ -37,6 +37,7 @@ from tz_ps_models import (
     SeriesIdentity,
     VersionInfo,
 )
+from tz_ps_models.series_table import SeriesItem as SeriesItem
 from tz_ps_ports import ObjectStore, StoredObject
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
@@ -103,16 +104,6 @@ _NUMBER_OF_VALUE = """CASE
     WHEN CAST(x AS VARCHAR) = '"NaN"' THEN CAST('nan' AS DOUBLE)
 END"""
 """One JSON value ``x`` as the number it stands for, or NULL when it stands for none."""
-
-
-@dataclass(frozen=True)
-class SeriesItem:
-    """One series as the item route addresses it, by the url token the framework declares
-    rather than the component type storage keys it by."""
-
-    url_token: str
-    attribute: str
-    component_name: str
 
 
 @dataclass(frozen=True)

@@ -327,6 +327,19 @@ class Framework(Protocol):
         return None
 
     @property
+    def unscaled_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges in full, whatever
+        the hours the ``money_weighting_name`` weighting sums to, on a component
+        ``is_extendable`` answers True for. A slice that changes those hours then warns.
+        None where no cost is charged that way."""
+        return None
+
+    def is_extendable(self, component: ComponentModel) -> bool:
+        """Whether a solve chooses this component's capacity. Read only where
+        ``unscaled_cost_attribute`` is set."""
+        return False
+
+    @property
     def has_curve_start_rule(self) -> bool:
         """Whether a curve's first breakpoint may not be above 0, on a generic component
         too."""

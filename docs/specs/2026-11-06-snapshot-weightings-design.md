@@ -250,6 +250,8 @@ PyPSA charges a plant's `overnight_cost` for the part of a year the network stan
 
 The slice tells the modeller when it saves. When the kept snapshots stand for less than 8760 hours and a component has an `overnight_cost`, the slice saves and returns a warning with the new version. The server works the warning out, so the UI and the Python API both get it. The slice response gains `warnings`, as component writes have (`WriteWarning`). Not taken: a warning in the time-axis dialog only, which Python would not get; a warning on the run, which has no place for warnings. Decided by @jed72 on 2026-11-06.
 
+The slice gained two more warnings on 2026-12-08 (#3252, #3192). PyPSA charges a `capital_cost` in full whatever the hours the objective weightings sum to, so a slice that changes those hours on a network where an extendable component holds a `capital_cost` returns `unscaled-investment`. A `keep` that leaves a gap returns `timestep-gaps`. The MCP server design holds both.
+
 ### 11. The proof that a PyPSA solve uses the weightings - Decided
 
 The epic's proof is 7 of the PyPSA examples in `docs/examples/pypsa/`. Each has an objective or generators weighting other than 1, and snapshot weightings are its only gap in `COVERAGE.md`, so nothing else can make it fail:

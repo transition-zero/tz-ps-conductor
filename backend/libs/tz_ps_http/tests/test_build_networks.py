@@ -281,6 +281,9 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         "read_output_series",
         "read_constraint_cells",
         "show_chart",
+        "list_constraints",
+        "read_input_series",
+        "read_timesteps",
     }
     for name in ("remove_components", "restore_version", "cancel_run"):
         annotations = tools[name].annotations
@@ -597,3 +600,75 @@ def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folde
     [problem] = ended["problems"]
     assert problem["type"] == "structured-timesteps"
     assert "more than one investment period" in problem["message"]
+
+
+def _import_file(call_tool: CallTool, path: str) -> Any:
+    started = _content(
+        call_tool(
+            "import_network_file",
+            {"project": "iberia", "name": "imported", "path": path, "framework": "PyPSA"},
+        )
+    )
+    ended = started
+    for _ in range(10):
+        ended = _content(
+            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
+        )
+        if ended["status"] not in ("queued", "running"):
+            break
+    return ended
+
+
+def test_the_import_of_a_solved_file_keeps_its_results(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    import pandas as pd
+    import pypsa
+
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    network = pypsa.Network(name="solved")
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="h")))
+    network.add("Bus", "b0")
+    network.add("Generator", "gas", bus="b0", p_nom=50.0)
+    network.generators_t["p"] = pd.DataFrame({"gas": [10.0, 20.0, 30.0]}, index=network.snapshots)
+    network.export_to_netcdf(import_folder / "solved.nc")
+
+    # Act
+    ended = _import_file(call_tool, "solved.nc")
+
+    # Assert
+    assert ended["status"] == "succeeded", ended["detail"]
+    assert ended["warnings"] == []
+    assert Project.get("iberia").has_results("imported")
+
+
+def test_the_import_of_values_that_are_not_finite_keeps_them_and_counts_them(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    import pandas as pd
+    import pypsa
+
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    network = pypsa.Network(name="odd")
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="h")))
+    network.add("Bus", "b0")
+    network.add("Generator", "gas", bus="b0", p_nom=float("inf"), control="NOT_A_CONTROL")
+    network.add("Load", "demand", bus="b0", p_set=[1.0, float("nan"), 3.0])
+    network.export_to_netcdf(import_folder / "odd.nc")
+
+    # Act
+    ended = _import_file(call_tool, "odd.nc")
+
+    # Assert
+    assert ended["status"] == "succeeded", ended["detail"]
+    kept_one = "1 value is not finite (NaN or infinite). The import kept it."
+    assert [
+        (warning["component_type"], warning["attribute"], warning["message"])
+        for warning in ended["warnings"]
+    ] == [("Generator", "p_nom", kept_one), ("Load", "p_set", kept_one)]
+    gas = Project.get("iberia").get_network_without_series_values("imported").components
+    assert next(held for held in gas if held.name == "gas").metadata["control"] == "NOT_A_CONTROL"

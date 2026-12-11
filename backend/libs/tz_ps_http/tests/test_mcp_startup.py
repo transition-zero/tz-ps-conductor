@@ -31,6 +31,7 @@ _INITIALIZE = {
         "clientInfo": {"name": "test", "version": "0"},
     },
 }
+_LIST_TOOLS = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
 _ACCEPT = {"accept": "application/json, text/event-stream"}
 
 
@@ -317,3 +318,76 @@ def test_mcp_enabled_refuses_a_value_that_is_not_a_json_boolean(value: object) -
 
     # Assert
     assert "enabled" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("mcp", "serves_mcp", "expected"),
+    [
+        ({"enabled": True, "allow_deletes": True}, True, True),
+        ({"enabled": True}, True, False),
+        ({"enabled": False, "allow_deletes": True}, False, False),
+    ],
+)
+def test_the_capability_says_if_an_agent_may_delete_only_while_mcp_is_served(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mcp: dict[str, bool],
+    serves_mcp: bool,
+    expected: bool,
+) -> None:
+    # Arrange
+    document = {"storage": {"root_path": str(tmp_path / "root")}, "mcp": mcp}
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    with TestClient(build_app(serves_mcp=serves_mcp), base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+        listed = client.post("/api/mcp", json=_LIST_TOOLS, headers=_ACCEPT) if serves_mcp else None
+
+    # Assert
+    assert capability["allows_deletes"] is expected
+    if listed is not None:
+        assert ('"delete_network"' in listed.text) is expected
+
+
+def test_mcp_on_its_own_port_says_that_an_agent_may_delete(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    document = {
+        "storage": {"root_path": str(tmp_path / "root")},
+        "mcp": {"enabled": True, "own_port": True, "allow_deletes": True},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+    app = build_app(mcp_own_address=("127.0.0.1", _free_port()))
+
+    # Act
+    with TestClient(app, base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+
+    # Assert
+    assert capability["allows_deletes"] is True
+
+
+def test_an_allow_deletes_that_is_not_a_json_boolean_starts_the_server_without_mcp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    document = {
+        "storage": {"root_path": str(tmp_path / "root")},
+        "mcp": {"enabled": True, "allow_deletes": "true"},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    served = is_mcp_served("127.0.0.1")
+    with TestClient(build_app(serves_mcp=served), base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+
+    # Assert
+    assert served is False
+    assert capability["reason"] == "invalid-config"
+    assert capability["allows_deletes"] is False

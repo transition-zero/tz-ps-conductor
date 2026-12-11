@@ -36,6 +36,7 @@ const backoff = element<HTMLInputElement>("backoff");
 const backoffRate = element<HTMLInputElement>("backoff-rate");
 const endpoint = element<HTMLInputElement>("endpoint");
 const aiClients = element<HTMLInputElement>("ai-clients");
+const aiDeletes = element<HTMLInputElement>("ai-deletes");
 const save = element<HTMLButtonElement>("save");
 const warning = element("warning");
 const refusal = element("refusal");
@@ -56,6 +57,7 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	element<HTMLButtonElement>("use-share-not-unlimited"),
 	logFile,
 	aiClients,
+	aiDeletes,
 	attempts,
 	backoff,
 	backoffRate,
@@ -79,6 +81,7 @@ let shownBackoff = "";
 let shownBackoffRate = "";
 let shownEndpoint = "";
 let shownAiClients = false;
+let shownAiDeletes = false;
 /** The Gurobi keys an install or a choice changed, waiting for Save. A key present as
  * `undefined` is removed. */
 let stagedGurobi: Partial<Record<GurobiKey, string | undefined>> = {};
@@ -193,6 +196,9 @@ function changes(): Partial<OwnedSettings> {
 	}
 	if (aiClients.checked !== shownAiClients) {
 		changed["mcp.enabled"] = aiClients.checked;
+	}
+	if (aiDeletes.checked !== shownAiDeletes) {
+		changed["mcp.allow_deletes"] = aiDeletes.checked;
 	}
 	for (const [key, value] of Object.entries(stagedGurobi)) {
 		if (value !== view.settings[key as GurobiKey]) {
@@ -457,6 +463,7 @@ function renderDiagnostics(readOnly: boolean): void {
 	showMessage("backoff-control", errors["durable.backoff_seconds"], "error");
 	showMessage("backoff-rate-control", errors["durable.backoff_rate"], "error");
 	showMessage("ai-clients-control", errors["mcp.enabled"], "error");
+	showMessage("ai-deletes-control", errors["mcp.allow_deletes"], "error");
 	showMessage(
 		"endpoint-control",
 		errors["telemetry.endpoint"] ??
@@ -529,6 +536,8 @@ function showReadOnly(): void {
 }
 
 function renderAiClients(): void {
+	element("ai-deletes-row").hidden = !aiClients.checked;
+	element("ai-deletes-hint").hidden = !aiClients.checked;
 	const url = view.mcpUrl;
 	element("mcp-connect").hidden = !aiClients.checked || url === undefined;
 	element("mcp-down").hidden = !aiClients.checked || url !== undefined;
@@ -629,6 +638,8 @@ async function load(): Promise<void> {
 	endpoint.value = shownEndpoint;
 	shownAiClients = settings["mcp.enabled"] === true;
 	aiClients.checked = shownAiClients;
+	shownAiDeletes = settings["mcp.allow_deletes"] === true;
+	aiDeletes.checked = shownAiDeletes;
 	shownAttempts = String(settings["durable.max_attempts"]);
 	attempts.value = shownAttempts;
 	shownBackoff = String(settings["durable.backoff_seconds"]);
@@ -855,7 +866,7 @@ element("open-logs").addEventListener("click", () => void bridge.openLogs());
 element("copy-prompt").addEventListener("click", () => void copyPrompt());
 logLevel.addEventListener("change", () => void recheck());
 productTips.addEventListener("change", render);
-for (const box of [logFile, usage, aiClients]) {
+for (const box of [logFile, usage, aiClients, aiDeletes]) {
 	box.addEventListener("change", () => void recheck());
 }
 for (const field of [attempts, backoff, backoffRate, endpoint]) {

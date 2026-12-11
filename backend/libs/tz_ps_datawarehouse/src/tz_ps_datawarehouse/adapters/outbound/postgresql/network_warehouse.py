@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, cast, delete, insert, select, text, update
+from sqlalchemy import Row, Select, cast, delete, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.dialects.postgresql import insert as insert_or_update
@@ -181,6 +181,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
     build_network_summary,
     build_summary_page_query,
     build_summary_total_query,
+    read_casefolded_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -1156,14 +1157,20 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
             await _validate_current_import(connection, key, expected_import_id, network)
             _validate_expected_version(key, expected_version_id, network)
+            count = await connection.scalar(
+                select(func.count())
+                .select_from(VERSION)
+                .where(VERSION.c.network_id == network.network_id)
+            )
             hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
             await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
+        return int(count or 0)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         async with self._engine.begin() as connection:
@@ -1197,6 +1204,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             # The page and the total are two statements, so they agree only in one snapshot.
             await connection.execution_options(isolation_level="REPEATABLE READ")
+            if search and (connection.dialect.server_version_info or ()) < (18,):
+                return await read_casefolded_summary_page(connection, order, search, limit, offset)
             rows = (await connection.execute(page_query)).all()
             total = (await connection.execute(build_summary_total_query(search))).scalar_one()
         return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)

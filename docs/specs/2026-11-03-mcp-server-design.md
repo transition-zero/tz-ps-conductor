@@ -107,6 +107,14 @@ host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in t
 folder. When a failure turned MCP off, the reason is `invalid-config`, and `detail` names
 the error.
 
+`mcp.allow_deletes` lets an agent delete what no version brings back (owner, 2026-12-08,
+#3187). It is off by default and takes only a JSON boolean. While it is off, the server
+has no `delete_network` tool, and the instructions say that the user deletes a network
+in the UI. It is read at start, as `mcp.enabled` is, so a change needs a restart. The
+`mcp_server` capability answers it as `allows_deletes`, which is false whenever
+`is_available` is false. The owner chose this switch over a read-only mode, which would
+hide every write tool.
+
 `is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
 listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
 
@@ -163,14 +171,56 @@ already-exists, conflict and refused-change errors. A file the server cannot rea
 refusal that names it. The SDK reports any other exception as a crash, with a generic
 message, so an internal bug never reads as a refusal.
 
+A refusal says what to change, in the client's own words (#3254, #3258):
+
+- A call its schema refuses answers each argument and what that argument takes, as
+  `limit: Input should be less than or equal to 200`, joined by `; `. The SDK's own
+  answer is pydantic's report, which names a model no client sent, repeats the input and
+  links to pydantic's site; `RefusalServer.call_tool` writes the answer again from the
+  same failures. A validator's own sentence stands alone, because it names its argument:
+  `name must be non-empty`.
+- A tool passes a framework or a method on as plain text. Its schema makes each an enum
+  member, whose repr a refusal would print.
+- A refused series change names the cause of each of its first ten series, as
+  `Generator.solar.p_max_pu: the series holds 2 value(s) and this network has 3
+  timestep(s)`, and counts the rest. The warehouse's own message holds the count alone,
+  because a change can refuse thousands of series.
+- A solve option the method does not declare is refused with the names of the options it
+  does declare. `SolveOptions.validate_params` writes that text, so `POST …/runs` and a
+  workflow's solve params answer it too. Until a client reads the options as a resource,
+  the refusal is where it learns that PyPSA's `solver_name` is `solver` here.
+
 - `list_projects` lists one page of projects: name, description, when it was created,
   and how many networks it holds. It does not embed the networks.
 - `list_networks` lists one page of networks, by project then name, with no values. Each
   row holds its project, so a project with no network shows only in `list_projects`.
-  `project` and `network` keep only the names that hold the text.
+  `project` and `network` keep only the names that hold the text. The warehouse takes the
+  page (`list_summaries`, in project order), and the tool reads the record and the
+  versions of the networks of that page alone (#3193). The warehouse filters on a
+  network's name only, so with a `project` the tool reads every summary, which is a row
+  of the warehouse's listing and no record, and keeps those of the projects whose name
+  holds the text. A warehouse that keeps no history builds its summaries from every
+  record, so there the read is no smaller.
 - `get_network` reads one network's facts, the same facts as one row of `list_networks`,
   and no values. `project` and `network` are exact names. `version_id` omitted reads the
   current version.
+
+A tool that answers a network's version names it as the History tab does (#3164):
+`version_number` and `version_title` stand beside `version_id` in the answers of
+`list_networks`, `get_network`, `list_components` and each tool that saves a version.
+The instructions tell the agent to name a version by its number and title, and not by
+its id.
+
+A version number is not unique in a network (owner, 2026-12-08). A version takes its
+parent's number plus 1, so two versions saved on one parent hold the same number, as a
+solve of a version that is no longer current does. The numbers stay as they are, and the
+storage does not change. Each answer that gives a `version_number` also gives
+`version_number_is_shared`, which is true when another version of the network holds
+that number, and the instructions tell the agent to then name the time the version was
+made as well. Each such answer lists the network's versions to find this out, which
+reads no model. `list_networks` lists them for the networks of its page only. A tool
+that saves a version lists them after the write, so a network deleted between the two is
+a tool error for a version that was written.
 
 #1425 adds the tools that build a network. Each calls `Project` in this process, and a
 refusal writes nothing. Each version a tool saves over HTTP is described by its request
@@ -181,22 +231,44 @@ the same process, such as the tests' in-memory one, sends no HTTP request, so it
 versions carry no note. A tool that takes a `framework` offers the frameworks this server
 registers, read when the server is built.
 
-- `create_project` creates a project.
+- `create_project` creates a project. It refuses the empty name before any write, with
+  the text a name of spaces gets: `validate_project_name` keeps the empty name, because
+  that is the unassigned project, which no client creates. A project name has no length
+  limit (owner, 2026-12-08, #3251): a warehouse on files names a project's folder by a
+  slug of bounded length and a digest of the name (`encode_segment`), and a name of 300
+  characters is accepted.
 - `create_network` creates a network with no components as version 1. It takes one time
   axis or none: `timesteps`, the labels themselves; `span`, a start, then a length or an
   end, and a step, as the page's Define tab takes them; or `csv`, one column of a CSV
   file, named by its header or its number. An axis holds at most 100,000 timesteps, and
   a CSV is read to at most one row more, so a series file named by mistake is refused
-  before it is parsed. It answers what `get_network` reads of the stored network, plus
-what to do next.
+  before it is parsed. A label named twice in `timesteps` is refused by name. A CSV
+  column is refused when each of its cells is a number and one or more is not whole,
+  because that is a column of values named as the timesteps by mistake; a column of whole
+  numbers, as 1, 2, 3, is an axis. A first cell of text above a column of numbers is a
+  header, not a timestep (owner, 2026-12-08). It answers what `get_network` reads of the
+  stored network, plus what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
   what `get_network` reads of the copy plus the version it copied.
+- `rename_network` gives a network a new name within its project, over
+  `Project.rename_network` (#3179). It takes `expected_version_id`. Every version, its
+  results and the runs that solved it go with the network, and a warehouse that keeps
+  history saves the rename as a new version. It answers what `get_network` reads under
+  the new name. Its annotations mark it as neither read-only nor destructive. A
+  PostgreSQL warehouse cannot rename a network, and the tool answers that refusal.
+- `delete_network` deletes a network and every version of it, over
+  `Project.delete_network` (#3180). It is a tool only while `mcp.allow_deletes` is true.
+  It takes `expected_version_id`, carries `destructiveHint`, and answers how many
+  versions it deleted.
 - `set_timesteps` replaces the time axis as a new version, while the network holds no
   series.
 - `add_components` adds a batch of components as one version. Each component passes the
   checks the component routes apply, shared in `tz_ps_http.component_checks`: a name
   other than `.` or `..`, no series among the attributes, and finite numbers. One refused
-  component writes none of them.
+  component writes none of them. A static value that is not finite is sent as one of the
+  strings `"NaN"`, `"Infinity"` and `"-Infinity"`, and is accepted, as the REST API and an
+  import accept it: only the framework's models refuse a value, and PyPSA's `p_nom_max`
+  is unbounded by default (owner, 2026-12-08).
 - `write_series` writes series onto components that exist, as one version. `null`
   removes a series; an empty list is refused, since the warehouse reads it as a removal,
   and so is a series named twice.
@@ -221,10 +293,10 @@ its history. Each edit batch is one version, and one that changes nothing writes
   undeclared type, so only the five numbers of each series on the page become Python
   floats. A mean or total that overflows is null, and `total` is the plain sum of the
   finite values, which ignores the snapshot weightings. The query still aggregates every
-  selected series, so a page costs as much as the whole selection. No tool reads an input
-  series' values: an hourly year is about 50,000 tokens of JSON, which would crowd out
-  everything else a client holds. An output series is read one window at a time, by
-  `read_output_series` below.
+  selected series, so a page costs as much as the whole selection. No tool reads a whole
+  input series: an hourly year is about 50,000 tokens of JSON, which would crowd out
+  everything else a client holds. `read_input_series` reads one window of it, as
+  `read_output_series` below reads an output series.
 - `add_components`, `update_components` and `remove_components` build `ComponentEdit`s
   and let `Project.update_components_from_edits` apply them, as the component routes
   do, so one sequence serves both transports.
@@ -233,10 +305,25 @@ its history. Each edit batch is one version, and one that changes nothing writes
 - `remove_components` refuses a component another one requires unless the batch removes
   that one too, or `cascade` removes every component that requires it. An entry an
   earlier entry's cascade already took out is passed over; without `cascade`, an entry
-  named twice is refused. It answers each component it took out, once, and a warning for
+  named twice is refused as named twice, before the edits are applied, since the second
+  removal would otherwise answer that the network holds no such component. It answers
+  each component it took out, once, and a warning for
   each advisory reference the removal leaves naming nothing.
-- `slice_timesteps` and `update_constraints` write as `POST …/timesteps:slice` and
-  `PUT …/constraints` do. `update_constraints` replaces the whole list.
+- `slice_timesteps` writes as `POST …/timesteps:slice` does, and both answer the same
+  three warnings (#3252, #3192). Decision 10 of the snapshot weightings design gave the
+  first. The second says that investment costs are charged in full while the slice
+  changed the hours the timesteps stand for: PyPSA charges a `capital_cost` in full
+  whatever those hours are, so a year cut to a week weighs a year of investment against a
+  week of operating cost. It needs a component whose capacity the solve chooses holding
+  that cost, which a framework declares with `unscaled_cost_attribute` and
+  `is_extendable`. The third says that `keep` leaves a gap, and counts the places: a
+  limit that links one timestep to the next then links two that were not next to each
+  other. A cut at the start or the end of the axis leaves no gap.
+  `TimestepsSliceSummary` holds one field for each warning (owner, 2026-12-08), and the
+  REST types are `part-year-investment`, `unscaled-investment` and `timestep-gaps`.
+  `update_constraints` changes
+  the constraints by name and writes the list that results as `PUT …/constraints` does;
+  "The reads before an edit" below says how.
 - `copy_component_values` copies the attributes it names from one component onto others,
   static values and series alike, as one version. The server reads the source's series
   and writes it onto each target, so no value passes through the client. An attribute
@@ -248,9 +335,59 @@ its history. Each edit batch is one version, and one that changes nothing writes
   `list_versions` lists one page of versions, newest first, and names the version a
   copied network's first version came from. `compare_versions` answers names and changed
   fields, not the whole bodies the HTTP comparison answers: one page of `changes`, each a
-  component, a series or a constraint in its group, and `counts`, which holds how many
-  members each change of each group holds, whatever the page. `group` keeps the changes
-  of one group: a component type, `series` or `custom_constraints`.
+  component, a series, a constraint, a derived value or a snapshot weighting in its
+  group, and `counts`, which holds how many members each change of each group holds,
+  whatever the page. `group` keeps the changes of one group: a component type, `series`,
+  `custom_constraints`, `derived_values` or `snapshot_weightings`.
+
+### The reads before an edit
+
+#3188 to #3191 add the reads an agent needs before it edits constraints, series and
+timesteps. No read runs on an edit: an agent calls one only when it needs the answer.
+The owner chose each shape on 2026-12-08.
+
+- `list_constraints` answers one page of a version's custom constraints, each whole. An
+  agent that sent one changed constraint of two to `update_constraints` removed the
+  other, and no tool let it read the list first.
+- `update_constraints` takes `set` and `remove` in place of the whole list. `set` adds a
+  constraint or replaces the one of that name where it stands, `remove` takes a name out,
+  and a constraint neither names stays. A name the network does not hold is refused in
+  `remove`, and so is a name sent twice. The tool reads the list at
+  `expected_version_id` and writes the list that results at that version, so a change
+  that lands between the two is refused by the warehouse.
+- `read_input_series` reads one input attribute of up to 20 named components over a
+  window of at most 500 timesteps, with the limits and the value cap of
+  `read_output_series`. It refuses an attribute the type does not declare, and names the
+  components that hold no series under `missing_components`.
+- `read_timesteps` answers the count of timesteps, the first and the last label, and a
+  window of at most 500 labels on request; with no `limit` it answers no label. No tool
+  answered the labels of a version with no results, and `slice_timesteps` takes labels.
+  It also answers each snapshot weighting as the count of timesteps at each of its
+  values, at most five, so a weighting that is equal at every timestep is one value and a
+  count. A weighting that is not equal also answers its values over the window.
+- `export_series` writes one input attribute's series as the wide CSV of
+  `POST …/series:csv` into the export folder, and answers the file's path. The file is
+  named for the network, its version number, the type and the attribute, and a later
+  call for the same four replaces it.
+- `write_series` takes `csv` in place of `series`: one attribute's series in such a file
+  in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
+  network's timestep labels in order, so a file made for another time axis writes
+  nothing. A column with no value writes nothing; a column with a value in some rows only
+  is refused. The values of the file become Python floats, as the values of `series` do.
+- `compare_versions` takes `series_values`: one type and attribute, and the components
+  to keep if not all. `Project.read_series_value_differences` stages that selection of
+  both versions and one DuckDB query joins them by timestep index, so only the five
+  numbers of each series that differs become Python floats. The answer names each such
+  series as `changed_values` with how many timesteps changed, the first and the last of
+  them, and the largest and the mean difference; it answers no value. One call compares
+  one attribute, so no call reads every series of the network. Two versions with
+  different timesteps are refused, because the join is by index.
+- `compare_versions` also lists a derived value by name in `derived_values`, and a
+  snapshot weighting with another value at a timestep both versions hold in
+  `snapshot_weightings`, with the count of timesteps at each of its values in each
+  version.
+- `tz_ps_http/tests/test_read_sizes.py` holds each of these answers to
+  `DEFAULT_MAX_RESPONSE_BYTES` on a network of 8,760 timesteps and 240 generators.
 
 Every tool that changes a network requires `expected_version_id`, `add_components`,
 `write_series` and `set_timesteps` included, so a client always reads a network before it
@@ -260,6 +397,25 @@ that names the current version. The write then passes the version it read to the
 warehouse, so one that lands in between, such as an edit in the UI, is refused rather
 than written over. `destructiveHint` marks
 the removals, the restore and the edits that replace values.
+
+Each tool that saves a version of a network that exists takes an optional `title` and
+`description` (#3178): `add_components`, `update_components`, `remove_components`,
+`write_series`, `set_timesteps`, `slice_timesteps`, `update_constraints` and
+`copy_component_values`. A `title` is one line, as a route's is. Without one the version
+takes the tool's general title, such as `update 3 component(s)`, and without a
+`description` it takes the request note. The instructions tell the agent to give a title
+that says what the change does.
+
+The instructions name the tools that discard data and tell the agent to say what a call
+discards and to confirm with the user first (#3187): `remove_components`,
+`set_timesteps` and `slice_timesteps` drop data the next version does not hold, and
+`restore_version` replaces the current inputs. Each carries `destructiveHint`.
+
+A solve that fails, or that finds no solution, saves a version too, and that version
+becomes the current version (owner, 2026-12-08). It holds no results. The instructions
+say so, and `get_results_summary` with no `version_id` answers the newest version that
+holds results and names it, so an agent does not report the results of an earlier solve
+as those of the failed one.
 
 A function under `@server.tool` is named by the tool name it publishes, so the verb test
 skips it, as it skips a route. The checks the component routes and the edit tools share
@@ -304,6 +460,19 @@ be larger comes back with fewer whole rows, and every page answers `next_offset`
 is null on the last one. A listing of projects, networks, versions or changes takes a
 `limit` of 50 by default and 200 at most, as an HTTP listing does, and its `total` counts
 every row.
+
+A response keeps both its text and its `structuredContent` (owner, 2026-12-08). The two
+hold the same result, so a response is about 2 times its text on the wire: a `get_run`
+of 16,240 bytes of text was 34,422 bytes in all. The caps count the text only, because
+the text is what the clients measured so far give the model. `structuredContent` is what
+a view and a client's own code read, and a tool with an output shape must answer it.
+
+`tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
+fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
+context of every session. With every tool registered the list holds 102,502 bytes: the
+output shapes are 43% of it, the input shapes 29% and the descriptions 22%. The limit is
+there to make a new tool or a longer description a choice; raise it and this paragraph
+together.
 
 ### Where the UI shows a type
 
@@ -377,6 +546,14 @@ investment period.
   as the REST import does. When an import is refused, the instructions and the import
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
+  That refusal's text stays as it is (owner, 2026-12-08, #3181).
+- An import says what it left out and what it kept (#3253). The PyPSA reader gives one
+  warning, located at `results`, for a file that holds the results of a solve, which the
+  import leaves out. It gives one warning for each type and attribute that holds a value
+  that is not finite, with the count, and keeps each value. Both reach the UI's import
+  too. A value the framework's models accept, such as an unknown `control`, is kept and
+  not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
+  import leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
   makes an axis other than hourly, the instructions send it to the framework guide for
   what that does and what the user must set before a solve.
@@ -482,7 +659,7 @@ and the desktop notification are the notices the design has.
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
   `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools. `test_mcp_reference.py` checks each framework resource against its route, and
+  tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
   the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
@@ -500,34 +677,42 @@ running backend's `mcp_server` capability, not the settings file: a save that wa
 running solves writes `mcp.enabled` at once and restarts later, so until then the tab
 says clients can connect once the saved settings apply.
 
+The tab also holds **Let AI agents delete networks**, which writes `mcp.allow_deletes`.
+The tab shows it only while **Let AI agents connect** is ticked, with a sentence that
+says a deleted network cannot be brought back.
+
 ## Left to a later part
+
+- A change of the title or the description of a version that is saved (#3178). No tool
+  and no route changes one.
+- A read-only mode that hides every write tool (`mcp.read_only`), which the owner set
+  aside for `mcp.allow_deletes`.
+- A delete of a project or of one version by an agent. `delete_network` is the one tool
+  that `mcp.allow_deletes` adds.
 
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
-- The complete definitions of the custom constraints at a pinned version, which a safe
-  partial edit needs because `update_constraints` replaces the whole list.
-- A read of the snapshot weightings of a version with no results.
 - A cancel of an export, and a file name of the user's own for it.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
-- A read of a window of an input series' values, and an export of series to a file in the
-  import folder, which a client then reads with its own tools. A write of series from a
-  CSV in the import folder, so a long series costs no tokens to write either.
+- A write of series from a CSV that decodes no value. `write_series` reads the file's
+  values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB
+  reads, which a CSV could be turned into.
+- A comparison of series values between two versions with different timesteps, by label.
+- An export of an output series to a CSV in the export folder.
+- A refusal of a series for an attribute its type does not declare. `write_series`
+  accepts one, because `is_writable_outside_a_solve` answers True for an attribute the
+  framework does not declare, so that a network of a framework this server does not
+  register stays writable. Whether a tool refuses one for a framework the server does
+  register waits on a decision.
+- The empty project name over the REST API, which was not tested for it.
 - A copy of a curve between components.
 - A copy of a series between components that decodes no value. `copy_component_values`
   reads the source's series as JSON, so each of its values becomes a Python float; one
   component's series is small, so this was left.
-- A comparison of series values. `compare_versions` lists a series added, removed or of
-  another length, but not one whose values alone changed.
-- The derived values and the snapshot weightings in `compare_versions`, which
-  `Project.compare_versions` compares.
-- A `list_networks` that reads only its page. It reads every network's record before it
-  takes one page, because the warehouse's paged `list_summaries` holds no description and
-  filters on the network name only.
-- A warning for a `keep` of `slice_timesteps` that leaves gaps, in the tool and in
-  `POST …/timesteps:slice` alike: storage and ramp limits then link timesteps that are
-  not next to each other.
+- A `list_summaries` that filters on the project's name and holds the description, so
+  that `list_networks` reads no summary outside its page and no record at all.
 - In the UI, telling a standard type from a network's own LineType in the type picker,
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.

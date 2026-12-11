@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 import shutil
 import time
+import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -11,17 +13,27 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from pydantic import Field
-from tz_ps_models import ExportStatus, NetworkExport, NetworkStatus, VersionId
+from tz_ps_models import (
+    ExportStatus,
+    NetworkExport,
+    NetworkStatus,
+    UnknownAttributeError,
+    VersionId,
+)
 
 from tz_ps_conductor import NetworkNotSolvedError, Project
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import build_network_exports, get_export_executor
 from tz_ps_conductor.network_exports import NetworkExports
 from tz_ps_conductor.network_file_formats import get_results_format
+from tz_ps_http.mcp.errors import NoSeriesToExportError
 from tz_ps_http.mcp.tool_support import (
     CREATES,
     MAX_FOLLOW_UP_SECONDS,
     MAX_WAIT_SECONDS,
     POLL_SECONDS,
+    as_version_id,
+    get_declared_type,
     raise_refusals_as_tool_errors,
     read_until_ended,
 )
@@ -48,7 +60,96 @@ class ExportState(TypedDict):
     size_bytes: int | None
 
 
+class SeriesFile(TypedDict):
+    project: str
+    name: str
+    version_id: str
+    type: str
+    attribute: str
+    path: str
+    size_bytes: int
+    timestep_count: int
+    component_count: int
+
+
 def add_export_tools(server: MCPServer, export_folder: Path) -> None:
+    @server.tool(annotations=_WRITES_A_FILE)
+    def export_series(
+        project: str,
+        network: str,
+        component_type: str,
+        attribute: str,
+        component_names: list[str] | None = None,
+        version_id: str | None = None,
+    ) -> SeriesFile:
+        """Write one input ``attribute``'s series of one ``component_type`` as a CSV file
+        in the export folder, and answer its ``path``, so no value passes through the
+        call: a ``timestep`` column, then a column for each component, headed by its
+        name and the attribute's unit.
+
+        ``component_names`` omitted writes every component that holds a series for the
+        attribute; a component named that holds none has an empty column.
+        ``version_id`` omitted reads the current version. The server names the file for
+        the network, its version number, the type and the attribute, in a folder for
+        its project, and a later call for the same four replaces the file. write_series
+        reads such a file from the import folder.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            record = owner.get_network_record(network, version_id=as_version_id(version_id))
+            spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+            declared = get_declared_type(spellings, component_type)
+            if declared.find_parameter_type(attribute) is None:
+                raise UnknownAttributeError(f"{declared.name} declares no attribute {attribute!r}")
+            names = component_names or sorted(
+                {
+                    held.identity.component_name
+                    for held in owner.get_series_index(
+                        network,
+                        version_id=record.version.version_id,
+                        url_tokens=(declared.url_token,),
+                        attributes=(attribute,),
+                    ).series
+                }
+            )
+            if not names:
+                raise NoSeriesToExportError(network, declared.name, attribute)
+            name = (
+                f"{_build_safe_name(network)}-v{record.version.version_number}-"
+                f"{declared.url_token}-{_build_safe_name(attribute)}.csv"
+            )
+            file = export_folder / _build_safe_name(owner.name) / name
+            file.parent.mkdir(exist_ok=True)
+            # A name of its own, so two calls for one file never write the same part.
+            part = file.with_name(f"{file.name}.{uuid.uuid4().hex}{_PART_SUFFIX}")
+            try:
+                with part.open("xb") as target:
+                    written = owner.read_series_csv(
+                        network,
+                        url_token=declared.url_token,
+                        attribute=attribute,
+                        component_names=names,
+                        version_id=record.version.version_id,
+                    )
+                    with closing(written.iterate_csv()) as chunks:
+                        for chunk in chunks:
+                            target.write(chunk)
+                part.replace(file)
+            except BaseException:
+                part.unlink(missing_ok=True)
+                raise
+        return {
+            "project": owner.name,
+            "name": network,
+            "version_id": str(record.version.version_id),
+            "type": declared.url_token,
+            "attribute": attribute,
+            "path": str(file),
+            "size_bytes": file.stat().st_size,
+            "timestep_count": len(record.timesteps),
+            "component_count": len(dict.fromkeys(names)),
+        }
+
     @server.tool(annotations=CREATES)
     def export_results(project: str, network: str, version_id: str) -> ExportState:
         """Start an export of one solved version as a file of its own framework, which
