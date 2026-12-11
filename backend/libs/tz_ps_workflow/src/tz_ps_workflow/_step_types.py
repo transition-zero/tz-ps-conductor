@@ -78,6 +78,8 @@ class StepSignature:
 
 # The largest integer that JSON.parse reads exactly.
 _MAX_SAFE_INTEGER: Final = 2**53 - 1
+# Response serialisation refuses a value nested deeper than this.
+_MAX_DEFAULT_DEPTH: Final = 64
 _UNKNOWN: Final = StepValueType(kind=StepValueKind.UNKNOWN)
 _UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=False)
 
@@ -113,8 +115,8 @@ def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepPa
         name=parameter.name,
         type=value_type,
         is_required=not has_default and parameter.kind not in _KEYWORDLESS_KINDS,
-        is_keyword_only=parameter.kind in {inspect.Parameter.KEYWORD_ONLY}
-        or parameter.kind is inspect.Parameter.VAR_KEYWORD,
+        is_keyword_only=parameter.kind
+        in {inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.VAR_KEYWORD},
         has_default=keeps_default,
         default=default if keeps_default else None,
     )
@@ -198,7 +200,7 @@ def _build_scalar(annotation: object) -> StepValueType | None:
 
 def _build_enum(annotation: type[Enum]) -> StepValueType | None:
     values = tuple(member.value for member in annotation)
-    if not all(isinstance(value, str) for value in values):
+    if not all(isinstance(value, str) and _is_utf8(value) for value in values):
         return None
     return StepValueType(kind=StepValueKind.ENUM, allowed_values=values)
 
@@ -219,7 +221,7 @@ def _build_mapping(values: tuple[object, ...], seen: frozenset[type]) -> StepVal
     # A JSON control gives JSON, so a dict of anything else has no control.
     if values and values[0] is not JsonValue:
         held = _build_type(values[0], seen)
-        if _holds_unknown(held):
+        if _holds_unknown(held) or _holds_tuple(held):
             return None
     return StepValueType(kind=StepValueKind.MAPPING)
 
@@ -285,11 +287,13 @@ def _iterate_held(value_type: StepValueType) -> Iterator[StepValueType]:
     yield from (field.type for field in value_type.fields or ())
 
 
-def _build_default(value: object) -> tuple[bool, object]:
+def _build_default(value: object, depth: int = 0) -> tuple[bool, object]:
+    if depth > _MAX_DEFAULT_DEPTH:
+        return False, None
     match value:
         # Before str and int, which a StrEnum or an IntEnum member also is.
         case Enum():
-            return _build_default(value.value)
+            return _build_default(value.value, depth)
         case None | bool():
             return True, value
         case int():
@@ -299,11 +303,11 @@ def _build_default(value: object) -> tuple[bool, object]:
         case float():
             return (True, value) if math.isfinite(value) else (False, None)
         case BaseModel():
-            return _build_default_entries(build_written_fields(value))
+            return _build_default_entries(build_written_fields(value), depth)
         case list() | tuple():
-            return _build_default_members(value)
+            return _build_default_members(value, depth)
         case dict():
-            return _build_default_entries(value)
+            return _build_default_entries(value, depth)
         case _:
             return False, None
 
@@ -316,18 +320,20 @@ def _is_utf8(value: str) -> bool:
     return True
 
 
-def _build_default_members(values: list[object] | tuple[object, ...]) -> tuple[bool, object]:
-    built = [_build_default(member) for member in values]
+def _build_default_members(
+    values: list[object] | tuple[object, ...], depth: int
+) -> tuple[bool, object]:
+    built = [_build_default(member, depth + 1) for member in values]
     if not all(is_readable for is_readable, _ in built):
         return False, None
     return True, [member for _, member in built]
 
 
-def _build_default_entries(entries: Mapping[Any, object]) -> tuple[bool, object]:
+def _build_default_entries(entries: Mapping[Any, object], depth: int) -> tuple[bool, object]:
     # A key that is not a str would write as one, and WorkflowValue reserves a leading ``$``.
-    if not all(type(key) is str and not key.startswith("$") for key in entries):
+    if not all(type(key) is str and _is_utf8(key) and not key.startswith("$") for key in entries):
         return False, None
-    built = {key: _build_default(entry) for key, entry in entries.items()}
+    built = {key: _build_default(entry, depth + 1) for key, entry in entries.items()}
     if not all(is_readable for is_readable, _ in built.values()):
         return False, None
     return True, {key: entry for key, (_, entry) in built.items()}

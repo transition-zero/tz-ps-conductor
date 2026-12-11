@@ -38,24 +38,11 @@ _ODD_DEFAULT_STEPS = """\
 from tz_ps_workflow import step
 
 FACTORS = {"gas": 1.0}
-BEYOND_A_FLOAT = 10**1000
-LOOP = []
-LOOP.append(LOOP)
 
 
 @step(name="defaults.scale_all", version=1)
 def scale_all(value: float, factors: dict[str, float] = FACTORS) -> float:
     return value * sum(factors.values())
-
-
-@step(name="defaults.count_up", version=1)
-def count_up(value: float, limit: int = BEYOND_A_FLOAT) -> float:
-    return min(value, float(limit))
-
-
-@step(name="defaults.circle", version=1)
-def circle(value: float, held: list[str] = LOOP) -> float:
-    return value
 """
 
 _TWICE_STEP = """\
@@ -132,12 +119,6 @@ def test_the_step_list_serialises_odd_defaults(
     scale_all = _find_step(response.json(), "defaults.scale_all")
     factors = next(held for held in scale_all["parameters"] if held["name"] == "factors")
     assert factors["default"] == {"gas": 1.0}
-    circle = _find_step(response.json(), "defaults.circle")["parameters"][1]
-    assert circle["type"]["kind"] == "unknown"
-    assert "default" not in circle
-    count_up = _find_step(response.json(), "defaults.count_up")["parameters"][1]
-    assert count_up["type"]["kind"] == "unknown"
-    assert "default" not in count_up
 
 
 @pytest.mark.inspects_code

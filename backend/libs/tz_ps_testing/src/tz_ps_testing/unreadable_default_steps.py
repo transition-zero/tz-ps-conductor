@@ -1,9 +1,20 @@
 SOURCE = r"""
-from pydantic import BaseModel, Field
+from enum import StrEnum
+
+from pydantic import BaseModel, Field, JsonValue
 from tz_ps_workflow import step
 
 LOOP = []
 LOOP.append(LOOP)
+
+DEEP = {}
+for _ in range(300):
+    DEEP = {"a": DEEP}
+
+
+class Surrogate(StrEnum):
+    OK = "ok"
+    BAD = "\ud800"
 
 
 def _explode():
@@ -26,6 +37,26 @@ def surrogate(value: float, held: str = "\ud800") -> float:
 
 @step(name="unreadable.reserved_key", version=1)
 def reserved_key(value: float, held: dict[str, str] = {"$var": "x"}) -> float:
+    return value
+
+
+@step(name="unreadable.surrogate_key", version=1)
+def surrogate_key(value: float, held: dict[str, str] = {"\ud800": "x"}) -> float:
+    return value
+
+
+@step(name="unreadable.surrogate_enum", version=1)
+def surrogate_enum(value: float, held: Surrogate = Surrogate.OK) -> float:
+    return value
+
+
+@step(name="unreadable.deep_default", version=1)
+def deep_default(value: float, held: dict[str, JsonValue] = DEEP) -> float:
+    return value
+
+
+@step(name="unreadable.tuple_mapping", version=1)
+def tuple_mapping(value: float, held: dict[str, tuple[int, int]] = {"a": (1, 2)}) -> float:
     return value
 
 
@@ -52,6 +83,10 @@ def readable(value: float, factor: float = 2.0) -> float:
 UNREADABLE_STEPS = (
     "raising",
     "surrogate",
+    "surrogate_key",
+    "surrogate_enum",
+    "deep_default",
+    "tuple_mapping",
     "reserved_key",
     "big_int",
     "nested_big_int",

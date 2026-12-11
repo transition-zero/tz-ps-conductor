@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib
+import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +21,8 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+from tz_ps_testing import unreadable_default_steps
+from tz_ps_testing.fixtures import InstallStepPackage
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.workflow_runs import (
     GAS_SHARE,
@@ -582,6 +586,7 @@ def test_the_step_descriptions_give_the_version_label_group_and_description_of_e
     assert all(description.description for description in descriptions.values())
 
 
+@pytest.mark.inspects_code
 def test_the_step_descriptions_give_the_parameters_and_the_output_of_each_step(
     tmp_path: Path,
 ) -> None:
@@ -644,6 +649,30 @@ def test_a_step_with_no_label_group_or_description_gives_none_for_each(tmp_path:
     assert {name: _read_names(held) for name, held in descriptions.items()} == {
         "testing.load": (1, None, None, None)
     }
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize("name", unreadable_default_steps.UNREADABLE_STEPS)
+def test_a_step_with_an_unreadable_parameter_describes_it_as_unknown_in_a_run_graph(
+    install_step_package: InstallStepPackage, name: str
+) -> None:
+    # Arrange
+    install_step_package(
+        "unreadable-steps",
+        {"unreadable_steps": unreadable_default_steps.SOURCE},
+        {"unreadable": "unreadable_steps"},
+    )
+    function = getattr(importlib.import_module("unreadable_steps"), name)
+    call = StepCall("held", function, (Var("base"),), ())
+    graph = WorkflowGraph("unreadable", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
+
+    # Act
+    description = build_step_descriptions(graph)[f"unreadable.{name}"]
+
+    # Assert
+    held = json.loads(description.model_dump_json())["parameters"][1]
+    assert held["type"]["kind"] == "unknown"
+    assert "default" not in held
 
 
 def test_a_step_that_no_usable_step_of_the_server_holds_is_refused(

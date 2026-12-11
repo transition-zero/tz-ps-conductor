@@ -5263,9 +5263,9 @@ components:
         is_keyword_only:
           type: boolean
           description: >-
-            Whether the Python signature takes the parameter by keyword. An
-            `attribute_changes` parameter is `**`, and the editor writes each change as its
-            own keyword entry.
+            Whether the Python signature takes the parameter only by keyword, or
+            collects it with `**`. An `attribute_changes` parameter is `**`, and the
+            editor writes each change as its own keyword entry.
         default:
           $ref: '#/components/schemas/WorkflowValue'
           description: >-
