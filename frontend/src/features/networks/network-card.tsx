@@ -135,6 +135,16 @@ export function NetworkCard({
 			wrote,
 			lonLat: source !== undefined && hasCoordinates(source),
 		});
+	// A draft that cannot be drawn or is gone keeps no snapshot, so a later Save holds
+	// only the drawing of the draft it saves.
+	else if (
+		last !== undefined &&
+		!held &&
+		!saving &&
+		draftedMap === undefined &&
+		draft.status !== "pending"
+	)
+		setLast(undefined);
 	const { buses, branches } = shown;
 	if (buses === 0 && !drawsBuses) return null;
 	const tabs = tabLinks(network.project, network.name, version ?? null);

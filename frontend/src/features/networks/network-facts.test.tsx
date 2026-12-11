@@ -32,7 +32,7 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { DRAFT_STORE, draftKey, writeDraft } from "@/features/drafts/store";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
 import type { MapData } from "@/features/map/map-reads";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -1226,6 +1226,58 @@ test("Save from the Overview of a network with buses keeps the draft drawn on th
 	expect(savedCounts).not.toContain(true);
 	expect(mapDouble.mounts).toBe(1);
 	expect(card.getByText("3 buses · 1 branch")).toBeVisible();
+});
+
+test("Save of a draft that cannot be drawn does not bring back an earlier draft's drawing", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	serveSave(networkMap({}), { component_counts: {} }, () => networkMap({}));
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			if (params.type === "generators") throw unavailable();
+			return {
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: [],
+				display: {
+					glyph: "generic",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+	seedDraft([ADD_EAST[0]]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East"]));
+	act(() => {
+		writeDraft("gb", "zonal", {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "update",
+					type: "carriers",
+					name: "AC",
+					patch: { name: "AC2" },
+					before: { name: "AC" },
+				},
+			],
+		});
+	});
+	await card.findByText("0 buses · 0 branches");
+
+	// Act
+	await saveFromOverview();
+	await saved();
+
+	// Assert
+	expect(await card.findByText("No buses yet.")).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
 });
 
 test("Save of a draft that deletes every bus offers to add one on the Network card", async () => {
