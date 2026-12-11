@@ -145,6 +145,47 @@ def test_a_default_that_cannot_be_read_leaves_the_catalog_answering(
 
 
 @pytest.mark.inspects_code
+def test_a_step_whose_label_group_and_description_do_not_encode_lists_them_as_null(
+    in_process_client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package(
+        "unreadable-steps",
+        {"unreadable_steps": unreadable_default_steps.SOURCE},
+        {"unreadable": "unreadable_steps"},
+    )
+
+    # Act
+    response = in_process_client.get(_STEPS_URL)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    listed = _find_step(response.json(), "unreadable.surrogate_label")
+    assert (listed["label"], listed["group"], listed["description"]) == (None, None, None)
+
+
+@pytest.mark.inspects_code
+def test_a_step_whose_name_does_not_encode_is_left_out(
+    in_process_client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package(
+        "unreadable-steps",
+        {"unreadable_steps": unreadable_default_steps.SOURCE},
+        {"unreadable": "unreadable_steps"},
+    )
+
+    # Act
+    response = in_process_client.get(_STEPS_URL)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert [
+        item["name"] for item in response.json()["items"] if "surrogate_name" in item["name"]
+    ] == []
+
+
+@pytest.mark.inspects_code
 def test_a_step_two_packages_announce_is_left_out(
     in_process_client: TestClient, install_step_package: InstallStepPackage
 ) -> None:

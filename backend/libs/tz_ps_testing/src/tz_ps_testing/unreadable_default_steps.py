@@ -60,6 +60,32 @@ def tuple_mapping(value: float, held: dict[str, tuple[int, int]] = {"a": (1, 2)}
     return value
 
 
+@step(name="unreadable.tuple_value_default", version=1)
+def tuple_value_default(value: float, held: dict[str, JsonValue] = {"a": (1, 2)}) -> float:
+    return value
+
+
+@step(name="unreadable.nested_unknown_default", version=1)
+def nested_unknown_default(value: float, held: list[complex] = []) -> float:
+    return value
+
+
+@step(
+    name="unreadable.surrogate_label",
+    version=1,
+    label="\ud800",
+    group="\ud800",
+    description="\ud800",
+)
+def surrogate_label(value: float) -> float:
+    return value
+
+
+@step(name="unreadable.surrogate_name_\ud800", version=1)
+def surrogate_name(value: float) -> float:
+    return value
+
+
 @step(name="unreadable.big_int", version=1)
 def big_int(value: float, held: int = 2**53) -> float:
     return value
@@ -91,4 +117,6 @@ UNREADABLE_STEPS = (
     "big_int",
     "nested_big_int",
     "circle",
+    "tuple_value_default",
+    "nested_unknown_default",
 )

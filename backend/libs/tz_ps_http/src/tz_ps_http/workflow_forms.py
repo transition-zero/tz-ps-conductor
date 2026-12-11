@@ -160,7 +160,7 @@ def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescr
     installs it."""
     catalog = _build_step_catalog()
     steps = (catalog.get_step(call) for call in list_step_calls(graph))
-    return {step.name: build_step_description(step) for step in steps}
+    return {step.name: build_step_description(step) for step in steps if is_describable(step)}
 
 
 @dataclass(frozen=True)
@@ -311,18 +311,34 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     )
 
 
+def is_describable(step: StepDescription) -> bool:
+    return _is_utf8(step.name)
+
+
 def build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
         name=step.name,
         version=step.version,
-        label=step.label,
-        group=step.group,
-        description=step.description,
+        label=_keep_utf8(step.label),
+        group=_keep_utf8(step.group),
+        description=_keep_utf8(step.description),
         package=step.package,
         is_editable=step.is_editable,
         parameters=[_build_step_parameter(held) for held in step.parameters],
         output=_build_step_value_type(step.output),
     )
+
+
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _keep_utf8(text: str | None) -> str | None:
+    return text if text is None or _is_utf8(text) else None
 
 
 def _build_step_parameter(parameter: StepParameter) -> WorkflowStepParameter:

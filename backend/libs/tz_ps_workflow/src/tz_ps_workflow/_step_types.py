@@ -78,7 +78,7 @@ class StepSignature:
 
 # The largest integer that JSON.parse reads exactly.
 _MAX_SAFE_INTEGER: Final = 2**53 - 1
-# Response serialisation refuses a value nested deeper than this.
+# A margin well inside the depth that response serialisation accepts.
 _MAX_DEFAULT_DEPTH: Final = 64
 _UNKNOWN: Final = StepValueType(kind=StepValueKind.UNKNOWN)
 _UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=False)
@@ -154,7 +154,7 @@ def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> S
         return _UNKNOWN
     # A tuple literal is one the form replay refuses, so no control can write one.
     value_type = _build_type(annotation, frozenset())
-    return _UNKNOWN if _holds_tuple(value_type) else value_type
+    return _UNKNOWN if _holds_tuple(value_type) or _holds_unknown(value_type) else value_type
 
 
 def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
@@ -304,7 +304,7 @@ def _build_default(value: object, depth: int = 0) -> tuple[bool, object]:
             return (True, value) if math.isfinite(value) else (False, None)
         case BaseModel():
             return _build_default_entries(build_written_fields(value), depth)
-        case list() | tuple():
+        case list():
             return _build_default_members(value, depth)
         case dict():
             return _build_default_entries(value, depth)
@@ -320,9 +320,7 @@ def _is_utf8(value: str) -> bool:
     return True
 
 
-def _build_default_members(
-    values: list[object] | tuple[object, ...], depth: int
-) -> tuple[bool, object]:
+def _build_default_members(values: list[object], depth: int) -> tuple[bool, object]:
     built = [_build_default(member, depth + 1) for member in values]
     if not all(is_readable for is_readable, _ in built):
         return False, None

@@ -324,6 +324,35 @@ def test_a_default_that_cannot_be_read_makes_its_parameter_unknown_and_leaves_th
 
 
 @pytest.mark.inspects_code
+@pytest.mark.parametrize(("levels", "is_kept"), [(64, True), (65, False)])
+def test_a_default_nested_past_64_levels_is_unreadable(
+    install_step_package: Callable[..., None], levels: int, is_kept: bool
+) -> None:
+    # Arrange
+    source = f"""\
+from pydantic import JsonValue
+from tz_ps_workflow import step
+
+NESTED: JsonValue = 1
+for _ in range({levels}):
+    NESTED = {{"a": NESTED}}
+
+
+@step(name="nested.deep", version=1)
+def deep(value: float, held: dict[str, JsonValue] = NESTED) -> float:
+    return value
+"""
+    _install(install_step_package, "nested", source)
+
+    # Act
+    held = _find_parameter("nested.deep", "held")
+
+    # Assert
+    assert held.has_default is is_kept
+    assert held.type.kind is (StepValueKind.MAPPING if is_kept else StepValueKind.UNKNOWN)
+
+
+@pytest.mark.inspects_code
 def test_a_default_that_cannot_be_read_does_not_make_the_parameter_required(
     install_step_package: Callable[..., None],
 ) -> None:

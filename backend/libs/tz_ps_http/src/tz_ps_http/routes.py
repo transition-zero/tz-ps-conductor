@@ -294,6 +294,7 @@ from tz_ps_http.workflow_forms import (
     build_step_description,
     build_step_descriptions,
     build_workflow_form,
+    is_describable,
 )
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
@@ -4007,7 +4008,9 @@ def get_framework(
 def list_workflow_steps(
     response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.WorkflowStepPage | Response:
-    body = schemas.WorkflowStepPage(items=[build_step_description(step) for step in list_steps()])
+    body = schemas.WorkflowStepPage(
+        items=[build_step_description(step) for step in list_steps() if is_describable(step)]
+    )
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
