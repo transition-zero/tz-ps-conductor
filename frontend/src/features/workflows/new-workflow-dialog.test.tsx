@@ -11,7 +11,8 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { PROJECT_CHECK_TIMEOUT_MS } from "@/features/workflows/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
@@ -426,6 +427,105 @@ test("creates nothing when cancelled while Create waits for another tab's lock",
 		const { held, pending } = await navigator.locks.query();
 		expect([held, pending]).toEqual([[], []]);
 	});
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+const neverUnderTheLock = () =>
+	getGetProjectMockHandler(async ({ params }) => {
+		if ((await navigator.locks.query()).held?.length)
+			await new Promise(() => {});
+		return getGetProjectResponseMock({ name: String(params.project) });
+	});
+
+test("frees the lock when cancelled while Create checks the project under it", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Other", "sweep", {
+		name: "sweep",
+		variables: [],
+		steps: [],
+	});
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	server.use(neverUnderTheLock());
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(1),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	let discarded = false;
+
+	// Act
+	void useWorkflowDrafts
+		.getState()
+		.discard("Other", "sweep")
+		.then(() => {
+			discarded = true;
+		});
+
+	// Assert
+	await waitFor(() => expect(discarded).toBe(true));
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(
+		screen.queryByText("Could not check the project. Try again."),
+	).toBeNull();
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("gives up on a project check under the lock that never answers, and offers a retry", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	server.use(neverUnderTheLock());
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(1),
+	);
+
+	// Act
+	await vi.advanceTimersByTimeAsync(PROJECT_CHECK_TIMEOUT_MS);
+
+	// Assert
+	expect(
+		await dialog.findByText("Could not check the project. Try again."),
+	).toBeVisible();
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toEqual([]),
+	);
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("refuses a name stored while Create waits for another tab's lock", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).pending).toHaveLength(1),
+	);
+	server.use(getListWorkflowsMockHandler({ items: [stored("new-workflow")] }));
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"This project already has a workflow named new-workflow.",
+		),
+	).toBeVisible();
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });

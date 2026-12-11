@@ -50,3 +50,5 @@ export const DOCK_WIDTH_DEFAULT = 400;
 export const DOCK_WIDTH_MIN = 280;
 
 export const DESIGNER_WIDTH_MIN = 384;
+
+export const PROJECT_CHECK_TIMEOUT_MS = 5000;

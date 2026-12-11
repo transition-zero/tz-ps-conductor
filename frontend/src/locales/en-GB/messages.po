@@ -3821,6 +3821,10 @@ msgstr "Could not check on the import. It may still be running."
 msgid "Could not check the latest version. Your draft is kept."
 msgstr "Could not check the latest version. Your draft is kept."
 
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "Could not check the project. Try again."
+msgstr "Could not check the project. Try again."
+
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."

@@ -7,11 +7,16 @@ import {
 	getGetProjectQueryKey,
 	getProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import {
+	getListWorkflowsQueryKey,
+	getListWorkflowsQueryOptions,
+	listWorkflows,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NO_PLACEHOLDER, RESTING_INPUT } from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { PROJECT_CHECK_TIMEOUT_MS } from "@/features/workflows/constants";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import {
 	projectDraftsOf,
@@ -83,6 +88,8 @@ function NewWorkflowForm({
 	const navigate = useNavigate();
 	const [gone, setGone] = useState(false);
 	const [unkept, setUnkept] = useState(false);
+	const [unchecked, setUnchecked] = useState(false);
+	const queryClient = useQueryClient();
 	const projectDrafts = useWorkflowDrafts((state) =>
 		projectDraftsOf(state.drafts, project),
 	);
@@ -103,6 +110,7 @@ function NewWorkflowForm({
 			const current = () => useNewWorkflow.getState().session === session;
 			const name = value.name.trim();
 			setUnkept(false);
+			setUnchecked(false);
 			// Read outside the project's query: its 404 would swap the page, and with it
 			// this dialog, for the shell's not-found.
 			const exists = () =>
@@ -123,10 +131,38 @@ function NewWorkflowForm({
 			const stored = new Set(storedWorkflowNames(result.data.items));
 			if (workflowNameProblem(name, stored) !== undefined) return;
 			let vanished = false;
+			let unchecked = false;
 			const wanted = async () => {
 				if (!current()) return false;
-				vanished = !(await exists());
-				return !vanished && current();
+				const check = new AbortController();
+				const timer = setTimeout(() => check.abort(), PROJECT_CHECK_TIMEOUT_MS);
+				const stop = useNewWorkflow.subscribe((state) => {
+					if (state.session !== session) check.abort();
+				});
+				try {
+					await getProject(project, { signal: check.signal }).catch(
+						(error: unknown) => {
+							if (!isApiNotFound(error)) throw error;
+							vanished = true;
+						},
+					);
+					if (vanished || !current()) return false;
+					const latest = await listWorkflows(project, { signal: check.signal });
+					queryClient.setQueryData(getListWorkflowsQueryKey(project), latest);
+					const names = new Set([
+						...storedWorkflowNames(latest.items),
+						...Object.keys(
+							projectDraftsOf(useWorkflowDrafts.getState().drafts, project),
+						),
+					]);
+					return workflowNameProblem(name, names) === undefined && current();
+				} catch {
+					unchecked = true;
+					return false;
+				} finally {
+					clearTimeout(timer);
+					stop();
+				}
 			};
 			let created: boolean;
 			try {
@@ -138,6 +174,7 @@ function NewWorkflowForm({
 				return;
 			}
 			if (!current()) return;
+			setUnchecked(unchecked);
 			if (vanished) {
 				setGone(true);
 				onGone();
@@ -209,6 +246,7 @@ function NewWorkflowForm({
 								onChange={(event) => {
 									setGone(false);
 									setUnkept(false);
+									setUnchecked(false);
 									field.handleChange(event.target.value);
 								}}
 							/>
@@ -224,6 +262,11 @@ function NewWorkflowForm({
 			{unkept && (
 				<p role="alert" className="text-sm text-destructive">
 					{t`Could not keep the workflow in this browser.`}
+				</p>
+			)}
+			{unchecked && (
+				<p role="alert" className="text-sm text-destructive">
+					{t`Could not check the project. Try again.`}
 				</p>
 			)}
 			{workflows.error && (
