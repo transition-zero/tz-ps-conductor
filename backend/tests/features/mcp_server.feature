@@ -93,3 +93,19 @@ Feature: Reading and building networks through the MCP server
     And an MCP client writes the series file "../outside.csv" of "p_max_pu" for generators of network "grid" of "aus"
     Then the MCP call is refused because the file "is not inside the import folder"
     And network "grid" of "aus" is at version 3
+
+  Scenario: An AI client builds a network from component files and series files, and solves it
+    Given the MCP import folder holds the three-node network as component files and series files
+    When an MCP client creates the empty three-node network "grid" in project "aus"
+    And an MCP client adds the components of network "grid" of "aus" from the component files
+    And an MCP client writes the series of network "grid" of "aus" from the series files
+    Then network "grid" of "aus" is at version 3
+    When an MCP client solves network "grid" of "aus" and waits for the run
+    Then the MCP run has succeeded and wrote a version of network "grid" of "aus" that holds results
+
+  Scenario: An AI client's component file with a row that does not convert adds none of its components
+    Given the MCP import folder holds the component file "buses.csv" with a row whose "v_nom" is "abc"
+    When an MCP client creates the empty three-node network "grid" in project "aus"
+    And an MCP client adds buses to network "grid" of "aus" from the file "buses.csv"
+    Then the MCP call is refused because the file "holds no finite number"
+    And network "grid" of "aus" is at version 1
