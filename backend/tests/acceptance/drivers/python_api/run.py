@@ -9,7 +9,6 @@ from pydantic import JsonValue
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
-    OBJECTIVE,
     DerivedValue,
     JobStatus,
     RunValuesQuery,
@@ -66,8 +65,8 @@ class PythonRunDriver:
             )
 
     def confirm_objective_matches_reference(self, objective: float) -> None:
-        found = self._get_run().get_result().attribute(OBJECTIVE)
-        if not math.isclose(found, objective, rel_tol=TOLERANCE):
+        found = self._get_run().get_result().find_total_objective()
+        if not isinstance(found, float) or not math.isclose(found, objective, rel_tol=TOLERANCE):
             raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
 
     def confirm_constraint_binding(self, name: str) -> None:

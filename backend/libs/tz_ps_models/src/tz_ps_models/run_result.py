@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
+from typing import cast
 
 from pydantic import (
     BaseModel,
@@ -17,14 +18,18 @@ from pydantic import (
 
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import UnknownAttributeError
-from tz_ps_models.float_array import serialize_json_number
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.series_table import SolvedSeriesFile
+from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.values import normalise_extended_float
 
 OBJECTIVE = "objective"
+"""A reader that publishes one objective number publishes ``find_total_objective``, not this
+key: a solver can hold part of the objective apart, under ``OBJECTIVE_CONSTANT``."""
 OBJECTIVE_CONSTANT = "objective_constant"
-"""What to add to ``OBJECTIVE`` for the total, where the solver holds part of it apart. Zero
-or no key means ``OBJECTIVE`` is the total."""
+"""What to add to ``OBJECTIVE`` for the total. Zero, no key, or a value that is not a number
+means ``OBJECTIVE`` is the total."""
 SOLVE_TIME = "solve_time"
 DUALS_NOT_REPORTED = "duals_not_reported"
 """A sentence saying why the solve reports no dual, as a problem with integer variables has
@@ -33,6 +38,26 @@ duals."""
 RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;
 every path that clears results clears the metadata, and this with it."""
+
+
+def find_total_objective(metadata: Mapping[str, object]) -> ExtendedFloat | None:
+    """A sum no number can hold comes back as its sentinel, so a constant that is not finite
+    is never read as zero."""
+    objective = _as_objective(metadata.get(OBJECTIVE))
+    constant = _as_objective(metadata.get(OBJECTIVE_CONSTANT))
+    if objective is None or constant is None:
+        return objective
+    return _as_objective(float(objective) + float(constant))
+
+
+def _as_objective(value: object) -> ExtendedFloat | None:
+    if value is None or isinstance(value, bool):
+        return None
+    normalised = normalise_extended_float(value)
+    if isinstance(normalised, str):
+        return cast(ExtendedFloat, normalised) if normalised in NON_FINITE_BY_SPELLING else None
+    return float(normalised)
+
 
 _FIX_APPLIED_PREFIX = "fix_applied:"
 
@@ -205,3 +230,8 @@ class RunResult(BaseModel):
             if held.name == name:
                 return held.value
         raise UnknownAttributeError(f"this run produced no {name!r}")
+
+    def find_total_objective(self) -> ExtendedFloat | None:
+        # Reversed: ``attribute`` answers the first of a repeated name, so a later one of
+        # the same name must not win here.
+        return find_total_objective({held.name: held.value for held in reversed(self.attributes)})

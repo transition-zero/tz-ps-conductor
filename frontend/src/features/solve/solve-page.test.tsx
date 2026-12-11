@@ -101,11 +101,11 @@ const PYPSA_METHODS = [
 		}),
 		option(
 			"include_objective_constant",
-			"Include objective constant",
+			"Keep the objective constant out of the solver's objective",
 			"boolean",
 			PYPSA,
 			{
-				default: false,
+				default: true,
 			},
 		),
 	]),
@@ -477,7 +477,9 @@ test("the server's refusal of an option opens Advanced on that option's group", 
 		"true",
 	);
 	expect(
-		panel.getByRole("switch", { name: "Include objective constant" }),
+		panel.getByRole("switch", {
+			name: "Keep the objective constant out of the solver's objective",
+		}),
 	).toBeVisible();
 });
 

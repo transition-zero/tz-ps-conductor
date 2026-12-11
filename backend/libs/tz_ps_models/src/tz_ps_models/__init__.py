@@ -254,6 +254,7 @@ from tz_ps_models.run_result import (
     build_constraint_value_key,
     build_fix_applied_key,
     build_global_constraint_not_applied_key,
+    find_total_objective,
     list_global_constraint_names,
 )
 from tz_ps_models.run_values import (
@@ -580,6 +581,7 @@ __all__ = [
     "build_constraint_value_key",
     "build_fix_applied_key",
     "build_global_constraint_not_applied_key",
+    "find_total_objective",
     "list_global_constraint_names",
     "SERIES_COLUMNS",
     "HeldSeries",

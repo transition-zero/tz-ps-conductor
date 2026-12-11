@@ -6,18 +6,15 @@ constant as its one number.
 from __future__ import annotations
 
 import logging
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from tz_ps_models import (
-    OBJECTIVE,
     ComponentKey,
     NetworkStatus,
     Parameter,
     RunResult,
-    UnknownAttributeError,
 )
 from tz_ps_models.parameter import ValueKind
 
@@ -45,14 +42,12 @@ class OutputSeries:
 
 
 def find_objective(result: RunResult, subject: str) -> float | None:
-    """None for a method that reports no objective, such as a power flow."""
-    try:
-        value = result.attribute(OBJECTIVE)
-    except UnknownAttributeError:
-        return None
-    if not math.isfinite(value):
+    """A total that is infinity or NaN is refused, because the response body cannot carry
+    it. None for a method that reports no objective, such as a power flow."""
+    total = result.find_total_objective()
+    if isinstance(total, str):
         raise UnreportableObjectiveError(subject, "no number can hold")
-    return value
+    return total
 
 
 def build_constraint_results(result: RunResult) -> list[ConstraintResult]:

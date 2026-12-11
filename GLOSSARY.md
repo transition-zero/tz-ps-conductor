@@ -222,7 +222,11 @@ The output attributes and network metadata of a successful solve, held in the ve
 _Avoid_: Outputs, solution, solve result
 
 **Objective**:
-The value of the objective function at the optimum of a solve.
+The value of the objective function at the optimum of a solve. A run, a results read and a
+derived value each report it with the objective constant included, so the capital cost of
+the capacity an extendable component already holds is inside it. A version's metadata can
+keep that capital cost apart, as the objective constant, and holds a constant of 0 where
+the objective already holds it.
 _Avoid_: Cost, score
 
 **Infeasible**:

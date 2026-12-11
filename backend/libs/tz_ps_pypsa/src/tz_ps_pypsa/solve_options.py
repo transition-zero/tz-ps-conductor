@@ -240,8 +240,17 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,
-            "Include objective constant",
-            "Whether the objective includes the constant term from existing capacity.",
+            "Keep the objective constant out of the solver's objective",
+            "Whether the metadata keeps the capital cost of the capacity an extendable "
+            "component already holds apart from the objective, as the objective constant. "
+            "With the option off, the metadata holds that cost inside the objective, and "
+            "an objective constant of 0. The objective a run reports includes that cost "
+            "either way. With the option on, the objective the solver works on leaves the "
+            "cost out, and so do the solver's own log lines. A model with more than one "
+            "best answer can give different component values under the two settings. The "
+            "solver's gap applies to the objective it works on, so a model with integer "
+            "variables can accept an answer with a different total.",
+            default=True,
         ),
         _build_flag(
             "linearized_unit_commitment",

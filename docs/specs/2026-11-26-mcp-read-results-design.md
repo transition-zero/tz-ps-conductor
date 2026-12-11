@@ -127,10 +127,9 @@ A backfill of measures can add run values to a version later, so a version id do
 Each number keeps `ExtendedFloat`: a finite number, or `"Infinity"`, `"-Infinity"` or `"NaN"`.
 The tools call Python, so the HTTP serializer that refuses a non-finite objective does not apply.
 A value that is absent is `null` with a reason. It is never zero.
-A stored `objective_constant` stays apart from the objective.
-`objective` is the whole cost that the solve minimised, with the cost of capacity that exists.
-Conductor solves with `include_objective_constant=False`, so `objective_constant` is 0 for such a run.
-A run that sets `include_objective_constant` holds that cost apart, and the whole cost is then `objective` plus `objective_constant`.
+A stored `objective_constant` stays apart from the stored objective.
+The summary's `objective` holds the objective constant, which #3255 settled.
+A solve that keeps that capital cost inside its objective stores an `objective_constant` of 0.
 
 A problem with integer variables has no duals, and HiGHS reports a dual of 0 for each row of one.
 The PyPSA solver then writes no `marginal_price`, no `mu` and no `mu_*` output, and one metadata key, `duals_not_reported`, with the reason.

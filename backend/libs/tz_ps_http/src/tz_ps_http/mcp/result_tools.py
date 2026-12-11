@@ -147,10 +147,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         each group answers its ``total`` and its first ``limit`` rows; a group answers
         no rows when the response is full. ``group`` reads one page of one group, from
         ``offset``: ``custom_constraints``, ``global_constraints``, or a component type.
-        ``name_prefix`` narrows the components. ``objective`` is the whole cost the
-        solve minimised, the cost of capacity that exists included, unless the run set
-        ``include_objective_constant``: the solve then holds that cost apart, and you
-        add ``objective_constant`` to ``objective`` for the whole cost. A constraint
+        ``name_prefix`` narrows the components. A constraint
         with a row for each cell answers ``row_count``, how many cells bind and its
         ``top_rows``, the 5 rows with the most cells that bind. ``constraint`` names one
         such constraint and pages every row of it from ``offset``, the row with the most
@@ -160,6 +157,11 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         why the solve reports none, each dual is null and no output series that holds
         a dual is listed. ``series_lengths`` names each output series, to read with
         read_output_series.
+
+        ``objective`` already includes ``objective_constant``: do not add the two.
+        ``objective_constant`` is the part the solve held apart, the capital cost of the
+        capacity an extendable component already holds. A solve that kept that capital
+        cost inside its objective reports an ``objective_constant`` of 0.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)

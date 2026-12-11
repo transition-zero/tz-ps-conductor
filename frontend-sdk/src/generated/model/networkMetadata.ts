@@ -54,6 +54,6 @@
  */
 
 /**
- * The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network.
+ * The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. `objective` and `objective_constant` add up to the objective every run and results route reports, where a number can hold it. A solve that kept that capital cost inside the objective stores an `objective_constant` of 0. A run recorded before this release, which set `include_objective_constant` itself, stores the two apart in the same way, and the run's own `objective` holds the stored objective alone.
  */
 export type NetworkMetadata = {[key: string]: string | number | boolean};

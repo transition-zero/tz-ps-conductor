@@ -10,6 +10,7 @@ from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.results import build_outputs, find_objective
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -127,6 +128,21 @@ def test_a_series_output_holding_one_non_finite_number_is_left_out(
     assert build_outputs(result) == {}
 
 
+@pytest.mark.parametrize("constant", [math.nan, math.inf, -math.inf])
+def test_an_objective_constant_no_number_can_hold_is_not_reported(constant: float) -> None:
+    result = RunResult(
+        framework_name=FRAMEWORK_NAME,
+        timesteps=("now",),
+        attributes=(
+            RunAttribute(name=OBJECTIVE, value=5000.0),
+            RunAttribute(name=OBJECTIVE_CONSTANT, value=constant),
+        ),
+    )
+
+    with pytest.raises(UnreportableObjectiveError, match="no number can hold"):
+        find_objective(result, "run r1")
+
+
 @pytest.mark.parametrize("objective", [math.nan, math.inf, -math.inf])
 def test_an_objective_no_number_can_hold_is_not_reported(objective: float) -> None:
     result = RunResult(
@@ -147,3 +163,16 @@ def test_a_finite_objective_is_reported_as_a_python_float() -> None:
     )
 
     assert find_objective(result, "run r1") == 5000.0
+
+
+def test_the_objective_constant_the_solve_held_apart_is_reported_inside_the_objective() -> None:
+    result = RunResult(
+        framework_name=FRAMEWORK_NAME,
+        timesteps=("now",),
+        attributes=(
+            RunAttribute(name=OBJECTIVE, value=5000.0),
+            RunAttribute(name=OBJECTIVE_CONSTANT, value=200.0),
+        ),
+    )
+
+    assert find_objective(result, "run r1") == 5200.0

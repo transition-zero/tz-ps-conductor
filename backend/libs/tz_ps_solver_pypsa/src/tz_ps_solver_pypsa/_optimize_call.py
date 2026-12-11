@@ -3,7 +3,7 @@
 Only a name the framework declares is read, so an unknown key never reaches PyPSA. With
 no params the call on a linear network is ``optimize(solver_name='highs',
 solver_options={'solver': 'hipo'}, io_api='direct', set_names=False,
-include_objective_constant=False, assign_all_duals=True)``; ``pass_names_to_solver`` is
+include_objective_constant=True, assign_all_duals=True)``; ``pass_names_to_solver`` is
 HiGHS's, and a run may turn it on. ``assign_all_duals`` is on unless a run turns it off.
 """
 
@@ -50,7 +50,9 @@ def build_optimize_arguments(
         if solver_options := _build_highs_options(params, default_algorithm):
             arguments["solver_options"] = solver_options
         arguments |= {"io_api": "direct", "set_names": params.get(PASS_NAMES_TO_SOLVER) is True}
-    arguments[INCLUDE_OBJECTIVE_CONSTANT] = False
+    # On, so that PyPSA calculates the objective constant and stores it apart: with it off
+    # PyPSA stores a constant of 0 and keeps that capital cost inside the objective.
+    arguments[INCLUDE_OBJECTIVE_CONSTANT] = True
     arguments[ASSIGN_ALL_DUALS] = params.get(ASSIGN_ALL_DUALS) is not False
     for name in PYPSA_KEYWORD_OPTIONS:
         if params.get(name) is not None:

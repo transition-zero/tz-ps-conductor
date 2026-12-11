@@ -73,7 +73,7 @@ export interface Network {
   version_id?: string | null;
   /** What the last solve made of this version. A version a run authored carries that run's outcome; one a person saved reads `not_run`. */
   status?: NetworkStatus;
-  /** The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. */
+  /** The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. `objective` and `objective_constant` add up to the objective every run and results route reports, where a number can hold it. A solve that kept that capital cost inside the objective stores an `objective_constant` of 0. A run recorded before this release, which set `include_objective_constant` itself, stores the two apart in the same way, and the run's own `objective` holds the stored objective alone. */
   metadata?: NetworkMetadata;
   /**
      * The run whose results this version holds, or null when it holds none. A save that keeps the results, as a change of the derived values does, keeps the run. An edit that drops them drops it. A copy of a solved version names the source's run.

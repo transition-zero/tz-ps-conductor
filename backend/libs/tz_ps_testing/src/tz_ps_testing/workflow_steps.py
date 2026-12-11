@@ -8,7 +8,7 @@ from enum import Enum, StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import OBJECTIVE, ComponentModel, NetworkModel, NetworkRef
+from tz_ps_models import ComponentModel, NetworkModel, NetworkRef, find_total_objective
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
@@ -209,7 +209,7 @@ def _find_values(component: ComponentModel, attribute: str) -> list[float] | Non
 
 
 def _build_network_summary(model: NetworkModel) -> dict[str, object]:
-    return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
+    return {"status": model.status.value, "objective": find_total_objective(model.metadata)}
 
 
 @step(name="testing.tally_recorded", version=1)

@@ -65,7 +65,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 @given(
     parsers.parse(
         'a succeeded run of the three-node network in "{project}"/"{network}" with {gas:g} MW '
-        "of gas at VIC already built, holding its fixed cost apart from the objective"
+        "of gas at VIC already built, with the objective constant held apart"
     )
 )
 def _(lifecycle_context: LifecycleContext, project: str, network: str, gas: float) -> None:

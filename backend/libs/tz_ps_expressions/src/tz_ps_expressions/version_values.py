@@ -21,7 +21,7 @@ from tz_ps_models.framework import Framework, get_framework_or_fallback
 from tz_ps_models.measures import Measure
 from tz_ps_models.network import NetworkModel, parse_network_without_series
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
+from tz_ps_models.run_result import find_total_objective
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -183,10 +183,9 @@ class VersionValues:
 
     @property
     def objective(self) -> float | None:
-        objective = _as_number(self._metadata.get(OBJECTIVE))
-        if objective is None:
-            return None
-        return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
+        """A non-finite total reaches the cell as infinity or NaN, never as a gap."""
+        total = find_total_objective(self._metadata)
+        return None if total is None else float(total)
 
     def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         if name is None or name not in self._snapshot_weightings:
