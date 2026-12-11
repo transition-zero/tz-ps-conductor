@@ -2191,6 +2191,14 @@
         }
       },
       {
+        "text": "sum(Generator.p, over=nodes)",
+        "refusal": {
+          "position": 22,
+          "end": 27,
+          "message": "`over` takes `components` or `time`."
+        }
+      },
+      {
         "text": "sum(Generator.p, over=day)",
         "refusal": {
           "position": 22,

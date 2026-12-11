@@ -198,7 +198,9 @@ class CellBuilder:
                 reduced: Value = _build_scaled(value, self._weights).groupby(firsts).sum()
             case "mean":
                 hours = self._weights.groupby(firsts).sum()
-                reduced = _build_scaled(value, self._weights).groupby(firsts).sum() / hours
+                reduced = _build_scaled(value, self._weights).groupby(firsts).sum() / hours.where(
+                    hours != 0, 1.0
+                )
             case "count":
                 ones = xr.ones_like(value if isinstance(value, xr.DataArray) else value.const)
                 reduced = (ones * self._weights).groupby(firsts).sum()

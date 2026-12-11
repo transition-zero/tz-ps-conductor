@@ -1227,14 +1227,18 @@ def test_each_side_of_a_daily_share_is_summed_for_its_own_day() -> None:
 def test_a_mean_for_each_day_is_the_weighted_sum_over_the_hours_of_the_day() -> None:
     # Arrange
     mean = ("daily_mean", 'mean(Generator["gas"].p, over=day) <= 40')
+    model = _build_two_day_network(3, mean)
+    weights = [1.0, 5.0] * 8
+    model.set_snapshot_weightings({"objective": weights, "generators": weights})
 
     # Act
-    written = _solve_keeping_run_values(_build_two_day_network(3, mean))
+    written = _solve_keeping_run_values(model)
 
     # Assert
     gas = _series_of(written, "Generator", "p", "gas")
-    assert 3 * sum(gas[:8]) == pytest.approx(960.0, abs=1e-6)
-    assert 3 * sum(gas[8:]) == pytest.approx(960.0, abs=1e-6)
+    weighted = [weight * power for weight, power in zip(weights, gas, strict=True)]
+    assert sum(weighted[:8]) == pytest.approx(960.0, abs=1e-6)
+    assert sum(weighted[8:]) == pytest.approx(960.0, abs=1e-6)
 
 
 @requires_pypsa
@@ -1265,7 +1269,28 @@ def test_an_input_reduced_for_each_day_bounds_the_gas_of_that_day(
 
 
 @requires_pypsa
-def test_a_mean_for_a_day_of_no_weight_holds_no_row_and_leaves_the_other_day_bound() -> None:
+def test_a_lower_bound_on_the_mean_for_a_day_of_no_weight_fails_the_run_naming_the_day() -> None:
+    """The mean of a day of no weight is zero, as the mean over all of time is."""
+    # Arrange
+    mean = ("daily_mean", 'mean(Generator["gas"].p, over=day) >= 10')
+    model = _build_two_day_network(3, mean)
+    weights = [3.0] * 8 + [0.0] * 8
+    model.set_snapshot_weightings({"objective": [3.0] * 16, "generators": weights})
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve_keeping_run_values(model)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert raised.value.detail == (
+        "Custom constraint `daily_mean` cannot hold at `2030-01-02 00:00`: it holds no "
+        "decision variable there, and its fixed values break it."
+    )
+
+
+@requires_pypsa
+def test_an_upper_bound_on_the_mean_for_a_day_of_no_weight_leaves_the_other_day_bound() -> None:
     # Arrange
     mean = ("daily_mean", 'mean(Generator["gas"].p, over=day) <= 40')
     model = _build_two_day_network(3, mean)

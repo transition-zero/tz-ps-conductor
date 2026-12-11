@@ -37,8 +37,6 @@ class ExpressionProblem:
 
 
 class Period(StrEnum):
-    """A calendar period a reduction works over, one row for each."""
-
     DAY = "day"
     MONTH = "month"
 

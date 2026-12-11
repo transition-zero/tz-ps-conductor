@@ -342,7 +342,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
 def _validate_over(node: Call, rules: _Rules) -> None:
     if node.window is None:
         if node.over not in (COMPONENTS, TIME):
-            raise _build_over_error("over", node)
+            raise _build_over_error("over_in_derived" if rules.is_derived else "over", node)
         return
     if rules.is_derived:
         raise _build_over_error("window_in_derived", node, window=build_window_text(node.window))

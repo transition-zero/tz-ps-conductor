@@ -2,6 +2,10 @@
 
 The decisions, with their options and answers, are on epic #3445.
 
+File and line references are to `main` at `a10b18fbc`. Paths under `backend/libs/` are
+written from the package name, so `tz_ps_expressions/_checks.py` is
+`backend/libs/tz_ps_expressions/src/tz_ps_expressions/_checks.py`.
+
 ## Goal and scope
 
 A custom constraint can sum over a window of timesteps:

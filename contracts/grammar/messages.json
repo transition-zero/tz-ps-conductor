@@ -56,6 +56,7 @@
     "measure": "`{function}` is a result, which a constraint can't use.",
     "unknown_function": "`{function}` is not a function or a measure of a {framework} network.",
     "over": "`over` takes `components`, `time`, `day` or `month`.",
+    "over_in_derived": "`over` takes `components` or `time`.",
     "rolling_not_yet": "A rolling window can't be used yet.",
     "window_in_derived": "A window such as `over={window}` works only in a constraint.",
     "window_no_time": "`over={window}` needs a value over time.",

@@ -494,7 +494,7 @@ function refuseOver(
 ): void {
 	if (window === undefined) {
 		if (over.name !== "components" && over.name !== "time") {
-			throw refuse("over", over);
+			throw refuse(derived ? "over_in_derived" : "over", over);
 		}
 		return;
 	}

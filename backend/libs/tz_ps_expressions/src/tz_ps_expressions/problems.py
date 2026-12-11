@@ -181,17 +181,20 @@ def _list_period_problems(
 ) -> list[ExpressionProblem]:
     """An error at the first calendar window, where the network's timesteps cannot give its
     periods."""
+    call = next((held for held in iterate_calls(parsed) if isinstance(held.window, Period)), None)
+    if call is None or not isinstance(call.window, Period):
+        return []
     axis = lookup.find_time_axis()
     if axis is None:
         return []
-    for call in iterate_calls(parsed):
-        if not isinstance(call.window, Period):
-            continue
-        assert call.over_position is not None and call.over_end is not None
-        read = build_period_keys(axis.labels, call.window)
-        if isinstance(read, UnreadableLabel):
-            message = _build_label_message(call.window, read)
-            return [ExpressionProblem(message, call.over_position, call.over_end)]
+    assert call.over_position is not None and call.over_end is not None
+    if not axis.labels:
+        message = f"`over={call.window}` needs a date for each timestep, and the network has none."
+        return [ExpressionProblem(message, call.over_position, call.over_end)]
+    read = build_period_keys(axis.labels, call.window)
+    if isinstance(read, UnreadableLabel):
+        message = _build_label_message(call.window, read)
+        return [ExpressionProblem(message, call.over_position, call.over_end)]
     return []
 
 

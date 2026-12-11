@@ -42,9 +42,7 @@ interface ExpectedEntry {
 }
 
 const END_TOKEN = "EOF";
-/** The one name after `over=` that takes a size. */
 export const ROLLING = "rolling";
-/** The calendar periods `over=` takes as a window. */
 export const PERIODS = ["day", "month"];
 const AFTER_A_VALUE = new Set([END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"]);
 

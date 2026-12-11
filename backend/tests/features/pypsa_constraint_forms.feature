@@ -90,6 +90,7 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
 
     Examples:
       | case                              | timesteps                                    | period | end | message                                                                                              |
+      | no timesteps                      | []                                           | month  | 27  | `over=month` needs a date for each timestep, and the network has none.                               |
       | labels that are not dates         | ["t0", "t1", "t2"]                           | day    | 25  | `over=day` needs a date for each timestep, and `t0` is not one.                                      |
       | one label that is not a date      | ["2030-01-01", "2030-13-01"]                 | month  | 27  | `over=month` needs a date for each timestep, and `2030-13-01` is not one.                            |
       | a label earlier than the one before | ["2030-01-02 00:00", "2030-01-01 00:00"]   | day    | 25  | `over=day` needs the timesteps in order of time, and `2030-01-01 00:00` is earlier than the one before it. |

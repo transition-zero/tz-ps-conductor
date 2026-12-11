@@ -78,7 +78,6 @@ Window = Period | RollingWindow
 
 
 def build_window_text(window: Window) -> str:
-    """The window as ``over=`` takes it."""
     return window.value if isinstance(window, Period) else f"rolling({window.size})"
 
 
