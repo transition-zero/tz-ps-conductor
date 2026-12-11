@@ -22,12 +22,14 @@ export function AddCardMenu({
 	triggerRef,
 	kinds,
 	variant = "outline",
+	size = "default",
 	onPick,
 }: {
 	triggerRef?: Ref<HTMLButtonElement>;
 	/** The kinds offered, in the menu's order. */
 	kinds: readonly CardContent["kind"][];
 	variant?: "outline" | "default";
+	size?: "default" | "lg";
 	onPick: (kind: CardContent["kind"]) => void;
 }) {
 	const { t } = useLingui();
@@ -63,6 +65,7 @@ export function AddCardMenu({
 					<Button
 						ref={triggerRef}
 						variant={variant}
+						size={size}
 						aria-label={t`Add card`}
 						className={cn(variant === "outline" && "bg-card", "max-sm:px-2")}
 					/>

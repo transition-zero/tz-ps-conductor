@@ -2997,6 +2997,32 @@ test("changing a row's attribute empties its values, and Remove takes the row aw
 	expect(within(drawer).queryByText("Choose buses…")).toBeNull();
 });
 
+test("an empty filter on a reference asks for its type's plural, not its own name's", async () => {
+	// Arrange
+	addField(
+		"generators",
+		field("bus0", "From bus", {
+			value_type: "string",
+			references: {
+				kind: "component",
+				component_types: ["Bus"],
+				type_from_field: null,
+				component_type: null,
+				strength: null,
+				also_catalogue: false,
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^From bus bus0/);
+
+	// Assert
+	expect(await within(drawer).findByText("Choose buses…")).toBeTruthy();
+});
+
 test("a yes/no row is a Yes | No toggle, sent in the route's own spelling", async () => {
 	// Arrange
 	addField(
@@ -4564,7 +4590,10 @@ test("in full view Clear filters gives the focus to the card's first button", as
 	// Assert
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
-			within(full).getByRole("button", { name: "Export" }),
+			within(full).getByRole("button", {
+				name: /^Customise/,
+				expanded: false,
+			}),
 		),
 	);
 });
