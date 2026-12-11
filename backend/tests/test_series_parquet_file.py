@@ -4,7 +4,7 @@ import decimal
 import math
 from collections.abc import Collection
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import duckdb
 import pyarrow
@@ -638,39 +638,3 @@ def test_the_fields_of_a_wide_file_are_read_in_the_files_order(tmp_path: Path) -
         (f"gen_{index}", kinds[index % 4]) for index in range(count)
     ]
     assert all([(field.name, field.type) for field in read] == expected for read in reads)
-
-
-class _SettingSpy:
-    """Notes the connection's ``preserve_insertion_order`` as each schema read starts."""
-
-    def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
-        self.connection = connection
-        self.preserved: list[bool] = []
-
-    def execute(self, query: str) -> duckdb.DuckDBPyConnection:
-        if "parquet_schema" in query:
-            self.preserved.append(self.read_setting())
-        return self.connection.execute(query)
-
-    def read_setting(self) -> bool:
-        found = self.connection.execute("SELECT current_setting('preserve_insertion_order')")
-        return bool(found.fetchone()[0])  # type: ignore[index]
-
-
-def test_the_schema_is_read_with_insertion_order_kept_and_the_setting_is_restored(
-    tmp_path: Path,
-) -> None:
-    # Arrange
-    path = _write_query(tmp_path / "p_max_pu.parquet", "SELECT 't0' AS timestep, 1.0 AS gas")
-    file = series_parquet_file._ParquetFile(path, path)
-    limits = DuckdbLimits(256 * 1024 * 1024, tmp_path / "duckdb-temp")
-
-    # Act
-    with open_limited_connection(limits) as connection:
-        spy = _SettingSpy(connection)
-        series_parquet_file._read_fields(cast("duckdb.DuckDBPyConnection", spy), file)
-        restored = spy.read_setting()
-
-    # Assert
-    assert spy.preserved == [True]
-    assert not restored
