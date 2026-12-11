@@ -629,3 +629,79 @@ def test_a_refused_save_of_an_unknown_step_names_the_node(client: TestClient) ->
     assert answered.status_code == 422, answered.text
     refusal = answered.json()["errors"][0]
     assert (refusal["step_id"], refusal["parameter"]) == ("load", None)
+
+
+def test_the_code_check_gives_is_the_code_save_stores(client: TestClient) -> None:
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": _FORM})
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["refusal"] is None
+
+    saved = _create(client)
+
+    assert checked.json()["code"] == saved.json()["code"]
+
+
+def test_check_stores_nothing(client: TestClient) -> None:
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": _FORM})
+    assert answered.status_code == 200, answered.text
+
+    assert get(client, _WORKFLOW).status_code == 404
+    assert get(client, _WORKFLOWS).json()["items"] == []
+
+
+def test_check_places_a_refusal_on_its_step(client: TestClient) -> None:
+    form = _build_form_with_no_pass_allowed()
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert body["code"] is None
+    refusal = body["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise-loop", "max_passes")
+    assert refusal["location"].startswith("body.workflow.")
+
+
+def test_check_answers_an_unplaced_refusal_with_its_location(client: TestClient) -> None:
+    form = {**_FORM, "variables": [{"name": "Bad Name", "type": "float"}]}
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    assert answered.status_code == 200, answered.text
+    refusal = answered.json()["refusal"]
+    assert refusal["step_id"] is None
+    assert refusal["location"].startswith("body.workflow.variables.")
+
+
+def test_check_refuses_the_name_save_refuses(client: TestClient) -> None:
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": {**_FORM, "name": "new"}})
+
+    assert answered.status_code == 200, answered.text
+    refusal = answered.json()["refusal"]
+    assert refusal["location"] == "body.workflow.name"
+    assert refusal["step_id"] is None
+
+
+def test_a_check_of_a_deeply_nested_expression_is_refused_and_never_a_500(
+    client: TestClient,
+) -> None:
+    condition: Any = {"$var": "base"}
+    for _ in range(5000):
+        condition = {"$not": condition}
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 3
+    loop["body"][1]["condition"] = condition
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    assert answered.status_code in (200, 422), answered.text
+    if answered.status_code == 200:
+        assert answered.json()["refusal"] is not None
+
+
+def test_check_in_an_unknown_project_is_not_found(client: TestClient) -> None:
+    answered = post(client, "/api/projects/Nowhere/workflows:check", {"workflow": _FORM})
+
+    assert answered.status_code == 404
+    assert answered.json()["type"].endswith("/project-not-found")

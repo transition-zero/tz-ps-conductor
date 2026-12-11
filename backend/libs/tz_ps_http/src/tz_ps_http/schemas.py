@@ -1332,6 +1332,24 @@ class StoredWorkflowUpdate(BaseModel):
     workflow: WorkflowForm
 
 
+class WorkflowCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workflow: WorkflowForm
+
+
+class WorkflowRefusal(PlacedError):
+    """What a save would answer for the same document, as one item of its 422."""
+
+
+class WorkflowCheck(BaseModel):
+    """Exactly one of `code` and `refusal` is null."""
+
+    code: str | None
+    """The module text a save would store."""
+    refusal: WorkflowRefusal | None
+
+
 class StoredWorkflowRestore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

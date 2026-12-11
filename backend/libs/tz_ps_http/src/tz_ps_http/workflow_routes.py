@@ -19,7 +19,13 @@ from fastapi import APIRouter, Depends, Header, Response, status
 from fastapi import Body as RequestBody
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
 from tz_ps_models import VersionId
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
+from tz_ps_workflow import (
+    ProjectWorkflows,
+    StoredWorkflow,
+    WorkflowRun,
+    get_workflow_run,
+    validate_stored_workflow_name,
+)
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
 from tz_ps_http import schemas
@@ -29,6 +35,7 @@ from tz_ps_http.errors import (
     UnconvertibleGraphError,
     UnreadableWorkflowError,
 )
+from tz_ps_http.problems import build_placed_error
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -84,6 +91,37 @@ def create_workflow(
         "name",
     )
     return _build_answer(workflows, stored, response)
+
+
+@router.post(
+    "/projects/{project}/workflows:check",
+    operation_id="check_workflow",
+    response_model=schemas.WorkflowCheck,
+    responses=schemas.build_problem_responses(404, 422),
+    dependencies=[Depends(build_project_workflows)],
+    tags=_TAGS,
+    description=(
+        "Answer the module a save of this document would store, or the one refusal it "
+        "would answer, with the step and parameter it belongs to. Nothing is written."
+    ),
+)
+def check_workflow(body: schemas.WorkflowCheckRequest) -> schemas.WorkflowCheck:
+    try:
+        workflow = build_workflow(body.workflow)
+        _validate_stored_name(body.workflow.name)
+    except InvalidWorkflowError as refusal:
+        placed = build_placed_error(refusal)
+        return schemas.WorkflowCheck(
+            code=None, refusal=schemas.WorkflowRefusal(**placed.model_dump())
+        )
+    return schemas.WorkflowCheck(code=workflow.build_stored_module_text(), refusal=None)
+
+
+def _validate_stored_name(name: str) -> None:
+    try:
+        validate_stored_workflow_name(name)
+    except (MalformedNameError, ReservedNameError) as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
 
 
 @router.put(
