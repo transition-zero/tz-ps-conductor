@@ -79,6 +79,55 @@ def test_a_year_cut_to_a_week_does_not_warn_where_the_solve_charges_no_capital_c
     assert sliced.unscaled_investment is None
 
 
+@pytest.mark.parametrize(
+    ("warning", "keep"),
+    [
+        pytest.param(UnscaledInvestmentWarning, _WEEK, id="unscaled investment"),
+        pytest.param(TimestepGapsWarning, [_YEAR[0], _YEAR[2]], id="a gap"),
+    ],
+)
+def test_a_warning_raised_as_an_error_leaves_the_network_object_whole(
+    warning: type[Warning], keep: list[str]
+) -> None:
+    # Arrange
+    network = _build_network(p_nom_extendable=True, capital_cost=90_000.0)
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", warning)
+        with pytest.raises(warning):
+            network.slice_timesteps(keep)
+
+    # Assert
+    assert network.timesteps == tuple(_YEAR)
+
+
+def test_a_capital_cost_curve_warns_when_one_of_its_costs_is_not_zero() -> None:
+    network = _build_network(p_nom_extendable=True)
+    network.get_component_handle("Generator", "plant").set_curve(
+        capital_cost={0.0: 0.0, 100.0: 90_000.0}
+    )
+
+    with pytest.warns(UnscaledInvestmentWarning, match=_CHARGED_IN_FULL):
+        network.slice_timesteps(_WEEK)
+
+
+def test_a_capital_cost_curve_of_zeros_does_not_warn() -> None:
+    # Arrange
+    network = _build_network(p_nom_extendable=True)
+    network.get_component_handle("Generator", "plant").set_curve(
+        capital_cost={0.0: 0.0, 100.0: 0.0}
+    )
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UnscaledInvestmentWarning)
+        network.slice_timesteps(_WEEK)
+
+    # Assert
+    assert network.timesteps == tuple(_WEEK)
+
+
 def test_a_slice_that_drops_only_hours_of_no_weight_does_not_warn() -> None:
     # Arrange
     project = Project.create("acme")
@@ -107,34 +156,6 @@ def test_a_keep_that_leaves_gaps_warns_and_counts_them() -> None:
 
     # Assert
     assert sliced.gaps == TimestepGaps(2)
-
-
-@pytest.mark.parametrize(
-    ("warning", "attributes", "keep"),
-    [
-        pytest.param(
-            UnscaledInvestmentWarning,
-            {"p_nom_extendable": True, "capital_cost": 90_000.0},
-            _WEEK,
-            id="unscaled investment",
-        ),
-        pytest.param(TimestepGapsWarning, {}, [_YEAR[0], _YEAR[2]], id="a gap"),
-    ],
-)
-def test_a_network_object_whose_slice_warning_a_filter_raises_keeps_its_timesteps(
-    warning: type[Warning], attributes: dict[str, Any], keep: list[str]
-) -> None:
-    # Arrange
-    network = _build_network(**attributes)
-
-    # Act
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", warning)
-        with pytest.raises(warning):
-            network.slice_timesteps(keep)
-
-    # Assert
-    assert network.timesteps == tuple(_YEAR)
 
 
 def test_a_network_object_whose_keep_leaves_a_gap_warns() -> None:

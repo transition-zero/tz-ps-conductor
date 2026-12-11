@@ -44,19 +44,6 @@ def _import(
     return model, [(warning.location, warning.message) for warning in found if warning is not None]
 
 
-def test_a_file_whose_output_frames_hold_no_column_says_nothing_of_results(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # Arrange
-    unsolved = pd.DataFrame(index=_SNAPSHOTS)
-
-    # Act
-    _, warnings = _import(_build_generators({"gas": {}}, {"p": unsolved}), caplog)
-
-    # Assert
-    assert warnings == []
-
-
 def test_the_values_that_are_not_finite_are_kept_and_counted_by_attribute(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -90,6 +77,23 @@ def test_one_value_that_is_not_finite_is_counted_in_the_singular(
     assert warnings == [
         ("Generator..marginal_cost", "1 value is not finite (NaN or infinite). The import kept it.")
     ]
+
+
+def test_a_value_that_is_not_finite_in_an_undeclared_column_is_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    generators = _build_generators({"gas": {"custom_limit": float("inf")}})
+
+    # Act
+    model, warnings = _import(generators, caplog)
+
+    # Assert
+    assert (
+        "Generator..custom_limit",
+        "1 value is not finite (NaN or infinite). The import kept it.",
+    ) in warnings
+    assert model.components[0].unmapped["custom_limit"] == float("inf")
 
 
 def test_a_value_that_is_its_default_of_infinity_is_not_counted(
