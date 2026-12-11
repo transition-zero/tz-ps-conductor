@@ -1126,3 +1126,36 @@ def test_a_keyword_value_that_cannot_be_encoded_is_refused_on_its_step_and_param
         assert written.status_code == 422, written.text
         assert written.json()["errors"] == [refusal]
     _assert_nothing_was_written(client, first)
+
+
+def test_a_keyword_python_reads_as_another_name_is_refused_on_that_key(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    change = {
+        "kind": "step",
+        "id": "raise",
+        "step": "workflow.change",
+        "keywords": {
+            "net": {"$output": "load"},
+            "component_type": "Generator",
+            "name": "gas",
+            "p_\uff4eom": {"$add": 1.0},
+        },
+    }
+    form = {**_FORM, "steps": [_FORM["steps"][0], change, _FORM["steps"][1]]}
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW, json={"title": "Wide", "workflow": form}, headers={"If-Match": f'"{first}"'}
+    )
+
+    # Assert
+    refusal = checked.json()["refusal"]
+    assert refusal is not None, checked.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "p_\uff4eom")
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+    _assert_nothing_was_written(client, first)
