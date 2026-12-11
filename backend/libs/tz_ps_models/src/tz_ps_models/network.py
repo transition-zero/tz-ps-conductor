@@ -70,6 +70,7 @@ from tz_ps_models.snapshot_weightings import (
     HOURS_IN_A_YEAR,
     PartYearInvestment,
     SnapshotWeightings,
+    UnscaledInvestment,
     WeightingProblem,
     build_full_snapshot_weightings,
     list_declared_weighting_names,
@@ -849,6 +850,32 @@ class NetworkModel(NamedModel):
         if all(component.find_value(cost) is None for component in self.components):
             return None
         return PartYearInvestment(hours, name)
+
+    def find_unscaled_investment(self, hours_before: float) -> UnscaledInvestment | None:
+        """The hours the timesteps stand for, when they are not ``hours_before`` and a
+        component the solve sizes holds the framework's ``unscaled_cost_attribute``, which
+        the solve then charges in full beside operating costs for those hours. None unless
+        the framework declares that attribute."""
+        framework = self._find_framework()
+        if framework is None or (cost := framework.unscaled_cost_attribute) is None:
+            return None
+        hours = self.calculate_money_hours()
+        if math.isclose(hours, hours_before):
+            return None
+        if not any(
+            framework.is_extendable(component) and _holds_a_cost(component, cost)
+            for component in self.components
+        ):
+            return None
+        return UnscaledInvestment(hours, hours_before, framework.money_weighting_name)
+
+    def calculate_money_hours(self) -> float:
+        """The sum of the framework's money weighting, or the snapshot count where the
+        framework names none."""
+        framework = self._find_framework()
+        if framework is None or (name := framework.money_weighting_name) is None:
+            return float(len(self.timesteps))
+        return sum(self.build_snapshot_weightings()[name])
 
     def validate_snapshot_weightings(self) -> None:
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
@@ -1783,6 +1810,14 @@ class NetworkDiff(BaseModel):
     removed_components: tuple[ComponentModel, ...]
     changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
     """Each entry is (stored, incoming) for the same ComponentKey."""
+
+
+def _holds_a_cost(component: ComponentModel, attribute: str) -> bool:
+    """Reads the parameter first, because ``find_value`` answers None for a curve."""
+    if (parameter := component.find_parameter(attribute)) is not None:
+        return bool(np.any(parameter.values != 0.0))
+    value = component.find_value(attribute)
+    return value is not None and value != 0.0
 
 
 def _serialize_component_parameters(

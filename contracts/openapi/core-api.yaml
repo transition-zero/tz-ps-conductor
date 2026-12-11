@@ -758,6 +758,12 @@ components:
             weighting that counts money: it sums to less than a year's 8760 hours
             while a component holds an investment cost that the framework charges
             for those hours only.
+            `unscaled-investment`, at the same location: the slice changed the
+            hours that weighting sums to, while a component whose capacity the solve
+            chooses holds an investment cost that the framework charges in full.
+            `timestep-gaps`, located at `timesteps`: two kept timesteps that are now
+            next to each other were not, so a limit that links one timestep to the
+            next links those two.
 
     NetworkSeriesWrite:
       type: object
@@ -7337,8 +7343,11 @@ paths:
         whatever `If-Match` says. A network holding no series is sliced the same way.
 
         Each snapshot weighting keeps the value of each kept snapshot. `warnings`
-        says what the version answered holds that a solve may not expect, such as
-        investment costs charged for part of a year (`part-year-investment`).
+        says what the version answered holds that a solve may not expect: investment
+        costs charged for part of a year (`part-year-investment`), investment costs
+        charged in full after a change of the hours the timesteps stand for
+        (`unscaled-investment`), and kept timesteps that were not next to each other
+        (`timestep-gaps`).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:

@@ -187,3 +187,26 @@ class PartYearInvestment(NamedTuple):
             f"investment costs are charged for {self.hours:g} of the year's "
             f"{HOURS_IN_A_YEAR:g} hours"
         )
+
+
+class UnscaledInvestment(NamedTuple):
+    hours: float
+    """The summed weighting now."""
+
+    hours_before: float
+
+    weighting_name: str | None
+    """None where the framework names no money weighting, and each snapshot counts 1."""
+
+    @property
+    def location(self) -> str:
+        if self.weighting_name is None:
+            return "timesteps"
+        return f"snapshot_weightings.{self.weighting_name}"
+
+    @property
+    def message(self) -> str:
+        return (
+            f"investment costs are charged in full, and the timesteps now stand for "
+            f"{self.hours:g} hours, down from {self.hours_before:g}"
+        )

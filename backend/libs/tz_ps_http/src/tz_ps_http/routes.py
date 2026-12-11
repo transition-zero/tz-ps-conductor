@@ -89,7 +89,6 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    PartYearInvestment,
     PreviewTable,
     ProjectRecord,
     ReferenceStrength,
@@ -165,6 +164,7 @@ from tz_ps_conductor import (
     SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
+    TimestepsSliceSummary,
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -1233,17 +1233,20 @@ def slice_network_timesteps(
     _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
         **_build_version_resource(sliced.version).model_dump(),
-        warnings=_list_part_year_warnings(sliced.part_year_investment),
+        warnings=_list_slice_warnings(sliced),
     )
 
 
-def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
-    if found is None:
-        return []
+def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWarning]:
+    found_by_type = {
+        "part-year-investment": sliced.part_year_investment,
+        "unscaled-investment": sliced.unscaled_investment,
+        "timestep-gaps": sliced.gaps,
+    }
     return [
-        schemas.WriteWarning(
-            type="part-year-investment", location=found.location, message=found.message
-        )
+        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+        for slug, found in found_by_type.items()
+        if found is not None
     ]
 
 

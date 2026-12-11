@@ -160,6 +160,52 @@ def test_a_csv_header_that_is_not_a_date_is_skipped_and_a_repeat_is_refused(
         read_csv_labels(repeated, "timestep")
 
 
+@pytest.mark.parametrize("column", ["solar", 2])
+def test_a_csv_column_of_decimal_numbers_is_refused_as_values(
+    tmp_path: Path, column: str | int
+) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text("timestep,solar\nt1,0.5\nt2,0.75\nt3,1\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(TimeAxisError) as refused:
+        read_csv_labels(file, column)
+
+    # Assert
+    assert "Row 2 holds 0.5" in str(refused.value)
+    assert "values, not timestep labels" in str(refused.value)
+
+
+def test_a_text_cell_above_a_csv_column_of_whole_numbers_is_a_header(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "axis.csv"
+    file.write_text("hour\n1\n2\n3\n", encoding="utf-8")
+
+    # Act
+    labels = read_csv_labels(file, 1)
+
+    # Assert
+    assert labels == ["1", "2", "3"]
+
+
+def test_a_csv_column_of_whole_numbers_with_no_header_is_read_as_labels(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "axis.csv"
+    file.write_text("1\n2\n3.0\n", encoding="utf-8")
+
+    # Act
+    labels = read_csv_labels(file, 1)
+
+    # Assert
+    assert labels == ["1", "2", "3.0"]
+
+
+def test_a_list_of_timesteps_that_repeats_a_label_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(TimeAxisError, match="'b' is named more than once"):
+        read_timesteps(["a", "b", "c", "b"], None, None, allowed_folder=tmp_path)
+
+
 def test_a_semicolon_file_with_a_decimal_comma_is_split_on_the_semicolon(
     tmp_path: Path,
 ) -> None:
