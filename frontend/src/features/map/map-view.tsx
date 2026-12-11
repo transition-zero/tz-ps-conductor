@@ -174,7 +174,11 @@ export function MapView({
 		/>
 	);
 	const showType = (next: MapType) => {
-		useMapTable.setState({ type: next, reveal: null });
+		useMapTable.setState(({ type }) => ({
+			type: next,
+			reveal: null,
+			...(next !== type && { filters: null }),
+		}));
 		useMapLayout.setState({ split: true });
 	};
 	// A fly the prompt holds runs on the map drawn when it is confirmed.
