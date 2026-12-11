@@ -13,7 +13,6 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunFilter,
-    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -62,6 +61,7 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.run_names import RunNetworkNames, build_spans_since_creation
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -200,6 +200,11 @@ class Runner:
         bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
+    def read_run_network_names(self) -> RunNetworkNames:
+        return RunNetworkNames(
+            self.projects.list_aliases(), self.networks.list_aliases(), self.networks
+        )
+
     def read_run_count(self, filter: RunFilter | None = None) -> int:
         return self.runs.read_count(self._build_filter_across_renames(filter))
 
@@ -213,24 +218,10 @@ class Runner:
             filter.network,
         )
         if filter.network is not None:
-            spans = self._build_spans_since_creation(
-                spans, NetworkKey(project=filter.project, name=filter.network)
+            spans = build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network), self.networks
             )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
-
-    def _build_spans_since_creation(
-        self, spans: list[RunNameSpan], key: NetworkKey
-    ) -> list[RunNameSpan]:
-        try:
-            created_at = self.networks.get_record(key).created_at
-        except NetworkNotFoundError:
-            return spans
-        return [
-            span
-            if span.created_from is not None and span.created_from >= created_at
-            else span.model_copy(update={"created_from": created_at})
-            for span in spans
-        ]
 
     def read_unfinished_run_statuses(
         self, networks: Iterable[NetworkSummary]

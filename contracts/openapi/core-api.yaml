@@ -4166,7 +4166,11 @@ components:
 
     RunNetwork:
       type: object
-      description: The stored network, at the version, a run was submitted for.
+      description: >-
+        The stored network, at the version, a run was submitted for. `project` and
+        `name` are the names that network holds now, so a rename since the run was
+        submitted answers the new names. A name another network holds now stays as the
+        run recorded it. `version_id` stays the version the run read.
       required: [project, name]
       properties:
         project: {type: string}
@@ -10245,14 +10249,16 @@ paths:
         One page of the runs, newest first. `project` keeps one project's runs, and
         `network` beside it one network's. A run is listed under the names its network
         has now: a project or network renamed since the run was submitted lists it under
-        the new name and no longer under the old. A run keeps the names it was submitted
-        under in its own body, and a run whose network has since been deleted stays in
-        the unfiltered listing. `network` leaves out each run submitted before the
-        network it names was created, or under that name before a rename moved the
-        network there, and `project` each run submitted under its name before a rename
-        moved the project there: such a run belongs to the name's previous holder. A git
-        warehouse dates a network's creation to the whole second, so there a run
-        submitted earlier in that second is still listed.
+        the new name and no longer under the old, and the run's own `network` answers
+        that new name too. A run whose network has since been deleted stays in the
+        unfiltered listing, under the names that still list it: the last network name it
+        held, inside the project under the name that project holds now. A name another
+        network holds now stays as the run recorded it. `network` leaves out each run
+        submitted before the network it names was created, or under that name before a
+        rename moved the network there, and `project` each run submitted under its name
+        before a rename moved the project there: such a run belongs to the name's
+        previous holder. A git warehouse dates a network's creation to the whole second,
+        so there a run submitted earlier in that second is still listed.
       parameters:
         - name: project
           in: query

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -34,11 +36,16 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     NetworkKey,
     NetworkModel,
     NetworkRef,
     NewVersionTarget,
+    ObjectKey,
     ProjectModel,
+    Run,
     StoredVersionInput,
 )
 from tz_ps_ports import (
@@ -424,6 +431,203 @@ class TestAListingAfterARename:
 
         # Assert
         assert listed == [second, first]
+
+
+def _wait_for_a_later_second() -> None:
+    """A git warehouse dates a network's creation to the whole second, so a network made
+    in the run's own second reads as created before it."""
+    time.sleep(1.0 - time.time() % 1.0 + 0.01)
+
+
+def _find_current_reference(runner: Runner, run_id: str) -> NetworkRef | None:
+    return runner.read_run_network_names().find_current_reference(runner.get_run(run_id))
+
+
+class TestTheNetworkARunNames:
+    def test_a_project_rename_answers_the_new_project(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("zenith", "baseline")
+
+    def test_a_network_rename_answers_the_new_network(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "central")
+
+    def test_a_rename_of_each_answers_both_new_names(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("zenith", "central")
+
+    def test_chained_renames_answer_the_last_name(self, runner: Runner, backend: _Backend) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.networks.rename(NETWORK_RENAMED, "peak")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "peak")
+
+    def test_a_rename_keeps_the_version_the_run_read(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        run_id = _solve_and_publish(runner, network)
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "central")
+        assert named.version_id == network.version_id
+
+    def test_no_rename_answers_the_name_the_run_was_submitted_under(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "baseline")
+
+    def test_a_reused_name_leaves_each_run_naming_its_own_network(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        old_run = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        reused = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        new_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=reused.version_id)
+        )
+
+        # Act
+        named = (_find_current_reference(runner, old_run), _find_current_reference(runner, new_run))
+
+        # Assert
+        assert [None if ref is None else (ref.project, ref.name) for ref in named] == [
+            ("acme", "central"),
+            ("acme", "baseline"),
+        ]
+
+    def test_a_name_a_new_network_took_from_a_deleted_one_is_not_followed(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.delete(OLD_KEY)
+        _wait_for_a_later_second()
+        reused = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        assert reused is not None
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "baseline")
+
+    def test_a_name_an_older_network_was_renamed_into_is_not_followed(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        # Older than the run, so the creation time of the name's holder says nothing.
+        backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="spare", framework_name="faux"),
+            "create network",
+        )
+        run_id = _solve_and_publish(runner, network)
+        backend.warehouse.networks.delete(OLD_KEY)
+        backend.warehouse.networks.rename(NetworkKey(project="acme", name="spare"), "baseline")
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "baseline")
+
+    def test_a_network_renamed_and_then_deleted_answers_the_last_name_it_held(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.networks.delete(NETWORK_RENAMED)
+
+        # Act
+        named = _find_current_reference(runner, run_id)
+
+        # Assert
+        assert named is not None
+        assert (named.project, named.name) == ("acme", "central")
+
+    def test_a_run_of_a_handover_names_no_network(self, runner: Runner) -> None:
+        # Arrange
+        keys = HandoverKeys(
+            topology=ObjectKey("handed/topology.parquet"), series=ObjectKey("handed/series.parquet")
+        )
+        run = Run(
+            run_id="handed-over",
+            input=HandoverInput(framework="faux", keys=keys),
+            target=HandoverTarget(keys=keys),
+            method="optimize",
+            created_at=datetime.now(UTC),
+        )
+
+        # Act
+        named = runner.read_run_network_names().find_current_reference(run)
+
+        # Assert
+        assert named is None
 
 
 def _redeliver_without_its_version(runner: Runner, solved: _Solved) -> None:

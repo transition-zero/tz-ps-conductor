@@ -1143,6 +1143,91 @@ test("a reader that follows a rename reads the project's networks again", async 
 	});
 });
 
+test("a rename names the network under its new name in Home's recent runs", async () => {
+	// Arrange
+	renameSucceeds();
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("network")) return page([]);
+			return page([
+				getGetRunResponseMock({
+					id: "r1",
+					status: "succeeded",
+					warnings: [],
+					started_at: new Date().toISOString(),
+					network: { project: "gb", name: current.name, version_id: "v2" },
+				}),
+			]);
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const was = await screen.findByRole("link", { name: /Succeeded/ });
+	expect(was.getAttribute("href")).toContain("/networks/zonal/solve");
+	await act(async () => {
+		await router.navigate({ href: NETWORK });
+	});
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+
+	// Act
+	await renameTo("zonal-2030");
+	await screen.findByText("Network renamed");
+	await act(async () => {
+		await router.navigate({ href: "/" });
+	});
+
+	// Assert
+	const card = await screen.findByRole("link", { name: /Succeeded/ });
+	expect(card).toHaveTextContent("zonal-2030");
+	expect(card.getAttribute("href")).toContain("/networks/zonal-2030/solve");
+});
+
+test("a reader that follows a rename names the network's new name in Home's recent runs", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("network")) return page([]);
+			return page([
+				getGetRunResponseMock({
+					id: "r1",
+					status: "succeeded",
+					warnings: [],
+					started_at: new Date().toISOString(),
+					network: { project: "gb", name: current.name, version_id: "v2" },
+				}),
+			]);
+		}),
+	);
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("link", { name: /Succeeded/ });
+	await act(async () => {
+		await router.navigate({ href: NETWORK });
+	});
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+
+	// Act
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	await act(async () => {
+		await router.navigate({ href: "/" });
+	});
+
+	// Assert
+	const card = await screen.findByRole("link", { name: /Succeeded/ });
+	expect(card).toHaveTextContent("zonal-2030");
+	expect(card.getAttribute("href")).toContain("/networks/zonal-2030/solve");
+});
+
 test("a reader that follows a rename drops the old name's runs and reads the new name's", async () => {
 	// Arrange
 	void anotherTab().locks.request(

@@ -79,6 +79,28 @@ def _(
     assert listed == expected, listed
 
 
+@when(parsers.parse('run "{label}" is read'))
+def _(
+    lifecycle_context: LifecycleContext, run_listings_context: RunListingsContext, label: str
+) -> None:
+    run_id = run_listings_context.by_label[label]
+    lifecycle_context.response = get(_client(lifecycle_context), f"/api/runs/{run_id}")
+
+
+@then(parsers.parse('the run names "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    named = _body(lifecycle_context)["network"]
+    assert (named["project"], named["name"]) == (project, network), named
+
+
+@then(parsers.parse('every listed run names "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    items = _body(lifecycle_context)["items"]
+    assert items, "an empty listing would make the check below prove nothing"
+    named = {(run["network"]["project"], run["network"]["name"]) for run in items}
+    assert named == {(project, network)}, items
+
+
 @then("the run listing is empty")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["items"] == []
