@@ -474,13 +474,13 @@ investment period.
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
-- An import says what it left out and what it kept (#3253). The PyPSA reader gives one
-  warning, located at `results`, for a file that holds the results of a solve, which the
-  import leaves out. It gives one warning for each type and attribute that holds a value
-  that is not finite, with the count, and keeps each value. Both reach the UI's import
-  too. A value the framework's models accept, such as an unknown `control`, is kept and
-  not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
-  import leaves out only what the framework's models refuse.
+- An import says what it kept that is not finite (#3253). The PyPSA reader gives one
+  warning for each type and attribute that holds a value that is not finite, with the
+  count, and keeps each value. The warning reaches the UI's import too. An import keeps
+  the results of a solve that a file holds (#3334), so it gives no warning of them. A
+  value the framework's models accept, such as an unknown `control`, is kept and not
+  named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an import
+  leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
   makes an axis other than hourly, the instructions send it to the framework guide for
   what that does and what the user must set before a solve.

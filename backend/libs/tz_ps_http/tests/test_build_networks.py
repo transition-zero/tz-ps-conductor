@@ -612,37 +612,6 @@ def _import_file(call_tool: CallTool, call_until_ended: CallTool, path: str) -> 
     return _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
 
-def test_the_import_of_a_solved_file_says_that_its_results_are_left_out(
-    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
-) -> None:
-    # Arrange
-    import pandas as pd
-    import pypsa
-
-    discover_frameworks()
-    _content(call_tool("create_project", {"name": "iberia"}))
-    network = pypsa.Network(name="solved")
-    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="h")))
-    network.add("Bus", "b0")
-    network.add("Generator", "gas", bus="b0", p_nom=50.0)
-    network.generators_t["p"] = pd.DataFrame({"gas": [10.0, 20.0, 30.0]}, index=network.snapshots)
-    network.export_to_netcdf(import_folder / "solved.nc")
-
-    # Act
-    ended = _import_file(call_tool, call_until_ended, "solved.nc")
-
-    # Assert
-    assert ended["status"] == "succeeded", ended["detail"]
-    assert [(warning["component_type"], warning["message"]) for warning in ended["warnings"]] == [
-        (
-            "results",
-            "The file holds the results of a solve, and the import left them out. Solve the "
-            "network to get its results.",
-        )
-    ]
-    assert not Project.get("iberia").has_results("imported")
-
-
 def test_the_import_of_values_that_are_not_finite_keeps_them_and_counts_them(
     call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
 ) -> None:

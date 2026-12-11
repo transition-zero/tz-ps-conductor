@@ -52,8 +52,6 @@ _HAS_TIMESTEPS = "has_timesteps"
 # The snapshot pypsa gives a network that names none.
 _DEFAULT_SNAPSHOT = "now"
 
-RESULTS_LOCATION = "results"
-
 
 def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
     """Map each component type to its series-capable *input* attributes.
@@ -285,7 +283,6 @@ def import_dynamics(
 
     series_fields = _build_series_fields_by_type(base_model.framework_name)
     declared_fields = _build_declared_by_type(base_model.framework_name)
-    holds_results = False
     try:
         for components in network_components:
             if getattr(components, "empty", False):
@@ -312,7 +309,6 @@ def import_dynamics(
             for attribute, frame in _build_dynamic_frames(components).items():
                 undeclared = attribute not in capable
                 if undeclared and not _can_still_import(declared, attribute):
-                    holds_results = holds_results or _is_a_result(declared, attribute, frame)
                     continue
                 series = _set_series(target, component_type, attribute, frame, undeclared)
                 kept.add_kept(series.kept)
@@ -322,16 +318,4 @@ def import_dynamics(
         # The entry function reads only these two as a fault in the file. A group that
         # raises one must not take the problems of the groups before it.
         return PassOutcome(kept, failure)
-    if holds_results:
-        logger.warning(
-            "The file holds the results of a solve, and the import left them out. Solve "
-            "the network to get its results.",
-            extra=NetworkFileWarning.build_log_extra(RESULTS_LOCATION),
-        )
     return PassOutcome(kept)
-
-
-def _is_a_result(declared: ComponentType, attribute: str, frame: pd.DataFrame) -> bool:
-    """An unsolved network holds each output's frame too, with no column."""
-    found = declared.find_parameter_type(attribute)
-    return found is not None and found.is_output_field and not frame.columns.empty
