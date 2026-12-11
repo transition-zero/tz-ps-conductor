@@ -40,18 +40,18 @@ _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
 def validate_module_names(graph: WorkflowGraph) -> None:
     """Every step reserves the name of its output, whether or not a later step reads it."""
     owners: dict[str, str] = {}
-    _hold_names(owners, _iterate_workflow_names(graph))
+    _add_names(owners, _iterate_workflow_names(graph))
     for step in iterate_steps(graph.steps):
         with locate_refusal(step.step_id):
-            _hold_names(owners, _iterate_step_names(step))
+            _add_names(owners, _iterate_step_names(step))
     if any(isinstance(part, Absolute) for part in _iterate_condition_parts(graph)):
-        _hold_names(owners, [(ABS_NAME, "the built-in abs, which a condition calls")])
+        _add_names(owners, [(ABS_NAME, "the built-in abs, which a condition calls")])
     for loop in iterate_loops(graph.steps):
         with locate_refusal(loop.step_id):
             _validate_loop_keywords(graph, loop)
 
 
-def _hold_names(owners: dict[str, str], names: Iterable[tuple[str, str]]) -> None:
+def _add_names(owners: dict[str, str], names: Iterable[tuple[str, str]]) -> None:
     for name, owner in names:
         held = owners.setdefault(name, owner)
         if held != owner:
