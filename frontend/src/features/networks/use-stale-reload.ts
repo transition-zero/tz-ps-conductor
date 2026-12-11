@@ -19,9 +19,13 @@ import { invalidateUnder } from "@/lib/query-client";
 // Reload reads the network, then what the dialog shows at the version it now holds,
 // so the next write's If-Match names a version the person has seen. A network gone
 // throws Not found from the next render, since a click handler cannot reach the router.
+// `onGone` hears it before that render: an overlay mounted beside the page must say so
+// there, since the page reads the same 404 and its own Not found can unmount the overlay
+// first.
 export function useStaleReload<T>(
 	network: Network,
 	readAt: (version: string | undefined) => Promise<T>,
+	onGone?: () => void,
 ) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -59,8 +63,10 @@ export function useStaleReload<T>(
 			read = await readAt(fresh.version_id ?? undefined);
 		} catch (error) {
 			if (isRetired(error)) setRefusal({ stale: true });
-			else if (isGone(error)) setGone(true);
-			else
+			else if (isGone(error)) {
+				onGone?.();
+				setGone(true);
+			} else
 				setRefusal({
 					stale: true,
 					detail:
