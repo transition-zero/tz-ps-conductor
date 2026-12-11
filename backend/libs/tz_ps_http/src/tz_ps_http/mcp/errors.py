@@ -192,6 +192,14 @@ class NoRoomForLogError(McpError):
         )
 
 
+class LogAttemptNotFoundError(McpError):
+    def __init__(self, run_id: str, job_id: str, attempt: int) -> None:
+        super().__init__(
+            f"run {run_id!r} holds no log line of attempt {attempt} of job {job_id!r}; send "
+            "no log_attempt to read the newest attempt, whose log.attempt names it"
+        )
+
+
 class StorageTooSlowError(McpError):
     def __init__(self, seconds: float) -> None:
         super().__init__(f"the server's storage did not answer in {seconds:g} seconds; call again")

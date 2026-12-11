@@ -31,6 +31,9 @@ class InvalidComponentAttributesError(ConductorError):
         self.failures = failures
 
 
+class SourceNameRefusedError(ConductorError): ...
+
+
 class DuplicateComponentError(ConductorError): ...
 
 

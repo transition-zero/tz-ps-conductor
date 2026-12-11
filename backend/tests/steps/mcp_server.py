@@ -20,9 +20,10 @@ from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_comp
 
 from tests.steps.api_client import get, network_url, poll_until_terminal, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.support.solve_process_stand_in import build_stand_in_settings_builder
 from tests.support.waits import wait_until
-from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import discover_frameworks
+from tz_ps_conductor import Network, Project, dependencies
+from tz_ps_conductor.dependencies import clear_dependencies, discover_frameworks
 from tz_ps_conductor.series_patch import open_limited_connection
 
 _NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
@@ -42,6 +43,7 @@ class McpContext:
     file_columns: dict[str, list[float]] = field(default_factory=dict)
     component_files: list[dict[str, str]] = field(default_factory=list)
     series_files: list[dict[str, str]] = field(default_factory=list)
+    progress: list[float] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -111,7 +113,9 @@ def _(mcp_context: McpContext) -> None:
     components, series = _split_three_node()
     folder = mcp_context.settings.import_folder
     mcp_context.component_files = _write_component_files(folder, components)
-    mcp_context.series_files = _write_three_node_series_files(folder, series)
+    mcp_context.series_files = _write_three_node_series_files(
+        folder, series, DuckdbLimits(_FIXTURE_MEMORY_LIMIT_BYTES, folder.parent / "duckdb-temp")
+    )
 
 
 @given(
@@ -455,6 +459,34 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     wait_until(has_ended, "the run to end")
 
 
+@given("each solve of the MCP server runs until its process ends")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The stop of the runner after the scenario ends the solve process.
+    monkeypatch.setattr(
+        dependencies, "build_solve_process_settings", build_stand_in_settings_builder("endless")
+    )
+    clear_dependencies()
+
+
+@when(
+    parsers.parse(
+        'an MCP client solves network "{network}" of "{project}" and reads the run one time'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    current = _call(mcp_context, "get_network", {"project": project, "network": network})
+    started = _call(
+        mcp_context,
+        "solve_network",
+        {"project": project, "network": network, "version_id": current["version_id"]},
+    )
+    result = _call_tool(
+        mcp_context, "get_run", {"run_id": started["run_id"]}, records_progress=True
+    )
+    assert not result.is_error, result.content
+    mcp_context.run = result.structured_content or {}
+
+
 @when("an MCP client exports the version the run wrote and waits for the file")
 def _(mcp_context: McpContext) -> None:
     run = mcp_context.run
@@ -489,6 +521,12 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     assert run["writes"] == "results"
     assert run["output_version_id"] != run["input_version_id"]
     assert Project.get(project).has_results(network)
+
+
+@then("the MCP run has not ended, and its read waited for nothing")
+def _(mcp_context: McpContext) -> None:
+    # A read that waits reports its progress before its first poll, however short the wait.
+    assert (mcp_context.run["status"] not in _ENDED_RUNS, mcp_context.progress) == (True, [])
 
 
 @then("the MCP summary names the version the run wrote, and holds an objective")
@@ -607,7 +645,7 @@ def _write_component_files(folder: Path, components: list[dict[str, Any]]) -> li
 
 
 def _write_three_node_series_files(
-    folder: Path, series: list[dict[str, Any]]
+    folder: Path, series: list[dict[str, Any]], limits: DuckdbLimits
 ) -> list[dict[str, str]]:
     by_file: dict[tuple[str, str], dict[str, list[float]]] = {}
     for entry in series:
@@ -616,7 +654,7 @@ def _write_three_node_series_files(
     files = []
     for (type_name, attribute), columns in by_file.items():
         name = f"{type_name.lower()}_{attribute}.csv"
-        _write_series_file(folder / name, "CSV", columns)
+        _write_series_file(folder / name, "CSV", columns, limits)
         files.append({"path": name, "type": type_name, "attribute": attribute})
     return files
 
@@ -647,14 +685,25 @@ def _call(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> dict
 _WRITES = frozenset({"add_components", "update_components", "remove_components", "write_series"})
 
 
-def _call_tool(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> CallToolResult:
+def _call_tool(
+    mcp_context: McpContext,
+    tool: str,
+    arguments: dict[str, Any],
+    *,
+    records_progress: bool = False,
+) -> CallToolResult:
     """A write is sent at the network's current version unless the step names one."""
     if tool in _WRITES and "expected_version_id" not in arguments:
         current = Project.get(arguments["project"]).get_network_record(arguments["network"])
         arguments = {**arguments, "expected_version_id": str(current.version.version_id)}
 
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        mcp_context.progress.append(progress)
+
     async def call() -> CallToolResult:
         async with Client(build_mcp_server(mcp_context.settings)) as client:
-            return await client.call_tool(tool, arguments)
+            return await client.call_tool(
+                tool, arguments, progress_callback=record if records_progress else None
+            )
 
     return anyio.run(call)
