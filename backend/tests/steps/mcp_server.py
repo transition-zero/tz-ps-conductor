@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-import duckdb
 import pytest
 import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import DuckdbLimits
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_models import ComponentKey
 from tz_ps_testing.paths import BACKEND
@@ -22,10 +22,12 @@ from tests.steps.api_lifecycle import LifecycleContext, _client
 from tests.support.waits import wait_until
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import discover_frameworks
+from tz_ps_conductor.series_patch import open_limited_connection
 
 _NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
 _ENDED_IMPORTS = ("succeeded", "failed", "cancelled")
 _ENDED_RUNS = _ENDED_IMPORTS
+_FIXTURE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
 
 
 @dataclass
@@ -92,7 +94,12 @@ def _(mcp_context: McpContext) -> None:
 def _(mcp_context: McpContext, file_type: str, file_name: str, first: str, second: str) -> None:
     mcp_context.file_columns = {first: [0.2, 0.4, 0.6], second: [0.1, 0.3, 0.5]}
     _write_series_file(
-        mcp_context.settings.import_folder / file_name, file_type, mcp_context.file_columns
+        mcp_context.settings.import_folder / file_name,
+        file_type,
+        mcp_context.file_columns,
+        DuckdbLimits(
+            _FIXTURE_MEMORY_LIMIT_BYTES, mcp_context.settings.import_folder.parent / "duckdb-temp"
+        ),
     )
 
 
@@ -445,7 +452,9 @@ def _(mcp_context: McpContext) -> None:
     assert exported["size_bytes"] > 0
 
 
-def _write_series_file(path: Path, file_type: str, columns: dict[str, list[float]]) -> None:
+def _write_series_file(
+    path: Path, file_type: str, columns: dict[str, list[float]], limits: DuckdbLimits
+) -> None:
     labels = list(THREE_NODE_TIMESTEPS)
     if file_type == "CSV":
         rows = [",".join(["timestep", *columns])]
@@ -454,8 +463,7 @@ def _write_series_file(path: Path, file_type: str, columns: dict[str, list[float
         path.write_text("\n".join(rows) + "\n")
         return
     assert file_type == "Parquet"
-    connection = duckdb.connect()
-    try:
+    with open_limited_connection(limits) as connection:
         names = ", ".join(f'"{name}"' for name in columns)
         connection.execute(
             f"CREATE TABLE wide (timestep VARCHAR, {', '.join(f'"{n}" DOUBLE' for n in columns)})"
@@ -468,8 +476,6 @@ def _write_series_file(path: Path, file_type: str, columns: dict[str, list[float
             )
         quoted = path.as_posix().replace("'", "''")
         connection.execute(f"COPY wide TO '{quoted}' (FORMAT parquet)")
-    finally:
-        connection.close()
 
 
 def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
