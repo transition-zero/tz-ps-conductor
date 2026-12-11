@@ -174,7 +174,10 @@ lacks. It keeps every feature of the prototype.
   step, and on the chip of its `parameter` when it has one. A refusal with only a
   `location` inside a function is drawn on that function's frame. Any other refusal is
   listed under the problems pill. Save stays enabled. A save the server refuses shows the
-  server's `detail` in the same places.
+  server's `detail` in the same places. A known limit: the check always validates the
+  workflow's name, and a save that does not move the workflow does not, so a workflow
+  stored under a name the editor keeps for its own route shows that refusal on every
+  check.
 - **Run ▾.** The button is split, like Save and solve. Running saves the draft first,
   as the prototype's "Save and run" does. The menu, and the top of the dock's Runs tab,
   hold:
