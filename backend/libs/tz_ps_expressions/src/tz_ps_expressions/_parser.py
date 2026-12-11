@@ -50,6 +50,9 @@ _SENSE_REFUSALS = {
 _ESCAPE = re.compile(r"""\\(["'\\])""")
 NAME_KEY = "name"
 _ROLLING = "rolling"
+_MOST_SIZE_DIGITS = 9
+"""The digits a rolling window's size may hold, leading zeros apart. ``int`` raises a bare
+``ValueError`` on a text of more than 4,300 digits, so a size is refused before it is read."""
 _AFTER_A_VALUE = frozenset({END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"})
 
 
@@ -180,6 +183,8 @@ def _iterate_refusals(node: Any) -> Iterator[ConstraintSyntaxError]:
             )
         elif size is not None and not size.getText().isdecimal():
             yield _build_token_refusal(build_refusal_message("window_size_whole"), size.symbol)
+        elif size is not None and len(size.getText().lstrip("0")) > _MOST_SIZE_DIGITS:
+            yield _build_token_refusal(build_refusal_message("number_too_large"), size.symbol)
     elif isinstance(node, ExpressionParser.ArgumentsContext):
         overs = [argument for argument in node.argument() if argument.OVER() is not None]
         if len(overs) > 1:

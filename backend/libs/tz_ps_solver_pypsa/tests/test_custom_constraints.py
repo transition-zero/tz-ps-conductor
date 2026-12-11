@@ -1107,14 +1107,15 @@ _DAILY_GAS = ("daily_gas", 'sum(Generator["gas"].p, over=day) <= 1600')
 
 
 def _build_two_day_network(
-    step_hours: int, *constraints: tuple[str, str], load: Any = None
+    step_hours: int,
+    *constraints: tuple[str, str],
+    load: Any = None,
+    days: tuple[str, str] = ("2030-01-01", "2030-01-02"),
 ) -> NetworkModel:
-    """Two days from 2030-01-01 with a load of 100 MW then 50 MW, gas at 20 and oil at 80.
-    Each timestep stands for ``step_hours`` hours."""
+    """Two days with a load of 100 MW then 50 MW, gas at 20 and oil at 80. Each timestep
+    stands for ``step_hours`` hours."""
     per_day = 24 // step_hours
-    timesteps = [
-        f"2030-01-{day:02d} {step * step_hours:02d}:00" for day in (1, 2) for step in range(per_day)
-    ]
+    timesteps = [f"{day} {step * step_hours:02d}:00" for day in days for step in range(per_day)]
     model = NetworkModel.model_validate(
         {
             "name": "two-day",
@@ -1203,6 +1204,21 @@ def test_a_limit_for_each_month_has_one_row_for_a_month_the_timesteps_share() ->
     values = _constraint_rows(written, "value", "monthly_gas")
     assert [held[2] for held in values] == [None, 0]
     assert [held[3] for held in values] == pytest.approx([3000.0, 3000.0], abs=1e-6)
+
+
+@requires_pypsa
+def test_a_limit_for_each_month_holds_the_gas_of_each_month_apart() -> None:
+    # Arrange
+    monthly = ("monthly_gas", 'sum(Generator["gas"].p, over=month) <= 1600')
+    model = _build_two_day_network(1, monthly, days=("2030-01-31", "2030-02-01"))
+
+    # Act
+    written = _solve_keeping_run_values(model)
+
+    # Assert
+    values = _constraint_rows(written, "value", "monthly_gas")
+    assert [held[2] for held in values] == [None, 0, 24]
+    assert [held[3] for held in values] == pytest.approx([2800.0, 1600.0, 1200.0], abs=1e-6)
 
 
 @requires_pypsa
