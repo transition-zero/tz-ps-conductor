@@ -10,6 +10,7 @@ import {
 	markShown,
 	readsAgain,
 	validateEditorSearch,
+	workflowsAvailable,
 } from "@/features/workflows/utils";
 import { WorkflowEditorFrame } from "@/features/workflows/workflow-editor-frame";
 import { WorkflowEditorSkeleton } from "@/features/workflows/workflow-editor-skeleton";
@@ -33,8 +34,7 @@ export const Route = createFileRoute(
 		const capabilities = await queryClient
 			.query({ ...getGetCapabilitiesQueryOptions(), staleTime: "static" })
 			.catch(() => undefined);
-		if (capabilities?.workflow_runs.is_available === false)
-			return { opens: "stored" };
+		if (!workflowsAvailable(capabilities)) return { opens: "stored" };
 		const draft = workflowDraftOf(
 			useWorkflowDrafts.getState().drafts,
 			project,

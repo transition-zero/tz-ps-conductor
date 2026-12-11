@@ -10,6 +10,7 @@ import {
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
+import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
@@ -30,13 +31,12 @@ export function WorkflowEditorFrame() {
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
-	const unavailable = capabilities.data?.workflow_runs;
-	if (unavailable?.is_available === false)
+	if (!workflowsAvailable(capabilities.data))
 		return (
 			<WorkflowEditorNotice>
 				<h1 className="font-medium">{t`Workflows are not available here`}</h1>
 				<p className="text-sm text-foreground-secondary">
-					{unavailable.detail}
+					{capabilities.data?.workflow_runs.detail}
 				</p>
 			</WorkflowEditorNotice>
 		);

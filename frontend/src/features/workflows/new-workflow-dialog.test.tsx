@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -344,4 +345,29 @@ test("creates nothing and says so when the project has gone", async () => {
 	expect(await dialog.findByText("Demo no longer exists.")).toBeVisible();
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("opens and creates while the capabilities cannot be read", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(() => {
+			throw problem(403, "Forbidden.");
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).toHaveValue("new-workflow"));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/new-workflow",
+		),
+	);
+	expect(Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {})).toEqual([
+		"new-workflow",
+	]);
 });

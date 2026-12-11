@@ -42,6 +42,7 @@ import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	storedWorkflowNames,
 	unversionedDraftNames,
+	workflowsAvailable,
 } from "@/features/workflows/utils";
 import { cn } from "@/lib/utils";
 import {
@@ -486,7 +487,7 @@ export function WorkflowCrumb({
 		from: "/_shell/projects/$project/workflows/$workflow",
 		shouldThrow: false,
 	})?.context.opens;
-	const available = capabilities.data?.workflow_runs.is_available === true;
+	const available = workflowsAvailable(capabilities.data);
 	return (
 		<Switcher
 			label={t`Workflow ${name}, switch workflow`}

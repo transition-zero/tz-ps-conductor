@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import { searchText } from "@/features/projects/utils";
@@ -19,6 +20,10 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, draft]) =>
 		draft.baseVersionId === undefined ? [name] : [],
 	);
+
+// A pending or failed read counts as available; only the server's own no withholds them.
+export const workflowsAvailable = (capabilities: Capabilities | undefined) =>
+	capabilities?.workflow_runs.is_available !== false;
 
 export const storedWorkflowNames = (workflows: readonly Workflow[]) =>
 	workflows.flatMap(({ name, version }) => (version === null ? [] : [name]));

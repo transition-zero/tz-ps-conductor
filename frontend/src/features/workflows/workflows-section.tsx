@@ -16,6 +16,7 @@ import {
 	sortWorkflowRows,
 	type WorkflowRow,
 	workflowRows,
+	workflowsAvailable,
 } from "@/features/workflows/utils";
 import {
 	WorkflowsTable,
@@ -60,7 +61,6 @@ export function WorkflowsSection({ project }: { project: string }) {
 			}),
 		);
 
-	const unavailable = capabilities.data?.workflow_runs;
 	const newButton = (variant: "outline" | "default") => (
 		<Button variant={variant} size="lg" onClick={() => openNew(project)}>
 			{t`New workflow`}
@@ -86,12 +86,12 @@ export function WorkflowsSection({ project }: { project: string }) {
 
 	let body: ReactNode;
 	let actions: ReactNode = null;
-	if (unavailable?.is_available === false) {
+	if (capabilities.data && !workflowsAvailable(capabilities.data)) {
 		body = (
 			<EmptyState
 				icon={<BanIcon />}
 				title={t`Workflows are not available here`}
-				description={unavailable.detail}
+				description={capabilities.data.workflow_runs.detail}
 			/>
 		);
 	} else if (workflows.error && !workflows.data) {

@@ -18,6 +18,7 @@ import {
 	storedWorkflowNames,
 	suggestWorkflowName,
 	workflowNameProblem,
+	workflowsAvailable,
 } from "@/features/workflows/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -34,7 +35,7 @@ export function NewWorkflowDialog() {
 	const project = useNewWorkflow((state) => state.project);
 	const close = useNewWorkflow((state) => state.close);
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const available = capabilities.data?.workflow_runs.is_available === true;
+	const available = workflowsAvailable(capabilities.data);
 	return (
 		<Dialog
 			open={project !== undefined && available}
