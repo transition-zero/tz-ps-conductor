@@ -5,6 +5,7 @@ import {
 	type WorkflowDraft,
 } from "@/features/workflows/use-workflow-drafts";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
+import { waitFor } from "@/test/render";
 import { anotherTab, holdElsewhere, withoutWebLocks } from "@/test/web-locks";
 
 const form = (name: string) => ({ name, variables: [], steps: [] });
@@ -326,7 +327,9 @@ describe("useWorkflowDrafts", () => {
 	test("writes nothing when the draft is no longer wanted once the lock is free", async () => {
 		// Arrange
 		const release = holdElsewhere(KEY);
-		await new Promise((resolve) => setTimeout(resolve));
+		await waitFor(async () =>
+			expect((await navigator.locks.query()).held).toHaveLength(1),
+		);
 		const before = localStorage.getItem(KEY);
 		let wanted = true;
 		const created = useWorkflowDrafts
@@ -397,7 +400,9 @@ describe("useWorkflowDrafts", () => {
 		window.dispatchEvent(
 			new StorageEvent("storage", { key: KEY, storageArea: localStorage }),
 		);
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await waitFor(async () =>
+			expect((await navigator.locks.query()).pending).toHaveLength(1),
+		);
 		expect(useWorkflowDrafts.getState().drafts).toEqual({});
 
 		// Act
