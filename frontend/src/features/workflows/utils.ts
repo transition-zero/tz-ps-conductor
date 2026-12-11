@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import {
@@ -85,4 +86,17 @@ export function sortWorkflowRows(
 		...rows.filter((row) => row.unsaved).sort(byName),
 		...sorted(rows.filter((row) => !row.unsaved)),
 	];
+}
+
+export function workflowNameProblem(
+	name: string,
+	taken: ReadonlySet<string>,
+): string | undefined {
+	if (name === RESERVED_WORKFLOW_NAME)
+		return t`“${name}” is reserved. Choose another name.`;
+	if (!isWorkflowName(name))
+		return t`Use lower-case letters, digits and hyphens, starting with a letter.`;
+	if (taken.has(name))
+		return t`This project already has a workflow named ${name}.`;
+	return undefined;
 }

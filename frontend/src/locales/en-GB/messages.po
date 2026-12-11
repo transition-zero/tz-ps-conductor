@@ -43,6 +43,10 @@ msgstr "· now v{number}"
 msgid "· on v{number}"
 msgstr "· on v{number}"
 
+#: src/features/workflows/utils.ts
+msgid "“{name}” is reserved. Choose another name."
+msgstr "“{name}” is reserved. Choose another name."
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
@@ -3118,6 +3122,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/welcome/welcome-dialog.tsx
+#: src/features/workflows/new-workflow-dialog.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -4132,6 +4137,10 @@ msgstr "Counting…"
 #: src/features/visualisation/filters.ts
 msgid "countries"
 msgstr "countries"
+
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "Create"
+msgstr "Create"
 
 #: src/features/networks/blank-network-panel.tsx
 msgid "Create network"
@@ -6556,6 +6565,7 @@ msgstr "name"
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx
+#: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Name"
 msgstr "Name"
@@ -6730,6 +6740,7 @@ msgstr "New series"
 msgid "New table"
 msgstr "New table"
 
+#: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "New workflow"
 msgstr "New workflow"
@@ -10194,6 +10205,10 @@ msgstr "This network's framework describes no buses to draw."
 msgid "This page could not be loaded"
 msgstr "This page could not be loaded"
 
+#: src/features/workflows/utils.ts
+msgid "This project already has a workflow named {name}."
+msgstr "This project already has a workflow named {name}."
+
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
@@ -10698,6 +10713,10 @@ msgstr "Use {suggestion}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
+
+#: src/features/workflows/utils.ts
+msgid "Use lower-case letters, digits and hyphens, starting with a letter."
+msgstr "Use lower-case letters, digits and hyphens, starting with a letter."
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Use the default"
