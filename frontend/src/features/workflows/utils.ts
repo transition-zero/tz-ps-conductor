@@ -151,3 +151,34 @@ export function validateEditorSearch(
 		version: searchText(version),
 	};
 }
+
+interface EditorShowing {
+	project: string;
+	workflow: string;
+	draft: boolean;
+	cause: "enter" | "stay" | "preload";
+}
+
+// A move between workflows of the editor's route is a "stay", so the cause alone
+// cannot say when the page starts showing another one.
+let shownEditor: string | undefined;
+
+const editorKey = ({ project, workflow, draft }: EditorShowing) =>
+	JSON.stringify([project, workflow, draft]);
+
+/**
+ * Whether the editor's route reads the stored workflow afresh rather than from the
+ * cache: on entering it, and on showing another workflow than the last one it read,
+ * since another tab or person may have deleted or renamed it. Entering forgets what
+ * was shown, so a failed read on entering is read again on Try again.
+ */
+export function readsAgain(showing: EditorShowing): boolean {
+	if (showing.cause === "preload") return false;
+	if (showing.cause === "enter") shownEditor = undefined;
+	return editorKey(showing) !== shownEditor;
+}
+
+/** Records what the editor's route shows, once its read has succeeded. */
+export function markShown(showing: EditorShowing): void {
+	if (showing.cause !== "preload") shownEditor = editorKey(showing);
+}

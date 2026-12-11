@@ -353,6 +353,82 @@ test("shows the failed read with Try again", async () => {
 	expect(await screen.findByRole("tab", { name: "Output" })).toBeVisible();
 });
 
+test("reads a workflow afresh on Try again after a failed read on returning to it", async () => {
+	// Arrange
+	let failing = false;
+	let raiseGasReads = 0;
+	server.use(
+		getGetWorkflowMockHandler(({ params }) => {
+			if (params.name !== "raise-gas")
+				return storedWorkflow(String(params.name));
+			raiseGasReads += 1;
+			if (failing) throw problem(503, "The store is down.");
+			return storedWorkflow("raise-gas");
+		}),
+	);
+	const { router } = await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "retire-coal" },
+	});
+	await screen.findByRole("button", {
+		name: "Workflow retire-coal, switch workflow",
+	});
+	failing = true;
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+	});
+	await screen.findByText("Could not load the workflow");
+	const before = raiseGasReads;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() => expect(raiseGasReads).toBe(before + 1));
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(screen.getByText("Could not load the workflow")).toBeVisible();
+	expect(screen.queryByRole("tab", { name: "Output" })).toBeNull();
+	failing = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	expect(await screen.findByRole("tab", { name: "Output" })).toBeVisible();
+});
+
+test("reads a workflow afresh on Try again after a failed read on entering it again", async () => {
+	// Arrange
+	let failing = false;
+	server.use(
+		getGetWorkflowMockHandler(() => {
+			workflowReads += 1;
+			if (failing) throw problem(503, "The store is down.");
+			return storedWorkflow("raise-gas");
+		}),
+	);
+	const { router } = await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+	await router.navigate({
+		to: "/projects/$project",
+		params: { project: "Demo" },
+	});
+	failing = true;
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+	});
+	await screen.findByText("Could not load the workflow");
+	const before = workflowReads;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() => expect(workflowReads).toBe(before + 1));
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(screen.getByText("Could not load the workflow")).toBeVisible();
+});
+
 test("shows the unavailable state", async () => {
 	// Arrange
 	server.use(
