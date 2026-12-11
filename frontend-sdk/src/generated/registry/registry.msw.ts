@@ -73,7 +73,9 @@ import type {
   SolveOptionPage,
   StandardTypePage,
   StartingViewPage,
-  ViewPresetPage
+  ViewPresetPage,
+  WorkflowStepPage,
+  WorkflowVariableTypePage
 } from '../model';
 
 import {
@@ -88,11 +90,37 @@ import {
   getListFrameworkStandardTypesResponseMock,
   getListFrameworkStartingViewsResponseMock,
   getListFrameworkViewPresetsResponseMock,
-  getListFrameworksResponseMock
+  getListFrameworksResponseMock,
+  getListWorkflowStepsResponseMock,
+  getListWorkflowVariableTypesResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkViewPresetsResponseMock, getListFrameworkStartingViewsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
+export { getListWorkflowStepsResponseMock, getListWorkflowVariableTypesResponseMock, getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkViewPresetsResponseMock, getListFrameworkStartingViewsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
 
+
+export const getListWorkflowStepsMockHandler = (overrideResponse?: WorkflowStepPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<WorkflowStepPage> | WorkflowStepPage), options?: RequestHandlerOptions) => {
+  return http.get('*/workflow-steps', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListWorkflowStepsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getListWorkflowVariableTypesMockHandler = (overrideResponse?: WorkflowVariableTypePage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<WorkflowVariableTypePage> | WorkflowVariableTypePage), options?: RequestHandlerOptions) => {
+  return http.get('*/workflow-variable-types', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListWorkflowVariableTypesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
   return http.get('*/frameworks', async (info: Parameters<HttpResponseResolver>[0]) => {
@@ -238,6 +266,8 @@ export const getGetFrameworkFiguresMockHandler = (overrideResponse?: FrameworkFi
   }, options)
 }
 export const getRegistryMock = () => [
+  getListWorkflowStepsMockHandler(),
+  getListWorkflowVariableTypesMockHandler(),
   getListFrameworksMockHandler(),
   getGetFrameworkMockHandler(),
   getListFrameworkComponentTypesMockHandler(),
