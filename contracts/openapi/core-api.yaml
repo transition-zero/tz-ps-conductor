@@ -342,8 +342,9 @@ components:
             `/problems/invalid-component-attributes`,
             `/problems/invalid-uploaded-series`,
             `/problems/invalid-network-values`,
-            `/problems/invalid-constraints` and
-            `/problems/invalid-derived-values`. The location is a dotted body
+            `/problems/invalid-constraints`,
+            `/problems/invalid-derived-values` and
+            `/problems/invalid-workflow`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
             refused series or of a value that makes the network invalid.
           items:
@@ -367,6 +368,16 @@ components:
                   Present exactly when `position` is: the offset, in code points,
                   just past the end of what starts at `position`. An operator is
                   marked alone.
+              step_id:
+                type: [string, 'null']
+                description: >-
+                  On `/problems/invalid-workflow`, the step the refusal belongs to, or
+                  null where it names none. Always present there.
+              parameter:
+                type: [string, 'null']
+                description: >-
+                  On `/problems/invalid-workflow`, the parameter of that step, or null
+                  where the refusal names none. Always present there.
         method:
           type: string
           description: On `/problems/method-not-applicable`, the method the run named.
@@ -4886,6 +4897,55 @@ components:
         title: {type: string}
         description: {type: string, default: ''}
         workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    PlacedError:
+      type: object
+      additionalProperties: false
+      required: [location, message, step_id, parameter]
+      description: |
+        An item of the `errors` of `/problems/invalid-workflow`: a refusal and the step
+        and parameter it belongs to.
+      properties:
+        location: {type: string}
+        message: {type: string}
+        step_id: {type: [string, 'null']}
+        parameter: {type: [string, 'null']}
+
+    WorkflowCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [workflow]
+      properties:
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    WorkflowRefusal:
+      type: object
+      additionalProperties: false
+      required: [location, message, step_id, parameter]
+      description: |
+        What a save would answer for the same document, as one item of its 422. `location`
+        is the path a save answers, under `body.workflow`.
+      properties:
+        location: {type: string}
+        message: {type: string}
+        step_id: {type: [string, 'null']}
+        parameter: {type: [string, 'null']}
+
+    WorkflowCheck:
+      type: object
+      additionalProperties: false
+      required: [code, refusal]
+      description: |
+        Exactly one of `code` and `refusal` is null: the builder stops at the first
+        refusal, so a document it refuses has no code.
+      properties:
+        code:
+          type: [string, 'null']
+          description: The module text a save would store.
+        refusal:
+          oneOf:
+            - {$ref: '#/components/schemas/WorkflowRefusal'}
+            - {type: 'null'}
 
     StoredWorkflowUpdate:
       type: object
@@ -10847,6 +10907,40 @@ paths:
           description: |
             The document is not a workflow the fluent API accepts (`invalid-workflow`),
             or the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows:check:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    post:
+      tags: [workflows]
+      operationId: check_workflow
+      summary: Check a workflow document, writing nothing.
+      description: |
+        Replays the document as calls to the fluent API, as a save does, and answers the
+        Python module a save would store. A document the builder refuses answers no code
+        and the refusal, with the step and the parameter it belongs to, so an editor shows
+        it on that node and that field. No version is written either way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkflowCheckRequest'}
+      responses:
+        '200':
+          description: The code, or the refusal that stopped the builder.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowCheck'}
+        '404':
+          description: No such project (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
