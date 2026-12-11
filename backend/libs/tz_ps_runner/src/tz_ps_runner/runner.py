@@ -13,16 +13,12 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunFilter,
-    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import (
-    find_current_key,
-    list_name_spans,
-)
+from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_models import (
     RESULTS_RUN_ID,
     FailureReason,
@@ -65,11 +61,7 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.run_names import (
-    RunNetworkNames,
-    build_run_network_names,
-    build_spans_since_creation,
-)
+from tz_ps_runner.run_names import RunNetworkNames, build_spans_since_creation
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -209,7 +201,7 @@ class Runner:
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_network_names(self) -> RunNetworkNames:
-        return build_run_network_names(
+        return RunNetworkNames(
             self.projects.list_aliases(), self.networks.list_aliases(), self.networks
         )
 
@@ -226,15 +218,10 @@ class Runner:
             filter.network,
         )
         if filter.network is not None:
-            spans = self._build_spans_since_creation(
-                spans, NetworkKey(project=filter.project, name=filter.network)
+            spans = build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network), self.networks
             )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
-
-    def _build_spans_since_creation(
-        self, spans: list[RunNameSpan], key: NetworkKey
-    ) -> list[RunNameSpan]:
-        return build_spans_since_creation(spans, key, self.networks)
 
     def read_unfinished_run_statuses(
         self, networks: Iterable[NetworkSummary]

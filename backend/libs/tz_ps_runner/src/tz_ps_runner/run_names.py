@@ -1,25 +1,27 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from datetime import datetime
 
 from tz_ps_datawarehouse import NetworkNotFoundError, NetworkWarehouse, RunNameSpan
-from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline, list_name_spans
+from tz_ps_datawarehouse.renames import build_rename_timeline, list_name_spans
 from tz_ps_models import NetworkAlias, NetworkKey, NetworkRef, ProjectAlias, Run, StoredVersionInput
 
 
-@dataclass(frozen=True)
 class RunNetworkNames:
     """Reads the aliases once, so a listing maps every run through one timeline."""
 
-    project_aliases: Sequence[ProjectAlias]
-    network_aliases: Sequence[NetworkAlias]
-    timeline: RenameTimeline
-    networks: NetworkWarehouse
-    _spans: dict[NetworkKey, tuple[RunNameSpan, ...]] = field(
-        default_factory=dict, compare=False, repr=False
-    )
+    def __init__(
+        self,
+        project_aliases: Sequence[ProjectAlias],
+        network_aliases: Sequence[NetworkAlias],
+        networks: NetworkWarehouse,
+    ) -> None:
+        self._project_aliases = project_aliases
+        self._network_aliases = network_aliases
+        self._networks = networks
+        self._timeline = build_rename_timeline(project_aliases, network_aliases)
+        self._spans: dict[NetworkKey, tuple[RunNameSpan, ...]] = {}
 
     def find_current_reference(self, run: Run) -> NetworkRef | None:
         """The run's network under the names it holds now, decided by the windows
@@ -31,7 +33,7 @@ class RunNetworkNames:
             return None
         reference = held.network
         key = NetworkKey(project=reference.project, name=reference.name)
-        moved = self.timeline.find_current_key(key, as_of=run.created_at)
+        moved = self._timeline.find_current_key(key, as_of=run.created_at)
         if moved is None or not self._holds_the_run(moved, key, run.created_at):
             return reference
         return reference.model_copy(update={"project": moved.project, "name": moved.name})
@@ -50,21 +52,10 @@ class RunNetworkNames:
         return self._spans[key]
 
     def _build_spans(self, key: NetworkKey) -> list[RunNameSpan]:
-        listed = list_name_spans(self.project_aliases, self.network_aliases, key.project, key.name)
-        return build_spans_since_creation(listed, key, self.networks)
-
-
-def build_run_network_names(
-    project_aliases: Sequence[ProjectAlias],
-    network_aliases: Sequence[NetworkAlias],
-    networks: NetworkWarehouse,
-) -> RunNetworkNames:
-    return RunNetworkNames(
-        project_aliases,
-        network_aliases,
-        build_rename_timeline(project_aliases, network_aliases),
-        networks,
-    )
+        listed = list_name_spans(
+            self._project_aliases, self._network_aliases, key.project, key.name
+        )
+        return build_spans_since_creation(listed, key, self._networks)
 
 
 def build_spans_since_creation(
