@@ -337,7 +337,7 @@ test("a row added under a column filter that hides it clears the filters and tak
 
 	// Act
 	await userEvent.click(
-		within(table()).getByRole("button", { name: "Add a row" }),
+		within(table()).getByRole("button", { name: "Add a generator" }),
 	);
 
 	// Assert
