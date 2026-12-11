@@ -18,7 +18,7 @@ tz-ps-pypsa = { workspace = true }
 # The conformance tests run each statement against tables they build themselves, and
 # compare the answer with tests/captured_answers.json. Shipped code opens no connection.
 # A framework declares the measures those formulas call, so the tests read PyPSA's.
-dev = ["duckdb>=1.1", "tz-ps-pypsa"]
+dev = ["duckdb>=1.5", "tz-ps-pypsa"]
 
 [build-system]
 requires = ["hatchling"]

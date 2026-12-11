@@ -139,6 +139,57 @@ class MalformedSeriesChangeError(ConductorError):
         self.key = key
 
 
+class SeriesFileRefusedError(ConductorError):
+    """The message names the file by its name alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the series file {path.name!r} cannot be written: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableSeriesFileError(SeriesFileRefusedError): ...
+
+
+class SeriesFileTimestepsMismatchError(SeriesFileRefusedError): ...
+
+
+class SeriesFileNotANumberError(SeriesFileRefusedError): ...
+
+
+class SeriesFileComponentNotFoundError(SeriesFileRefusedError): ...
+
+
+class SeriesFileRepeatedComponentError(SeriesFileRefusedError): ...
+
+
+class ComponentFileRefusedError(ConductorError):
+    """The message names the file by its name alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the component file {path.name!r} cannot be read: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableComponentFileError(ComponentFileRefusedError): ...
+
+
+class ComponentFileNameMissingError(ComponentFileRefusedError): ...
+
+
+class ComponentFileUnknownAttributeError(ComponentFileRefusedError): ...
+
+
+class ComponentFileRepeatedColumnError(ComponentFileRefusedError): ...
+
+
+class ComponentFileRepeatedNameError(ComponentFileRefusedError): ...
+
+
+class ComponentFileInvalidCellError(ComponentFileRefusedError): ...
+
+
 class NetworkNotSolvedError(ConductorError):
     """No version of this network holds the results that were asked for.
 
