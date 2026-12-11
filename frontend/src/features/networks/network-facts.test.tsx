@@ -43,6 +43,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -579,6 +580,21 @@ test("the Network card of a network without buses offers to add one", async () =
 	expect(card.queryByTestId("map")).toBeNull();
 	expect(card.queryByRole("link", { name: "Open the map" })).toBeNull();
 	expect(mapAsked).toEqual([]);
+});
+
+test("a reader's Network card of a network without buses offers no Add bus", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByText("No buses yet.")).toBeVisible();
+	expect(card.queryByRole("link", { name: "Add bus" })).toBeNull();
 });
 
 test("the Network card previews the network's map, still, with the counts chip", async () => {
