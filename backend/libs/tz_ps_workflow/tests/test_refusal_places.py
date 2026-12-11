@@ -35,13 +35,13 @@ def test_a_value_of_the_wrong_type_names_its_step_and_its_parameter() -> None:
     assert _find_place(refusal) == ("raise", "component_type")
 
 
-def test_a_missing_argument_names_its_step() -> None:
+def test_a_missing_argument_names_its_step_and_its_parameter() -> None:
     workflow = _build_loaded_workflow()
 
     with pytest.raises(WorkflowError) as refusal:
         workflow.add_step("raise", update_component, name="gas")
 
-    assert _find_place(refusal) == ("raise", None)
+    assert _find_place(refusal) == ("raise", "component_type")
 
 
 def test_an_unknown_argument_names_itself() -> None:
@@ -217,6 +217,20 @@ def test_a_for_each_over_items_that_are_no_tuple_names_its_items() -> None:
         )
 
     assert _find_place(refusal) == ("years", "items")
+
+
+def test_a_for_each_that_starts_from_an_undeclared_variable_names_its_start() -> None:
+    workflow = _build_loaded_workflow().add_variable("step_mw", float, default=20.0)
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_for_each(
+            "years",
+            items=Var("step_mw"),
+            body=LoopBody().add_step("solve", solve),
+            start=Var("nothing"),
+        )
+
+    assert _find_place(refusal) == ("years", "start")
 
 
 def test_an_argument_given_twice_names_the_parameter_given_twice() -> None:

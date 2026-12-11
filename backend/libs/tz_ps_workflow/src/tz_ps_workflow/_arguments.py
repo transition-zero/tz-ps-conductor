@@ -206,7 +206,8 @@ def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> insp
     try:
         return signature.bind(*call.arguments, **keywords)
     except TypeError as error:
-        raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
+        with locate_refusal(call.step_id, _find_named_parameter(error, signature, keywords)):
+            raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
 
 
 def _find_named_parameter(

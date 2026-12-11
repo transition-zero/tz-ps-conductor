@@ -145,7 +145,8 @@ class _GraphCheck:
 
     def _validate_for_each_parts(self, scope: Scope, step: ForEachStep) -> TypedValue:
         """A pass gives the output of its last step, and the loop gives the last pass's."""
-        start = _validate_loop_start(scope, step)
+        with locate_refusal(step.step_id, "start"):
+            start = _validate_loop_start(scope, step)
         with locate_refusal(step.step_id, "items"):
             item = _get_item(scope, step)
         self.loop_types[step.step_id] = start.value_type
