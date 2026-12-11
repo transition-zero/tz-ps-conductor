@@ -9,9 +9,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { buildDraftKey } from "@/features/workflows/utils";
 import {
 	renderWithRouter,
 	screen,
@@ -20,6 +20,12 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+
+const problem = (status: number, detail: string) =>
+	HttpResponse.json(
+		{ status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -52,8 +58,6 @@ beforeEach(() => {
 	);
 });
 
-afterEach(() => localStorage.clear());
-
 async function openDialog(names: string[] = []) {
 	server.use(
 		getListWorkflowsMockHandler({ items: names.map((name) => stored(name)) }),
@@ -82,7 +86,7 @@ test("suggests the next free name", async () => {
 
 test("refuses a name a stored workflow or a draft has", async () => {
 	// Arrange
-	useWorkflowDrafts.getState().reset(buildDraftKey("Demo", "sweep"), {
+	useWorkflowDrafts.getState().create("Demo", "sweep", {
 		name: "sweep",
 		variables: [],
 		steps: [],
@@ -108,22 +112,106 @@ test("refuses a name a stored workflow or a draft has", async () => {
 	).toBeVisible();
 });
 
-test("refuses a name outside the rule", async () => {
+test.each([
+	["Raise gas", "Start with a lower-case letter."],
+	["raise gas", "Use lower-case letters, digits and hyphens."],
+	["a-", "Put a letter or digit on each side of every hyphen."],
+	["a--b", "Put a letter or digit on each side of every hyphen."],
+	["class", "“class” is a Python keyword. Choose another name."],
+	["new", "“new” is reserved. Choose another name."],
+])("refuses %s as the backend does", async (typed, message) => {
 	// Arrange
 	const { dialog } = await openDialog();
 	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
 	// Act
-	await userEvent.type(name, "Raise gas");
+	await userEvent.type(name, typed);
+
+	// Assert
+	expect(await dialog.findByText(message)).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+});
+
+test("keeps Create off until the workflows are read", async () => {
+	// Arrange
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListWorkflowsMockHandler(async () => {
+			await held;
+			return { items: [] };
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New workflow" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New workflow" }),
+	);
+	expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+	answer();
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Create" })).toBeEnabled(),
+	);
+});
+
+test("offers Try again when the workflows cannot be read", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			if (failing) throw problem(500, "The store is down.");
+			return { items: [] };
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New workflow" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New workflow" }),
+	);
+	const retry = await dialog.findByRole("button", { name: "Try again" });
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Create" })).toBeEnabled(),
+	);
+	expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("refuses a name stored since the dialog opened", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).toHaveValue("new-workflow"));
+	await userEvent.clear(name);
+	await userEvent.type(name, "raise-gas");
+	server.use(getListWorkflowsMockHandler({ items: [stored("raise-gas")] }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
 
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Use lower-case letters, digits and hyphens, starting with a letter.",
+			"This project already has a workflow named raise-gas.",
 		),
 	).toBeVisible();
-	expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
 
 test("creates a draft and opens the editor", async () => {
@@ -143,8 +231,11 @@ test("creates a draft and opens the editor", async () => {
 			"/projects/Demo/workflows/raise-gas",
 		),
 	);
-	expect(useWorkflowDrafts.getState().drafts["Demo/raise-gas"]).toMatchObject({
-		form: { name: "raise-gas", variables: [], steps: [] },
-		edits: 0,
-	});
+	expect(router.state.location.search).toEqual({ draft: true });
+	expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toMatchObject(
+		{
+			form: { name: "raise-gas", variables: [], steps: [] },
+			edits: 0,
+		},
+	);
 });

@@ -41,20 +41,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import {
-	afterEach,
-	beforeEach,
-	expect,
-	onTestFinished,
-	test,
-	vi,
-} from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { buildDraftKey } from "@/features/workflows/utils";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { overviewReads } from "@/test/overview-reads";
@@ -2412,24 +2405,26 @@ test("renaming a network from its row's ⋯ moves its draft to the new name", as
 	).toBeUndefined();
 });
 
+const workflowVersion = (name: string, created_at: string) => ({
+	version_id: `${name}-v1`,
+	version_number: 1,
+	title: "",
+	description: "",
+	author: null,
+	code_hash: "hash",
+	created_at,
+	parent_version_id: null,
+	restored_from: null,
+	copied_from: null,
+});
+
 const storedWorkflow = (
 	name: string,
 	created_at: string,
 	latest_run: Workflow["latest_run"] = null,
 ): Workflow => ({
 	name,
-	version: {
-		version_id: `${name}-v1`,
-		version_number: 1,
-		title: "",
-		description: "",
-		author: null,
-		code_hash: "hash",
-		created_at,
-		parent_version_id: null,
-		restored_from: null,
-		copied_from: null,
-	},
+	version: workflowVersion(name, created_at),
 	latest_run,
 });
 
@@ -2456,7 +2451,7 @@ const serveWorkflows = (items: Workflow[]) =>
 const draftWorkflow = (name: string) =>
 	useWorkflowDrafts
 		.getState()
-		.reset(buildDraftKey("Aurelia", name), { name, variables: [], steps: [] });
+		.create("Aurelia", name, { name, variables: [], steps: [] });
 
 const workflowsGrid = () =>
 	within(screen.getByRole("grid", { name: "Workflows" }));
@@ -2473,8 +2468,6 @@ const workflowRowNames = () =>
 		.map((row) => within(row).getAllByRole("gridcell")[0]?.textContent);
 
 beforeEach(() => server.use(getGetCapabilitiesMockHandler(capabilities())));
-
-afterEach(() => localStorage.clear());
 
 test("lists stored workflows with their last run and update time", async () => {
 	// Arrange
@@ -2542,7 +2535,31 @@ test("lists an unsaved draft first, marked Unsaved", async () => {
 	expect(workflowsGrid().getByText("Not saved yet")).toBeVisible();
 });
 
-test("lists an unsaved draft beside a stored workflow of the same name", async () => {
+const nameLink = (name: string, unsaved: boolean) => {
+	const row = workflowsGrid()
+		.getAllByRole("row")
+		.find(
+			(each) =>
+				within(each).queryByRole("link", { name }) !== null &&
+				(within(each).queryByText("Unsaved") !== null) === unsaved,
+		) as HTMLElement;
+	return within(row).getByRole("link", { name });
+};
+
+const serveWorkflow = (name: string) =>
+	server.use(
+		getGetWorkflowMockHandler({
+			project: "Aurelia",
+			name,
+			version: workflowVersion(name, "2026-12-01T10:00:00Z"),
+			version_count: 1,
+			code: "",
+			workflow: null,
+			unreadable_reason: null,
+		}),
+	);
+
+test("marks an unsaved draft whose name a stored workflow has as Name taken", async () => {
 	// Arrange
 	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
 	draftWorkflow("raise-gas");
@@ -2552,7 +2569,74 @@ test("lists an unsaved draft beside a stored workflow of the same name", async (
 
 	// Assert
 	await screen.findByRole("grid", { name: "Workflows" });
-	expect(workflowRowNames()).toEqual(["raise-gasUnsaved", "raise-gas"]);
+	expect(workflowRowNames()).toEqual([
+		"raise-gasUnsavedName taken",
+		"raise-gas",
+	]);
+});
+
+test("opens the unsaved draft from its row though a stored workflow has its name", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	serveWorkflow("raise-gas");
+	draftWorkflow("raise-gas");
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+
+	// Act
+	await userEvent.click(nameLink("raise-gas", true));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Aurelia/workflows/raise-gas",
+		),
+	);
+	expect(router.state.location.search).toEqual({ draft: true });
+	expect(await screen.findByRole("tab", { name: "Output" })).toBeVisible();
+	expect(screen.getByText("Unsaved")).toBeVisible();
+});
+
+test("opens the stored workflow from its row though an unsaved draft has its name", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	serveWorkflow("raise-gas");
+	draftWorkflow("raise-gas");
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+
+	// Act
+	await userEvent.click(nameLink("raise-gas", false));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Aurelia/workflows/raise-gas",
+		),
+	);
+	expect(router.state.location.search).toEqual({});
+	expect(await screen.findByRole("tab", { name: "Output" })).toBeVisible();
+	expect(screen.queryByText("Unsaved")).toBeNull();
+});
+
+test("a workflow search of a number or a boolean is read as typed", async () => {
+	// Arrange
+	serveWorkflows([
+		storedWorkflow("raise-123", "2026-12-01T10:00:00Z"),
+		storedWorkflow("retire-coal", "2026-12-02T10:00:00Z"),
+	]);
+
+	// Act
+	const { router } = await openPage("/projects/Aurelia?wsearch=123");
+
+	// Assert
+	await screen.findByRole("grid", { name: "Workflows" });
+	expect(
+		screen.getByRole("searchbox", { name: "Search workflows" }),
+	).toHaveValue("123");
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-123"]));
+	await router.navigate({ href: "/projects/Aurelia?wsearch=true" });
+	expect(router.state.location.search).toEqual({ wsearch: "true" });
 });
 
 test("sorts by name and keeps the sort in the URL", async () => {

@@ -8,6 +8,7 @@ import { holdProject } from "@/features/drafts/draft-lock";
 import { moveProjectDraftsOnRename } from "@/features/drafts/move-on-rename";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
 
@@ -38,6 +39,7 @@ export function useRenameProject() {
 			track("project_renamed");
 			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
 			await moveProjectDraftsOnRename(from, saved.name, locked);
+			useWorkflowDrafts.getState().moveProject(from, saved.name);
 			return saved;
 		});
 		if (!held.ran) return held.why;

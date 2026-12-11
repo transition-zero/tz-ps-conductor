@@ -2,7 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -39,7 +39,10 @@ import { useCurrentPlace } from "@/features/shell/use-current-place";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { listProjectDrafts } from "@/features/workflows/utils";
+import {
+	storedWorkflowNames,
+	unversionedDraftNames,
+} from "@/features/workflows/utils";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -413,24 +416,28 @@ export function NetworkCrumb({
 function WorkflowList({
 	project,
 	name,
+	opensDraft,
 	query,
 }: {
 	project: string;
 	name: string;
+	opensDraft: boolean;
 	query: string;
 }) {
 	const { t } = useLingui();
-	const { data } = useQuery(getListWorkflowsQueryOptions(project));
+	const { data, isError } = useQuery(getListWorkflowsQueryOptions(project));
 	const drafts = useWorkflowDrafts((state) => state.drafts);
-	if (data === undefined) return null;
+	if (data === undefined && !isError) return null;
 	const listed = [
-		...new Set([
-			...listProjectDrafts(drafts, project).map((draft) => draft.name),
-			...data.items.flatMap((workflow) =>
-				workflow.version === null ? [] : [workflow.name],
-			),
-		]),
-	].filter((each) => matches(each, query));
+		...unversionedDraftNames(drafts, project).map((each) => ({
+			name: each,
+			draft: true,
+		})),
+		...storedWorkflowNames(data?.items ?? []).map((each) => ({
+			name: each,
+			draft: false,
+		})),
+	].filter((each) => matches(each.name, query));
 	if (listed.length === 0) {
 		return <NoMatch>{t`No workflows match “${query.trim()}”`}</NoMatch>;
 	}
@@ -438,16 +445,20 @@ function WorkflowList({
 		<>
 			{listed.map((each) => (
 				<DropdownMenuItem
-					key={each}
+					key={`${each.draft}/${each.name}`}
 					render={
 						<Link
 							to="/projects/$project/workflows/$workflow"
-							params={{ project, workflow: each }}
+							params={{ project, workflow: each.name }}
+							search={each.draft ? { draft: true } : {}}
 						/>
 					}
 				>
-					<span className="min-w-0 flex-1 truncate">{each}</span>
-					{each === name && <CheckIcon />}
+					<span className="min-w-0 flex-1 truncate">{each.name}</span>
+					{each.draft && (
+						<span className="text-xs text-muted-foreground">{t`Unsaved`}</span>
+					)}
+					{each.name === name && each.draft === opensDraft && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
 		</>
@@ -463,6 +474,12 @@ export function WorkflowCrumb({
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const opens = useMatch({
+		from: "/_shell/projects/$project/workflows/$workflow",
+		shouldThrow: false,
+	})?.context.opens;
+	const available = capabilities.data?.workflow_runs.is_available === true;
 	return (
 		<Switcher
 			label={t`Workflow ${name}, switch workflow`}
@@ -476,16 +493,25 @@ export function WorkflowCrumb({
 			}
 			search={t`Search workflows`}
 			query={{ value: query, onValueChange: setQuery }}
-			footer={[
-				{
-					label: t`New workflow`,
-					Icon: PlusIcon,
-					link: null,
-					onSelect: () => useNewWorkflow.getState().open(project),
-				},
-			]}
+			footer={
+				available
+					? [
+							{
+								label: t`New workflow`,
+								Icon: PlusIcon,
+								link: null,
+								onSelect: () => useNewWorkflow.getState().open(project),
+							},
+						]
+					: []
+			}
 		>
-			<WorkflowList project={project} name={name} query={query} />
+			<WorkflowList
+				project={project}
+				name={name}
+				opensDraft={opens === "draft"}
+				query={query}
+			/>
 		</Switcher>
 	);
 }

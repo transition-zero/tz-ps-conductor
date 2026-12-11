@@ -1,4 +1,40 @@
-export const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
+export const WORKFLOW_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+// Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
+export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
+	"and",
+	"as",
+	"assert",
+	"async",
+	"await",
+	"break",
+	"class",
+	"continue",
+	"def",
+	"del",
+	"elif",
+	"else",
+	"except",
+	"finally",
+	"for",
+	"from",
+	"global",
+	"if",
+	"import",
+	"in",
+	"is",
+	"lambda",
+	"nonlocal",
+	"not",
+	"or",
+	"pass",
+	"raise",
+	"return",
+	"try",
+	"while",
+	"with",
+	"yield",
+]);
 
 // The editor's route reads "new" as a path segment of its own.
 export const RESERVED_WORKFLOW_NAME = "new";

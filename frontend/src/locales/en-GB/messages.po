@@ -44,6 +44,10 @@ msgid "· on v{number}"
 msgstr "· on v{number}"
 
 #: src/features/workflows/utils.ts
+msgid "“{name}” is a Python keyword. Choose another name."
+msgstr "“{name}” is a Python keyword. Choose another name."
+
+#: src/features/workflows/utils.ts
 msgid "“{name}” is reserved. Choose another name."
 msgstr "“{name}” is reserved. Choose another name."
 
@@ -3904,6 +3908,7 @@ msgstr "Could not load the networks. Try again."
 msgid "Could not load the workflow"
 msgstr "Could not load the workflow"
 
+#: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "Could not load the workflows"
 msgstr "Could not load the workflows"
@@ -6622,6 +6627,10 @@ msgstr "Name is"
 msgid "Name is {text}"
 msgstr "Name is {text}"
 
+#: src/features/workflows/workflows-table.tsx
+msgid "Name taken"
+msgstr "Name taken"
+
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
 msgstr "Named by its formula"
@@ -7088,8 +7097,8 @@ msgid "No workflow named {workflow}"
 msgstr "No workflow named {workflow}"
 
 #: src/features/workflows/workflows-section.tsx
-msgid "No workflows found"
-msgstr "No workflows found"
+msgid "No workflows found. Try a different name."
+msgstr "No workflows found. Try a different name."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -7176,7 +7185,7 @@ msgstr "Not available on this computer"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/workflows/workflows-table.tsx
+#: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Not converged"
 msgstr "Not converged"
 
@@ -7788,6 +7797,10 @@ msgstr "Projects"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Prompt your agent:"
 msgstr "Prompt your agent:"
+
+#: src/features/workflows/utils.ts
+msgid "Put a letter or digit on each side of every hyphen."
+msgstr "Put a letter or digit on each side of every hyphen."
 
 #: src/features/networks/import-network-panel.tsx
 msgid "PyPSA netCDF (.nc)"
@@ -9187,6 +9200,10 @@ msgstr "start from a blank network or import your own"
 msgid "Start of the time window"
 msgstr "Start of the time window"
 
+#: src/features/workflows/utils.ts
+msgid "Start with a lower-case letter."
+msgstr "Start with a lower-case letter."
+
 #: src/features/statistics/utils.ts
 msgid "Start-up opex"
 msgstr "Start-up opex"
@@ -9245,7 +9262,7 @@ msgid "Stop following"
 msgstr "Stop following"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/workflows/workflows-table.tsx
+#: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Stopped"
 msgstr "Stopped"
 
@@ -10547,7 +10564,6 @@ msgstr "Try a different name, or start a new project."
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/project-page.tsx
-#: src/features/workflows/workflows-section.tsx
 msgid "Try a different name."
 msgstr "Try a different name."
 
@@ -10690,6 +10706,7 @@ msgstr "unknown failure"
 msgid "Unknown failure"
 msgstr "Unknown failure"
 
+#: src/features/shell/crumbs.tsx
 #: src/features/workflows/workflow-bar.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Unsaved"
@@ -10765,8 +10782,8 @@ msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
 
 #: src/features/workflows/utils.ts
-msgid "Use lower-case letters, digits and hyphens, starting with a letter."
-msgstr "Use lower-case letters, digits and hyphens, starting with a letter."
+msgid "Use lower-case letters, digits and hyphens."
+msgstr "Use lower-case letters, digits and hyphens."
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Use the default"

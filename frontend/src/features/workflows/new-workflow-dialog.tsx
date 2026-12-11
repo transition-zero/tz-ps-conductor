@@ -2,15 +2,16 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useEffect, useMemo } from "react";
 import { NO_PLACEHOLDER, RESTING_INPUT } from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
+import { ReadFailed } from "@/features/networks/read-failed";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
-	buildDraftKey,
-	listProjectDrafts,
+	storedWorkflowNames,
 	suggestWorkflowName,
 	workflowNameProblem,
 } from "@/features/workflows/utils";
@@ -27,9 +28,11 @@ import { Input } from "@/ui/input";
 export function NewWorkflowDialog() {
 	const project = useNewWorkflow((state) => state.project);
 	const close = useNewWorkflow((state) => state.close);
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const available = capabilities.data?.workflow_runs.is_available === true;
 	return (
 		<Dialog
-			open={project !== undefined}
+			open={project !== undefined && available}
 			onOpenChange={(open) => !open && close()}
 		>
 			<DialogContent className="sm:max-w-130">
@@ -50,32 +53,34 @@ function NewWorkflowForm({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	const drafts = useWorkflowDrafts((state) => state.drafts);
+	const projectDrafts = useWorkflowDrafts((state) => state.drafts[project]);
 	const workflows = useQuery(getListWorkflowsQueryOptions(project));
 	const taken = useMemo(
 		() =>
 			new Set([
-				...(workflows.data?.items.flatMap(({ name, version }) =>
-					version === null ? [] : [name],
-				) ?? []),
-				...listProjectDrafts(drafts, project).map(({ name }) => name),
+				...storedWorkflowNames(workflows.data?.items ?? []),
+				...Object.keys(projectDrafts ?? {}),
 			]),
-		[workflows.data, drafts, project],
+		[workflows.data, projectDrafts],
 	);
 
 	const form = useForm({
 		defaultValues: { name: "" },
-		onSubmit: ({ value }) => {
+		onSubmit: async ({ value }) => {
 			const name = value.name.trim();
-			useWorkflowDrafts.getState().reset(buildDraftKey(project, name), {
-				name,
-				variables: [],
-				steps: [],
-			});
+			const { data } = await workflows.refetch();
+			if (data === undefined) return;
+			const stored = new Set(storedWorkflowNames(data.items));
+			if (workflowNameProblem(name, stored) !== undefined) return;
+			const created = useWorkflowDrafts
+				.getState()
+				.create(project, name, { name, variables: [], steps: [] });
+			if (!created) return;
 			onDone();
 			void navigate({
 				to: "/projects/$project/workflows/$workflow",
 				params: { project, workflow: name },
+				search: { draft: true },
 			});
 		},
 	});
@@ -100,9 +105,10 @@ function NewWorkflowForm({
 			</DialogHeader>
 			<form.Field name="name">
 				{(field) => {
-					const problem = field.state.meta.isDirty
-						? workflowNameProblem(field.state.value.trim(), taken)
-						: undefined;
+					const problem =
+						field.state.meta.isDirty || form.state.submissionAttempts > 0
+							? workflowNameProblem(field.state.value.trim(), taken)
+							: undefined;
 					return (
 						<FloatingField
 							rests
@@ -138,17 +144,31 @@ function NewWorkflowForm({
 					);
 				}}
 			</form.Field>
-			<form.Subscribe selector={(state) => state.values.name.trim()}>
+			{workflows.error && !workflows.data && (
+				<ReadFailed
+					title={t`Could not load the workflows`}
+					error={workflows.error}
+					onRetry={() => void workflows.refetch()}
+				/>
+			)}
+			<form.Subscribe
+				selector={(state) =>
+					state.isSubmitting ? null : state.values.name.trim()
+				}
+			>
 				{(name) => (
 					<DialogFooter>
-						<Button type="button" variant="ghost" size="lg" onClick={onDone}>
+						<Button type="button" variant="outline" size="lg" onClick={onDone}>
 							{t`Cancel`}
 						</Button>
 						<Button
 							type="submit"
 							size="lg"
 							disabled={
-								name === "" || workflowNameProblem(name, taken) !== undefined
+								workflows.data === undefined ||
+								name === null ||
+								name === "" ||
+								workflowNameProblem(name, taken) !== undefined
 							}
 						>
 							{t`Create`}

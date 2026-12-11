@@ -2,20 +2,26 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { buildDraftKey } from "@/features/workflows/utils";
 import { Button } from "@/ui/button";
 
 export function WorkflowBar({
 	project,
 	workflow,
+	opens,
 }: {
 	project: string;
 	workflow: string;
+	opens: "draft" | "stored";
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	const key = buildDraftKey(project, workflow);
-	const draft = useWorkflowDrafts((state) => state.drafts[key]);
+	const draft = useWorkflowDrafts((state) => {
+		const found = state.drafts[project]?.[workflow];
+		return found !== undefined &&
+			(found.baseVersionId === undefined) === (opens === "draft")
+			? found
+			: undefined;
+	});
 	const unsaved =
 		draft !== undefined &&
 		(draft.baseVersionId === undefined || draft.edits > 0);
@@ -35,7 +41,7 @@ export function WorkflowBar({
 					<Button
 						variant="ghost"
 						onClick={() => {
-							useWorkflowDrafts.getState().discard(key);
+							useWorkflowDrafts.getState().discard(project, workflow);
 							if (draft.baseVersionId === undefined)
 								void navigate({
 									to: "/projects/$project",

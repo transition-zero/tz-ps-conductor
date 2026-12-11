@@ -3,7 +3,6 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
-	buildDraftKey,
 	isWorkflowName,
 	validateEditorSearch,
 } from "@/features/workflows/utils";
@@ -18,24 +17,34 @@ export const Route = createFileRoute(
 	"/_shell/projects/$project/workflows/$workflow",
 )({
 	validateSearch: validateEditorSearch,
-	beforeLoad: async ({ context: { queryClient }, params }) => {
+	beforeLoad: async ({
+		context: { queryClient },
+		params,
+		search,
+		cause,
+	}): Promise<{ opens: "draft" | "stored" }> => {
 		const { project, workflow } = params;
 		if (!isWorkflowName(workflow)) throw notFound();
 		const capabilities = await queryClient
 			.query({ ...getGetCapabilitiesQueryOptions(), staleTime: "static" })
 			.catch(() => undefined);
-		if (capabilities?.workflow_runs.is_available === false) return;
-		const draft =
-			useWorkflowDrafts.getState().drafts[buildDraftKey(project, workflow)];
-		if (draft?.baseVersionId === undefined && draft !== undefined) return;
+		if (capabilities?.workflow_runs.is_available === false)
+			return { opens: "stored" };
+		const draft = useWorkflowDrafts.getState().drafts[project]?.[workflow];
+		const unversioned =
+			draft !== undefined && draft.baseVersionId === undefined;
+		if (search.draft && unversioned) return { opens: "draft" };
 		try {
 			await queryAgainIfCancelled(queryClient, {
 				...getGetWorkflowQueryOptions(project, workflow),
-				staleTime: "static",
+				// Read again on entry: another tab or person may have deleted or renamed it.
+				staleTime: cause === "enter" ? 0 : "static",
 			});
+			return { opens: "stored" };
 		} catch (error) {
-			if (isApiNotFound(error)) throw notFound();
-			throw error;
+			if (!isApiNotFound(error)) throw error;
+			if (unversioned) return { opens: "draft" };
+			throw notFound();
 		}
 	},
 	component: WorkflowEditorFrame,

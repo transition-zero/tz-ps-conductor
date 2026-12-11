@@ -4,27 +4,39 @@ import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowR
 import { searchText } from "@/features/projects/utils";
 import {
 	DOCK_TABS,
+	PYTHON_KEYWORDS,
 	RESERVED_WORKFLOW_NAME,
 	SUGGESTED_WORKFLOW_NAME,
 	WORKFLOW_NAME,
 } from "@/features/workflows/constants";
 import type { WorkflowDraft } from "@/features/workflows/use-workflow-drafts";
 
-export const buildDraftKey = (project: string, name: string) =>
-	`${project}/${name}`;
-
-export function listProjectDrafts(
-	drafts: Record<string, WorkflowDraft>,
+/** The names of a project's drafts that no stored version underlies. */
+export const unversionedDraftNames = (
+	drafts: Record<string, Record<string, WorkflowDraft>>,
 	project: string,
-) {
-	const prefix = `${project}/`;
-	return Object.entries(drafts).flatMap(([key, draft]) =>
-		key.startsWith(prefix) ? [{ name: key.slice(prefix.length), draft }] : [],
+) =>
+	Object.entries(drafts[project] ?? {}).flatMap(([name, draft]) =>
+		draft.baseVersionId === undefined ? [name] : [],
 	);
+
+export const storedWorkflowNames = (workflows: readonly Workflow[]) =>
+	workflows.flatMap(({ name, version }) => (version === null ? [] : [name]));
+
+type NameFault = "start" | "characters" | "hyphen" | "keyword" | "reserved";
+
+/** Why the backend would refuse `name` for a stored workflow, as `_names.py` rules. */
+function workflowNameFault(name: string): NameFault | undefined {
+	if (!/^[a-z]/.test(name)) return "start";
+	if (!/^[a-z0-9-]*$/.test(name)) return "characters";
+	if (!WORKFLOW_NAME.test(name)) return "hyphen";
+	if (PYTHON_KEYWORDS.has(name)) return "keyword";
+	if (name === RESERVED_WORKFLOW_NAME) return "reserved";
+	return undefined;
 }
 
 export const isWorkflowName = (name: string) =>
-	WORKFLOW_NAME.test(name) && name !== RESERVED_WORKFLOW_NAME;
+	workflowNameFault(name) === undefined;
 
 export function suggestWorkflowName(taken: ReadonlySet<string>) {
 	let suggestion = SUGGESTED_WORKFLOW_NAME;
@@ -38,6 +50,8 @@ export interface WorkflowRow {
 	project: string;
 	name: string;
 	unsaved: boolean;
+	// An unsaved draft whose name a stored workflow has too.
+	nameTaken: boolean;
 	run: WorkflowRun | null;
 	updated: string | null;
 }
@@ -45,8 +59,9 @@ export interface WorkflowRow {
 export function workflowRows(
 	project: string,
 	stored: readonly Workflow[],
-	drafts: Record<string, WorkflowDraft>,
+	drafts: Record<string, Record<string, WorkflowDraft>>,
 ): WorkflowRow[] {
+	const storedNames = new Set(storedWorkflowNames(stored));
 	const saved = stored.flatMap(({ name, version, latest_run }) =>
 		version === null
 			? []
@@ -56,16 +71,18 @@ export function workflowRows(
 						project,
 						name,
 						unsaved: false,
+						nameTaken: false,
 						run: latest_run,
 						updated: version.created_at,
 					},
 				],
 	);
-	const unsaved = listProjectDrafts(drafts, project).map(({ name }) => ({
+	const unsaved = unversionedDraftNames(drafts, project).map((name) => ({
 		id: `unsaved/${name}`,
 		project,
 		name,
 		unsaved: true,
+		nameTaken: storedNames.has(name),
 		run: null,
 		updated: null,
 	}));
@@ -94,10 +111,18 @@ export function workflowNameProblem(
 	name: string,
 	taken: ReadonlySet<string>,
 ): string | undefined {
-	if (name === RESERVED_WORKFLOW_NAME)
-		return t`“${name}” is reserved. Choose another name.`;
-	if (!isWorkflowName(name))
-		return t`Use lower-case letters, digits and hyphens, starting with a letter.`;
+	switch (workflowNameFault(name)) {
+		case "start":
+			return t`Start with a lower-case letter.`;
+		case "characters":
+			return t`Use lower-case letters, digits and hyphens.`;
+		case "hyphen":
+			return t`Put a letter or digit on each side of every hyphen.`;
+		case "keyword":
+			return t`“${name}” is a Python keyword. Choose another name.`;
+		case "reserved":
+			return t`“${name}” is reserved. Choose another name.`;
+	}
 	if (taken.has(name))
 		return t`This project already has a workflow named ${name}.`;
 	return undefined;
@@ -110,13 +135,16 @@ export type EditorSearch = {
 	step?: string;
 	run?: string;
 	version?: string;
+	// Opens the unsaved draft of this name, not the stored workflow.
+	draft?: true;
 };
 
 export function validateEditorSearch(
 	search: Record<string, unknown>,
 ): EditorSearch {
-	const { tab, step, run, version } = search;
+	const { tab, step, run, version, draft } = search;
 	return {
+		draft: draft === true || undefined,
 		tab: DOCK_TABS.find((value) => value === tab),
 		step: searchText(step),
 		run: searchText(run),

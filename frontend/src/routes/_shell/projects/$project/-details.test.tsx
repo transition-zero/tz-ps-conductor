@@ -18,6 +18,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	act,
 	renderWithRouter,
@@ -276,6 +277,27 @@ test("the name in the details renames the project in place, and the page follows
 		}),
 	).toBeInTheDocument();
 	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+});
+
+test("renaming the project moves its unsaved workflows to the new name", async () => {
+	// Arrange
+	useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	const { router, details } = await openDetails();
+
+	// Act
+	await renameInDetails(details, "Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	const { drafts } = useWorkflowDrafts.getState();
+	expect(Object.keys(drafts["Aurelia v2"] ?? {})).toEqual(["raise-gas"]);
+	expect(drafts.Aurelia).toBeUndefined();
 });
 
 test("a name already taken keeps the details open on the typed name with the server's word", async () => {

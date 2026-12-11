@@ -24,6 +24,9 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function WorkflowEditorFrame() {
 	const { t } = useLingui();
 	const { project, workflow } = routeApi.useParams();
+	const opens = routeApi.useRouteContext({
+		select: (context) => context.opens,
+	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const designer = useRef<PanelImperativeHandle | null>(null);
@@ -47,7 +50,7 @@ export function WorkflowEditorFrame() {
 			}
 			className="flex h-(--workflow-height) min-h-0 flex-col"
 		>
-			<WorkflowBar project={project} workflow={workflow} />
+			<WorkflowBar project={project} workflow={workflow} opens={opens} />
 			<ResizablePanelGroup
 				orientation="horizontal"
 				className="min-h-0 flex-1"

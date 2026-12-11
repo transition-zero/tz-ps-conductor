@@ -11,10 +11,10 @@ import {
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabelElapsed } from "@/features/runs/run-status-label";
-import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { formatElapsed } from "@/features/runs/utils";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { buildDraftKey, type WorkflowRow } from "@/features/workflows/utils";
+import { useWorkflowRunStatusLabels } from "@/features/workflows/use-workflow-run-status-labels";
+import type { WorkflowRow } from "@/features/workflows/utils";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -25,8 +25,12 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { EllipsisIcon, FolderOpenIcon, Trash2Icon } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<WorkflowRow, TValue>;
+
+const openSearch = (row: WorkflowRow) =>
+	row.unsaved ? { draft: true as const } : {};
 
 const PLAIN = { sortable: false, suppressMovable: true };
 const SORTS: Pick<DataGridColumn<WorkflowRow>, "sortingOrder"> = {
@@ -44,6 +48,7 @@ function NameCell({ data }: Cell) {
 					<Link
 						to="/projects/$project/workflows/$workflow"
 						params={{ project: data.project, workflow: data.name }}
+						search={openSearch(data)}
 						className="truncate font-medium hover:underline"
 					/>
 				}
@@ -56,28 +61,25 @@ function NameCell({ data }: Cell) {
 					{t`Unsaved`}
 				</Badge>
 			)}
+			{data.nameTaken && (
+				<Badge
+					variant="outline"
+					className="border-destructive/30 bg-destructive/10 text-destructive"
+				>
+					{t`Name taken`}
+				</Badge>
+			)}
 		</div>
 	);
 }
 
 function LastRunCell({ data }: Cell) {
 	const { t, i18n } = useLingui();
-	const labels = useRunStatusLabels();
+	const labels = useWorkflowRunStatusLabels();
 	const run = data?.run;
 	if (!run)
 		return <span className="text-foreground-faint">{t`Never run`}</span>;
-	const word =
-		run.status === "not_converged"
-			? t`Not converged`
-			: run.status === "stopped"
-				? t`Stopped`
-				: labels[run.status];
-	const dot =
-		run.status === "not_converged"
-			? "succeeded"
-			: run.status === "stopped"
-				? "cancelled"
-				: run.status;
+	const { word, dot, partly } = labels[run.status];
 	let elapsed: ReactNode = null;
 	if (run.status === "running" && run.started_at)
 		elapsed = <RunStatusLabelElapsed since={run.started_at} />;
@@ -88,7 +90,7 @@ function LastRunCell({ data }: Cell) {
 		);
 	return (
 		<span className="inline-flex items-center gap-2 text-foreground-secondary">
-			<RunStatusDot status={dot} partly={run.status === "not_converged"} />
+			<RunStatusDot status={dot} partly={partly} />
 			<span>
 				{word}
 				{elapsed && (
@@ -137,6 +139,7 @@ function ActionsCell({ data }: Cell) {
 						void navigate({
 							to: "/projects/$project/workflows/$workflow",
 							params: { project, workflow: name },
+							search: { draft: true },
 						})
 					}
 				>
@@ -145,9 +148,7 @@ function ActionsCell({ data }: Cell) {
 				</DropdownMenuItem>
 				<DropdownMenuItem
 					variant="destructive"
-					onClick={() =>
-						useWorkflowDrafts.getState().discard(buildDraftKey(project, name))
-					}
+					onClick={() => useWorkflowDrafts.getState().discard(project, name)}
 				>
 					<Trash2Icon />
 					{t`Discard`}
@@ -227,8 +228,32 @@ export function WorkflowsTable({
 				void navigate({
 					to: "/projects/$project/workflows/$workflow",
 					params: { project: row.project, workflow: row.name },
+					search: openSearch(row),
 				})
 			}
 		/>
+	);
+}
+
+export function WorkflowsTableSkeleton() {
+	const { t } = useLingui();
+	return (
+		<div className="overflow-hidden rounded-xl border bg-card">
+			<div className="grid h-12 grid-cols-12 items-center gap-6 border-b px-3 text-sm font-medium text-foreground-secondary">
+				<span className="col-span-5">{t`Name`}</span>
+				<span className="col-span-4">{t`Last run`}</span>
+				<span className="col-span-3">{t`Updated`}</span>
+			</div>
+			{["a", "b", "c"].map((key) => (
+				<div
+					key={key}
+					className="grid h-12 grid-cols-12 items-center gap-6 border-b px-3 last:border-b-0"
+				>
+					<Skeleton className="col-span-5 h-4 w-1/2" />
+					<Skeleton className="col-span-4 h-4 w-2/3" />
+					<Skeleton className="col-span-3 h-4 w-1/2" />
+				</div>
+			))}
+		</div>
 	);
 }

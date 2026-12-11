@@ -1,54 +1,57 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import {
-	buildDraftKey,
-	isWorkflowName,
-	listProjectDrafts,
-	suggestWorkflowName,
-} from "@/features/workflows/utils";
 
 const form = (name: string) => ({ name, variables: [], steps: [] });
 
-afterEach(() => localStorage.clear());
+const KEY = "conductor:workflow-drafts";
 
 describe("useWorkflowDrafts", () => {
 	test("creates an empty draft with no version", () => {
 		// Act
-		useWorkflowDrafts
-			.getState()
-			.reset(buildDraftKey("Demo", "raise-gas"), form("raise-gas"));
+		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
 
 		// Assert
-		expect(useWorkflowDrafts.getState().drafts["Demo/raise-gas"]).toEqual({
+		expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toEqual({
 			form: form("raise-gas"),
-			baseVersionId: undefined,
 			edits: 0,
 		});
 	});
 
-	test("keeps drafts apart by project", () => {
+	test("never writes over a draft the name already has", () => {
 		// Arrange
-		const { reset } = useWorkflowDrafts.getState();
-		reset(buildDraftKey("Demo", "raise-gas"), form("raise-gas"));
-		reset(buildDraftKey("Other", "raise-gas"), form("raise-gas"));
+		const { create } = useWorkflowDrafts.getState();
+		create("Demo", "raise-gas", form("raise-gas"));
+
+		// Act
+		const created = create("Demo", "raise-gas", form("other"));
+
+		// Assert
+		expect(created).toBe(false);
+		expect(
+			useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.form,
+		).toEqual(form("raise-gas"));
+	});
+
+	test("keeps the drafts of a project named a/b apart from project a's", () => {
+		// Arrange
+		const { create } = useWorkflowDrafts.getState();
+		create("a/b", "c", form("c"));
+		create("a", "b-c", form("b-c"));
 
 		// Act
 		const { drafts } = useWorkflowDrafts.getState();
 
 		// Assert
-		expect(listProjectDrafts(drafts, "Demo").map((d) => d.name)).toEqual([
-			"raise-gas",
-		]);
-		expect(listProjectDrafts(drafts, "Nowhere")).toEqual([]);
+		expect(Object.keys(drafts.a ?? {})).toEqual(["b-c"]);
+		expect(Object.keys(drafts["a/b"] ?? {})).toEqual(["c"]);
 	});
 
 	test("discards a draft", () => {
 		// Arrange
-		const key = buildDraftKey("Demo", "raise-gas");
-		useWorkflowDrafts.getState().reset(key, form("raise-gas"));
+		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
 
 		// Act
-		useWorkflowDrafts.getState().discard(key);
+		useWorkflowDrafts.getState().discard("Demo", "raise-gas");
 
 		// Assert
 		expect(useWorkflowDrafts.getState().drafts).toEqual({});
@@ -56,31 +59,48 @@ describe("useWorkflowDrafts", () => {
 
 	test("keeps a draft across a reload", async () => {
 		// Arrange
-		const key = buildDraftKey("Demo", "raise-gas");
-		useWorkflowDrafts.getState().reset(key, form("raise-gas"), "v1");
-		const stored = localStorage.getItem("conductor.workflow-drafts") ?? "";
+		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		const stored = localStorage.getItem(KEY) ?? "";
 		useWorkflowDrafts.setState({ drafts: {} });
-		localStorage.setItem("conductor.workflow-drafts", stored);
+		localStorage.setItem(KEY, stored);
 
 		// Act
 		await useWorkflowDrafts.persist.rehydrate();
 
 		// Assert
-		expect(useWorkflowDrafts.getState().drafts[key]?.baseVersionId).toBe("v1");
+		expect(
+			useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"],
+		).toBeDefined();
 	});
-});
 
-describe("workflow names", () => {
-	test("suggests new-workflow, then new-workflow-2", () => {
-		expect(suggestWorkflowName(new Set())).toBe("new-workflow");
-		expect(suggestWorkflowName(new Set(["new-workflow"]))).toBe(
-			"new-workflow-2",
+	test("reads the draft another tab wrote", async () => {
+		// Arrange
+		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		const other = {
+			state: {
+				drafts: {
+					Demo: {
+						"raise-gas": { form: form("raise-gas"), edits: 0 },
+						sweep: { form: form("sweep"), edits: 0 },
+					},
+				},
+			},
+			version: 0,
+		};
+		localStorage.setItem(KEY, JSON.stringify(other));
+
+		// Act
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				key: KEY,
+				newValue: JSON.stringify(other),
+				storageArea: localStorage,
+			}),
 		);
-	});
 
-	test("refuses new and names outside the rule", () => {
-		expect(isWorkflowName("raise-gas")).toBe(true);
-		for (const name of ["new", "Raise", "raise gas", "..", "1a", ""])
-			expect(isWorkflowName(name)).toBe(false);
+		// Assert
+		await expect
+			.poll(() => Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {}))
+			.toEqual(["raise-gas", "sweep"]);
 	});
 });
