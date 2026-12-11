@@ -68,6 +68,7 @@ _BYTES_FOR_EACH_VALUE = 20
 """At full precision a number is about 18 characters of JSON. Its separator and its share
 of the page's own fields make 20."""
 POLL_SECONDS = 0.5
+_NAMED_REFUSED_SERIES = 10
 
 _Read = TypeVar("_Read")
 
@@ -270,9 +271,19 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
         ) from failure
+    if isinstance(failure, SeriesChangeRefusedError):
+        raise ToolError(_build_refused_series_message(failure)) from failure
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):
         message = failure.args[0]
     else:
         message = str(failure)
     raise ToolError(message) from failure
+
+
+def _build_refused_series_message(failure: SeriesChangeRefusedError) -> str:
+    """``SeriesChangeRefusedError`` names the count alone."""
+    named = failure.refused[:_NAMED_REFUSED_SERIES]
+    lines = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
+    more = len(failure.refused) - len(named)
+    return f"{failure}: {lines}" + (f"; and {more:,} more" if more else "")
