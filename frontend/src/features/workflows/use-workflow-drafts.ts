@@ -1,6 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 export interface WorkflowDraft {
 	form: WorkflowForm;
@@ -149,6 +149,13 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 		}),
 		{
 			name: DRAFTS_KEY,
+			// Read-only: each change writes once itself, under the lock, before it
+			// publishes, so no second write can fail after the draft is stored.
+			storage: createJSONStorage(() => ({
+				getItem: (name) => localStorage.getItem(name),
+				setItem: () => {},
+				removeItem: () => {},
+			})),
 			partialize: ({ drafts }) => ({ drafts }),
 			merge: (stored, current) => ({
 				...current,

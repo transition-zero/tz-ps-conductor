@@ -326,6 +326,7 @@ describe("useWorkflowDrafts", () => {
 		// Arrange
 		const release = holdElsewhere(KEY);
 		await new Promise((resolve) => setTimeout(resolve));
+		const before = localStorage.getItem(KEY);
 		let wanted = true;
 		const created = useWorkflowDrafts
 			.getState()
@@ -338,7 +339,7 @@ describe("useWorkflowDrafts", () => {
 		// Assert
 		expect(await created).toBe(false);
 		expect(useWorkflowDrafts.getState().drafts).toEqual({});
-		expect(storedDrafts()).toEqual({});
+		expect(localStorage.getItem(KEY)).toBe(before);
 	});
 
 	test("refuses a create the browser cannot store, and keeps the drafts it had", async () => {
@@ -363,6 +364,34 @@ describe("useWorkflowDrafts", () => {
 		await expect(created).rejects.toThrow("Full.");
 		full.mockRestore();
 		expect(useWorkflowDrafts.getState().drafts).toBe(before);
+		expect(Object.keys(storedDrafts().Demo)).toEqual(["raise-gas"]);
+	});
+
+	test("a create that stored its draft resolves though a later write would fail", async () => {
+		// Arrange
+		const setItem = Storage.prototype.setItem;
+		let writes = 0;
+		const once = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(function (this: Storage, key, value) {
+				writes += 1;
+				if (writes > 1) throw new DOMException("Full.", "QuotaExceededError");
+				setItem.call(this, key, value);
+			});
+		onTestFinished(() => once.mockRestore());
+
+		// Act
+		const created = await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
+		once.mockRestore();
+
+		// Assert
+		expect(created).toBe(true);
+		expect(writes).toBe(1);
+		expect(Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {})).toEqual(
+			["raise-gas"],
+		);
 		expect(Object.keys(storedDrafts().Demo)).toEqual(["raise-gas"]);
 	});
 
