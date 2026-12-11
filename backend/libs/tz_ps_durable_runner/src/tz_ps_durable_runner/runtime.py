@@ -125,9 +125,9 @@ _IMPORT_OUTCOME_ATTEMPTS: Final = 4
 
 _RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
 
-_SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
+SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
 
-_SCHEDULE_PREFIX: Final = "sched-"
+SCHEDULE_PREFIX: Final = "sched-"
 
 _TRIGGER_MARK: Final = "trigger-"
 
@@ -810,7 +810,7 @@ def _submit_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: i
 def _build_scheduled_part_workflow_id(job_name: str, scheduled_at: datetime, part: int) -> str:
     """The firing and the part, so a part submitted again after a recovery is the workflow
     DBOS already holds and runs once."""
-    return f"{_SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
+    return f"{SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
 
 
 @DBOS.step()
@@ -843,7 +843,7 @@ def _is_a_later_firing(workflow_id: str, job_name: str, scheduled_at: datetime) 
 def _read_firing_time(workflow_id: str, job_name: str) -> datetime | None:
     """DBOS names a cron firing ``sched-<job>-<time>`` and a start-up firing
     ``sched-<job>-trigger-<time>``, and an id of another shape names no firing time."""
-    prefix = f"{_SCHEDULE_PREFIX}{job_name}-"
+    prefix = f"{SCHEDULE_PREFIX}{job_name}-"
     if not workflow_id.startswith(prefix):
         return None
     stamp = workflow_id.removeprefix(prefix).removeprefix(_TRIGGER_MARK)
