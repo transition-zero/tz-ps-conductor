@@ -758,6 +758,14 @@ components:
             weighting that counts money: it sums to less than a year's 8760 hours
             while a component holds an investment cost that the framework charges
             for those hours only.
+            `unscaled-investment`, at the same location: the slice changed the
+            hours that weighting sums to, while a component whose capacity the solve
+            chooses holds an investment cost that the framework charges in full. A
+            framework that names no weighting for money counts each timestep as 1, and
+            locates this warning at `timesteps`.
+            `timestep-gaps`, located at `timesteps`: two kept timesteps that are now
+            next to each other were not, so a limit that links one timestep to the
+            next links those two.
 
     NetworkSeriesWrite:
       type: object
@@ -864,13 +872,29 @@ components:
             lives, and the first server that takes the run over records it failed. The run
             routes still answer for the runs that the server holds.
         mcp_server:
-          $ref: '#/components/schemas/Capability'
+          $ref: '#/components/schemas/McpServerCapability'
           description: >-
             Whether this server serves MCP at `/api/mcp`. It does so when
             `mcp.enabled` is true: on the API's port when that host is loopback,
             or on port 8081 when `mcp.own_port` is true, as in the Docker image.
             When it does not, `is_available` is false and `reason` is
             `configured`.
+
+    McpServerCapability:
+      description: >-
+        A capability that also says what an MCP agent may delete.
+      allOf:
+        - $ref: '#/components/schemas/Capability'
+        - type: object
+          required: [allows_deletes]
+          properties:
+            allows_deletes:
+              type: boolean
+              description: >-
+                Whether the server offers an agent the tools that delete what no
+                version brings back, which is `delete_network`. It is true when
+                `mcp.allow_deletes` is true and the server serves MCP, and false
+                whenever `is_available` is false.
 
     NetworkFilesCapability:
       description: >-
@@ -7337,8 +7361,11 @@ paths:
         whatever `If-Match` says. A network holding no series is sliced the same way.
 
         Each snapshot weighting keeps the value of each kept snapshot. `warnings`
-        says what the version answered holds that a solve may not expect, such as
-        investment costs charged for part of a year (`part-year-investment`).
+        says what the version answered holds that a solve may not expect: investment
+        costs charged for part of a year (`part-year-investment`), investment costs
+        charged in full after a change of the hours the timesteps stand for
+        (`unscaled-investment`), and kept timesteps that were not next to each other
+        (`timestep-gaps`).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:

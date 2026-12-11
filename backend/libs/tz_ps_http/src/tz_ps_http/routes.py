@@ -89,7 +89,6 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    PartYearInvestment,
     PreviewTable,
     ProjectRecord,
     ReferenceStrength,
@@ -165,6 +164,7 @@ from tz_ps_conductor import (
     SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
+    TimestepsSliceSummary,
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -276,11 +276,11 @@ from tz_ps_http.multipart import (
     open_leading_and_streamed_parts,
 )
 from tz_ps_http.results import (
-    build_component_outputs,
     build_constraint_results,
     build_global_constraint_results,
     build_outputs,
     find_objective,
+    read_page_outputs,
 )
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -337,6 +337,7 @@ def build_capabilities_dependency(request: Request) -> Capabilities:
         serves_mcp=state.serves_mcp,
         mcp_own_port=state.mcp_own_port,
         mcp_failure=state.mcp_failure,
+        mcp_allows_deletes=state.mcp_allows_deletes,
     )
 
 
@@ -1233,17 +1234,20 @@ def slice_network_timesteps(
     _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
         **_build_version_resource(sliced.version).model_dump(),
-        warnings=_list_part_year_warnings(sliced.part_year_investment),
+        warnings=_list_slice_warnings(sliced),
     )
 
 
-def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
-    if found is None:
-        return []
+def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWarning]:
+    found_by_type = {
+        "part-year-investment": sliced.part_year_investment,
+        "unscaled-investment": sliced.unscaled_investment,
+        "timestep-gaps": sliced.gaps,
+    }
     return [
-        schemas.WriteWarning(
-            type="part-year-investment", location=found.location, message=found.message
-        )
+        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+        for slug, found in found_by_type.items()
+        if found is not None
     ]
 
 
@@ -3499,7 +3503,7 @@ def list_components(
         total=page.component_total,
         limit=limit,
         offset=offset,
-        outputs=_build_page_outputs(holder, name, page, declared) if outputs else None,
+        outputs=read_page_outputs(holder, name, page, declared) if outputs else None,
     )
 
 
@@ -3524,30 +3528,6 @@ def _build_component_page_etag(
             ]
         )
     )
-
-
-def _build_page_outputs(
-    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
-) -> schemas.ComponentOutputs:
-    status = page.record.version.status
-    names = [body["name"] for body in page.bodies]
-    if status is not NetworkStatus.SUCCEEDED or not names:
-        return build_component_outputs(status, {}, {}, {})
-    version_id = page.record.version.version_id
-    token = declared.url_token
-    held = build_outputs(build_run_result(page.results_model)).get(token, {})
-    index = holder.get_output_series_index(
-        name, version_id=version_id, url_tokens=(token,), component_names=names
-    )
-    single_values = holder.read_single_value_outputs(index).get(token, {})
-    longer_lengths: dict[str, dict[str, int]] = {}
-    for series in index.series:
-        if series.length > 1:
-            identity = series.identity
-            longer_lengths.setdefault(identity.attribute, {})[identity.component_name] = (
-                series.length
-            )
-    return build_component_outputs(status, held, single_values, longer_lengths)
 
 
 @router.get(

@@ -953,6 +953,35 @@ test("writes mcp.enabled when AI clients are on, and writes it false without dro
 	expect(readOwnedSettings(off)["mcp.enabled"]).toBe(false);
 });
 
+test("writes mcp.allow_deletes when AI agents may delete, and removes it when they may not", () => {
+	// Act
+	const on = applyChanges(
+		{ mcp: { enabled: true } },
+		{ "mcp.allow_deletes": true },
+	);
+	const off = applyChanges(on, { "mcp.allow_deletes": false });
+
+	// Assert
+	expect(on).toEqual({ mcp: { enabled: true, allow_deletes: true } });
+	expect(off).toEqual({ mcp: { enabled: true } });
+	expect(readOwnedSettings(on)["mcp.allow_deletes"]).toBe(true);
+	expect(readOwnedSettings(off)["mcp.allow_deletes"]).toBe(false);
+});
+
+test("refuses an mcp.allow_deletes that is not true or false", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"mcp.allow_deletes": "yes" as unknown as boolean,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({ "mcp.allow_deletes": "Use true or false" });
+});
+
 test("keeps the mcp section when AI clients are turned off", () => {
 	// Act
 	const off = applyChanges(

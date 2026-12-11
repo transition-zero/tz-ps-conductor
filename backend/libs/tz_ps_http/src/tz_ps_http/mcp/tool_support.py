@@ -5,13 +5,14 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, NoReturn, TypedDict, TypeVar
+from typing import Any, NamedTuple, NoReturn, TypedDict, TypeVar, override
 
 import anyio
 from fastapi import Request
+from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
@@ -20,13 +21,14 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
     VersionConflictError,
 )
-from tz_ps_models import ComponentType, ModelsError, VersionId
+from tz_ps_models import ComponentType, ModelsError, VersionId, VersionInfo
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 
@@ -59,6 +61,12 @@ REPLACES = ToolAnnotations(
 REMOVES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
 )
+RENAMES = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+)
+CANCELS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+)
 
 MAX_WAIT_SECONDS = 50.0
 """Under the 60 seconds after which the MCP clients tested so far give up on a call."""
@@ -68,6 +76,8 @@ _BYTES_FOR_EACH_VALUE = 20
 """At full precision a number is about 18 characters of JSON. Its separator and its share
 of the page's own fields make 20."""
 POLL_SECONDS = 0.5
+_NAMED_SERIES_REFUSALS = 10
+_VALUE_ERROR_PREFIX = "Value error, "
 
 _Read = TypeVar("_Read")
 
@@ -83,6 +93,7 @@ _REFUSALS = (
     ImportNotFoundError,
     ProjectAlreadyExistsError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     VersionConflictError,
     SeriesChangeRefusedError,
     ComponentsChangeRefusedError,
@@ -98,22 +109,148 @@ _REFUSALS = (
 )
 
 
-class SavedVersion(TypedDict):
+class RefusalServer(MCPServer):
+    @override
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """The SDK answers a call its schema refuses with pydantic's own report, which
+        names a model no client sent, repeats the input and links to pydantic's site."""
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as refused:
+            cause = refused.__cause__
+            if isinstance(refused, UnexpectedToolError) or not isinstance(cause, ValidationError):
+                raise
+            # The SDK logs the field names of a refusal whose cause is a ValidationError.
+            raise ToolError(
+                f"Error executing tool {name}: {build_validation_text(cause)}"
+            ) from cause
+
+
+def build_validation_text(failure: ValidationError) -> str:
+    """Each failure as its argument and what that argument takes. A sentence that starts
+    with its argument's name stands alone."""
+    return "; ".join(
+        _build_failure_text(error)
+        for error in failure.errors(include_url=False, include_input=False, include_context=False)
+    )
+
+
+def _build_failure_text(error: Mapping[str, Any]) -> str:
+    message = str(error["msg"]).removeprefix(_VALUE_ERROR_PREFIX)
+    location = [str(part) for part in error["loc"]]
+    if not location or message.startswith(f"{location[-1]} "):
+        return message
+    return f"{'.'.join(location)}: {message}"
+
+
+class NamedVersion(TypedDict):
+    """``version_number`` and ``version_title`` are how Conductor's UI names the version.
+    ``version_number_is_shared`` says another version of the network holds the same
+    number, as two versions saved on one parent do."""
+
+    version_id: str
+    version_number: int
+    version_title: str
+    version_number_is_shared: bool
+
+
+class NamedSource(NamedVersion):
     project: str
     name: str
-    version_id: str
+
+
+class SavedVersion(NamedSource):
     created: bool
 
 
-def build_saved_version(
-    project: str, name: str, version_id: VersionId, before: VersionId
-) -> SavedVersion:
+class VersionName(NamedTuple):
+    """Every part is None for a version that no read reaches."""
+
+    number: int | None
+    title: str | None
+    number_is_shared: bool | None
+
+
+def build_named_version(info: VersionInfo, history: Sequence[VersionInfo]) -> NamedVersion:
+    """``history`` is every version of the network that ``info`` is a version of."""
     return {
-        "project": project,
-        "name": name,
-        "version_id": str(version_id),
-        "created": version_id != before,
+        "version_id": str(info.version_id),
+        "version_number": info.version_number,
+        "version_title": info.title,
+        "version_number_is_shared": is_version_number_shared(info, history),
     }
+
+
+def is_version_number_shared(info: VersionInfo, history: Sequence[VersionInfo]) -> bool:
+    return any(
+        other.version_number == info.version_number and other.version_id != info.version_id
+        for other in history
+    )
+
+
+def build_named_source(owner: Project, network: str, version: VersionInfo) -> NamedSource:
+    return {
+        "project": owner.name,
+        "name": network,
+        **build_named_version(version, owner.list_versions(network)),
+    }
+
+
+def build_version_name(
+    history: Sequence[VersionInfo],
+    version_id: VersionId | None,
+    is_the_version: Callable[[VersionInfo], bool] = lambda _: True,
+) -> VersionName:
+    """``is_the_version`` tells the version a record names from one of a network created
+    again under its name, because a PostgreSQL warehouse gives the new network the version
+    ids of the network before it."""
+    info = next((info for info in history if info.version_id == version_id), None)
+    if info is None or not is_the_version(info):
+        return VersionName(None, None, None)
+    return VersionName(info.version_number, info.title, is_version_number_shared(info, history))
+
+
+def list_versions_if_held(project: str, network: str) -> list[VersionInfo]:
+    """Empty when the names reach no network: a run, an import and an export each keep the
+    names they started under, and a rename or a delete moves the network on."""
+    try:
+        return Project.get(project).list_versions(network)
+    except (ProjectNotFoundError, NetworkNotFoundError):
+        return []
+
+
+def build_saved_version(
+    owner: Project, network: str, saved: VersionInfo | VersionId, before: VersionId
+) -> SavedVersion:
+    """Give ``saved`` as the ``VersionInfo`` the write returned wherever the write returns
+    one: a warehouse that keeps one version lists only a newer version once another write
+    lands after this one."""
+    with raise_refusals_as_tool_errors():
+        history = owner.list_versions(network)
+    if not isinstance(saved, VersionInfo):
+        saved = _get_saved_version(saved, history)
+    return {
+        "project": owner.name,
+        "name": network,
+        **build_named_version(saved, history),
+        "created": saved.version_id != before,
+    }
+
+
+def _get_saved_version(version_id: VersionId, history: Sequence[VersionInfo]) -> VersionInfo:
+    for info in history:
+        if info.version_id == version_id:
+            return info
+    raise ToolError(
+        f"The edit saved version {version_id}, and another write replaced it before this "
+        "answer. Read the network again with get_network before the next edit."
+    )
+
+
+def build_version_description(ctx: Context, description: str) -> str:
+    return description if description.strip() else build_version_note(ctx)
 
 
 def build_version_note(ctx: Context) -> str:
@@ -232,18 +369,34 @@ class ResponseCap:
             count = max(1, min(count - 1, count * self.max_bytes // size))
 
     def build_page_within_cap(
-        self, facts: Mapping[str, Any], key: str, rows: Sequence[Any], offset: int, limit: int
+        self,
+        facts: Mapping[str, Any],
+        key: str,
+        rows: Sequence[Any],
+        offset: int,
+        limit: int,
+        build_row: Callable[[Any], Any] | None = None,
     ) -> CallToolResult:
         """One page: at most ``limit`` of ``rows`` from ``offset``, under ``key`` and
-        beside ``facts``. ``total`` counts every row."""
+        beside ``facts``. ``total`` counts every row. ``build_row`` turns each row of the
+        page, and no other row, into what the page answers."""
         listed = rows[offset : offset + limit]
+        if build_row is not None:
+            listed = [build_row(row) for row in listed]
+        return self.build_read_page_within_cap(facts, key, listed, offset, len(rows))
+
+    def build_read_page_within_cap(
+        self, facts: Mapping[str, Any], key: str, listed: Sequence[Any], offset: int, total: int
+    ) -> CallToolResult:
+        """As ``build_page_within_cap``, for a caller whose source took the page:
+        ``listed`` is the rows from ``offset`` of ``total``."""
 
         def build_page(count: int) -> dict[str, Any]:
             return {
                 **facts,
-                "total": len(rows),
+                "total": total,
                 "offset": offset,
-                "next_offset": calculate_next_offset(offset, min(count, len(listed)), len(rows)),
+                "next_offset": calculate_next_offset(offset, min(count, len(listed)), total),
                 key: listed[:count],
             }
 
@@ -270,9 +423,24 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
         ) from failure
+    raise ToolError(_build_refusal_text(failure)) from failure
+
+
+def _build_refusal_text(failure: Exception) -> str:
+    if isinstance(failure, ValidationError):
+        return build_validation_text(failure)
+    if isinstance(failure, SeriesChangeRefusedError):
+        return _build_series_refusal_text(failure)
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):
-        message = failure.args[0]
-    else:
-        message = str(failure)
-    raise ToolError(message) from failure
+        return failure.args[0]
+    return str(failure)
+
+
+def _build_series_refusal_text(failure: SeriesChangeRefusedError) -> str:
+    """The error's own message names the count alone. A change can refuse thousands of
+    series, so this names the first few causes and counts the rest."""
+    named = failure.refused[:_NAMED_SERIES_REFUSALS]
+    causes = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
+    left = len(failure.refused) - len(named)
+    return f"{failure}: {causes}" + (f"; and {left} more" if left else "")

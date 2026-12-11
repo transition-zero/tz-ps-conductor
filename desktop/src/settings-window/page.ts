@@ -36,6 +36,7 @@ const backoff = element<HTMLInputElement>("backoff");
 const backoffRate = element<HTMLInputElement>("backoff-rate");
 const endpoint = element<HTMLInputElement>("endpoint");
 const aiClients = element<HTMLInputElement>("ai-clients");
+const aiDeletes = element<HTMLInputElement>("ai-deletes");
 const save = element<HTMLButtonElement>("save");
 const warning = element("warning");
 const refusal = element("refusal");
@@ -56,6 +57,7 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	element<HTMLButtonElement>("use-share-not-unlimited"),
 	logFile,
 	aiClients,
+	aiDeletes,
 	attempts,
 	backoff,
 	backoffRate,
@@ -79,6 +81,7 @@ let shownBackoff = "";
 let shownBackoffRate = "";
 let shownEndpoint = "";
 let shownAiClients = false;
+let shownAiDeletes = false;
 /** The Gurobi keys an install or a choice changed, waiting for Save. A key present as
  * `undefined` is removed. */
 let stagedGurobi: Partial<Record<GurobiKey, string | undefined>> = {};
@@ -191,8 +194,18 @@ function changes(): Partial<OwnedSettings> {
 	if (backoffRate.value !== shownBackoffRate) {
 		changed["durable.backoff_rate"] = backoffRate.valueAsNumber;
 	}
-	if (aiClients.checked !== shownAiClients) {
+	// A checkbox shows a refused value as unticked, so a save writes what it shows.
+	if (
+		aiClients.checked !== shownAiClients ||
+		typeof view.settings["mcp.enabled"] !== "boolean"
+	) {
 		changed["mcp.enabled"] = aiClients.checked;
+	}
+	if (
+		aiDeletes.checked !== shownAiDeletes ||
+		typeof view.settings["mcp.allow_deletes"] !== "boolean"
+	) {
+		changed["mcp.allow_deletes"] = aiDeletes.checked;
 	}
 	for (const [key, value] of Object.entries(stagedGurobi)) {
 		if (value !== view.settings[key as GurobiKey]) {
@@ -217,9 +230,17 @@ function showMessage(
 		return;
 	}
 	const messageId = `${controlId}-message`;
+	// The first call reads the description the page gives the control, before any message.
+	target.dataset.ownDescription ??=
+		target.getAttribute("aria-describedby") ?? "";
+	const ownDescription = target.dataset.ownDescription;
 	if (message === undefined) {
 		target.removeAttribute("aria-invalid");
-		target.removeAttribute("aria-describedby");
+		if (ownDescription) {
+			target.setAttribute("aria-describedby", ownDescription);
+		} else {
+			target.removeAttribute("aria-describedby");
+		}
 		return;
 	}
 	if (kind === "error") {
@@ -227,7 +248,10 @@ function showMessage(
 	} else {
 		target.removeAttribute("aria-invalid");
 	}
-	target.setAttribute("aria-describedby", messageId);
+	target.setAttribute(
+		"aria-describedby",
+		ownDescription ? `${messageId} ${ownDescription}` : messageId,
+	);
 	const holder = document.createElement("span");
 	holder.className = "message";
 	const spoken = document.createElement("span");
@@ -457,6 +481,7 @@ function renderDiagnostics(readOnly: boolean): void {
 	showMessage("backoff-control", errors["durable.backoff_seconds"], "error");
 	showMessage("backoff-rate-control", errors["durable.backoff_rate"], "error");
 	showMessage("ai-clients-control", errors["mcp.enabled"], "error");
+	showMessage("ai-deletes-control", errors["mcp.allow_deletes"], "error");
 	showMessage(
 		"endpoint-control",
 		errors["telemetry.endpoint"] ??
@@ -529,6 +554,7 @@ function showReadOnly(): void {
 }
 
 function renderAiClients(): void {
+	element("ai-deletes-row").hidden = !aiClients.checked;
 	const url = view.mcpUrl;
 	element("mcp-connect").hidden = !aiClients.checked || url === undefined;
 	element("mcp-down").hidden = !aiClients.checked || url !== undefined;
@@ -629,6 +655,8 @@ async function load(): Promise<void> {
 	endpoint.value = shownEndpoint;
 	shownAiClients = settings["mcp.enabled"] === true;
 	aiClients.checked = shownAiClients;
+	shownAiDeletes = settings["mcp.allow_deletes"] === true;
+	aiDeletes.checked = shownAiDeletes;
 	shownAttempts = String(settings["durable.max_attempts"]);
 	attempts.value = shownAttempts;
 	shownBackoff = String(settings["durable.backoff_seconds"]);
@@ -855,7 +883,7 @@ element("open-logs").addEventListener("click", () => void bridge.openLogs());
 element("copy-prompt").addEventListener("click", () => void copyPrompt());
 logLevel.addEventListener("change", () => void recheck());
 productTips.addEventListener("change", render);
-for (const box of [logFile, usage, aiClients]) {
+for (const box of [logFile, usage, aiClients, aiDeletes]) {
 	box.addEventListener("change", () => void recheck());
 }
 for (const field of [attempts, backoff, backoffRate, endpoint]) {

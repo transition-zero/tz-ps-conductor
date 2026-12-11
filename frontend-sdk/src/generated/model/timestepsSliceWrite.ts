@@ -82,6 +82,14 @@ export interface TimestepsSliceWrite {
      * weighting that counts money: it sums to less than a year's 8760 hours
      * while a component holds an investment cost that the framework charges
      * for those hours only.
+     * `unscaled-investment`, at the same location: the slice changed the
+     * hours that weighting sums to, while a component whose capacity the solve
+     * chooses holds an investment cost that the framework charges in full. A
+     * framework that names no weighting for money counts each timestep as 1, and
+     * locates this warning at `timesteps`.
+     * `timestep-gaps`, located at `timesteps`: two kept timesteps that are now
+     * next to each other were not, so a limit that links one timestep to the
+     * next links those two.
      */
   warnings: WriteWarning[];
 }

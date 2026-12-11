@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import asdict
-from typing import Annotated, Any, Literal, TypedDict, TypeVar, get_args
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, replace
+from typing import Annotated, Any, Literal, NamedTuple, TypedDict, TypeVar, get_args
 
 import anyio
+import numpy as np
+import numpy.typing as npt
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
@@ -14,20 +16,27 @@ from tz_ps_models import (
     TIME_KEY,
     Aggregate,
     ComponentSelection,
+    FilterCondition,
+    FilterOperator,
     Framework,
     GroupedValues,
+    GroupKey,
     GroupLimit,
     NetworkRecord,
+    NumberRow,
     OverTime,
     PanelQuery,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
     ViewPreset,
+    query_body,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_read_budget
+from tz_ps_conductor.errors import QueryTooLargeError
 from tz_ps_conductor.value_queries import PlannedValues
 from tz_ps_http import schemas
 from tz_ps_http.mcp.errors import McpError
@@ -74,6 +83,19 @@ class ChartLook(TypedDict):
     label: str | None
 
 
+_GroupNames = tuple[str | None, ...]
+_Maxima = dict[_GroupNames, list[float | None]]
+
+
+class _ChartPlan(NamedTuple):
+    owner: Project
+    record: NetworkRecord
+    planned: PlannedValues
+    maxima: PlannedValues | None = None
+    """The same query with a number for each timestep, where ``planned`` holds buckets."""
+    unread_maxima: str | None = None
+
+
 class ChartData(TypedDict):
     project: str
     name: str
@@ -81,6 +103,7 @@ class ChartData(TypedDict):
     group_by: list[str]
     values: dict[str, Any]
     bucket_labels: list[str] | None
+    bucket_maxima: list[list[float | None]] | None
     looks: list[ChartLook]
     notes: list[str]
     client_shows_view: bool
@@ -118,59 +141,61 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         aggregate: ChartAggregate = "sum",
         over_time: OverTime | None = None,
         max_points: Annotated[int, Field(ge=1, le=MAX_POINTS)] = 120,
+        filter: query_body.ValueFilter | None = None,  # noqa: A002
         version_id: str | None = None,
     ) -> Annotated[CallToolResult, ChartData]:
         """Show the user a chart of one formula of a network, as Conductor's Visualisation
         tab draws it, and answer the chart's numbers.
 
-        ``expression`` is a formula of Conductor's expression language. An input is
-        ``Type.attribute``. A result of a solved version is a measure of a component type,
-        ``measure(Type)``, or an output attribute. Arithmetic is allowed, such as
-        ``Type.attribute * Type.other``. The description of ``expression`` lists each
-        framework's measures and example charts.
+        ``expression`` is a formula of Conductor's expression language: an input
+        ``Type.attribute``, or for a solved version a measure ``measure(Type)`` or an
+        output attribute, with arithmetic such as ``Type.attribute * Type.other``. Its own
+        description lists each framework's measures and example charts.
 
-        ``group_by`` holds up to three keys, and their order decides the chart: the first
-        is the x axis, the second the colour, the third one panel for each value. A key is
-        ``time`` (first only), ``component``, ``component_type``, or an attribute of the
-        components. A quantity over time split by an attribute is ``["time", attribute]``
-        and ``stacked-area``; a total split by one is ``[attribute]`` and ``column``. A
-        ``pie`` or ``treemap`` takes one key that is not ``time``, and draws one slice or
-        tile for each of its groups.
+        ``group_by`` holds up to three keys, in order the x axis, the colour and one panel
+        for each value. A key is ``time`` (first only), ``component``, ``component_type``
+        or an attribute. Over time split by an attribute is ``["time", attribute]`` with
+        ``stacked-area``; a total split by one is ``[attribute]`` with ``column``. A
+        ``pie`` or ``treemap`` takes one key that is not ``time``.
 
-        ``aggregate`` reduces the components of one group, and is ``sum``, ``mean``,
-        ``max`` or ``min``. With ``time`` first, the period is cut into at most
-        ``max_points`` buckets, each reduced by ``over_time`` (``sum`` or ``mean``), so a
-        point is not a peak: a bucket of means hides the highest timestep in it. The buckets
-        split the timesteps by count, so they cover unequal spans of time when the snapshot
-        weightings differ. ``bucket_labels`` holds the timestep each bucket starts at.
-        ``version_id`` omitted reads the current version; a formula that reads a result
-        needs a solved version, which get_results_summary names.
+        ``aggregate`` (``sum``, ``mean``, ``max`` or ``min``) reduces the components of a
+        group. With ``time`` first, the timesteps are cut by count into at most
+        ``max_points`` buckets, each reduced by ``over_time`` (``sum`` or ``mean``): a
+        bucket of means hides its peak, and buckets cover unequal spans of time when the
+        snapshot weightings differ. ``bucket_labels`` holds the first timestep of each.
+        ``bucket_maxima`` holds, for each series of ``values`` in order, the highest value
+        its group takes at one timestep of each bucket: read a peak there. The groups
+        reach their maxima at different timesteps, so never add them; for the peak of a
+        total, chart the total with ``time`` as the only key.
 
-        ``notes`` holds what the user must know to read the chart, such as a key that no
-        component holds a value of. Tell the user each one.
+        ``filter`` keeps only the components of its ``component_type`` that meet its
+        ``conditions``, every one of them, or any one where ``match`` is ``any``; every
+        other type the formula reads stays whole. A condition is a ``key``, an
+        ``operator`` and ``values``. The key is an attribute of the type, or an attribute
+        of a component that one of its attributes names, written with a dot between the
+        two. A text or yes/no key takes ``in`` or ``not in`` and one value or more; a
+        number key takes a comparison and one number, written as text.
 
-        One call draws one chart, and the chart shows in the chat at the place of the
-        call. So build a reply of several charts in this order: the text that introduces
-        a chart, the call, the text that explains what the chart shows, then the next
-        chart in the same way. Make each call on its own, never several in one batch or
-        script, and do not make every call first and write all the text after.
+        ``version_id`` omitted reads the current version; a result needs a solved
+        version, which get_results_summary names. Tell the user each of ``notes``.
+
+        One call draws one chart, in the chat at the place of the call. For each chart,
+        write the text that introduces it, make the call, then explain what it shows.
+        Make each call on its own, never in a batch or a script, and never make every
+        call first.
 
         ``client_shows_view`` true means the user sees the chart: say in a sentence or
-        two what it shows, and do not repeat it as a table, an image or a chart of text
-        characters. False means the client declared no view, so the user sees no chart:
+        two what it shows, and do not repeat it. False means the user sees no chart:
         write the numbers as a table. Never draw a chart of text characters.
 
-        This tool writes no file, and no tool writes one chart as an image or as CSV:
-        export_results writes the whole solved network. No tool gives a link that opens
-        a chart in Conductor's UI, and the UI does not hold the charts this tool draws.
-        When the user asks for a chart file or for a link, say so. The user can make the
-        chart in the Visualisation tab of the network in Conductor's UI, which exports
-        a chart as PNG, SVG or CSV. A file you write yourself from this answer holds a
-        bucketed period's buckets, not every timestep, and only the largest groups of a
+        No tool writes a chart as a file or gives a link to one, and Conductor's UI does
+        not hold these charts: say so when asked. The user can make the chart in the
+        network's Visualisation tab, which exports PNG, SVG or CSV. A file you write from
+        this answer holds buckets, not every timestep, and only the largest groups of a
         limited key: say so.
         """
 
-        def read_plan() -> tuple[Project, NetworkRecord, PlannedValues]:
+        def read_plan() -> _ChartPlan:
             held = as_version_id(version_id)
             by_time = bool(group_by) and group_by[0] == TIME_KEY
             if chart_type in _PART_OF_WHOLE and (len(group_by) != 1 or by_time):
@@ -188,13 +213,22 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 time=_build_window(len(record.timesteps), max_points) if by_time else TimeWindow(),
                 limits=_build_limits(group_by),
                 split_by_sign=chart_type in _STACKED and aggregate == "sum",
+                filter=None if filter is None else _build_filter(filter),
             )
-            planned = owner.read_value_plan(network, query, version_id=record.version.version_id)
-            return owner, record, planned
+            version = record.version.version_id
+            planned = owner.read_value_plan(network, query, version_id=version)
+            if query.time.bucket_starts is None:
+                return _ChartPlan(owner, record, planned)
+            every_timestep = replace(query, over_time=None, time=TimeWindow(), split_by_sign=False)
+            try:
+                maxima = owner.read_value_plan(network, every_timestep, version_id=version)
+            except QueryTooLargeError as refusal:
+                return _ChartPlan(owner, record, planned, unread_maxima=str(refusal))
+            return _ChartPlan(owner, record, planned, maxima)
 
-        def build_chart(
-            owner: Project, record: NetworkRecord, grouped: GroupedValues
-        ) -> CallToolResult:
+        def build_chart(plan: _ChartPlan, maxima: _Maxima | None) -> CallToolResult:
+            owner, record = plan.owner, plan.record
+            grouped = owner.read_planned_values(plan.planned)
             data: ChartData = {
                 "project": owner.name,
                 "name": network,
@@ -202,8 +236,9 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 "group_by": list(group_by),
                 "values": _serialize_grouped_values(grouped),
                 "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
+                "bucket_maxima": None if maxima is None else _list_maxima(grouped, maxima),
                 "looks": _list_looks(owner, network, record.framework_name, grouped),
-                "notes": _list_notes(grouped),
+                "notes": _list_notes(grouped, plan.unread_maxima),
                 "client_shows_view": has_view and client_supports_apps(ctx),
             }
             size = calculate_response_bytes(data)
@@ -216,11 +251,17 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
 
         # Async, so the chart waits for its read's bytes holding no thread.
         with raise_refusals_as_tool_errors():
-            owner, record, planned = await anyio.to_thread.run_sync(read_plan)
+            plan = await anyio.to_thread.run_sync(read_plan)
+            budget = get_read_budget()
+            maxima = None
+            if plan.maxima is not None:
+                # Reduced under the read's bytes, so no number of a timestep outlives them.
+                maxima = await budget.run_read(
+                    plan.maxima.reservation_bytes, lambda: _read_bucket_maxima(plan)
+                )
             # The chart is built under the read's bytes, because it holds every number again.
-            return await get_read_budget().run_read(
-                planned.reservation_bytes,
-                lambda: build_chart(owner, record, owner.read_planned_values(planned)),
+            return await budget.run_read(
+                plan.planned.reservation_bytes, lambda: build_chart(plan, maxima)
             )
 
 
@@ -274,6 +315,17 @@ def _build_example(preset: ViewPreset) -> str:
     )
 
 
+def _build_filter(sent: query_body.ValueFilter) -> ValueFilter:
+    return ValueFilter(
+        sent.component_type,
+        sent.match,
+        tuple(
+            FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+            for held in sent.conditions
+        ),
+    )
+
+
 def _build_window(timestep_count: int, max_points: int) -> TimeWindow:
     if timestep_count <= max_points:
         return TimeWindow()
@@ -299,6 +351,40 @@ def _list_bucket_labels(grouped: GroupedValues, timesteps: tuple[str, ...]) -> l
     if grouped.time is None or grouped.time.starts is None:
         return None
     return [timesteps[index] for index in grouped.time.starts]
+
+
+def _read_bucket_maxima(plan: _ChartPlan) -> _Maxima:
+    assert plan.maxima is not None
+    starts = plan.planned.query.time.bucket_starts
+    assert starts is not None
+    buckets = np.asarray(starts, dtype=np.int64)
+    whole = plan.owner.read_planned_values(plan.maxima)
+    maxima: _Maxima = {}
+    for series in whole.series:
+        with np.errstate(all="ignore"):
+            highest = np.fmax.reduceat(_as_numbers(series.values), buckets)
+        maxima[_list_group_names(whole.keys, series.groups)] = [
+            number if np.isfinite(number) else None for number in highest.tolist()
+        ]
+    return maxima
+
+
+def _as_numbers(row: Sequence[float | None]) -> npt.NDArray[np.float64]:
+    if isinstance(row, NumberRow):
+        return np.where(row.held, row.numbers, np.nan)
+    return np.asarray([np.nan if number is None else number for number in row], dtype=np.float64)
+
+
+def _list_maxima(grouped: GroupedValues, maxima: _Maxima) -> list[list[float | None]]:
+    bucket_count = len(grouped.time.starts or ()) if grouped.time is not None else 0
+    return [
+        maxima.get(_list_group_names(grouped.keys, series.groups), [None] * bucket_count)
+        for series in grouped.series
+    ]
+
+
+def _list_group_names(keys: tuple[GroupKey, ...], groups: tuple[int, ...]) -> _GroupNames:
+    return tuple(key.values[code] for key, code in zip(keys, groups, strict=True))
 
 
 def _list_looks(
@@ -329,13 +415,16 @@ def _list_looks(
     return looks
 
 
-def _list_notes(grouped: GroupedValues) -> list[str]:
-    return [
+def _list_notes(grouped: GroupedValues, unread_maxima: str | None) -> list[str]:
+    notes = [
         f"no component holds a value of {key.by!r}, so it gives one group; group by "
         "another key to split the values"
         for key in grouped.keys
         if key.values == (None,)
     ]
+    if unread_maxima is not None:
+        notes.append(f"the highest timestep of each bucket was not read: {unread_maxima}")
+    return notes
 
 
 def _find_text(body: dict[str, Any], attribute: str) -> str | None:

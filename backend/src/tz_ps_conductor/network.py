@@ -71,11 +71,14 @@ from tz_ps_models import (
     Referrer,
     RunMethod,
     StoredVersionInput,
+    TimestepGapsWarning,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnresolvedReference,
+    UnscaledInvestmentWarning,
     VersionId,
     VersionInfo,
+    find_gaps,
     get_series_fields,
     list_dependents,
     list_referrers,
@@ -1407,13 +1410,28 @@ class Network:
 
         Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
         axis, repeats, or is out of axis order, or when ``keep`` is empty. Warns
-        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one.
+        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds
+        one, UnscaledInvestmentWarning when ``NetworkModel.find_unscaled_investment`` finds
+        one, and TimestepGapsWarning when ``keep`` leaves a gap.
 
         ``Project.slice_timesteps`` cuts a stored network without reading one.
         """
         kept = build_kept_indices(self._model.timesteps, keep)
         if len(kept) == len(self._model.timesteps):
             return
+        kept_weightings = build_kept_snapshot_weightings(self._model.snapshot_weightings, kept)
+        kept_timesteps = tuple(self._model.timesteps[index] for index in kept)
+        # Before the cut, so a warning filter that raises one leaves the network whole.
+        # The copy holds no cut series, which neither search reads.
+        preview: NetworkModel = self._model.model_copy(
+            update={"timesteps": kept_timesteps, "snapshot_weightings": kept_weightings}
+        )
+        if found := preview.find_part_year_investment():
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled := preview.find_unscaled_investment(self._model.calculate_money_hours()):
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps := find_gaps(kept):
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         kept_indices = np.asarray(kept, dtype=np.intp)
         for component in self._model.components:
             for parameter in component.parameters:
@@ -1423,13 +1441,9 @@ class Network:
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )
-        self._model.snapshot_weightings = build_kept_snapshot_weightings(
-            self._model.snapshot_weightings, kept
-        )
-        self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
+        self._model.snapshot_weightings = kept_weightings
+        self._model.timesteps = kept_timesteps
         self._model.clear_results()
-        if found := self._model.find_part_year_investment():
-            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""

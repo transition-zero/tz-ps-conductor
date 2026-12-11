@@ -1,17 +1,23 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Any, NotRequired, TypedDict
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_models import UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models import CopiedFrom, UnknownComponentTypeError, VersionId, VersionInfo
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.version_comparison import FieldChange, VersionComparison
-from tz_ps_http.mcp.errors import UnknownChangeGroupError
+from tz_ps_conductor.series_read import SeriesValueDifference
+from tz_ps_conductor.version_comparison import (
+    FieldChange,
+    VersionComparison,
+    WeightingSummary,
+)
+from tz_ps_http.mcp.errors import UncomparedSeriesValuesError, UnknownChangeGroupError
 from tz_ps_http.mcp.result_tools import CUSTOM_CONSTRAINTS
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
@@ -19,31 +25,47 @@ from tz_ps_http.mcp.tool_support import (
     ResponseCap,
     SavedVersion,
     build_saved_version,
+    build_version_name,
     build_version_note,
     get_declared_type,
+    is_version_number_shared,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
 from tz_ps_http.schemas import MAX_PAGE_LIMIT
 
 SERIES = "series"
+DERIVED_VALUES = "derived_values"
+SNAPSHOT_WEIGHTINGS = "snapshot_weightings"
+_OTHER_GROUPS = (SERIES, CUSTOM_CONSTRAINTS, DERIVED_VALUES, SNAPSHOT_WEIGHTINGS)
 
 
 class CopiedVersion(TypedDict):
     project: str
     network: str
     version_id: str
+    version_number: int | None
+    version_title: str | None
+    version_number_is_shared: bool | None
 
 
 class ListedVersion(TypedDict):
     version_id: str
     version_number: int
+    version_number_is_shared: bool
     title: str
     description: str
     created_at: str
     status: str
     parent_version_id: str | None
+    parent_version_number: int | None
+    parent_version_title: str | None
+    parent_version_number_is_shared: bool | None
     restored_from: str | None
+    restored_from_version_number: int | None
+    restored_from_version_title: str | None
+    restored_from_version_number_is_shared: bool | None
     authoring_run_id: str | None
     copied_from: CopiedVersion | None
 
@@ -63,9 +85,24 @@ class ChangedField(TypedDict):
     to_value: Any
 
 
+class SeriesToCompare(TypedDict):
+    type: str
+    attribute: str
+    components: NotRequired[list[str]]
+
+
+class ValueDifference(TypedDict):
+    changed_count: int
+    first_changed_timestep: str
+    last_changed_timestep: str
+    max_absolute_difference: float | None
+    mean_difference: float | None
+
+
 class VersionChange(TypedDict):
-    """A component or a constraint answers ``name``, and a changed component its
-    ``fields``; a series answers ``type``, ``attribute`` and ``component``."""
+    """A component, a constraint, a derived value or a weighting answers ``name``, and
+    one that changed its ``fields``; a series answers ``type``, ``attribute`` and
+    ``component``, and one whose values changed their ``difference``."""
 
     group: str
     change: str
@@ -74,6 +111,7 @@ class VersionChange(TypedDict):
     type: NotRequired[str]
     attribute: NotRequired[str]
     component: NotRequired[str]
+    difference: NotRequired[ValueDifference]
 
 
 class VersionDifference(TypedDict):
@@ -101,13 +139,16 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, VersionPage]:
         """Read one page of a network's versions, newest first. ``solved`` keeps only the
         versions a solve wrote, or only those it did not. ``copied_from`` names the
-        project, network and version a copied network's first version came from.
-        ``total`` counts every version it keeps; pass ``next_offset`` back as ``offset``
-        while it is not null."""
+        project, network and version a copied network's first version came from. A
+        version's number and title are null when no read reaches that version.
+        ``version_number_is_shared`` says another version holds the same number, as two
+        versions saved on one parent do. ``total`` counts every version it keeps; pass
+        ``next_offset`` back as ``offset`` while it is not null."""
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
-            history = owner.list_versions(network, solved=solved)
-            versions = [_build_listed_version(info) for info in reversed(history)]
+            history = owner.list_versions(network)
+            kept = history if solved is None else owner.list_versions(network, solved=solved)
+            versions = [_build_listed_version(info, history) for info in reversed(kept)]
             return cap.build_page_within_cap(
                 {"project": owner.name, "name": network}, "versions", versions, offset, limit
             )
@@ -121,25 +162,35 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         group: str | None = None,
         limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
+        series_values: SeriesToCompare | None = None,
     ) -> Annotated[CallToolResult, VersionDifference]:
         """Say what differs between two versions of a network, whichever derives from
         which: whether the time axis and the description changed, and one page of
-        ``changes``. A component added, removed or changed field by field is in the group
-        of its type; a series added, removed or of another length is in the group
-        ``series``; a constraint, by name, is in ``custom_constraints``. No series' values
-        are compared, so a series whose values alone changed is not listed.
+        ``changes`` by group. A component is in the group of its type, a series added,
+        removed or of another length in ``series``, a constraint in
+        ``custom_constraints``, a derived value in ``derived_values``, and a changed
+        snapshot weighting in ``snapshot_weightings``, with the count of timesteps at
+        each of its values, at most five.
 
-        ``counts`` holds every group that differs, with how many of its members each
-        change holds, whatever the page. ``group`` keeps the changes of one group.
-        ``total`` counts the changes it keeps; pass ``next_offset`` back as ``offset``
-        while it is not null.
+        ``series_values`` compares the values of one ``type`` and ``attribute``, for the
+        ``components`` it names or all. A series whose values differ is in ``series`` as
+        ``changed_values``: how many timesteps changed, the first and the last, and the
+        largest and the mean of the second value less the first, over every timestep
+        both hold. No value is answered: read_input_series reads them. Two versions with
+        different timesteps are refused.
+
+        ``counts`` holds every group that differs, whatever the page. ``group`` keeps one
+        group. Pass ``next_offset`` back as ``offset`` while it is not null.
         """
         with raise_refusals_as_tool_errors():
-            comparison = Project.get(project).compare_versions(
+            owner = Project.get(project)
+            comparison = owner.compare_versions(
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
-            changes = _list_changes(comparison)
-            facts = _build_difference_facts(comparison, changes)
+            changes = _list_changes(
+                comparison, _read_value_differences(owner, comparison, series_values)
+            )
+            facts = _build_difference_facts(comparison, changes, owner.list_versions(network))
             if group is not None:
                 kept = _get_group_name(comparison, group)
                 changes = [change for change in changes if change["group"] == kept]
@@ -168,27 +219,48 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        return build_saved_version(owner.name, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved, before)
 
 
-def _build_listed_version(info: VersionInfo) -> ListedVersion:
+def _build_listed_version(info: VersionInfo, history: Sequence[VersionInfo]) -> ListedVersion:
+    parent = build_version_name(history, info.parent_version_id)
+    restored = build_version_name(history, info.restored_from)
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
+        "version_number_is_shared": is_version_number_shared(info, history),
         "title": info.title,
         "description": info.description,
         "created_at": info.created_at.isoformat(),
         "status": info.status.value,
         "parent_version_id": _as_text(info.parent_version_id),
+        "parent_version_number": parent.number,
+        "parent_version_title": parent.title,
+        "parent_version_number_is_shared": parent.number_is_shared,
         "restored_from": _as_text(info.restored_from),
+        "restored_from_version_number": restored.number,
+        "restored_from_version_title": restored.title,
+        "restored_from_version_number_is_shared": restored.number_is_shared,
         "authoring_run_id": info.authoring_run_id,
         "copied_from": None
         if info.copied_from is None
-        else {
-            "project": info.copied_from.project,
-            "network": info.copied_from.network,
-            "version_id": str(info.copied_from.version_id),
-        },
+        else _build_copied_version(info.copied_from, info),
+    }
+
+
+def _build_copied_version(copied: CopiedFrom, copy: VersionInfo) -> CopiedVersion:
+    version = build_version_name(
+        list_versions_if_held(copied.project, copied.network),
+        copied.version_id,
+        lambda info: info.created_at <= copy.created_at,
+    )
+    return {
+        "project": copied.project,
+        "network": copied.network,
+        "version_id": str(copied.version_id),
+        "version_number": version.number,
+        "version_title": version.title,
+        "version_number_is_shared": version.number_is_shared,
     }
 
 
@@ -197,7 +269,7 @@ def _as_text(version_id: VersionId | None) -> str | None:
 
 
 def _build_difference_facts(
-    comparison: VersionComparison, changes: list[VersionChange]
+    comparison: VersionComparison, changes: list[VersionChange], history: Sequence[VersionInfo]
 ) -> dict[str, Any]:
     before, after = comparison.from_record, comparison.to_record
     counts: dict[str, dict[str, int]] = {}
@@ -205,8 +277,8 @@ def _build_difference_facts(
         by_change = counts.setdefault(change["group"], {})
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
     return {
-        "from_version": _build_listed_version(before.version),
-        "to_version": _build_listed_version(after.version),
+        "from_version": _build_listed_version(before.version, history),
+        "to_version": _build_listed_version(after.version, history),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,
         "from_timestep_count": len(before.timesteps),
@@ -215,7 +287,27 @@ def _build_difference_facts(
     }
 
 
-def _list_changes(comparison: VersionComparison) -> list[VersionChange]:
+def _read_value_differences(
+    owner: Project,
+    comparison: VersionComparison,
+    compared: SeriesToCompare | None,
+) -> tuple[SeriesValueDifference, ...]:
+    if compared is None:
+        return ()
+    if comparison.has_changed_timesteps:
+        raise UncomparedSeriesValuesError
+    spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
+    return owner.read_series_value_differences(
+        comparison,
+        url_tokens=(get_declared_type(spellings, compared["type"]).url_token,),
+        attributes=(compared["attribute"],),
+        component_names=compared.get("components", ()),
+    )
+
+
+def _list_changes(
+    comparison: VersionComparison, value_differences: tuple[SeriesValueDifference, ...]
+) -> list[VersionChange]:
     """In one fixed order, so an ``offset`` names the same change on every call."""
     changes: list[VersionChange] = []
     for token, compared in comparison.components.items():
@@ -249,6 +341,24 @@ def _list_changes(comparison: VersionComparison) -> list[VersionChange]:
         )
         for compared_series in held
     ]
+    labels = comparison.to_record.timesteps
+    changes += [
+        {
+            "group": SERIES,
+            "change": "changed_values",
+            "type": difference.item.url_token,
+            "attribute": difference.item.attribute,
+            "component": difference.item.component_name,
+            "difference": {
+                "changed_count": difference.changed_count,
+                "first_changed_timestep": labels[difference.first_changed_index],
+                "last_changed_timestep": labels[difference.last_changed_index],
+                "max_absolute_difference": difference.max_absolute_difference,
+                "mean_difference": difference.mean_difference,
+            },
+        }
+        for difference in value_differences
+    ]
     changes += [
         {"group": CUSTOM_CONSTRAINTS, "change": change, "name": constraint.name}
         for change, held in (
@@ -258,18 +368,57 @@ def _list_changes(comparison: VersionComparison) -> list[VersionChange]:
         )
         for constraint in held
     ]
+    derived = comparison.derived_values
+    changes += [
+        {"group": DERIVED_VALUES, "change": change, "name": derived_value.name}
+        for change, held in (("added", derived.added), ("removed", derived.removed))
+        for derived_value in held
+    ]
+    changes += [
+        {
+            "group": DERIVED_VALUES,
+            "change": "changed",
+            "name": derived_value.name,
+            "fields": [_build_changed_field(field) for field in derived_value.fields],
+        }
+        for derived_value in derived.changed
+    ]
+    changes += [
+        {
+            "group": SNAPSHOT_WEIGHTINGS,
+            "change": "changed",
+            "name": weighting.name,
+            "fields": [
+                {
+                    "field": "values",
+                    "from_value": _build_weighting_counts(weighting.from_summary),
+                    "to_value": _build_weighting_counts(weighting.to_summary),
+                }
+            ],
+        }
+        for weighting in comparison.snapshot_weightings.weightings
+        if weighting.changed
+    ]
     return changes
 
 
+def _build_weighting_counts(summary: WeightingSummary) -> dict[str, Any]:
+    return {
+        "counts": [
+            {"value": counted.value, "count": counted.snapshots} for counted in summary.values
+        ],
+        "other_count": summary.other_snapshots,
+    }
+
+
 def _get_group_name(comparison: VersionComparison, group: str) -> str:
-    other_groups = (SERIES, CUSTOM_CONSTRAINTS)
-    if group in other_groups:
+    if group in _OTHER_GROUPS:
         return group
     spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
     try:
         return get_declared_type(spellings, group).url_token
     except UnknownComponentTypeError as failure:
-        raise UnknownChangeGroupError(group, other_groups) from failure
+        raise UnknownChangeGroupError(group, _OTHER_GROUPS) from failure
 
 
 def _build_changed_field(change: FieldChange) -> ChangedField:
