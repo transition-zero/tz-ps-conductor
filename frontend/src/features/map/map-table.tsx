@@ -752,6 +752,7 @@ export function MapTable({
 											columns={columnFilters.chips.map((each) => each.label)}
 											others={[]}
 											total={liveRows || listed.length}
+											compact
 											onClear={() => {
 												void columnFilters.clear();
 												focusPastChips();

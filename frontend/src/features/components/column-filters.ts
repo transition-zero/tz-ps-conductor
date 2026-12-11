@@ -46,7 +46,7 @@ export type FilterCell =
 
 /**
  * What a column's filter hides (`not`, `notKind`), so a value a later edit adds shows, or
- * else what it keeps (`keep`, `keepKind`), so a value a later edit adds is hidden. The URL
+ * else what it keeps (`keep`, `keepKind`), so a value a later edit adds is hidden. A filter
  * holds whichever lists fewer, as `filterOf` picks; never both. A number column's filter
  * also holds the numbers it keeps.
  */
