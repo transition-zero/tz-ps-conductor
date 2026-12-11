@@ -12,7 +12,11 @@ import { EmptyState } from "@/features/projects/empty-state";
 import { WORKFLOWS_SORTS } from "@/features/workflows/constants";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { sortWorkflowRows, workflowRows } from "@/features/workflows/utils";
+import {
+	sortWorkflowRows,
+	type WorkflowRow,
+	workflowRows,
+} from "@/features/workflows/utils";
 import {
 	WorkflowsTable,
 	WorkflowsTableSkeleton,
@@ -32,9 +36,15 @@ export function WorkflowsSection({ project }: { project: string }) {
 	const drafts = useWorkflowDrafts((state) => state.drafts);
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const workflows = useQuery(getListWorkflowsQueryOptions(project));
+	const failed = workflows.error !== null && workflows.data === undefined;
 	const rows = useMemo(
-		() => workflows.data && workflowRows(project, workflows.data.items, drafts),
-		[project, workflows.data, drafts],
+		() =>
+			workflows.data
+				? workflowRows(project, workflows.data.items, drafts)
+				: failed
+					? workflowRows(project, [], drafts)
+					: undefined,
+		[project, workflows.data, failed, drafts],
 	);
 	const shown = useMemo(
 		() => rows && sortWorkflowRows(filterByName(rows, wsearch), wsort),
@@ -57,6 +67,23 @@ export function WorkflowsSection({ project }: { project: string }) {
 		</Button>
 	);
 
+	const workflowsTable = (workflows: WorkflowRow[]) => (
+		<WorkflowsTable
+			workflows={workflows}
+			sort={toGridSort(wsort)}
+			onSortChange={(next) => {
+				if (!showing()) return;
+				void navigate({
+					search: (prev) => ({
+						...prev,
+						wsort: fromGridSort(next, WORKFLOWS_SORTS),
+					}),
+				});
+			}}
+			noRows={t`No workflows found. Try a different name.`}
+		/>
+	);
+
 	let body: ReactNode;
 	let actions: ReactNode = null;
 	if (unavailable?.is_available === false) {
@@ -70,14 +97,17 @@ export function WorkflowsSection({ project }: { project: string }) {
 	} else if (workflows.error && !workflows.data) {
 		actions = newButton("outline");
 		body = (
-			<div className="rounded-xl border border-dashed p-8">
-				<ReadFailed
-					title={t`Could not load the workflows`}
-					error={workflows.error}
-					onRetry={() => void workflows.refetch()}
-					className="items-center text-center"
-				/>
-			</div>
+			<>
+				{shown && shown.length > 0 && workflowsTable(shown)}
+				<div className="rounded-xl border border-dashed p-8">
+					<ReadFailed
+						title={t`Could not load the workflows`}
+						error={workflows.error}
+						onRetry={() => void workflows.refetch()}
+						className="items-center text-center"
+					/>
+				</div>
+			</>
 		);
 	} else if (!shown || !rows) {
 		actions = newButton("outline");
@@ -94,22 +124,7 @@ export function WorkflowsSection({ project }: { project: string }) {
 		);
 	} else {
 		actions = newButton("outline");
-		body = (
-			<WorkflowsTable
-				workflows={shown}
-				sort={toGridSort(wsort)}
-				onSortChange={(next) => {
-					if (!showing()) return;
-					void navigate({
-						search: (prev) => ({
-							...prev,
-							wsort: fromGridSort(next, WORKFLOWS_SORTS),
-						}),
-					});
-				}}
-				noRows={t`No workflows found. Try a different name.`}
-			/>
-		);
+		body = workflowsTable(shown);
 	}
 
 	return (
@@ -119,6 +134,7 @@ export function WorkflowsSection({ project }: { project: string }) {
 				{actions && (
 					<div className="flex items-center gap-2.5">
 						<SearchBox
+							key={project}
 							kind="workflows"
 							search={wsearch}
 							onSearch={(next) => {

@@ -2716,6 +2716,65 @@ test("shows the failed read with Try again", async () => {
 	expect(await screen.findByRole("grid", { name: "Workflows" })).toBeVisible();
 });
 
+test("keeps the unsaved workflows above the failed read", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			throw problem(500, "The store is down.");
+		}),
+	);
+	draftWorkflow("raise-gas");
+
+	// Act
+	await openPage();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+	expect(await screen.findByRole("grid", { name: "Workflows" })).toBeVisible();
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gasUnsaved"]));
+	expect(
+		screen
+			.getByRole("grid", { name: "Workflows" })
+			.compareDocumentPosition(
+				screen.getByText("Could not load the workflows"),
+			),
+	).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+test("a workflow search still being typed stays with its project when another opens", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("retire-coal", "2026-12-01T10:00:00Z")]);
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	fireEvent.change(
+		screen.getByRole("searchbox", { name: "Search workflows" }),
+		{ target: { value: "coal" } },
+	);
+	expect(router.state.location.search).toEqual({});
+
+	// Act
+	const going = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await act(async () => vi.advanceTimersByTimeAsync(100));
+	await act(async () => going);
+	await act(async () => vi.advanceTimersByTimeAsync(400));
+
+	// Assert
+	expect(router.state.location.pathname).toBe("/projects/Taken");
+	expect(router.state.location.search).toEqual({});
+	expect(
+		screen.getByRole("searchbox", { name: "Search workflows" }),
+	).toHaveValue("");
+});
+
 test("shows the unavailable state with the capability's detail", async () => {
 	// Arrange
 	server.use(
