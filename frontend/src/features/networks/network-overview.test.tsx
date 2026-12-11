@@ -433,6 +433,12 @@ function heardElsewhere(key: string, to: string) {
 	});
 }
 
+// A follow that lands on a name no tab holds draws the header before this tab's claim
+// of it is granted, and the grant draws the header anew: an element found before then
+// leaves the document.
+const showsDescription = (text: string) =>
+	waitFor(() => expect(screen.getByText(text)).toBeVisible());
+
 test("a rename in place takes the new name's lock before it is sent", async () => {
 	// Arrange
 	let heldWhenSent: boolean | undefined;
@@ -1091,7 +1097,7 @@ test("a reader that follows a rename away and back shows the network as the serv
 			"/projects/gb/networks/zonal-2030",
 		),
 	);
-	expect(await screen.findByText("Renamed once.")).toBeVisible();
+	await showsDescription("Renamed once.");
 	const evicted =
 		queryClient.getQueryData(getGetNetworkQueryKey("gb", "zonal")) ===
 		undefined;
@@ -1319,7 +1325,7 @@ test("a reader that follows a rename renamed again while it reads lands on the l
 			"/projects/gb/networks/zonal-2040",
 		),
 	);
-	expect(await screen.findByText("Renamed twice.")).toBeVisible();
+	await showsDescription("Renamed twice.");
 });
 
 test("a reader that follows a rename ignores a rename of another network made since under a name on the way", async () => {
@@ -1451,7 +1457,7 @@ test("a reader that follows a rename renamed away, back and away again while it 
 			"/projects/gb/networks/zonal-2050",
 		),
 	);
-	expect(await screen.findByText("Renamed four times.")).toBeVisible();
+	await showsDescription("Renamed four times.");
 });
 
 test("a reader that follows a rename renamed away, back and away again to the same name while it reads lands there", async () => {
@@ -1496,7 +1502,7 @@ test("a reader that follows a rename renamed away, back and away again to the sa
 			"/projects/gb/networks/zonal-2040",
 		),
 	);
-	expect(await screen.findByText("Renamed back.")).toBeVisible();
+	await showsDescription("Renamed back.");
 });
 
 test("a reader that follows a rename renamed away and back while it reads shows the network as the server has it now", async () => {
@@ -1557,7 +1563,7 @@ test("a reader that follows a rename renamed away and back while it reads shows 
 			"/projects/gb/networks/zonal-2030",
 		),
 	);
-	expect(await screen.findByText("Renamed away and back.")).toBeVisible();
+	await showsDescription("Renamed away and back.");
 });
 
 test("typing in the title after the lock refused a rename clears the refusal", async () => {
