@@ -35,7 +35,14 @@ class _OutputTypes:
             return all(self.is_output(member) for member in get_args(annotation))
         if isinstance(annotation, type) and issubclass(annotation, BaseModel):
             return self._is_output_model(annotation)
+        if get_origin(annotation) is tuple:
+            return self._is_output_tuple(annotation)
         return self._is_plain_type(annotation)
+
+    def _is_output_tuple(self, annotation: object) -> bool:
+        """Only a tuple takes a network or a model; a list or a dict holds plain values."""
+        members = [member for member in get_args(annotation) if member is not Ellipsis]
+        return bool(members) and all(self.is_output(member) for member in members)
 
     def _is_plain_type(self, annotation: object) -> bool:
         """A tuple, list or dict holds plain values alone, never a network or a model."""
