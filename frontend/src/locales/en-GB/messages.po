@@ -333,6 +333,11 @@ msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgid "{0, plural, one {the filter on {named}} other {the filters on {named}}}"
 msgstr "{0, plural, one {the filter on {named}} other {the filters on {named}}}"
 
+#. placeholder {0}: draft.edits
+#: src/features/workflows/workflow-bar.tsx
+msgid "{0, plural, one {Unsaved · # change} other {Unsaved · # changes}}"
+msgstr "{0, plural, one {Unsaved · # change} other {Unsaved · # changes}}"
+
 #. placeholder {0}: components.length
 #: src/features/series/import-sheet-guard.tsx
 msgid "{0, plural, one {Unsaved edits to # series this import replaces} other {Unsaved edits to # series this import replaces}}"
@@ -2900,6 +2905,10 @@ msgstr "Avg load"
 msgid "Back"
 msgstr "Back"
 
+#: src/features/workflows/workflow-not-found.tsx
+msgid "Back to {project}"
+msgstr "Back to {project}"
+
 #: src/features/visualisation/customise.tsx
 msgid "Back to Customise"
 msgstr "Back to Customise"
@@ -3426,6 +3435,7 @@ msgid "Close toast"
 msgstr "Close toast"
 
 #: src/features/visualisation/markdown-card.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "Code"
 msgstr "Code"
 
@@ -3889,6 +3899,10 @@ msgstr "Could not load the dashboards"
 #: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
+
+#: src/features/workflows/workflow-load-failed.tsx
+msgid "Could not load the workflow"
+msgstr "Could not load the workflow"
 
 #: src/features/workflows/workflows-section.tsx
 msgid "Could not load the workflows"
@@ -4519,6 +4533,7 @@ msgstr "Differ by kind"
 #: src/features/drafts/draft-header-controls.tsx
 #: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
+#: src/features/workflows/workflow-bar.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Discard"
 msgstr "Discard"
@@ -5882,6 +5897,10 @@ msgstr "It isn't a {first} file."
 msgid "It isn't a {first} or {second} file."
 msgstr "It isn't a {first} or {second} file."
 
+#: src/features/workflows/workflow-not-found.tsx
+msgid "It may have been renamed."
+msgstr "It may have been renamed."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "It stays in this browser under the old name, {from}."
 msgstr "It stays in this browser under the old name, {from}."
@@ -6740,6 +6759,7 @@ msgstr "New series"
 msgid "New table"
 msgstr "New table"
 
+#: src/features/shell/crumbs.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "New workflow"
@@ -6968,6 +6988,7 @@ msgid "No rows to show"
 msgstr "No rows to show"
 
 #: src/features/solve/run-card.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "No runs yet"
 msgstr "No runs yet"
 
@@ -7062,9 +7083,18 @@ msgstr "No values to draw."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/workflows/workflow-not-found.tsx
+msgid "No workflow named {workflow}"
+msgstr "No workflow named {workflow}"
+
 #: src/features/workflows/workflows-section.tsx
 msgid "No workflows found"
 msgstr "No workflows found"
+
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No workflows match “{0}”"
+msgstr "No workflows match “{0}”"
 
 #: src/features/workflows/workflows-section.tsx
 msgid "No workflows yet"
@@ -7538,6 +7568,10 @@ msgstr "Out of memory"
 #: src/features/solve/run-outcome.tsx
 msgid "Outcome"
 msgstr "Outcome"
+
+#: src/features/workflows/workflow-dock.tsx
+msgid "Output"
+msgstr "Output"
 
 #. placeholder {0}: shortId(runId)
 #: src/features/series/series-page.tsx
@@ -8055,6 +8089,10 @@ msgstr "Reset to preset"
 msgid "Reset zoom"
 msgstr "Reset zoom"
 
+#: src/features/workflows/workflow-editor-frame.tsx
+msgid "Resize dock"
+msgstr "Resize dock"
+
 #: src/features/components/grid-beside-panel.tsx
 msgid "Resize panel"
 msgstr "Resize panel"
@@ -8278,6 +8316,7 @@ msgid "Running"
 msgstr "Running"
 
 #: src/features/welcome/welcome-dialog.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "Runs"
 msgstr "Runs"
 
@@ -8497,6 +8536,7 @@ msgid "Search values"
 msgstr "Search values"
 
 #: src/components/search-box.tsx
+#: src/features/shell/crumbs.tsx
 msgid "Search workflows"
 msgstr "Search workflows"
 
@@ -8507,6 +8547,14 @@ msgstr "Search…"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "See what changed between versions and go back to any earlier one."
 msgstr "See what changed between versions and go back to any earlier one."
+
+#: src/features/workflows/workflow-dock.tsx
+msgid "Select a step to see what it gave in the run."
+msgstr "Select a step to see what it gave in the run."
+
+#: src/features/workflows/workflow-dock.tsx
+msgid "Select a step."
+msgstr "Select a step."
 
 #: src/components/value-checklist.tsx
 #: src/features/visualisation/filter-values.tsx
@@ -9163,6 +9211,7 @@ msgid "Status"
 msgstr "Status"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "Step"
 msgstr "Step"
 
@@ -10641,6 +10690,7 @@ msgstr "unknown failure"
 msgid "Unknown failure"
 msgstr "Unknown failure"
 
+#: src/features/workflows/workflow-bar.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Unsaved"
 msgstr "Unsaved"
@@ -11093,6 +11143,10 @@ msgstr "Without a series"
 msgid "Work with an AI agent"
 msgstr "Work with an AI agent"
 
+#: src/features/shell/crumbs.tsx
+msgid "Workflow {name}, switch workflow"
+msgstr "Workflow {name}, switch workflow"
+
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx
 msgid "Workflow run"
@@ -11103,6 +11157,7 @@ msgstr "Workflow run"
 msgid "Workflows"
 msgstr "Workflows"
 
+#: src/features/workflows/workflow-editor-frame.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "Workflows are not available here"
 msgstr "Workflows are not available here"

@@ -1,7 +1,9 @@
 import { t } from "@lingui/core/macro";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import { searchText } from "@/features/projects/utils";
 import {
+	DOCK_TABS,
 	RESERVED_WORKFLOW_NAME,
 	SUGGESTED_WORKFLOW_NAME,
 	WORKFLOW_NAME,
@@ -99,4 +101,25 @@ export function workflowNameProblem(
 	if (taken.has(name))
 		return t`This project already has a workflow named ${name}.`;
 	return undefined;
+}
+
+export type DockTab = (typeof DOCK_TABS)[number];
+
+export type EditorSearch = {
+	tab?: DockTab;
+	step?: string;
+	run?: string;
+	version?: string;
+};
+
+export function validateEditorSearch(
+	search: Record<string, unknown>,
+): EditorSearch {
+	const { tab, step, run, version } = search;
+	return {
+		tab: DOCK_TABS.find((value) => value === tab),
+		step: searchText(step),
+		run: searchText(run),
+		version: searchText(version),
+	};
 }

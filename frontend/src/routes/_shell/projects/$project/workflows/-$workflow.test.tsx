@@ -1,0 +1,317 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import {
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetProjectMockHandler,
+	getGetProjectResponseMock,
+	getListProjectsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
+import type { GroupProps, PanelProps } from "react-resizable-panels";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { buildDraftKey } from "@/features/workflows/utils";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
+import { capabilities, server } from "@/test/server";
+
+const panels = vi.hoisted(() => ({
+	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
+	defaultSize: undefined as PanelProps["defaultSize"],
+}));
+
+vi.mock("react-resizable-panels", () => ({
+	Group: ({ children, onLayoutChanged }: GroupProps) => {
+		panels.onLayoutChanged = onLayoutChanged;
+		return <div>{children}</div>;
+	},
+	Panel: ({ children, id, panelRef, defaultSize }: PanelProps) => {
+		if (id === "dock") panels.defaultSize = defaultSize;
+		if (panelRef && "current" in panelRef)
+			panelRef.current = {
+				collapse: () => {},
+				expand: () => {},
+				getSize: () => ({
+					asPercentage: 0,
+					inPixels: id === "dock" ? 400 : 600,
+				}),
+				isCollapsed: () => false,
+				resize: () => {},
+			};
+		return <div>{children}</div>;
+	},
+	Separator: () => <hr />,
+}));
+
+const empty = { items: [], total: 0, limit: 0, offset: 0 };
+
+const problem = (status: number, detail: string) =>
+	HttpResponse.json(
+		{ status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+
+const version = (name: string) => ({
+	version_id: `${name}-v1`,
+	version_number: 1,
+	title: "",
+	description: "",
+	author: null,
+	code_hash: "hash",
+	created_at: "2026-12-01T10:00:00Z",
+	parent_version_id: null,
+	restored_from: null,
+	copied_from: null,
+});
+
+const storedWorkflow = (name: string): StoredWorkflow => ({
+	project: "Demo",
+	name,
+	version: version(name),
+	version_count: 1,
+	code: "",
+	workflow: null,
+	unreadable_reason: null,
+});
+
+const draftWorkflow = (project: string, name: string) =>
+	useWorkflowDrafts
+		.getState()
+		.reset(buildDraftKey(project, name), { name, variables: [], steps: [] });
+
+let workflowReads = 0;
+
+beforeEach(() => {
+	workflowReads = 0;
+	server.use(
+		getListRunsMockHandler(empty),
+		getListProjectsMockHandler(empty),
+		getListAllNetworksMockHandler(empty),
+		getListNetworksMockHandler(empty),
+		getGetProjectMockHandler(({ params }) =>
+			getGetProjectResponseMock({ name: String(params.project) }),
+		),
+		getListWorkflowsMockHandler({ items: [] }),
+	);
+});
+
+afterEach(() => {
+	localStorage.clear();
+	useWorkflowDockWidth.setState({ width: undefined });
+});
+
+const open = (name: string) =>
+	renderWithRouter({ initialLocation: `/projects/Demo/workflows/${name}` });
+
+const serveStored = (name: string) =>
+	server.use(
+		getGetWorkflowMockHandler(() => {
+			workflowReads += 1;
+			return storedWorkflow(name);
+		}),
+	);
+
+test("opens a new draft with Unsaved on the bar and no workspace tabs", async () => {
+	// Arrange
+	draftWorkflow("Demo", "sweep-carbon-price");
+
+	// Act
+	await open("sweep-carbon-price");
+
+	// Assert
+	expect(await screen.findByText("Unsaved")).toBeVisible();
+	expect(
+		screen.getByRole("button", {
+			name: "Workflow sweep-carbon-price, switch workflow",
+		}),
+	).toBeVisible();
+	expect(screen.queryByRole("navigation", { name: "Workspace" })).toBeNull();
+	expect(workflowReads).toBe(0);
+});
+
+test("opens a stored workflow", async () => {
+	// Arrange
+	serveStored("raise-gas");
+
+	// Act
+	await open("raise-gas");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas, switch workflow",
+		}),
+	).toBeVisible();
+	expect(screen.queryByText("Unsaved")).toBeNull();
+});
+
+test("opens the stored workflow when no local draft is newer", async () => {
+	// Arrange
+	draftWorkflow("Other", "raise-gas");
+	serveStored("raise-gas");
+
+	// Act
+	await open("raise-gas");
+
+	// Assert
+	await screen.findByRole("tab", { name: "Output" });
+	expect(workflowReads).toBe(1);
+	expect(screen.queryByText("Unsaved")).toBeNull();
+});
+
+test("answers not found for an unknown name with Back to Demo", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(() => {
+			throw problem(404, "No such workflow.");
+		}),
+	);
+
+	// Act
+	await open("raise-gass");
+
+	// Assert
+	expect(await screen.findByText("No workflow named raise-gass")).toBeVisible();
+	expect(screen.getByText("It may have been renamed.")).toBeVisible();
+	expect(screen.getByRole("link", { name: "Back to Demo" })).toHaveAttribute(
+		"href",
+		"/projects/Demo",
+	);
+});
+
+test("answers not found for a name no workflow can have", async () => {
+	// Act
+	await open("raise%20gas");
+
+	// Assert
+	expect(await screen.findByText("No workflow named raise gas")).toBeVisible();
+	expect(workflowReads).toBe(0);
+});
+
+test("shows the failed read with Try again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getGetWorkflowMockHandler(() => {
+			if (failing) throw problem(500, "The store is down.");
+			return storedWorkflow("raise-gas");
+		}),
+	);
+	await open("raise-gas");
+	const retry = await screen.findByRole("button", { name: "Try again" });
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await screen.findByRole("tab", { name: "Output" })).toBeVisible();
+});
+
+test("shows the unavailable state", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			workflow_runs: {
+				is_available: false,
+				reason: "workflow-engine-not-installed",
+				detail: "Install the engine.",
+			},
+		}),
+	);
+
+	// Act
+	await open("raise-gas");
+
+	// Assert
+	expect(
+		await screen.findByText("Workflows are not available here"),
+	).toBeVisible();
+	expect(screen.getByText("Install the engine.")).toBeVisible();
+	expect(workflowReads).toBe(0);
+});
+
+test("switches dock tabs and keeps the tab in the URL", async () => {
+	// Arrange
+	draftWorkflow("Demo", "raise-gas");
+	const { router } = await open("raise-gas");
+	expect(
+		await screen.findByText("Select a step to see what it gave in the run."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("tab", { name: "Step" }));
+
+	// Assert
+	expect(await screen.findByText("Select a step.")).toBeVisible();
+	expect(router.state.location.search).toEqual({ tab: "step" });
+	await userEvent.click(screen.getByRole("tab", { name: "Runs" }));
+	expect(await screen.findByText("No runs yet")).toBeVisible();
+	expect(router.state.location.search).toEqual({ tab: "runs" });
+});
+
+test("keeps the dock width", async () => {
+	// Arrange
+	useWorkflowDockWidth.setState({ width: 520 });
+	draftWorkflow("Demo", "raise-gas");
+
+	// Act
+	await open("raise-gas");
+
+	// Assert
+	await screen.findByRole("tab", { name: "Output" });
+	expect(panels.defaultSize).toBe(520);
+	act(() =>
+		panels.onLayoutChanged?.(
+			{ dock: 50, designer: 50 },
+			{
+				isUserInteraction: true,
+			},
+		),
+	);
+	await waitFor(() => expect(useWorkflowDockWidth.getState().width).toBe(500));
+});
+
+test("lists the project's workflows in the crumb switcher", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowsMockHandler({
+			items: [
+				{
+					name: "retire-coal",
+					version: version("retire-coal"),
+					latest_run: null,
+				},
+			],
+		}),
+	);
+	draftWorkflow("Demo", "raise-gas");
+	await open("raise-gas");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas, switch workflow",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "retire-coal" }),
+	).toBeVisible();
+	expect(screen.getByRole("menuitem", { name: "raise-gas" })).toBeVisible();
+	expect(screen.getByRole("menuitem", { name: "New workflow" })).toBeVisible();
+});

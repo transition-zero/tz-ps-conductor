@@ -12,6 +12,7 @@ import {
 	getListNetworkVersionsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	type ReactElement,
 	type ReactNode,
@@ -36,6 +37,9 @@ import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { listProjectDrafts } from "@/features/workflows/utils";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -55,6 +59,7 @@ import {
 	HistoryIcon,
 	LockIcon,
 	type LucideIcon,
+	PlusIcon,
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -402,6 +407,86 @@ export function NetworkCrumb({
 			</Switcher>
 			<Slash />
 		</>
+	);
+}
+
+function WorkflowList({
+	project,
+	name,
+	query,
+}: {
+	project: string;
+	name: string;
+	query: string;
+}) {
+	const { t } = useLingui();
+	const { data } = useQuery(getListWorkflowsQueryOptions(project));
+	const drafts = useWorkflowDrafts((state) => state.drafts);
+	if (data === undefined) return null;
+	const listed = [
+		...new Set([
+			...listProjectDrafts(drafts, project).map((draft) => draft.name),
+			...data.items.flatMap((workflow) =>
+				workflow.version === null ? [] : [workflow.name],
+			),
+		]),
+	].filter((each) => matches(each, query));
+	if (listed.length === 0) {
+		return <NoMatch>{t`No workflows match “${query.trim()}”`}</NoMatch>;
+	}
+	return (
+		<>
+			{listed.map((each) => (
+				<DropdownMenuItem
+					key={each}
+					render={
+						<Link
+							to="/projects/$project/workflows/$workflow"
+							params={{ project, workflow: each }}
+						/>
+					}
+				>
+					<span className="min-w-0 flex-1 truncate">{each}</span>
+					{each === name && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+		</>
+	);
+}
+
+export function WorkflowCrumb({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const [query, setQuery] = useState("");
+	return (
+		<Switcher
+			label={t`Workflow ${name}, switch workflow`}
+			title={name}
+			className="max-w-90"
+			trigger={
+				<>
+					<span className="truncate text-foreground">{name}</span>
+					<ChevronDownIcon className="size-4 shrink-0" />
+				</>
+			}
+			search={t`Search workflows`}
+			query={{ value: query, onValueChange: setQuery }}
+			footer={[
+				{
+					label: t`New workflow`,
+					Icon: PlusIcon,
+					link: null,
+					onSelect: () => useNewWorkflow.getState().open(project),
+				},
+			]}
+		>
+			<WorkflowList project={project} name={name} query={query} />
+		</Switcher>
 	);
 }
 

@@ -29,7 +29,9 @@ import { EllipsisIcon, FolderOpenIcon, Trash2Icon } from "@/ui/icons";
 type Cell<TValue = unknown> = DataGridCellProps<WorkflowRow, TValue>;
 
 const PLAIN = { sortable: false, suppressMovable: true };
-const SORTS = { sortingOrder: ["asc", "desc", null] as const };
+const SORTS: Pick<DataGridColumn<WorkflowRow>, "sortingOrder"> = {
+	sortingOrder: ["asc", "desc", null],
+};
 
 function NameCell({ data }: Cell) {
 	const { t } = useLingui();

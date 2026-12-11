@@ -9,6 +9,7 @@ import {
 	NetworkCrumb,
 	ProjectCrumb,
 	VersionBadge,
+	WorkflowCrumb,
 } from "@/features/shell/crumbs";
 import { HelpMenu } from "@/features/shell/help-menu";
 import { buttonVariants } from "@/ui/button";
@@ -16,7 +17,7 @@ import { CustomBookOpen, HouseIcon } from "@/ui/icons";
 
 export function TopBar() {
 	const { t } = useLingui();
-	const { project, name } = useParams({ strict: false });
+	const { project, name, workflow } = useParams({ strict: false });
 
 	return (
 		<header className="@container/bar flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
@@ -42,7 +43,13 @@ export function TopBar() {
 					)}
 				</Link>
 				{project !== undefined && (
-					<ProjectCrumb project={project} inNetwork={name !== undefined} />
+					<ProjectCrumb
+						project={project}
+						inNetwork={name !== undefined || workflow !== undefined}
+					/>
+				)}
+				{project !== undefined && workflow !== undefined && (
+					<WorkflowCrumb project={project} name={workflow} />
 				)}
 				{project !== undefined && name !== undefined && (
 					<>
