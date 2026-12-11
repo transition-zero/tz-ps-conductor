@@ -43,6 +43,8 @@ Left out:
 
 ## Why this is not trivial
 
+This section describes the code as it stood before this work.
+
 **The MCP tool sends Python floats today, so a file read needs another path.**
 - `SeriesToWrite` is `{type, attribute, component, values}`
   (`backend/libs/tz_ps_http/src/tz_ps_http/mcp/server.py:198-202`).
@@ -71,9 +73,8 @@ staged series lines, or as one well-formed body, but not as bodies joined end to
   (`backend/libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem/connection_settings.py:11`).
   So "the rows are the axis, in order" cannot rest on the order `read_csv` returns.
 - Parquet has `file_row_number`.
-- A join from each label to its axis position writes the right values, but it cannot
-  see a file whose rows are out of order. Checking the order needs each row's position in
-  the file (decision 8).
+- A join from each label to its axis position writes the right values whatever the row
+  order, which is what decision 8 takes.
 
 **DuckDB matches column names without regard to case.** A file read with its first row as
 the header could therefore mix up `Load` and `load`. The reader avoids this (decision 9):
@@ -157,4 +158,4 @@ and the blanks it accepts. Those rules must accept what the UI writes: `Infinity
 | A wide file of about ten million values holds no Python float per value | a memory test like `tests/test_series_patch_memory.py` |
 | A component CSV adds its rows in one version with the inline components, and a cell that does not convert is refused, naming its row and column | conductor reader tests, and `test_build_networks.py` |
 | A network is built from a component CSV and a series CSV, then solved, and a refused row adds none of the file's components | `tests/features/mcp_server.feature` |
-| The instructions and the prompt tell a client to write a file with a script, or pass the user's own file, otherwise send values or components inline, and to use a pattern only for values that repeat | `libs/tz_ps_http/tests/test_mcp_reference.py` and `test_mcp_tools.py` |
+| The instructions and the prompt tell a client to write a file with a script, or pass the user's own file, otherwise send values or components inline, and to use a pattern only for values that repeat | `libs/tz_ps_http/tests/test_mcp_reference.py` and `test_build_networks.py` |

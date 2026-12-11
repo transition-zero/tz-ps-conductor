@@ -38,7 +38,6 @@ _PROJECT = "acme"
 
 _NETWORK = "baseline"
 
-_KEY = NetworkKey(project=_PROJECT, name=_NETWORK)
 
 _TIMESTEPS = ("t0", "t1", "t2")
 
