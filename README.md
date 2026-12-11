@@ -15,9 +15,9 @@ with [PyPSA](https://pypsa.org), and keeping every version.**
 
 | Windows | macOS (Apple silicon) | Linux |
 | --- | --- | --- |
-| [Installer (`.exe`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-win-x64.exe) | [Disk image (`.dmg`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-mac-arm64.dmg) | [AppImage](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-linux-x86_64.AppImage) |
+| [Installer (`.exe`)](https://github.com/transition-zero/tz-ps-conductor/releases/latest/download/tz-ps-conductor-win-x64.exe) | [Disk image (`.dmg`)](https://github.com/transition-zero/tz-ps-conductor/releases/latest/download/tz-ps-conductor-mac-arm64.dmg) | [AppImage](https://github.com/transition-zero/tz-ps-conductor/releases/latest/download/tz-ps-conductor-linux-x86_64.AppImage) |
 
-These are version 1.0.0-rc.2. Every version, and the Python wheel, is on the
+These are the latest release. Every version, and the Python wheel, is on the
 [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
 
 Each installer carries its own Python. Install [git](https://git-scm.com) too, or each
