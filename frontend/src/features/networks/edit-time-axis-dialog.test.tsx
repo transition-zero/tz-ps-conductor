@@ -1481,6 +1481,71 @@ test("a slice the server warns about lists each warning in the toast", async () 
 	expect(within(toast).getByText("Another thing to know.")).toBeVisible();
 });
 
+test("a Save refused for constraints lists what each constraint's error says", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-constraints",
+				"1 constraint problem, in 'daily'",
+				[
+					{
+						location: "body.constraints.0.expression",
+						message: "The labels are not dates.",
+					},
+				],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await waitFor(() => expect(indexReads).toBe(1));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"1 constraint problem, in 'daily': The labels are not dates.",
+	);
+});
+
+test("a slice refused for constraints lists what each constraint's error says", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-constraints",
+				"2 constraint problems, in 'daily', 'monthly'",
+				[
+					{
+						location: "body.constraints.0.expression",
+						message: "The first thing is wrong.",
+					},
+					{
+						location: "body.constraints.1.expression",
+						message: "The second thing is wrong.",
+					},
+				],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = dialog.getByLabelText("Until");
+	await typeLabel(user, to, "2019-01-01 11:00");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"2 constraint problems, in 'daily', 'monthly': The first thing is wrong. The second thing is wrong.",
+	);
+});
+
 test("a label typed off the axis stays in its picker after the picker closes", async () => {
 	// Arrange
 	series = held(1);

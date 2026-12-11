@@ -65,20 +65,20 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | a step in a value through bus0 | Link.bus0.v_nom >= 1        | 5        | 9        |
       | a step in a filter through bus | Link[bus.v_nom >= 1].p_nom <= 5 | 5    | 19   |
 
-  Scenario Outline: A sum for each calendar period checks with no problem where every timestep is a date, <case>
+  Scenario Outline: A sum for each calendar period checks with no problem where each period's weightings add up to its length, <case>
     Given a running API against an empty warehouse
     And project "acme" holds the battery network "baseline"
-    When the timesteps of the network are replaced with ["2030-01-31 00:00", "2030-01-31 12:00", "2030-02-01 00:00", "2030-02-01 12:00"]
+    When the timesteps of the network are sent the body {"timesteps": <timesteps>, "snapshot_weightings": {"generators": <weightings>}}
     And the constraints [{"name": "c", "expression": "<expression>"}] are checked against the network
     Then the API answers 200
     And the check finds no problem
 
     Examples:
-      | case                        | expression                                                                 |
-      | each day                    | sum(Generator.p, over=day) <= 1600                                         |
-      | each month                  | sum(Generator.p, over=month) <= 1600                                       |
-      | each day on both sides      | sum(Generator[\"gas\"].p, over=day) <= 0.5 * sum(Load[\"demand\"].p_set, over=day) |
-      | a mean and a count of inputs | mean(Generator.p, over=day) <= count(Generator.p_max_pu, over=day)        |
+      | case                        | expression | timesteps | weightings |
+      | each day                    | sum(Generator.p, over=day) <= 1600 | ["2030-01-31 00:00", "2030-01-31 12:00", "2030-02-01 00:00", "2030-02-01 12:00"] | [12, 12, 12, 12] |
+      | each month                  | sum(Generator.p, over=month) <= 1600 | ["2030-01-01", "2030-02-01"] | [744, 672] |
+      | each day on both sides      | sum(Generator[\"gas\"].p, over=day) <= 0.5 * sum(Load[\"demand\"].p_set, over=day) | ["2030-01-31 00:00", "2030-01-31 12:00", "2030-02-01 00:00", "2030-02-01 12:00"] | [12, 12, 12, 12] |
+      | a mean and a count of inputs | mean(Generator.p, over=day) <= count(Generator.p_max_pu, over=day) | ["2030-01-31 00:00", "2030-01-31 12:00", "2030-02-01 00:00", "2030-02-01 12:00"] | [12, 12, 12, 12] |
 
   Scenario Outline: A check refuses a calendar period that the timesteps cannot give, <case>
     Given a running API against an empty warehouse
@@ -107,6 +107,131 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
     And the refusal locates "body.constraints.0.expression" from 22 to 25
     And the refusal says "`over=day` needs a date for each timestep, and `t0` is not one."
     And the network is still at the version that was remembered
+
+  Scenario Outline: New labels for the timesteps are refused where a saved calendar period cannot read them, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": ["2030-01-01 00:00", "2030-01-01 12:00"], "snapshot_weightings": {"generators": [12, 12]}}
+    And the constraints of the network are replaced with [{"name": "daily", "expression": "sum(Generator.p, over=day) <= 1600"}]
+    And the network's current version is remembered
+    And the timesteps of the network are sent the body {"timesteps": <timesteps>}
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal says "<message>"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | case                 | timesteps                                | message |
+      | labels are not dates | ["t0", "t1", "t2"]                       | `over=day` needs a date for each timestep, and `t0` is not one. |
+      | labels out of order  | ["2030-01-02 00:00", "2030-01-01 00:00"] | `over=day` needs the timesteps in order of time, and `2030-01-01 00:00` is earlier than the one before it. |
+
+  Scenario: New labels for the timesteps that a saved calendar period can read are written
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": ["2030-01-01 00:00", "2030-01-01 12:00"], "snapshot_weightings": {"generators": [12, 12]}}
+    And the constraints of the network are replaced with [{"name": "daily", "expression": "sum(Generator.p, over=day) <= 1600"}]
+    And the timesteps of the network are sent the body {"timesteps": ["2031-01-01 00:00", "2031-01-01 12:00", "2031-01-02 00:00"]}
+    Then the API answers 200
+
+  Scenario: A slice that cuts a saved calendar period is written, and answers the constraint's warning
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"], "snapshot_weightings": {"generators": [12, 12, 12, 12]}}
+    And the constraints of the network are replaced with [{"name": "daily", "expression": "sum(Generator.p, over=day) <= 1600"}]
+    And the timesteps of the network are sent the slice {"keep": ["2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"]}
+    Then the API answers 200
+    And the slice answers the warnings
+      """
+      [{"type": "constraint-warning", "location": "daily", "message": "The first day starts part-way through, at `2030-01-01 12:00`, so its limit covers only part of a day."}]
+      """
+
+  Scenario: A slice that cuts no saved calendar period answers no warning
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"], "snapshot_weightings": {"generators": [12, 12, 12, 12]}}
+    And the constraints of the network are replaced with [{"name": "daily", "expression": "sum(Generator.p, over=day) <= 1600"}]
+    And the timesteps of the network are sent the slice {"keep": ["2030-01-02 00:00", "2030-01-02 12:00"]}
+    Then the API answers 200
+    And the slice answers the warnings
+      """
+      []
+      """
+
+  # Each axis below weighs a timestep by the hours it lasts, so no scenario here meets the
+  # warning for weightings.
+  # Only labels are at hand, so a period is cut where a timestep one step further out would
+  # fall in it and it holds fewer timesteps than another period.
+  Scenario Outline: A check warns of a period that the timesteps cut short, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": <timesteps>, "snapshot_weightings": {"generators": <weightings>}}
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=<period>) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check warns "<message>" from 22 to <end>
+
+    Examples:
+      | case                     | period | end | timesteps | weightings | message |
+      | a late start             | day    | 25  | ["2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"] | [12, 12, 12] | The first day starts part-way through, at `2030-01-01 12:00`, so its limit covers only part of a day. |
+      | an early end             | day    | 25  | ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00"] | [12, 12, 12] | The last day ends part-way through, at `2030-01-02 00:00`, so its limit covers only part of a day. |
+      | both                     | day    | 25  | ["2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00", "2030-01-03 00:00"] | [12, 12, 12, 12] | The first day starts part-way through, at `2030-01-01 12:00`, and the last ends part-way through, at `2030-01-03 00:00`, so their limits cover only part of a day. |
+      | one period, cut twice    | month  | 27  | ["2030-01-10", "2030-01-11", "2030-01-12"] | [24, 24, 24] | The first month starts part-way through, at `2030-01-10`, and the last ends part-way through, at `2030-01-12`, so their limits cover only part of a month. |
+
+  Scenario Outline: A check finds no problem in periods the timesteps do not cut, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": <timesteps>, "snapshot_weightings": {"generators": <weightings>}}
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=<period>) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem
+
+    Examples:
+      | case                                      | period | timesteps | weightings |
+      | whole days                                | day    | ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"] | [12, 12, 12, 12] |
+      | one timestep for each day                 | day    | ["2030-01-01", "2030-01-02", "2030-01-03"] | [24, 24, 24] |
+      | one timestep for each month               | month  | ["2030-01-01", "2030-02-01", "2030-03-01"] | [744, 672, 744] |
+      | a day for each month, from 15 January     | month  | ["2030-01-15 00:00", "2030-01-15 12:00", "2030-02-15 00:00", "2030-02-15 12:00", "2030-12-15 00:00", "2030-12-15 12:00"] | [372, 372, 336, 336, 372, 372] |
+      | a day of 23 hours                         | day    | ["2030-03-31T00:00+00:00", "2030-03-31T12:00+01:00", "2030-04-01T00:00+01:00", "2030-04-01T12:00+01:00"] | [11, 12, 12, 12] |
+      | timesteps of 3 hours with a weighting of 3 | day   | ["2030-01-01 00:00", "2030-01-01 03:00", "2030-01-01 06:00", "2030-01-01 09:00", "2030-01-01 12:00", "2030-01-01 15:00", "2030-01-01 18:00", "2030-01-01 21:00"] | [3, 3, 3, 3, 3, 3, 3, 3] |
+      | timesteps that cross a day's boundary     | day    | ["2030-01-01 00:00", "2030-01-01 07:00", "2030-01-01 14:00", "2030-01-01 21:00", "2030-01-02 04:00", "2030-01-02 11:00", "2030-01-02 18:00"] | [7, 7, 7, 7, 7, 7, 6] |
+
+  Scenario: A check finds no problem on an hourly axis that weighs each timestep 1
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with 48 hourly timesteps from "2030-01-01"
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=day) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem
+
+  Scenario Outline: A check warns once where the weightings in a period do not add up to its length, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": <timesteps>, "snapshot_weightings": {"generators": <weightings>}}
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=<period>) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check warns "<message>" from 22 to <end>
+
+    Examples:
+      | case                                  | period | end | timesteps | weightings | message |
+      | days that each stand for 52           | day    | 25  | ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"] | [624, 624, 624, 624] | Days sum 1,248 weighted hours, not 24, so the limit covers about 52 days of dispatch. |
+      | days that stand for different counts  | day    | 25  | ["2030-01-15 00:00", "2030-01-15 12:00", "2030-02-15 00:00", "2030-02-15 12:00"] | [372, 372, 336, 336] | Days sum 672 to 744 weighted hours, not 24, so the limit covers about 28 to 31 days of dispatch. |
+      | a weighting of 1 on timesteps of 12 hours | day | 25 | ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"] | [1, 1, 1, 1] | Days sum 2 weighted hours, not 24, so the limit covers about 0.083 days of dispatch. |
+      | months of different lengths           | month  | 27  | ["2030-01-01", "2030-02-01"] | [24, 24] | Months sum 24 weighted hours, not 672 to 744, so the limit covers about 0.032 to 0.036 months of dispatch. |
+      | only the total over the days          | day    | 25  | ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00", "2030-01-03 00:00", "2030-01-03 12:00", "2030-01-04 00:00", "2030-01-04 12:00"] | [14, 14, 14, 14, 14, 14, 14, 14] | Days sum 112 weighted hours in total, not 96, so each limit covers about 1.2 days of dispatch. |
+
+  Scenario: A cut period is left out of the comparison of weightings
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": ["2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"], "snapshot_weightings": {"generators": [999, 12, 12]}}
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=day) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check warns "The first day starts part-way through, at `2030-01-01 12:00`, so its limit covers only part of a day." from 22 to 25
+
+  Scenario: A save keeps a calendar period that the timesteps cut short
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are sent the body {"timesteps": ["2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"], "snapshot_weightings": {"generators": [12, 12, 12]}}
+    And the constraints of the network are replaced with [{"name": "c", "expression": "sum(Generator.p, over=day) <= 1600"}]
+    Then the API answers 200
 
   # Only one name written alone drops the component dimension; a filter that happens to
   # match one link keeps it, so the shape never depends on the data.

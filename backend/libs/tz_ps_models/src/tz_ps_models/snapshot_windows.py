@@ -115,6 +115,101 @@ def build_period_keys(labels: Sequence[str], period: Period) -> list[int] | Unre
     return [_build_bucket_key(time, _BUCKETS_BY_PERIOD[period], 0) for time in times]
 
 
+@dataclass(frozen=True)
+class PeriodSpan:
+    """One calendar period of an axis of labels."""
+
+    first: int
+    """The position of the period's first label."""
+    count: int
+    hours: float
+    """The period's length in real time, so a day of a clock change is 23 or 25."""
+
+
+@dataclass(frozen=True)
+class PeriodSpans:
+    spans: tuple[PeriodSpan, ...]
+    is_cut_at_start: bool
+    is_cut_at_end: bool
+    """A first or last period is cut where a timestep one step further out would fall in
+    it, and it holds fewer timesteps than another period. Labels do not say how long a
+    timestep lasts, so the count tells a cut period from a sampled one: a day that stands
+    for each month, from 15 January, cuts nothing."""
+
+
+def build_period_spans(labels: Sequence[str], period: Period) -> PeriodSpans | UnreadableLabel:
+    moments = _read_moments(labels)
+    if isinstance(moments, UnreadableLabel):
+        return moments
+    buckets = _BUCKETS_BY_PERIOD[period]
+    groups: list[list[int]] = []
+    previous: int | None = None
+    for position, (wall, _) in enumerate(moments):
+        key = _build_bucket_key(wall, buckets, 0)
+        if key != previous:
+            groups.append([])
+        groups[-1].append(position)
+        previous = key
+    spans = tuple(
+        PeriodSpan(group[0], len(group), _calculate_period_hours(moments, groups, index, period))
+        for index, group in enumerate(groups)
+    )
+    return PeriodSpans(
+        spans,
+        _is_cut(moments, spans, period, at_end=False),
+        _is_cut(moments, spans, period, at_end=True),
+    )
+
+
+def _calculate_period_hours(
+    moments: Sequence[tuple[int, int]], groups: Sequence[Sequence[int]], index: int, period: Period
+) -> float:
+    """The offset at the period's end is that of the next period's first label, and of this
+    period's last label where it is the last."""
+    first = moments[groups[index][0]]
+    closing = moments[groups[index + 1][0] if index + 1 < len(groups) else groups[index][-1]]
+    start, end = _build_period_bounds(first[0], period)
+    starts_at = start - (first[0] - first[1])
+    ends_at = end - (closing[0] - closing[1])
+    return (ends_at - starts_at) / 3_600_000
+
+
+def _is_cut(
+    moments: Sequence[tuple[int, int]],
+    spans: Sequence[PeriodSpan],
+    period: Period,
+    *,
+    at_end: bool,
+) -> bool:
+    if len(moments) < 2:
+        return False
+    span = spans[-1] if at_end else spans[0]
+    others = [other.count for other in spans if other is not span]
+    if others and span.count >= max(others):
+        return False
+    if at_end:
+        wall = moments[-1][0]
+        beyond = wall + (moments[-1][1] - moments[-2][1])
+        return beyond < _build_period_bounds(wall, period)[1]
+    wall = moments[0][0]
+    beyond = wall - (moments[1][1] - moments[0][1])
+    return beyond >= _build_period_bounds(wall, period)[0]
+
+
+def _build_period_bounds(wall: int, period: Period) -> tuple[int, int]:
+    """The wall-clock start of the period that holds ``wall``, and of the one after it."""
+    day = wall // _DAY_MILLISECONDS
+    if period is Period.DAY:
+        return day * _DAY_MILLISECONDS, (day + 1) * _DAY_MILLISECONDS
+    moment = date.fromordinal(_EPOCH.toordinal() + day)
+    start = date(moment.year, moment.month, 1)
+    end = date(moment.year + moment.month // 12, moment.month % 12 + 1, 1)
+    return (
+        (start.toordinal() - _EPOCH.toordinal()) * _DAY_MILLISECONDS,
+        (end.toordinal() - _EPOCH.toordinal()) * _DAY_MILLISECONDS,
+    )
+
+
 def _parse_labels(labels: Sequence[str]) -> list[int] | None:
     """Every label's wall-clock time in milliseconds, and None unless every label is a date
     and none is earlier in real time than the one before."""
@@ -123,7 +218,16 @@ def _parse_labels(labels: Sequence[str]) -> list[int] | None:
 
 
 def _read_times(labels: Sequence[str]) -> list[int] | UnreadableLabel:
-    times: list[int] = []
+    moments = _read_moments(labels)
+    if isinstance(moments, UnreadableLabel):
+        return moments
+    return [wall for wall, _ in moments]
+
+
+def _read_moments(labels: Sequence[str]) -> list[tuple[int, int]] | UnreadableLabel:
+    """Each label's wall-clock time and real instant, or the first label that is not a date
+    or is earlier in real time than the one before."""
+    moments: list[tuple[int, int]] = []
     latest_instant: int | None = None
     for label in labels:
         read = _read_label(label)
@@ -133,8 +237,8 @@ def _read_times(labels: Sequence[str]) -> list[int] | UnreadableLabel:
         if latest_instant is not None and instant < latest_instant:
             return UnreadableLabel(label, is_out_of_order=True)
         latest_instant = instant
-        times.append(wall)
-    return times
+        moments.append((wall, instant))
+    return moments
 
 
 def _read_label(label: str) -> tuple[int, int] | None:

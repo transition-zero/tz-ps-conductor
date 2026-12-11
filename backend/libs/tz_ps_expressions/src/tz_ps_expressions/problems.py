@@ -20,9 +20,10 @@ from tz_ps_models.expressions import (
     ProblemSeverity,
     Quantity,
     Reference,
+    TimeAxis,
     ValueLookup,
 )
-from tz_ps_models.snapshot_windows import UnreadableLabel, build_period_keys
+from tz_ps_models.snapshot_windows import PeriodSpans, UnreadableLabel, build_period_spans
 
 from tz_ps_expressions._checks import (
     build_constraint_shape,
@@ -179,8 +180,8 @@ def _list_reference_errors(
 def _list_period_problems(
     parsed: ParsedConstraint, lookup: ConstraintLookup
 ) -> list[ExpressionProblem]:
-    """An error at the first calendar window, where the network's timesteps cannot give its
-    periods."""
+    """At the first calendar window: an error where the network's timesteps cannot give its
+    periods, and otherwise a warning for a cut period and one for the weightings."""
     call = next((held for held in iterate_calls(parsed) if isinstance(held.window, Period)), None)
     if call is None or not isinstance(call.window, Period):
         return []
@@ -191,11 +192,75 @@ def _list_period_problems(
     if not axis.labels:
         message = f"`over={call.window}` needs a date for each timestep, and the network has none."
         return [ExpressionProblem(message, call.over_position, call.over_end)]
-    read = build_period_keys(axis.labels, call.window)
+    read = build_period_spans(axis.labels, call.window)
     if isinstance(read, UnreadableLabel):
         message = _build_label_message(call.window, read)
         return [ExpressionProblem(message, call.over_position, call.over_end)]
-    return []
+    messages = (
+        _build_cut_message(call.window, axis, read),
+        _build_weighting_message(call.window, axis, read),
+    )
+    return [
+        ExpressionProblem(message, call.over_position, call.over_end, ProblemSeverity.WARNING)
+        for message in messages
+        if message is not None
+    ]
+
+
+def _build_cut_message(period: Period, axis: TimeAxis, read: PeriodSpans) -> str | None:
+    start = f"starts part-way through, at `{axis.labels[0]}`"
+    end = f"ends part-way through, at `{axis.labels[-1]}`"
+    if read.is_cut_at_start and read.is_cut_at_end:
+        return (
+            f"The first {period} {start}, and the last {end}, so their limits cover only "
+            f"part of a {period}."
+        )
+    if read.is_cut_at_start:
+        return f"The first {period} {start}, so its limit covers only part of a {period}."
+    if read.is_cut_at_end:
+        return f"The last {period} {end}, so its limit covers only part of a {period}."
+    return None
+
+
+def _build_weighting_message(period: Period, axis: TimeAxis, read: PeriodSpans) -> str | None:
+    """One warning where the weightings of the complete periods do not add up to their
+    lengths. A period is compared alone, and allowed the largest weighting it holds, since
+    a timestep can cross its boundary; where none differs alone, their totals are compared."""
+    complete = read.spans[int(read.is_cut_at_start) : len(read.spans) - int(read.is_cut_at_end)]
+    weighted = [sum(axis.weightings[span.first : span.first + span.count]) for span in complete]
+    largest = [max(axis.weightings[span.first : span.first + span.count]) for span in complete]
+    differing = [
+        (hours, span.hours)
+        for hours, span, allowed in zip(weighted, complete, largest, strict=True)
+        if abs(hours - span.hours) > allowed
+    ]
+    name = f"{period}s".capitalize()
+    if differing:
+        sums = _build_range([hours for hours, _ in differing])
+        lengths = _build_range([length for _, length in differing])
+        covered = _build_range([hours / length for hours, length in differing])
+        return (
+            f"{name} sum {sums} weighted hours, not {lengths}, so the limit covers about "
+            f"{covered} {period}s of dispatch."
+        )
+    total, length = sum(weighted), sum(span.hours for span in complete)
+    if not complete or abs(total - length) <= max(largest):
+        return None
+    return (
+        f"{name} sum {_build_number(total)} weighted hours in total, not "
+        f"{_build_number(length)}, so each limit covers about {_build_number(total / length)} "
+        f"{period}s of dispatch."
+    )
+
+
+def _build_range(values: Sequence[float]) -> str:
+    low, high = _build_number(min(values)), _build_number(max(values))
+    return low if low == high else f"{low} to {high}"
+
+
+def _build_number(value: float) -> str:
+    """Two significant figures below 100, and whole above."""
+    return f"{value:,.0f}" if abs(value) >= 100 else f"{value:.2g}"
 
 
 def _build_label_message(period: Period, unreadable: UnreadableLabel) -> str:

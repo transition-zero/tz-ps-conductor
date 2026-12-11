@@ -120,6 +120,18 @@ function heldSeries(
 }
 
 // Located as `Type.component.attribute`; a component name may itself hold dots.
+// The detail of a refusal for constraints names only the constraints, so each error's
+// message says why.
+function axisRefusalOf(error: unknown, fallback: string): DialogRefusal {
+	const refusal = refusalOf(error, fallback);
+	const problem = problemOf(error);
+	if (refusal.stale || problem?.type !== "/problems/invalid-constraints")
+		return refusal;
+	const said = (problem.errors ?? []).map(({ message }) => message);
+	if (said.length === 0) return refusal;
+	return { stale: false, detail: `${refusal.detail}: ${said.join(" ")}` };
+}
+
 function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
 	return (problem?.errors ?? []).map(({ location }) => {
 		const parts = location.split(".");
@@ -451,7 +463,7 @@ function ReplaceForm({
 					onSeriesHeld(problem);
 				else
 					onRefused(
-						refusalOf(error, t`Could not save the time axis. Try again.`),
+						axisRefusalOf(error, t`Could not save the time axis. Try again.`),
 					);
 			} finally {
 				onSubmittingChange(false);
@@ -611,7 +623,7 @@ function SliceForm({
 					description: warnings.length
 						? warnings.map((warning) => (
 								<span
-									key={`${warning.type}:${warning.location}`}
+									key={`${warning.type}:${warning.location}:${warning.message}`}
 									className="block"
 								>
 									{warning.message}
@@ -622,7 +634,7 @@ function SliceForm({
 				onDone();
 			} catch (error) {
 				onRefused(
-					refusalOf(error, t`Could not slice the time axis. Try again.`),
+					axisRefusalOf(error, t`Could not slice the time axis. Try again.`),
 				);
 			} finally {
 				onSubmittingChange(false);

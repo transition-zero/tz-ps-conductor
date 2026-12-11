@@ -203,7 +203,8 @@ def add_edit_tools(server: MCPServer) -> None:
         """Keep only the timesteps labelled ``keep``, in axis order, cutting every series
         and snapshot weighting to them, as one new version with no results. Keeping every
         label writes nothing. ``warnings`` says what the version holds that a solve may
-        not expect.
+        not expect, a custom constraint's warning on the kept timesteps included. A custom
+        constraint that the kept timesteps break refuses the slice.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -218,7 +219,10 @@ def add_edit_tools(server: MCPServer) -> None:
         found = sliced.part_year_investment
         return {
             **build_saved_version(owner.name, network, sliced.version.version_id, before),
-            "warnings": [] if found is None else [found.message],
+            "warnings": [
+                *([] if found is None else [found.message]),
+                *(f"`{held.name}`: {held.message}" for held in sliced.constraint_warnings),
+            ],
         }
 
     @server.tool(annotations=REPLACES)
