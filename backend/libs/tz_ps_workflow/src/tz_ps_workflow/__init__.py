@@ -20,6 +20,7 @@ from tz_ps_workflow._saved_versions import list_saved_versions, list_saved_versi
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_saves import SAVE_TITLE
+from tz_ps_workflow._step_types import StepField, StepParameter, StepValueKind, StepValueType
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
@@ -140,6 +141,7 @@ __all__ = [
     "ReservedNameError",
     "SAVE_TITLE",
     "StepDescription",
+    "StepField",
     "StepKeyNotFoundError",
     "StepNotFoundError",
     "StepOutputExpiredError",
@@ -147,7 +149,10 @@ __all__ = [
     "StepOutputNotRecordedError",
     "StepOutsideRunError",
     "StepPackageBrokenError",
+    "StepParameter",
     "StepPreviewNotFoundError",
+    "StepValueKind",
+    "StepValueType",
     "StopConditionInForEachError",
     "StoredModuleChangedError",
     "StoredModuleNotFoundError",

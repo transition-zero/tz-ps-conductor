@@ -6,12 +6,19 @@ import logging
 import threading
 import types
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Final
 
 from tz_ps_models import RequiredStep
 
 from tz_ps_workflow._step_definition import Recovery, find_step_definition, is_step_defined_in
+from tz_ps_workflow._step_types import (
+    StepParameter,
+    StepSignature,
+    StepValueType,
+    build_step_signature,
+)
 from tz_ps_workflow.errors import DuplicateStepNameError, StepPackageBrokenError, UnknownStepError
 
 STEP_ENTRY_POINT_GROUP: Final = "tz_ps_workflow.steps"
@@ -32,6 +39,25 @@ class StepDescription:
     package: str
     module: str
     function_name: str
+    function: Callable[..., object] = field(compare=False, repr=False)
+
+    # Read on first ask, not at build: a solve child reads the registry under a hard memory
+    # limit and never asks.
+    @cached_property
+    def signature(self) -> StepSignature:
+        return build_step_signature(self.function)
+
+    @property
+    def parameters(self) -> tuple[StepParameter, ...]:
+        return self.signature.parameters
+
+    @property
+    def output(self) -> StepValueType:
+        return self.signature.output
+
+    @property
+    def is_editable(self) -> bool:
+        return self.signature.is_editable
 
 
 @dataclass(frozen=True)
@@ -210,6 +236,7 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
                 package=package,
                 module=module.__name__,
                 function_name=function_name,
+                function=value,
             )
 
 

@@ -73,6 +73,7 @@ def test_a_step_of_an_installed_package_is_listed(
         package="my-cost-steps",
         module="my_cost_steps.steps",
         function_name="add_one",
+        function=listed["costs.add_one"].function,
     )
 
 
