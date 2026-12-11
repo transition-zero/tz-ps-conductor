@@ -130,6 +130,39 @@ def test_a_module_that_fails_to_import_is_logged_and_the_other_steps_are_listed(
     assert "the cost table is missing" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("name", "version"),
+    [("17", "1"), ('"odd.text_version"', '"v1"')],
+    ids=["number_name", "text_version"],
+)
+def test_a_step_whose_name_or_version_has_the_wrong_type_is_logged_and_the_others_are_listed(
+    install_step_package: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    version: str,
+) -> None:
+    # Arrange
+    source = f"""\
+from tz_ps_workflow import step
+
+
+@step(name={name}, version={version})
+def odd(value: float) -> float:
+    return value
+"""
+    install_step_package("odd-steps", {"odd_steps": source}, {"odd": "odd_steps"})
+    _install_cost_steps(install_step_package)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_workflow"):
+        steps = list_steps()
+
+    # Assert
+    assert [step.name for step in steps if step.module == "odd_steps"] == []
+    assert "costs.add_one" in [step.name for step in steps]
+    assert "'odd' of 'odd-steps'" in caplog.text
+
+
 def test_a_step_name_that_two_packages_announce_is_listed_by_neither(
     install_step_package: Callable[..., None],
 ) -> None:

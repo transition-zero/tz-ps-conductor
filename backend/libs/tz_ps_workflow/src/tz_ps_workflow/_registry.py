@@ -225,19 +225,30 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
         definition = find_step_definition(value)
         # An alias, such as add_one_v0 = add_one, is the same step under a second name.
         is_own_name = function_name == getattr(value, "__name__", None)
-        if definition is not None and is_own_name and is_step_defined_in(value, module.__name__):
-            yield StepDescription(
-                name=definition.name,
-                version=definition.version,
-                recovery=definition.recovery,
-                label=definition.label,
-                group=definition.group,
-                description=definition.description,
-                package=package,
-                module=module.__name__,
-                function_name=function_name,
-                function=value,
+        if definition is None or not is_own_name or not is_step_defined_in(value, module.__name__):
+            continue
+        if not isinstance(definition.name, str) or type(definition.version) is not int:
+            logger.warning(
+                "skipping the step %r of %r, whose name %r is not a str or whose version %r "
+                "is not an int",
+                function_name,
+                package,
+                definition.name,
+                definition.version,
             )
+            continue
+        yield StepDescription(
+            name=definition.name,
+            version=definition.version,
+            recovery=definition.recovery,
+            label=definition.label,
+            group=definition.group,
+            description=definition.description,
+            package=package,
+            module=module.__name__,
+            function_name=function_name,
+            function=value,
+        )
 
 
 def _build_cause(error: Exception) -> str:
