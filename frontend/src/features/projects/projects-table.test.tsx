@@ -369,7 +369,7 @@ test("deleting a project whose unsaved workflows cannot be dropped still deletes
 
 test("overlapping deletes each report the unsaved workflows they could not drop", async () => {
 	// Arrange
-	const listed = ["alpha", "beta", "gamma"].map((name) =>
+	const listed = ["alpha", "beta", "gamma", "delta"].map((name) =>
 		getGetProjectResponseMock({ name, network_count: 0 }),
 	);
 	let answerGamma = () => {};
@@ -394,7 +394,7 @@ test("overlapping deletes each report the unsaved workflows they could not drop"
 	useWorkflowDrafts.setState({
 		dropProject: async (project) => {
 			dropped.push(project);
-			if (project === "alpha") throw new Error("The lock was lost.");
+			if (project !== "gamma") throw new Error("The lock was lost.");
 		},
 	});
 	const track = startUserpilot();
@@ -418,19 +418,23 @@ test("overlapping deletes each report the unsaved workflows they could not drop"
 	await waitFor(() => expect(dropped).toEqual(["alpha"]));
 
 	// Act
-	await deleteTicked(["beta"], "Delete 1 project");
+	await deleteTicked(["beta", "delta"], "Delete 2 projects");
+	await waitFor(() => expect(dropped).toEqual(["alpha", "beta", "delta"]));
 	await waitFor(() =>
-		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 1 }),
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
 	);
 	answerGamma();
 
 	// Assert
-	await waitFor(() =>
-		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
-	);
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(2));
 	expect(
 		screen.getAllByText(
 			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toHaveLength(1);
+	expect(
+		screen.getAllByText(
+			"Could not remove these projects' unsaved workflows in this browser.",
 		),
 	).toHaveLength(1);
 }, 15000);

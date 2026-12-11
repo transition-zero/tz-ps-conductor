@@ -189,11 +189,11 @@ export function ProjectsTable({
 		);
 		if (unkept.length > 0)
 			toast.add({
-				title: t`${plural(unkept.length, {
+				title: plural(unkept.length, {
 					one: "Could not remove this project's unsaved workflows in this browser.",
 					other:
 						"Could not remove these projects' unsaved workflows in this browser.",
-				})}`,
+				}),
 				type: "error",
 			});
 		const count = results.filter(

@@ -277,7 +277,7 @@ test("creates a draft named constructor beside the project's other drafts", asyn
 	]);
 });
 
-test("creates nothing and offers Try again when the workflows cannot be read on Create", async () => {
+test("creates nothing and offers a retry when the workflows cannot be read on Create", async () => {
 	// Arrange
 	const { dialog, router } = await openDialog();
 	const name = dialog.getByLabelText("Name");
@@ -293,9 +293,8 @@ test("creates nothing and offers Try again when the workflows cannot be read on 
 
 	// Assert
 	expect(
-		await dialog.findByRole("button", { name: "Try again" }),
+		await dialog.findByText("Could not check the project. Try again."),
 	).toBeVisible();
-	expect(dialog.getByText("Could not load the workflows")).toBeVisible();
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
@@ -500,6 +499,64 @@ test("gives up on a project check under the lock that never answers, and offers 
 	await waitFor(async () =>
 		expect((await navigator.locks.query()).held).toEqual([]),
 	);
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("gives up on a project request that never answers, and offers a retry", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	server.use(
+		getGetProjectMockHandler(async () => {
+			await new Promise(() => {});
+			return getGetProjectResponseMock({ name: "Demo" });
+		}),
+	);
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Act
+	await vi.advanceTimersByTimeAsync(PROJECT_CHECK_TIMEOUT_MS);
+
+	// Assert
+	expect(
+		await dialog.findByText("Could not check the project. Try again."),
+	).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("gives up on a workflow list that never answers, and offers a retry", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	server.use(
+		getListWorkflowsMockHandler(async () => {
+			await new Promise(() => {});
+			return { items: [] };
+		}),
+	);
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Act
+	await vi.advanceTimersByTimeAsync(PROJECT_CHECK_TIMEOUT_MS);
+
+	// Assert
+	expect(
+		await dialog.findByText("Could not check the project. Try again."),
+	).toBeVisible();
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });

@@ -111,27 +111,8 @@ function NewWorkflowForm({
 			const name = value.name.trim();
 			setUnkept(false);
 			setUnchecked(false);
-			// Read outside the project's query: its 404 would swap the page, and with it
-			// this dialog, for the shell's not-found.
-			const exists = () =>
-				getProject(project).then(
-					() => true,
-					(error: unknown) => !isApiNotFound(error),
-				);
-			const found = await exists();
-			if (!current()) return;
-			setGone(!found);
-			if (!found) {
-				onGone();
-				return;
-			}
-			const result = await workflows.refetch();
-			if (!current()) return;
-			if (result.isError || result.data === undefined) return;
-			const stored = new Set(storedWorkflowNames(result.data.items));
-			if (workflowNameProblem(name, stored) !== undefined) return;
 			let vanished = false;
-			let unchecked = false;
+			let checkFailed = false;
 			const wanted = async () => {
 				if (!current()) return false;
 				const check = new AbortController();
@@ -157,7 +138,7 @@ function NewWorkflowForm({
 					]);
 					return workflowNameProblem(name, names) === undefined && current();
 				} catch {
-					unchecked = true;
+					checkFailed = true;
 					return false;
 				} finally {
 					clearTimeout(timer);
@@ -174,7 +155,7 @@ function NewWorkflowForm({
 				return;
 			}
 			if (!current()) return;
-			setUnchecked(unchecked);
+			setUnchecked(checkFailed);
 			if (vanished) {
 				setGone(true);
 				onGone();
