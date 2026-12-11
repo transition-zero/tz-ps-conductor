@@ -98,7 +98,7 @@ export function WorkflowsSection({ project }: { project: string }) {
 		actions = newButton("outline");
 		body = (
 			<>
-				{shown && shown.length > 0 && workflowsTable(shown)}
+				{shown && rows && rows.length > 0 && workflowsTable(shown)}
 				<div className="rounded-xl border border-dashed p-8">
 					<ReadFailed
 						title={t`Could not load the workflows`}

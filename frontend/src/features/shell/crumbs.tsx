@@ -469,6 +469,7 @@ function WorkflowList({
 					{each.name === name && each.draft === opensDraft && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
+			{isError && <NoMatch>{t`Could not load the workflows`}</NoMatch>}
 		</>
 	);
 }

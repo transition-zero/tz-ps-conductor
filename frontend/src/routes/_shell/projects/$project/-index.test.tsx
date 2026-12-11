@@ -2743,6 +2743,30 @@ test("keeps the unsaved workflows above the failed read", async () => {
 	).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
+test("says No workflows found over the failed read when a search hides every unsaved workflow", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			throw problem(500, "The store is down.");
+		}),
+	);
+	await draftWorkflow("raise-gas");
+	await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search workflows" }),
+		"coal",
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("No workflows found. Try a different name."),
+	).toBeVisible();
+	expect(screen.getByText("Could not load the workflows")).toBeVisible();
+});
+
 test("a workflow search still being typed stays with its project when another opens", async () => {
 	// Arrange
 	serveWorkflows([storedWorkflow("retire-coal", "2026-12-01T10:00:00Z")]);

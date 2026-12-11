@@ -554,6 +554,7 @@ test("lists the drafts in the crumb switcher when the workflows cannot be read",
 	expect(
 		await screen.findByRole("menuitem", { name: /^raise-gas\s*Unsaved$/ }),
 	).toBeVisible();
+	expect(screen.getByText("Could not load the workflows")).toBeVisible();
 });
 
 test.each([
