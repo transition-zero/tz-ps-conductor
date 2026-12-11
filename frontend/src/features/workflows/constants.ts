@@ -1,0 +1,6 @@
+export const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
+
+// The editor's route reads "new" as a path segment of its own.
+export const RESERVED_WORKFLOW_NAME = "new";
+
+export const SUGGESTED_WORKFLOW_NAME = "new-workflow";
