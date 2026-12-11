@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
 import { DOCK_TABS } from "@/features/workflows/constants";
 import type { DockTab } from "@/features/workflows/utils";
-import { Skeleton } from "@/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -48,11 +47,7 @@ export function WorkflowDock() {
 			<TabsContent value="step" className="p-4 text-sm text-muted-foreground">
 				{t`Select a step.`}
 			</TabsContent>
-			<TabsContent value="code" className="grid gap-2 p-4">
-				<Skeleton className="h-4 w-2/3" />
-				<Skeleton className="h-4 w-full" />
-				<Skeleton className="h-4 w-1/2" />
-			</TabsContent>
+			<TabsContent value="code" />
 			<TabsContent value="runs" className="p-4 text-center">
 				<p className="font-medium">{t`No runs yet`}</p>
 			</TabsContent>

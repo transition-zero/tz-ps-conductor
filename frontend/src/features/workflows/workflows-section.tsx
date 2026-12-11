@@ -6,7 +6,6 @@ import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/wor
 import { type ReactNode, useMemo } from "react";
 import { fromGridSort, toGridSort } from "@/components/data-grid";
 import { SearchBox } from "@/components/search-box";
-import { NetworksTableSkeleton } from "@/features/networks/networks-table";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { filterByName } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
@@ -14,9 +13,12 @@ import { WORKFLOWS_SORTS } from "@/features/workflows/constants";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { sortWorkflowRows, workflowRows } from "@/features/workflows/utils";
-import { WorkflowsTable } from "@/features/workflows/workflows-table";
+import {
+	WorkflowsTable,
+	WorkflowsTableSkeleton,
+} from "@/features/workflows/workflows-table";
 import { Button } from "@/ui/button";
-import { BanIcon, SearchIcon, WorkflowIcon } from "@/ui/icons";
+import { BanIcon, WorkflowIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
@@ -49,8 +51,8 @@ export function WorkflowsSection({ project }: { project: string }) {
 		);
 
 	const unavailable = capabilities.data?.workflow_runs;
-	const newButton = (
-		<Button variant="outline" size="lg" onClick={() => openNew(project)}>
+	const newButton = (variant: "outline" | "default") => (
+		<Button variant={variant} size="lg" onClick={() => openNew(project)}>
 			{t`New workflow`}
 		</Button>
 	);
@@ -66,7 +68,7 @@ export function WorkflowsSection({ project }: { project: string }) {
 			/>
 		);
 	} else if (workflows.error && !workflows.data) {
-		actions = newButton;
+		actions = newButton("outline");
 		body = (
 			<div className="rounded-xl border border-dashed p-8">
 				<ReadFailed
@@ -78,8 +80,8 @@ export function WorkflowsSection({ project }: { project: string }) {
 			</div>
 		);
 	} else if (!shown || !rows) {
-		actions = newButton;
-		body = <NetworksTableSkeleton rows={3} />;
+		actions = newButton("outline");
+		body = <WorkflowsTableSkeleton />;
 	} else if (rows.length === 0) {
 		body = (
 			<EmptyState
@@ -87,11 +89,11 @@ export function WorkflowsSection({ project }: { project: string }) {
 				title={t`No workflows yet`}
 				description={t`A workflow runs steps on a network in order: read it, change it, solve it, and keep what it finds.`}
 			>
-				{newButton}
+				{newButton("default")}
 			</EmptyState>
 		);
 	} else {
-		actions = newButton;
+		actions = newButton("outline");
 		body = (
 			<WorkflowsTable
 				workflows={shown}
@@ -105,13 +107,7 @@ export function WorkflowsSection({ project }: { project: string }) {
 						}),
 					});
 				}}
-				noRows={
-					<EmptyState
-						icon={<SearchIcon />}
-						title={t`No workflows found`}
-						description={t`Try a different name.`}
-					/>
-				}
+				noRows={t`No workflows found. Try a different name.`}
 			/>
 		);
 	}
