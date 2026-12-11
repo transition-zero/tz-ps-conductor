@@ -206,11 +206,12 @@ def _build_registry(announcements: tuple[_Announcement, ...]) -> StepRegistry:
         package = announcement.package
         try:
             module = importlib.import_module(announcement.module)
+            module_steps = list(_iterate_steps_of(module, package))
         except Exception as error:
             logger.exception("skipping the step module %r of %r", announcement.module, package)
             broken.append(_BrokenModule(package, announcement.module, _build_cause(error)))
             continue
-        steps.extend(_iterate_steps_of(module, package))
+        steps.extend(module_steps)
     return StepRegistry(tuple(steps), tuple(broken))
 
 

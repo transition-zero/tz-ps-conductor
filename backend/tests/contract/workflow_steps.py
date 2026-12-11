@@ -162,6 +162,41 @@ def __getattr__(name):
 """
 
 
+_UNENUMERABLE_MODULE = """\
+import sys
+
+
+class Unenumerable:
+    __name__ = "unenumerable_steps"
+
+    @property
+    def __dict__(self):
+        raise RuntimeError("no namespace")
+
+
+sys.modules[__name__] = Unenumerable()
+"""
+
+_PROXY_EXPORT_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="proxy.fine", version=1)
+def fine(value: float) -> float:
+    return value
+
+
+class _Proxy:
+    @property
+    def __class__(self):
+        raise ImportError("the optional dependency is missing")
+
+
+def __getattr__(name):
+    return _Proxy()
+"""
+
+
 def _install_unreadable_steps(install_step_package: InstallStepPackage) -> None:
     install_step_package(
         "unreadable-steps",
@@ -396,6 +431,51 @@ def test_the_graph_of_a_run_that_names_a_lazy_export_that_fails_answers_409(
     # Assert
     assert response.status_code == 409, response.text
     assert response.json()["type"].endswith("/workflow-run-unreadable")
+    assert "cannot give" in response.json()["detail"]
+
+
+@pytest.mark.inspects_code
+def test_the_graph_of_a_run_that_names_a_lazy_export_that_cannot_be_inspected_answers_409(
+    in_process_client: TestClient, install_step_package: InstallStepPackage, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package(
+        "proxy-steps", {"proxy_steps": _PROXY_EXPORT_STEPS}, {"proxy": "proxy_steps"}
+    )
+    run_id = _create_run_calling(
+        importlib.import_module("proxy_steps").fine, tmp_path, rename=("fine", "proxy")
+    )
+
+    # Act
+    response = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+
+    # Assert
+    assert response.status_code == 409, response.text
+    assert response.json()["type"].endswith("/workflow-run-unreadable")
+    assert "cannot give" in response.json()["detail"]
+
+
+@pytest.mark.inspects_code
+def test_a_module_whose_namespace_cannot_be_read_leaves_the_catalog_answering(
+    in_process_client: TestClient, install_step_package: InstallStepPackage, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package("added-steps", {"added_steps": _ONE_STEP}, {"added": "added_steps"})
+    install_step_package(
+        "unenumerable-steps",
+        {"unenumerable_steps": _UNENUMERABLE_MODULE},
+        {"unenumerable": "unenumerable_steps"},
+    )
+    run_id = _create_run_calling(importlib.import_module("added_steps").added, tmp_path)
+
+    # Act
+    listed = in_process_client.get(_STEPS_URL)
+    graph = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+
+    # Assert
+    assert listed.status_code == 200, listed.text
+    assert _find_step(listed.json(), "added.step")["name"] == "added.step"
+    assert graph.status_code == 200, graph.text
 
 
 @pytest.mark.inspects_code
@@ -437,7 +517,8 @@ def _create_run_calling(
     workflow.write(path)
     code = path.read_text(encoding="utf-8")
     if rename is not None:
-        code = code.replace(*rename)
+        old, new = rename
+        code = code.replace(f"import {old}", f"import {new}").replace(f"{old}(", f"{new}(")
     code_hash = write_run_code(get_object_store(), code)
     return create_workflow_run(
         WorkflowRunRequest(

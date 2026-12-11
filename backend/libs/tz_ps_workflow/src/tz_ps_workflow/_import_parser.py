@@ -141,11 +141,12 @@ def _parse_name(source: Source, registry: StepRegistry, alias: _Alias) -> Import
     registry.validate_imported_module(alias.module)
     try:
         value = getattr(importlib.import_module(alias.module), alias.node.name, None)
+        is_class = isinstance(value, type)
     except Exception as error:
         raise source.build_refusal(
             alias.node, f"the step module {alias.module} cannot give {alias.node.name}"
         ) from error
-    if registry.has_step(alias.module, alias.node.name) or isinstance(value, type):
+    if registry.has_step(alias.module, alias.node.name) or is_class:
         return ImportedName(alias.module, alias.node.name, value)
     raise source.build_refusal(
         alias.node,

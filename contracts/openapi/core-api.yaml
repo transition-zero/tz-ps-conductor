@@ -5270,7 +5270,8 @@ components:
           $ref: '#/components/schemas/WorkflowValue'
           description: >-
             Absent when the parameter has no default, or when its default cannot be read
-            as a workflow value, in which case the type is `unknown`.
+            as a workflow value, in which case the type is `unknown`. Also absent when the
+            type is `unknown`, even if Python has a readable default.
 
     WorkflowStepValueType:
       type: object
