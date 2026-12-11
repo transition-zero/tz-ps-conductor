@@ -29,6 +29,7 @@ from tz_ps_models.figures import Figure
 from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
+from tz_ps_models.network_map import NetworkMap
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, MethodWarning, RunMethod
 from tz_ps_models.run_warning import RunWarning
@@ -397,6 +398,12 @@ class Framework(Protocol):
     def group_looks(self) -> Mapping[str, GroupLook]:
         """By group key, where its values have a colour and a label of their own."""
         return {}
+
+    @property
+    def network_map(self) -> NetworkMap | None:
+        """What a map of this framework's networks reads, or None for a framework whose
+        networks no map draws."""
+        return None
 
     @property
     def guide(self) -> FrameworkGuide:

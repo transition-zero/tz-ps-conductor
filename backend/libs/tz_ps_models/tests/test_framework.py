@@ -616,6 +616,10 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
 
 
+def test_no_map_draws_a_framework_s_networks_unless_it_declares_one() -> None:
+    assert MockFramework("stub").network_map is None
+
+
 def test_a_framework_offers_no_view_preset_unless_it_declares_one() -> None:
     assert MockFramework("stub").view_presets == ()
 

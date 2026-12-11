@@ -295,6 +295,11 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
   Visualisation tab's chart components. A client that shows views shows the chart at the
   place of the call; any other client gets the same numbers. Its design is
   [MCP: Show a chart](2026-12-03-mcp-chart-view-design.md).
+- `show_map` answers what a map of a network holds, through
+  `Project.read_component_columns`, and names an MCP Apps view that draws the network as
+  the Map tab does. A client that shows views shows the map at the place of the call; any
+  other client gets the counts and the names of the components with no place. Its design
+  is [MCP: Show a map](2026-12-08-mcp-map-view-design.md).
 
 A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
 so one fits the smallest tool-output limit of the clients measured so far (Claude Code:
