@@ -5262,10 +5262,15 @@ components:
           description: Whether a call must give the parameter a value.
         is_keyword_only:
           type: boolean
-          description: Whether a call must give the parameter by keyword.
+          description: >-
+            Whether the Python signature takes the parameter by keyword. An
+            `attribute_changes` parameter is `**`, and the editor writes each change as its
+            own keyword entry.
         default:
           $ref: '#/components/schemas/WorkflowValue'
-          description: Absent when the parameter has no default.
+          description: >-
+            Absent when the parameter has no default, or when its default cannot be read
+            as a workflow value, in which case the type is `unknown`.
 
     WorkflowStepValueType:
       type: object
@@ -5273,10 +5278,10 @@ components:
       description: >-
         The type of a parameter or of an output, in the closed vocabulary that an editor
         builds one control from.
-      required: [kind, is_optional]
+      required: [kind, is_nullable]
       properties:
         kind: {$ref: '#/components/schemas/WorkflowStepValueKind'}
-        is_optional:
+        is_nullable:
           type: boolean
           description: Whether the value may also be null.
         allowed_values:
@@ -5312,7 +5317,9 @@ components:
           * `network_ref`: a reference to a saved network.
           * `boolean`, `integer`, `number`, `string`: one value.
           * `enum`: one of `allowed_values`.
-          * `tuple`, `list`: `items` holds the type of each member.
+          * `tuple`, `list`: `items` holds the type of each member. A parameter of a
+            tuple type is `unknown`, because a form holds no tuple; only an output is a
+            `tuple`.
           * `mapping`: JSON, keyed by text.
           * `attribute_changes`: the keyword arguments of a change step, each a
             `{"$set": ...}`, `{"$add": ...}` or `{"$scale": ...}`.
@@ -9778,7 +9785,10 @@ paths:
         by name, with the type of each parameter and of its output. A step name that
         two packages announce is in no listing, because neither step can be used.
 
-        Installing a step package changes the listing; revalidate with `If-None-Match`.
+        The server discovers step packages once for each process, so a package installed
+        while the server runs appears after a restart. The browser revalidates the cached
+        response; a client that sends `If-None-Match` itself gets a 304 while the listing
+        is unchanged.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:

@@ -60,8 +60,8 @@ export interface WorkflowStepParameter {
   type: WorkflowStepValueType;
   /** Whether a call must give the parameter a value. */
   is_required: boolean;
-  /** Whether a call must give the parameter by keyword. */
+  /** Whether the Python signature takes the parameter by keyword. An `attribute_changes` parameter is `**`, and the editor writes each change as its own keyword entry. */
   is_keyword_only: boolean;
-  /** Absent when the parameter has no default. */
+  /** Absent when the parameter has no default, or when its default cannot be read as a workflow value, in which case the type is `unknown`. */
   default?: WorkflowValue | null;
 }
