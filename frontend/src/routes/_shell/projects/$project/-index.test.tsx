@@ -63,6 +63,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { withoutWebLocks } from "@/test/web-locks";
 
 const DAY = 86_400_000;
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
@@ -2600,6 +2601,30 @@ test("opens the unsaved draft from its row though a stored workflow has its name
 
 test("says so when the browser cannot discard an unsaved draft from its row", async () => {
 	// Arrange
+	serveWorkflows([]);
+	await draftWorkflow("sweep");
+	await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for sweep" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Discard" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Could not discard the workflow in this browser."),
+	).toBeVisible();
+	expect(workflowRowNames()).toEqual(["sweepUnsaved"]);
+});
+
+test("says so when a browser without Web Locks cannot discard an unsaved draft from its row", async () => {
+	// Arrange
+	withoutWebLocks();
 	serveWorkflows([]);
 	await draftWorkflow("sweep");
 	await openPage();

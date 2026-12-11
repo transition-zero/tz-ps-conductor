@@ -14,6 +14,7 @@ import { useProjectsView } from "@/features/projects/use-projects-view";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { clipEvery } from "@/test/clipping";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	fireEvent,
@@ -25,6 +26,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { withoutWebLocks } from "@/test/web-locks";
 
 const projects: Project[] = [
 	getGetProjectResponseMock({ name: "alpha", network_count: 0 }),
@@ -309,6 +311,38 @@ test("deleting several projects drops the unsaved workflows of each that went", 
 	]);
 }, 15000);
 
+test("deleting several projects whose unsaved workflows cannot be dropped says so once, without Web Locks", async () => {
+	// Arrange
+	withoutWebLocks();
+	const form = { name: "raise-gas", variables: [], steps: [] };
+	for (const project of ["alpha", "beta"])
+		await useWorkflowDrafts.getState().create(project, "raise-gas", form);
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	const stale = [
+		"/projects/alpha/networks/base",
+		"/projects/beta/networks/base",
+	];
+
+	// Act
+	const { queryClient, track } = await deleteBoth([], (queryClient) => {
+		for (const key of stale) queryClient.setQueryData([key], "old");
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getAllByText(
+				"Could not remove these projects' unsaved workflows in this browser.",
+			),
+		).toHaveLength(1),
+	);
+	for (const key of stale)
+		expect(queryClient.getQueryData([key])).toBeUndefined();
+}, 15000);
+
 test("deleting a project whose unsaved workflows cannot be dropped still deletes it", async () => {
 	// Arrange
 	useWorkflowDrafts.setState({
@@ -324,7 +358,7 @@ test("deleting a project whose unsaved workflows cannot be dropped still deletes
 	);
 	expect(
 		await screen.findAllByText(
-			"Could not remove this project's unsaved workflows in this browser.",
+			"Could not remove these projects' unsaved workflows in this browser.",
 		),
-	).not.toHaveLength(0);
+	).toHaveLength(1);
 }, 15000);

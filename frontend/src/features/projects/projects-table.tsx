@@ -10,7 +10,7 @@ import {
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type RefObject, useMemo, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -102,19 +102,17 @@ export function ProjectsTable({
 		projects: Project[];
 		deleted?: boolean;
 	}>({ open: false, projects: [] });
-	const forget = (project: string) => {
+	const unkept = useRef<string[]>([]);
+	const forget = async (project: string) => {
 		removePath(queryClient, getGetProjectQueryKey(project)[0]);
 		void forgetProjectOnDelete(project);
-		useWorkflowDrafts
+		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
+		await useWorkflowDrafts
 			.getState()
 			.dropProject(project)
-			.catch(() =>
-				toast.add({
-					title: t`Could not remove this project's unsaved workflows in this browser.`,
-					type: "error",
-				}),
-			);
-		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
+			.catch(() => {
+				unkept.current.push(project);
+			});
 	};
 	const deleteProject = useDeleteProject({
 		mutation: {
@@ -163,6 +161,7 @@ export function ProjectsTable({
 		removeListItems<Project>(queryClient, path, (item) =>
 			chosen.some((project) => project.name === item.name),
 		);
+		unkept.current = [];
 		const results = await Promise.allSettled(
 			chosen.map(async (chosenProject) => {
 				const held = await deleteHeld.mutateAsync(chosenProject);
@@ -176,6 +175,11 @@ export function ProjectsTable({
 				return false;
 			}),
 		);
+		if (unkept.current.length > 0)
+			toast.add({
+				title: t`Could not remove these projects' unsaved workflows in this browser.`,
+				type: "error",
+			});
 		const count = results.filter(
 			(r) => r.status === "fulfilled" && r.value,
 		).length;
