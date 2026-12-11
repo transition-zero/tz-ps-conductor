@@ -4014,6 +4014,7 @@ calliope-registry = [
 ]
 dev = [
     { name = "calliope" },
+    { name = "duckdb" },
     { name = "httpx2" },
     { name = "import-linter" },
     { name = "ipykernel" },
@@ -4080,6 +4081,7 @@ provides-extras = ["pypsa", "pypsa-import", "calliope", "calliope-import", "git"
 calliope-registry = [{ name = "calliope", specifier = "==0.7.0" }]
 dev = [
     { name = "calliope", specifier = "==0.7.0" },
+    { name = "duckdb", specifier = ">=1.5,<2" },
     { name = "httpx2", specifier = ">=2.16" },
     { name = "import-linter", specifier = ">=2" },
     { name = "ipykernel", specifier = ">=7.3.0" },
