@@ -285,8 +285,8 @@ def build_placed_error(refusal: InvalidWorkflowError) -> PlacedError:
     return PlacedError(
         location=_build_encodable_text(build_location(held)),
         message=_build_encodable_text(str(refusal)),
-        step_id=_keep_encodable(refusal.step_id),
-        parameter=_keep_encodable(refusal.parameter),
+        step_id=_find_encodable_name(refusal.step_id),
+        parameter=_find_encodable_name(refusal.parameter),
     )
 
 
@@ -296,7 +296,7 @@ def _build_encodable_text(text: str) -> str:
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-def _keep_encodable(name: str | None) -> str | None:
+def _find_encodable_name(name: str | None) -> str | None:
     """A name the editor cannot match is left out rather than escaped into another name."""
     if name is None or _build_encodable_text(name) != name:
         return None

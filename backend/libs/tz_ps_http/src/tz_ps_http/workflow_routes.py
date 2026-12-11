@@ -106,7 +106,7 @@ def check_workflow(
 ) -> schemas.WorkflowCheck:
     try:
         workflow = build_workflow(body.workflow)
-        code = _run_and_locate_document_refusals(lambda: workflows.check(workflow))
+        code = _run_and_locate_document_refusals(lambda: workflows.build_stored_code(workflow))
     except InvalidWorkflowError as refusal:
         return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal))
     return schemas.WorkflowCheck(code=code, refusal=None)

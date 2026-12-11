@@ -205,11 +205,11 @@ def _replay_node(
             case _:
                 assert_never(node)
     except InvalidWorkflowError as refusal:
-        _place_refusal(refusal, node, place, catalog)
+        _set_refusal_place(refusal, node, place, catalog)
         raise
 
 
-def _place_refusal(
+def _set_refusal_place(
     refusal: InvalidWorkflowError, node: WorkflowNode, place: str, catalog: _StepCatalog
 ) -> None:
     """A refusal the replay raised itself names no step, and belongs to the innermost node

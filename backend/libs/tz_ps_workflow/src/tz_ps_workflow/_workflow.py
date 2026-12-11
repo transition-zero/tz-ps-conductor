@@ -8,7 +8,7 @@ from typing import Self
 
 from pydantic import JsonValue
 
-from tz_ps_workflow._generator import build_module_text, build_stored_module_text
+from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._launch import RunArguments, RunFromArguments, run_workflow, run_workflow_from
 from tz_ps_workflow._module_parser import build_comment_warning, parse_module_text
 from tz_ps_workflow._run import WorkflowRun
@@ -31,9 +31,6 @@ class Workflow(WorkflowBuilder):
         module = build_module_text(self._graph, target.name)
         target.write_text(module, encoding="utf-8", newline="\n")
         return self
-
-    def build_stored_module_text(self) -> str:
-        return build_stored_module_text(self._graph)
 
     def run(
         self,

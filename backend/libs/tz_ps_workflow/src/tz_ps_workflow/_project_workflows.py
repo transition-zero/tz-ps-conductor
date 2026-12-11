@@ -119,7 +119,7 @@ class ProjectWorkflows:
         Project.get(project)
         return cls(project, get_warehouse().workflows)
 
-    def check(self, workflow: Workflow) -> str:
+    def build_stored_code(self, workflow: Workflow) -> str:
         """The code a create of ``workflow`` would store, refused as the create would refuse
         it. Writes nothing. Raises ``SyntaxError`` or ``RecursionError`` for a workflow whose
         module Python cannot read, as ``add`` and ``save`` do before they write."""

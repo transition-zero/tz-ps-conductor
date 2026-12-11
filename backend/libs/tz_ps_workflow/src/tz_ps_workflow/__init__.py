@@ -12,7 +12,6 @@ from tz_ps_workflow._launch import WorkflowRunHandles, get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
-from tz_ps_workflow._names import validate_stored_workflow_name
 from tz_ps_workflow._project_workflows import ProjectWorkflows, StoredWorkflow
 from tz_ps_workflow._references import LoopInput, LoopItem, Output, PassNumber, Previous, Var
 from tz_ps_workflow._registry import StepDescription, list_steps
@@ -193,5 +192,4 @@ __all__ = [
     "loop_until",
     "run_in_a_thread",
     "step",
-    "validate_stored_workflow_name",
 ]
