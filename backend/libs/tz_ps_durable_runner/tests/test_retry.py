@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, override
 
 import pytest
+from dbos import DBOS, WorkflowStatusString
 from tz_ps_durable_runner import (
     DurableConfig,
     RetryPolicy,
@@ -22,6 +23,8 @@ from tz_ps_models import FailureReason, NewVersionTarget, Outcome, StoredVersion
 from tz_ps_ports import (
     Published,
     SolveAttempt,
+    SolveSteps,
+    SolveStoppedError,
     SolveTask,
     TransientSolveError,
     build_log_context,
@@ -54,12 +57,23 @@ class FlakyWork:
         self.recorded.append(published.outcome)
 
 
+class _StoppedWork:
+    def solve(self, task: SolveTask) -> SolveAttempt:
+        raise SolveStoppedError
+
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
+        return Published(attempt.outcome, None)
+
+    def record_outcome(self, job_id: str, published: Published) -> None:
+        return None
+
+
 @pytest.fixture
 def quick_retries() -> RetryPolicy:
     return RetryPolicy(max_attempts=3, backoff_seconds=0.01, backoff_rate=1.0)
 
 
-def _start(runtime_for: Any, work: FlakyWork) -> None:
+def _start(runtime_for: Any, work: SolveSteps) -> None:
     start_durable_runtime(runtime_for(work, config=DurableConfig()))
 
 
@@ -349,3 +363,31 @@ def test_a_publish_that_cannot_store_leaves_dbos_nothing_to_log(
 
     # Assert
     assert dbos_errors == []
+
+
+def test_a_solve_the_stop_of_its_process_ended_leaves_its_workflow_pending(
+    runtime_for: Any, stored_version: StoredVersionInput, quick_retries: RetryPolicy
+) -> None:
+    """A take-over continues only a pending workflow, so one that DBOS recorded an end for
+    would leave its job running for good."""
+    # Arrange
+    _start(runtime_for, _StoppedWork())
+
+    try:
+        # Act
+        handle = DBOS.start_workflow(
+            solve_durably,
+            _JOB_ID,
+            stored_version,
+            NewVersionTarget(),
+            {},
+            quick_retries,
+            quick_retries,
+        )
+        with pytest.raises(SolveStoppedError):
+            handle.get_result()
+
+        # Assert
+        assert handle.get_status().status == WorkflowStatusString.PENDING.value
+    finally:
+        stop_durable_runtime()

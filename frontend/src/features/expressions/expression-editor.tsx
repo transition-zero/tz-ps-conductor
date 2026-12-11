@@ -37,6 +37,7 @@ import {
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
 import { ON_MAC } from "@/features/drafts/constants";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { ExpressionProblems } from "@/features/expressions/expression-problems";
 import {
 	type ExpressionPreviewSource,
@@ -367,7 +368,7 @@ export function ExpressionEditor({
 			htmlFor={id}
 			required={required}
 			invalid={invalid}
-			end={
+			help={
 				<FieldHelp
 					label={label}
 					description={[
@@ -377,6 +378,10 @@ export function ExpressionEditor({
 					]
 						.filter(Boolean)
 						.join(" ")}
+					link={{
+						href: EXPRESSION_LANGUAGE_URL,
+						text: t`The expression language`,
+					}}
 				/>
 			}
 			below={

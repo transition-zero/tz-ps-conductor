@@ -82,6 +82,7 @@ import {
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
@@ -1016,13 +1017,21 @@ export function ComponentGrid({
 						</Badge>
 					),
 				}),
-				...(hasFieldHelp(field) && {
+				...((hasFieldHelp(field) || expression) && {
 					headerEnd: (
 						<FieldHelp
 							label={field.display_name}
 							attribute={field.name}
 							unit={field.unit}
 							description={field.description}
+							link={
+								expression
+									? {
+											href: EXPRESSION_LANGUAGE_URL,
+											text: t`The expression language`,
+										}
+									: undefined
+							}
 						/>
 					),
 				}),

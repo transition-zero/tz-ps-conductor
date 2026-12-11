@@ -130,13 +130,10 @@ export function BuiltInTotals({
 	const objectiveHelp =
 		descriptions.get("objective") ?? objectiveFact?.description;
 	let objectiveValue: ReactNode;
-	let objectiveAside: ReactNode = objectiveHelp && (
-		<FieldHelp label={t`Objective`} description={objectiveHelp} />
-	);
 	if (runFailed) {
 		const retrying = run.isFetching;
-		objectiveAside = (
-			<div className="flex min-w-0 max-w-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-end">
+		objectiveValue = (
+			<div className="relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-end">
 				<span role="alert" className="text-foreground-secondary">
 					{retrying
 						? t`Reading the objective again…`
@@ -163,7 +160,7 @@ export function BuiltInTotals({
 			</div>
 		);
 	} else if (run.data === undefined)
-		objectiveAside = (
+		objectiveValue = (
 			<span role="status" aria-label={t`Loading the objective`}>
 				<Skeleton className="h-4 w-20 bg-foreground/8" />
 			</span>
@@ -201,7 +198,11 @@ export function BuiltInTotals({
 						linkRef={objectiveLink}
 						name={t`Objective`}
 						value={objectiveValue}
-						help={objectiveAside}
+						help={
+							objectiveHelp && (
+								<FieldHelp label={t`Objective`} description={objectiveHelp} />
+							)
+						}
 					/>
 				)}
 				{shown.map(({ name, unit, rows }) => {

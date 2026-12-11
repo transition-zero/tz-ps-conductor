@@ -31,6 +31,7 @@ from tz_ps_durable_runner.runtime import (
     import_durably,
     submit_workflow_run,
 )
+from tz_ps_durable_runner.takeover import TakeOverLoop
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
@@ -341,6 +342,81 @@ def test_a_launched_runtime_beats_in_the_jobs_database(
         assert runtime.heartbeats.list_live_executor_ids(since=launched) == [DBOS.executor_id]
     finally:
         stop_durable_runtime()
+
+
+class _Mark:
+    def __init__(self, unstopped_executor_id: str | None) -> None:
+        self._unstopped_executor_id = unstopped_executor_id
+        self.written: list[str] = []
+
+    def find_unstopped_executor_id(self) -> str | None:
+        return self._unstopped_executor_id
+
+    def write_executor_id(self, executor_id: str) -> None:
+        self.written.append(executor_id)
+
+
+def test_a_start_discards_the_beat_of_the_executor_that_ended_without_its_stop(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    runtime = runtime_for(recording_work(), executor_mark=_Mark("killed"))
+    runtime.heartbeats.record_beat("killed", time.time())
+    runtime.heartbeats.record_beat("another-process", time.time())
+
+    # Act
+    start_durable_runtime(runtime)
+
+    # Assert
+    try:
+        assert sorted(runtime.heartbeats.list_live_executor_ids(since=0.0)) == sorted(
+            ["another-process", DBOS.executor_id]
+        )
+    finally:
+        stop_durable_runtime()
+
+
+def test_a_start_writes_its_executor_to_the_mark(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    mark = _Mark(None)
+
+    # Act
+    start_durable_runtime(runtime_for(recording_work(), executor_mark=mark))
+
+    # Assert
+    try:
+        assert mark.written == [DBOS.executor_id]
+    finally:
+        stop_durable_runtime()
+
+
+def test_a_stop_ends_the_solves_after_the_take_over_and_before_the_beat_goes(
+    runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    calls: list[str] = []
+    stop_the_take_over = TakeOverLoop.stop
+
+    def record_the_take_over_stop(loop: TakeOverLoop) -> None:
+        calls.append("take-over")
+        stop_the_take_over(loop)
+
+    monkeypatch.setattr(TakeOverLoop, "stop", record_the_take_over_stop)
+    runtime = runtime_for(recording_work())
+
+    def record_the_solves_stop() -> None:
+        is_beating = DBOS.executor_id in runtime.heartbeats.list_live_executor_ids(since=0.0)
+        calls.append(f"solves, beating={is_beating}")
+
+    start_durable_runtime(replace(runtime, stop_the_solves=record_the_solves_stop))
+
+    # Act
+    stop_durable_runtime()
+
+    # Assert
+    assert calls == ["take-over", "solves, beating=True"]
 
 
 class _BlockingImportSteps:

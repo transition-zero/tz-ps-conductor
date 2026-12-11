@@ -28,7 +28,8 @@ export function ExpressionProblems({
 		<div
 			id={id}
 			role="status"
-			className="flex flex-col gap-1.5 text-foreground"
+			// Not `empty:hidden`: a hidden live region misses its first announcement.
+			className="flex flex-col gap-1.5 text-foreground empty:sr-only"
 		>
 			{failure !== undefined && (
 				<ExpressionProblemsFailure detail={failure.detail} />

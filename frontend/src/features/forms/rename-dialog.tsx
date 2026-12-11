@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
+import { FloatingField } from "@/features/forms/floating-field";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -10,7 +11,6 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 
 interface RenameDialogProps {
 	open: boolean;
@@ -90,10 +90,25 @@ function RenameForm({
 			</DialogHeader>
 			<form.Field name="name">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor="rename-name">{t`Name`}</Label>
+					<FloatingField
+						htmlFor="rename-name"
+						label={t`Name`}
+						invalid={refusal !== undefined}
+						below={
+							refusal !== undefined && (
+								<p
+									id="rename-name-error"
+									role="alert"
+									className="text-xs text-destructive"
+								>
+									{refusal}
+								</p>
+							)
+						}
+					>
 						<Input
 							id="rename-name"
+							className="h-11.5 rounded-lg px-3"
 							required
 							value={field.state.value}
 							aria-invalid={refusal !== undefined}
@@ -107,16 +122,7 @@ function RenameForm({
 								field.handleChange(event.target.value);
 							}}
 						/>
-						{refusal !== undefined && (
-							<p
-								id="rename-name-error"
-								role="alert"
-								className="text-xs text-destructive"
-							>
-								{refusal}
-							</p>
-						)}
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
 			<form.Subscribe
