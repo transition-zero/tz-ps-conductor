@@ -1,7 +1,10 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
-import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	useWorkflowDrafts,
+	workflowDraftOf,
+} from "@/features/workflows/use-workflow-drafts";
 import { Button } from "@/ui/button";
 
 export function WorkflowBar({
@@ -16,7 +19,7 @@ export function WorkflowBar({
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const draft = useWorkflowDrafts((state) => {
-		const found = state.drafts[project]?.[workflow];
+		const found = workflowDraftOf(state.drafts, project, workflow);
 		return found !== undefined &&
 			(found.baseVersionId === undefined) === (opens === "draft")
 			? found

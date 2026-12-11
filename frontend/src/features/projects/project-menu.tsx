@@ -15,6 +15,7 @@ import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import {
 	removeListItems,
@@ -139,6 +140,7 @@ export function ProjectMenuDialogs() {
 			queryKey: getListRunsQueryKey({ project: name }),
 		});
 		void forgetProjectOnDelete(name);
+		useWorkflowDrafts.getState().dropProject(name);
 		void refresh();
 	};
 

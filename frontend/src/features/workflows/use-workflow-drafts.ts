@@ -10,63 +10,118 @@ export interface WorkflowDraft {
 
 type ProjectDrafts = Record<string, WorkflowDraft>;
 
+export type Drafts = Record<string, ProjectDrafts>;
+
 interface WorkflowDrafts {
-	drafts: Record<string, ProjectDrafts>;
+	drafts: Drafts;
 	// False, and nothing written, when the project already has a draft of that name.
 	create: (project: string, name: string, form: WorkflowForm) => boolean;
 	discard: (project: string, name: string) => void;
 	moveProject: (from: string, to: string) => void;
+	dropProject: (project: string) => void;
 }
 
 const DRAFTS_KEY = "conductor:workflow-drafts";
+
+const NO_DRAFTS: ProjectDrafts = Object.freeze({});
+
+// Own keys only: a project or workflow may be named `constructor` or `__proto__`.
+export const projectDraftsOf = (
+	drafts: Drafts,
+	project: string,
+): ProjectDrafts =>
+	(Object.hasOwn(drafts, project) && drafts[project]) || NO_DRAFTS;
+
+export function workflowDraftOf(
+	drafts: Drafts,
+	project: string,
+	name: string,
+): WorkflowDraft | undefined {
+	const found = projectDraftsOf(drafts, project);
+	return Object.hasOwn(found, name) ? found[name] : undefined;
+}
+
+const without = <T>(record: Record<string, T>, key: string) =>
+	Object.fromEntries(Object.entries(record).filter(([each]) => each !== key));
+
+const storedDrafts = (stored: unknown): Drafts =>
+	(stored as { drafts?: Drafts } | undefined)?.drafts ?? {};
+
+// Another tab may have written since this one last heard, so each write starts from
+// what is stored; a missing key means every draft was cleared.
+function latestDrafts(inMemory: Drafts): Drafts {
+	try {
+		const raw = localStorage.getItem(DRAFTS_KEY);
+		return raw === null ? {} : storedDrafts(JSON.parse(raw).state);
+	} catch {
+		return inMemory;
+	}
+}
 
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
 		(set, get) => ({
 			drafts: {},
 			create: (project, name, form) => {
-				if (get().drafts[project]?.[name] !== undefined) return false;
-				set(({ drafts }) => ({
+				const drafts = latestDrafts(get().drafts);
+				if (workflowDraftOf(drafts, project, name) !== undefined) {
+					set({ drafts });
+					return false;
+				}
+				set({
 					drafts: {
 						...drafts,
-						[project]: { ...drafts[project], [name]: { form, edits: 0 } },
+						[project]: {
+							...projectDraftsOf(drafts, project),
+							[name]: { form, edits: 0 },
+						},
 					},
-				}));
+				});
 				return true;
 			},
-			discard: (project, name) =>
-				set(({ drafts }) => {
-					const { [name]: _, ...rest } = drafts[project] ?? {};
-					const { [project]: __, ...others } = drafts;
-					return {
-						drafts:
-							Object.keys(rest).length === 0
-								? others
-								: { ...others, [project]: rest },
-					};
-				}),
+			discard: (project, name) => {
+				const drafts = latestDrafts(get().drafts);
+				const rest = without(projectDraftsOf(drafts, project), name);
+				const others = without(drafts, project);
+				set({
+					drafts:
+						Object.keys(rest).length === 0
+							? others
+							: { ...others, [project]: rest },
+				});
+			},
 			// A draft the new name already holds stays, and the old name keeps the one it displaced.
-			moveProject: (from, to) =>
-				set(({ drafts }) => {
-					const moving = drafts[from];
-					if (moving === undefined || from === to) return {};
-					const target = drafts[to] ?? {};
-					const kept = Object.fromEntries(
-						Object.entries(moving).filter(([name]) => name in target),
-					);
-					const { [from]: _, ...others } = drafts;
-					return {
-						drafts: {
-							...others,
-							[to]: { ...moving, ...target },
-							...(Object.keys(kept).length > 0 && { [from]: kept }),
-						},
-					};
-				}),
+			moveProject: (from, to) => {
+				const drafts = latestDrafts(get().drafts);
+				const moving = projectDraftsOf(drafts, from);
+				if (moving === NO_DRAFTS || from === to) {
+					set({ drafts });
+					return;
+				}
+				const target = projectDraftsOf(drafts, to);
+				const kept = Object.fromEntries(
+					Object.entries(moving).filter(([name]) =>
+						Object.hasOwn(target, name),
+					),
+				);
+				set({
+					drafts: {
+						...without(drafts, from),
+						[to]: { ...moving, ...target },
+						...(Object.keys(kept).length > 0 && { [from]: kept }),
+					},
+				});
+			},
+			dropProject: (project) =>
+				set({ drafts: without(latestDrafts(get().drafts), project) }),
 		}),
 		{
 			name: DRAFTS_KEY,
 			partialize: ({ drafts }) => ({ drafts }),
+			merge: (stored, current) => ({
+				...current,
+				drafts: storedDrafts(stored),
+			}),
 		},
 	),
 );

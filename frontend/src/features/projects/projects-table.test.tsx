@@ -11,6 +11,7 @@ import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useProjectsView } from "@/features/projects/use-projects-view";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { clipEvery } from "@/test/clipping";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -289,4 +290,21 @@ test("a project already gone counts as deleted, with no error, and its drafts go
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("alpha", "base")),
 	).toBeUndefined();
+}, 15000);
+
+test("deleting several projects drops the unsaved workflows of each that went", async () => {
+	// Arrange
+	const form = { name: "raise-gas", variables: [], steps: [] };
+	for (const project of ["alpha", "beta", "gamma"])
+		useWorkflowDrafts.getState().create(project, "raise-gas", form);
+
+	// Act
+	await deleteBoth(["beta"]);
+
+	// Assert
+	await screen.findByText(/Could not delete beta/);
+	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual([
+		"beta",
+		"gamma",
+	]);
 }, 15000);

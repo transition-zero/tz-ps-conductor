@@ -300,6 +300,36 @@ test("renaming the project moves its unsaved workflows to the new name", async (
 	expect(drafts.Aurelia).toBeUndefined();
 });
 
+test("deleting the project drops its unsaved workflows", async () => {
+	// Arrange
+	const { create } = useWorkflowDrafts.getState();
+	const form = { name: "raise-gas", variables: [], steps: [] };
+	create("Aurelia", "raise-gas", form);
+	create("Other", "raise-gas", form);
+	server.use(getDeleteProjectMockHandler());
+	const { router, details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Actions for Aurelia" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
+		"Aurelia",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual(["Other"]);
+});
+
 test("a name already taken keeps the details open on the typed name with the server's word", async () => {
 	// Arrange
 	server.use(

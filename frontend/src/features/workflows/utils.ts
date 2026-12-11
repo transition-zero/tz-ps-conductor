@@ -9,14 +9,14 @@ import {
 	SUGGESTED_WORKFLOW_NAME,
 	WORKFLOW_NAME,
 } from "@/features/workflows/constants";
-import type { WorkflowDraft } from "@/features/workflows/use-workflow-drafts";
+import {
+	type Drafts,
+	projectDraftsOf,
+} from "@/features/workflows/use-workflow-drafts";
 
 /** The names of a project's drafts that no stored version underlies. */
-export const unversionedDraftNames = (
-	drafts: Record<string, Record<string, WorkflowDraft>>,
-	project: string,
-) =>
-	Object.entries(drafts[project] ?? {}).flatMap(([name, draft]) =>
+export const unversionedDraftNames = (drafts: Drafts, project: string) =>
+	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, draft]) =>
 		draft.baseVersionId === undefined ? [name] : [],
 	);
 
@@ -59,7 +59,7 @@ export interface WorkflowRow {
 export function workflowRows(
 	project: string,
 	stored: readonly Workflow[],
-	drafts: Record<string, Record<string, WorkflowDraft>>,
+	drafts: Drafts,
 ): WorkflowRow[] {
 	const storedNames = new Set(storedWorkflowNames(stored));
 	const saved = stored.flatMap(({ name, version, latest_run }) =>

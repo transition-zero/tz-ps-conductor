@@ -9,7 +9,10 @@ import { NO_PLACEHOLDER, RESTING_INPUT } from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
-import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	projectDraftsOf,
+	useWorkflowDrafts,
+} from "@/features/workflows/use-workflow-drafts";
 import {
 	storedWorkflowNames,
 	suggestWorkflowName,
@@ -53,13 +56,15 @@ function NewWorkflowForm({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	const projectDrafts = useWorkflowDrafts((state) => state.drafts[project]);
+	const projectDrafts = useWorkflowDrafts((state) =>
+		projectDraftsOf(state.drafts, project),
+	);
 	const workflows = useQuery(getListWorkflowsQueryOptions(project));
 	const taken = useMemo(
 		() =>
 			new Set([
 				...storedWorkflowNames(workflows.data?.items ?? []),
-				...Object.keys(projectDrafts ?? {}),
+				...Object.keys(projectDrafts),
 			]),
 		[workflows.data, projectDrafts],
 	);

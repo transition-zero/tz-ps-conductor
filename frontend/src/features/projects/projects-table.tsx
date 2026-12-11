@@ -27,6 +27,7 @@ import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { removeListItems, removePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -104,6 +105,7 @@ export function ProjectsTable({
 	const forget = (project: string) => {
 		removePath(queryClient, getGetProjectQueryKey(project)[0]);
 		void forgetProjectOnDelete(project);
+		useWorkflowDrafts.getState().dropProject(project);
 		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
 	};
 	const deleteProject = useDeleteProject({
