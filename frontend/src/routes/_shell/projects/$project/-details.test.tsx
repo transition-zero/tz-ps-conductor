@@ -322,11 +322,19 @@ test("deleting the project drops its unsaved workflows", async () => {
 		"Aurelia",
 	);
 
+	const leaving: string[][] = [];
+	const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+		if (toLocation.pathname === "/projects")
+			leaving.push(Object.keys(useWorkflowDrafts.getState().drafts));
+	});
+
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
 	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	unsubscribe();
+	expect(leaving).toEqual([["Other"]]);
 	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual(["Other"]);
 });
 
