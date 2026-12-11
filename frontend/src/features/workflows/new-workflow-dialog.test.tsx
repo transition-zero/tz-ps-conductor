@@ -68,6 +68,11 @@ async function openDialog(names: string[] = []) {
 	const rendered = await renderWithRouter({
 		initialLocation: "/projects/Demo",
 	});
+	const drafts = Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {});
+	// The section swaps its New workflow button once the list lands.
+	if (names.length === 0 && drafts.length === 0)
+		await screen.findByText("No workflows yet");
+	else await screen.findByRole("grid", { name: "Workflows" });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "New workflow" }),
 	);
