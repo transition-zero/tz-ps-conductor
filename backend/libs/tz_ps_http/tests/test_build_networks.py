@@ -1158,3 +1158,257 @@ def test_write_series_refuses_as_stale_when_the_version_it_read_is_gone_before_t
     assert result.is_error
     assert f"at version {seen['current']}" in _text(result)
     assert _read_version_number() == before + 1
+
+
+def _add_files(call_tool: CallTool, **more: Any) -> CallToolResult:
+    return _edit(call_tool, "add_components", {"project": "iberia", "network": "zonal", **more})
+
+
+def _count_components() -> dict[str, int]:
+    return dict(Project.get("iberia").get_network_record("zonal").component_counts)
+
+
+def test_add_components_adds_each_row_of_a_file_and_the_inline_components_as_one_version(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name,v_nom\nmadrid,220\nbilbao,400.5\n")
+    inline = [{"type": "Generator", "name": "solar", "attributes": {"bus": "madrid", "p_nom": 5.0}}]
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _count_components() == {"Bus": 2, "Generator": 1}
+    assert _read_version_number() == before + 1
+    assert Project.get("iberia").list_versions("zonal")[-1].title == "add 3 component(s)"
+    bilbao = (
+        Project.get("iberia")
+        .get_network("zonal")
+        .model.find_component(ComponentKey("bilbao", "Bus"))
+    )
+    assert bilbao is not None
+    assert getattr(bilbao, "v_nom") == 400.5  # noqa: B009
+
+
+def test_add_components_reads_a_file_alone(call_tool: CallTool, import_folder: Path) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\nmadrid\n")
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "buses"}])
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _count_components() == {"Bus": 1}
+
+
+def test_add_components_refuses_a_cell_that_does_not_convert_naming_its_row_and_column(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name,v_nom\nmadrid,220\nbilbao,abc\n")
+    inline = [{"type": "Bus", "name": "valencia", "attributes": {}}]
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert result.is_error
+    assert "buses.csv" in _text(result)
+    assert "row 3, column 2 ('v_nom')" in _text(result)
+    assert _count_components() == {}
+    assert _read_version_number() == before
+
+
+@pytest.mark.parametrize("relative", ["../buses.csv", "linked.csv"])
+def test_add_components_refuses_a_path_outside_the_import_folder_without_reading_it(
+    call_tool: CallTool, import_folder: Path, relative: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    outside = import_folder.parent / "buses.csv"
+    outside.write_text("name\nmadrid\n")
+    outside.chmod(0)
+    (import_folder / "linked.csv").symlink_to(outside)
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": str(import_folder / relative), "type": "Bus"}])
+
+    # Assert
+    assert result.is_error
+    assert "not inside the import folder" in _text(result)
+    assert _read_version_number() == before
+
+
+@pytest.mark.parametrize("extension", [".parquet", ".xlsx", ""])
+def test_add_components_refuses_a_file_that_is_not_a_csv(
+    call_tool: CallTool, import_folder: Path, extension: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    name = f"buses{extension}"
+    (import_folder / name).write_text("name\nmadrid\n")
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": name, "type": "Bus"}])
+
+    # Assert
+    assert result.is_error
+    assert ".csv" in _text(result)
+    assert "component file" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_add_components_names_the_resolved_path_of_a_file_that_is_not_a_csv(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.txt").write_text("name\nmadrid\n")
+    (import_folder / "buses.csv").symlink_to(import_folder / "buses.txt")
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}])
+
+    # Assert
+    assert result.is_error
+    assert "buses.txt is not a component file" in _text(result)
+
+
+@pytest.mark.parametrize("arguments", [{}, {"components": []}, {"files": []}])
+def test_add_components_refuses_a_call_that_gives_neither_components_nor_files(
+    call_tool: CallTool, arguments: dict[str, Any]
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, **arguments)
+
+    # Assert
+    assert result.is_error
+    assert "components or files" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_add_components_refuses_a_file_row_the_component_routes_refuse(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\nmadrid\n..\n")
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}])
+
+    # Assert
+    assert result.is_error
+    assert "cannot be named" in _text(result)
+    assert _read_version_number() == before
+
+
+@pytest.mark.parametrize("source", ["file", "inline"])
+def test_add_components_refuses_a_name_a_file_repeats_and_writes_nothing(
+    call_tool: CallTool, import_folder: Path, source: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text(
+        "name\nmadrid\n" + ("madrid\n" if source == "file" else "")
+    )
+    inline = [] if source == "file" else [{"type": "Bus", "name": "madrid", "attributes": {}}]
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert result.is_error
+    assert "madrid" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_add_components_refuses_a_call_whose_only_file_holds_no_component(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\n")
+    before = _read_version_number()
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}])
+
+    # Assert
+    assert result.is_error
+    assert "components or files" in _text(result)
+    assert _read_version_number() == before
+
+
+def test_add_components_adds_the_inline_components_beside_a_file_that_holds_none(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\n")
+    inline = [{"type": "Bus", "name": "madrid", "attributes": {}}]
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _count_components() == {"Bus": 1}
+
+
+def test_add_components_takes_one_name_for_components_of_different_types(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    (import_folder / "buses.csv").write_text("name\nmadrid\n")
+    inline = [{"type": "Generator", "name": "madrid", "attributes": {"bus": "madrid"}}]
+
+    # Act
+    result = _add_files(call_tool, files=[{"path": "buses.csv", "type": "Bus"}], components=inline)
+
+    # Assert
+    assert _content(result)["created"] is True
+    assert _count_components() == {"Bus": 1, "Generator": 1}
+
+
+def test_add_components_publishes_its_files_and_describes_them(tools: dict[str, Tool]) -> None:
+    # Arrange
+    tool = tools["add_components"]
+
+    # Act
+    description = " ".join((tool.description or "").split())
+    schema = tool.input_schema
+
+    # Assert
+    assert set(schema["$defs"]["ComponentFileToRead"]["properties"]) == {"path", "type"}
+    assert set(schema["required"]) == {"project", "network", "expected_version_id"}
+    assert "Give ``components``, ``files`` or both" in description
+    assert "a ``.csv`` file in the import folder" in description
+    assert "a ``name`` column" in description
+    assert "with a script when you can run one" in description
+    assert "the user's own file as it stands" in description
+    assert "send components inline" in description
+    assert "a decimal comma" in description
+    assert 'astype("Int64")' in description
+    assert "``index=False`` when ``name`` is already a column" in description
+    assert '``index_label="name"`` when the names are the index' in description
+    assert "A name repeated within the same type" in description
+    assert "a Bus and a Generator may share a name" in description
+    assert "PyPSA" not in description

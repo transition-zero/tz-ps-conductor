@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +40,8 @@ class McpContext:
     read_version_id: str = ""
     run: dict[str, Any] = field(default_factory=dict)
     file_columns: dict[str, list[float]] = field(default_factory=dict)
+    component_files: list[dict[str, str]] = field(default_factory=list)
+    series_files: list[dict[str, str]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -103,6 +106,26 @@ def _(mcp_context: McpContext, file_type: str, file_name: str, first: str, secon
     )
 
 
+@given("the MCP import folder holds the three-node network as component files and series files")
+def _(mcp_context: McpContext) -> None:
+    components, series = _split_three_node()
+    folder = mcp_context.settings.import_folder
+    mcp_context.component_files = _write_component_files(folder, components)
+    mcp_context.series_files = _write_three_node_series_files(folder, series)
+
+
+@given(
+    parsers.parse(
+        'the MCP import folder holds the component file "{file_name}" with a row whose '
+        '"{attribute}" is "{cell}"'
+    )
+)
+def _(mcp_context: McpContext, file_name: str, attribute: str, cell: str) -> None:
+    (mcp_context.settings.import_folder / file_name).write_text(
+        f"name,{attribute}\nnorth,400\nsouth,{cell}\n"
+    )
+
+
 @given(parsers.parse('an MCP client has read network "{network}" of "{project}"'))
 def _(mcp_context: McpContext, network: str, project: str) -> None:
     read = _call(mcp_context, "get_network", {"project": project, "network": network})
@@ -157,6 +180,74 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
         {"project": project, "network": network, "components": components},
     )
     _call(mcp_context, "write_series", {"project": project, "network": network, "series": series})
+
+
+@when(
+    parsers.parse(
+        'an MCP client creates the empty three-node network "{network}" in project "{project}"'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    _call(mcp_context, "create_project", {"name": project})
+    _call(
+        mcp_context,
+        "create_network",
+        {
+            "project": project,
+            "name": network,
+            "framework": "PyPSA",
+            "timesteps": list(THREE_NODE_TIMESTEPS),
+        },
+    )
+
+
+@when(
+    parsers.parse(
+        'an MCP client adds the components of network "{network}" of "{project}" from the '
+        "component files"
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    _call(
+        mcp_context,
+        "add_components",
+        {"project": project, "network": network, "files": mcp_context.component_files},
+    )
+
+
+@when(
+    parsers.parse(
+        'an MCP client adds buses to network "{network}" of "{project}" from the file "{file_name}"'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str, file_name: str) -> None:
+    result = _call_tool(
+        mcp_context,
+        "add_components",
+        {
+            "project": project,
+            "network": network,
+            "files": [{"path": file_name, "type": "Bus"}],
+        },
+    )
+    assert result.is_error, result.structured_content
+    mcp_context.refusal = " ".join(
+        block.text for block in result.content if isinstance(block, TextContent)
+    )
+
+
+@when(
+    parsers.parse(
+        'an MCP client writes the series of network "{network}" of "{project}" from the '
+        "series files"
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    _call(
+        mcp_context,
+        "write_series",
+        {"project": project, "network": network, "files": mcp_context.series_files},
+    )
 
 
 @when(
@@ -496,6 +587,38 @@ def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 attributes[attribute] = value
         components.append({"type": type_name, "name": name, "attributes": attributes})
     return components, series
+
+
+def _write_component_files(folder: Path, components: list[dict[str, Any]]) -> list[dict[str, str]]:
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    for component in components:
+        by_type.setdefault(component["type"], []).append(
+            {"name": component["name"], **component["attributes"]}
+        )
+    files = []
+    for type_name, rows in by_type.items():
+        columns = list(dict.fromkeys(column for row in rows for column in row))
+        with (folder / f"{type_name.lower()}.csv").open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(columns)
+            writer.writerows([row.get(column, "") for column in columns] for row in rows)
+        files.append({"path": f"{type_name.lower()}.csv", "type": type_name})
+    return files
+
+
+def _write_three_node_series_files(
+    folder: Path, series: list[dict[str, Any]]
+) -> list[dict[str, str]]:
+    by_file: dict[tuple[str, str], dict[str, list[float]]] = {}
+    for entry in series:
+        key = (entry["type"], entry["attribute"])
+        by_file.setdefault(key, {})[entry["component"]] = entry["values"]
+    files = []
+    for (type_name, attribute), columns in by_file.items():
+        name = f"{type_name.lower()}_{attribute}.csv"
+        _write_series_file(folder / name, "CSV", columns)
+        files.append({"path": name, "type": type_name, "attribute": attribute})
+    return files
 
 
 def _three_changes(project: str, network: str) -> dict[str, Any]:
