@@ -543,6 +543,36 @@ outlives the limit loses the guarantee: the next process replays the step while 
 runs here. `discard_beat` is named by the verb table's `discard_`
 row: absence is not a fault, so a second stop is not an error.
 
+**Amended 2026-12-08, by the owner: recover at start-up (#3250).** Two cases still cost a run
+the take-over limit: a stop during a solve, and a server that ends without its stop, such as a
+kill. Each now continues in the first cycle of the next server.
+
+- **A stop ends each solve process, then removes its beat.** This is the later part that
+  option B names, for a solve alone. `stop_durable_runner` calls `stop_solves_in_this_process`
+  (`tz_ps_runner`) before `stop_durable_runtime`. Each solve kills its process and raises
+  `SolveStoppedError` (`tz_ps_ports`), which is not an `Exception`, for the reason
+  `WorkflowRunStoppedError` is not: the worker records no outcome, DBOS records no end, and the
+  workflow leaves this process as PENDING. The worker holds the solve step of a job from its
+  start, so the stop also waits, 5 seconds at most, for a step that has not reached its solver
+  yet, and the solver then refuses it. The stop then finds no solve here and removes the beat.
+  An import, an export, a measures backfill and a figures backfill still outlive the stop, and
+  each still keeps the beat. So does the publish of a solve, which runs in a thread.
+- **The server writes its executor id into `conductor.lock`, and the next holder of the lock
+  removes the beat of that executor.** The lock is an OS lock on an open file, so the process
+  that gets it knows that the holder before it has ended, and each of its threads with it. The
+  parent watch of a solve process ends that process when its parent ends. `RootLock.stop`
+  empties the file, so the next holder reads an id only when the holder before it ended
+  without its stop. A stop that keeps its beat is not such an end: the process can go on, with
+  the work that kept the beat, and take the lock again. The durable runtime reads the id
+  through `ExecutorMark`, removes that one beat before its first take-over cycle, and writes
+  its own id.
+
+This is not option C. The server takes no run at its start: it removes the beat of one
+executor, the one that held the same lock and has ended. A notebook takes no root lock, so it
+writes no id and no server removes its beat, and the run of a live notebook stays with it. The
+run of a killed notebook still waits `takeover_seconds`, and so does the run of a killed server
+whose root no server takes again.
+
 ### 6. What a cancel stops — **Decided**
 
 This refines decision 29 of #956, which lets a solve in progress run to its end. In each
@@ -752,7 +782,16 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
   revision 0026 and PostgreSQL revision 0021, which add the `workflow_version_id` column and
   the partial unique index of decision 4. No new `APPLICATION_VERSION`, because no step of a
   DBOS workflow changes.
-- `backend/libs/tz_ps_durable_runner`: a clean stop discards its beat (decision 5).
+- `backend/libs/tz_ps_durable_runner`: a clean stop discards its beat (decision 5);
+  `ExecutorMark` and `DurableRuntime.executor_mark`, and a start that discards the beat of the
+  executor the mark names (decision 5, amended).
+- `backend/libs/tz_ps_ports`: `SolveStoppedError` (decision 5, amended).
+- `backend/libs/tz_ps_runner`: `stop_solves_in_this_process` and
+  `start_solves_in_this_process`; `LocalSolveWorker.solve` holds its step for the stop, and
+  `LocalProcessSolver.solve` kills its process at the stop (decision 5, amended). No new `APPLICATION_VERSION`, because no step, parameter or type a
+  step returns changes.
+- `backend/src/tz_ps_conductor`: `RootLock` holds the executor id of its holder;
+  `stop_durable_runner` stops the solves first (decision 5, amended).
 - `backend/libs/tz_ps_workflow`: `StoredWorkflow.run`; `build_run_value_failures` and
   `InvalidRunValuesError` (decision 2); a network variable pinned to the current version and a
   stale one refused (decision 1); `WorkflowRun.cancel` ends a run that no live process holds
@@ -801,6 +840,8 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 | A cancel of an unknown run id answers 404 `workflow-run-not-found` | BDD HTTP scenario |
 | A clean stop lets the next process continue the run at once | durable test in child processes, with the default `takeover_seconds` |
 | A crash still waits `takeover_seconds` | heartbeat store contract test, on both databases |
+| A server that stops during a solve lets the next server continue the solve at once | child-process test `backend/tests/test_server_stop_during_solve.py`: `serve` gets SIGTERM, or the close of its input, during a real solve, with the default `takeover_seconds` |
+| A killed server lets the next server on its root continue the solve at once | the same test, with a kill |
 | `GET /api/capabilities` says that the server starts workflow runs | BDD HTTP scenario |
 | The proving notebook runs in the service | the notebook, run in CI by `backend/tests/test_examples_notebooks.py` |
 
