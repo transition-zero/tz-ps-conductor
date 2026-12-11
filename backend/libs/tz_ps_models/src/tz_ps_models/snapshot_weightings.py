@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_models.framework import Framework
+from tz_ps_models.version import VersionId
 
 SnapshotWeightings = dict[str, tuple[float, ...]]
 
@@ -162,6 +163,13 @@ def build_kept_snapshot_weightings(
     return normalise_snapshot_weightings(
         {name: [values[index] for index in kept] for name, values in held.items()}
     )
+
+
+class VersionSnapshotWeightings(NamedTuple):
+    """One stored version's weightings and the version they were read at."""
+
+    version_id: VersionId
+    weightings: SnapshotWeightings
 
 
 class PartYearInvestment(NamedTuple):

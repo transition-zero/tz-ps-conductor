@@ -73,6 +73,7 @@ import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { SeriesPanelFailed } from "@/features/series/series-panel";
 import { useSourceSeries } from "@/features/series/use-source-series";
 import { cn } from "@/lib/utils";
+import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { FieldError, FieldDescription as FieldNote } from "@/ui/field";
 import { CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
@@ -171,6 +172,7 @@ export function FormPanel({
 	addingSeries = false,
 	allGroups,
 	onAllGroupsChange,
+	typeName,
 }: ComponentPanelProps & {
 	mode: Extract<PanelMode, { kind: "add" | "edit" }>;
 	description: ComponentTypeDescription;
@@ -952,7 +954,7 @@ export function FormPanel({
 		row === undefined
 			? t`Add ${other}`
 			: editRow !== undefined
-				? t`Edit ${row.body.name}`
+				? row.body.name
 				: t`Duplicate ${row.body.name}`;
 
 	const takesSeries = (field: FieldDescription) =>
@@ -1469,6 +1471,11 @@ export function FormPanel({
 					glyph={description.display.glyph}
 					title={title}
 					savedAs={mode.kind === "edit" ? mode.savedAs : undefined}
+					actions={
+						typeName !== undefined && (
+							<Badge variant="secondary">{typeName}</Badge>
+						)
+					}
 					headingId={headingId}
 					onClose={onCancel}
 					closeContainer={closeContainer}

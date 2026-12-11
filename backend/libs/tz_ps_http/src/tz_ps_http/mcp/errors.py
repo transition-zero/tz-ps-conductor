@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from tz_ps_models import ComponentType
+
 
 class McpError(Exception):
     """Every refusal a tool answers as a tool error, with this message, rather than as a
@@ -92,11 +94,49 @@ class ConstraintHasNoCellsError(McpError):
         )
 
 
+class ConstraintNotFoundError(McpError):
+    def __init__(self, name: str, held: Sequence[str]) -> None:
+        super().__init__(
+            f"this version holds no constraint {name!r}; it holds "
+            f"{', '.join(held) or 'no constraint'}"
+        )
+
+
+class ConstraintRowsNotFoundError(McpError):
+    def __init__(self, name: str, component_type: str | None, names: Sequence[str] | None) -> None:
+        named = f" named {', '.join(names)}" if names else ""
+        super().__init__(
+            f"constraint {name!r} holds no row of {component_type}{named}; "
+            "get_results_summary lists its rows under top_rows"
+        )
+
+
+class NotAnOutputError(McpError):
+    def __init__(self, declared: ComponentType, attribute: str) -> None:
+        outputs = sorted(
+            parameter_type.name
+            for parameter_type in declared.parameter_types
+            if parameter_type.is_output_field
+        )
+        super().__init__(
+            f"{attribute!r} is not an output of {declared.name}; its outputs are "
+            f"{', '.join(outputs) or 'none'}"
+        )
+
+
 class NoRoomForLogError(McpError):
     def __init__(self, run_id: str, cap: int) -> None:
         super().__init__(
             f"the state of run {run_id!r} leaves no room for a log line in the {cap} bytes "
             "a response may hold; read the run with log_limit 0"
+        )
+
+
+class LogAttemptNotFoundError(McpError):
+    def __init__(self, run_id: str, job_id: str, attempt: int) -> None:
+        super().__init__(
+            f"run {run_id!r} holds no log line of attempt {attempt} of job {job_id!r}; send "
+            "no log_attempt to read the newest attempt, whose log.attempt names it"
         )
 
 

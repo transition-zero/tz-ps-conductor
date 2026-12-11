@@ -93,6 +93,70 @@ def test_nothing_is_released_unless_the_wheel_built_and_passed_the_smoke_test(
 
 
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_nothing_is_released_unless_the_wheel_and_each_installer_has_an_sbom(
+    workflow: str,
+) -> None:
+    jobs = _load(workflow)["jobs"]
+    steps = jobs[_job_running(jobs, "gh release create")]["steps"]
+    runs = [str(step.get("run", "")) for step in steps]
+    check = next(i for i, run in enumerate(runs) if "sbom.py check" in run)
+    create = next(i for i, run in enumerate(runs) if "gh release create" in run)
+
+    assert check < create
+    assert '"$RUNNER_TEMP/release"/dist/*' in runs[check]
+    assert '"$RUNNER_TEMP/release"/desktop/*' in runs[check]
+
+
+_WHEEL_ARTIFACT = "tz-ps-conductor-${{ inputs.version }}"
+_SBOM_ARTIFACT = "tz-ps-conductor-${{ inputs.version }}-sbom"
+
+
+def test_the_wheel_sbom_is_kept_apart_from_the_files_pypi_uploads() -> None:
+    # The pypi job uploads every file of the wheel artifact and runs no step of its own,
+    # and twine refuses a `.cdx.json` as an unknown distribution format.
+    makefile = (REPOSITORY / "backend" / "Makefile").read_text(encoding="utf-8")
+    recipe = makefile.split("\nrelease-sbom:", 1)[1].split("\n\n", 1)[0]
+    steps = _load("build-wheel.yml")["jobs"]["build"]["steps"]
+    uploads = {
+        step["with"]["name"]: step["with"]["path"]
+        for step in steps
+        if str(step.get("uses", "")).startswith("actions/upload-artifact")
+    }
+
+    assert "--output 'build/release/sbom/" in recipe
+    assert uploads[_WHEEL_ARTIFACT] == "backend/build/release/dist/"
+    assert uploads[_SBOM_ARTIFACT] == "backend/build/release/sbom/"
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_a_github_release_takes_the_wheel_sbom_beside_the_wheel(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+    downloads = {
+        _compact(step["with"]["name"]): step["with"]["path"]
+        for step in _steps_using(jobs[_job_running(jobs, "gh release create")], _DOWNLOAD_ARTIFACT)
+        if "name" in step["with"]
+    }
+    version = "${{needs.plan.outputs.version}}"
+
+    assert downloads[f"tz-ps-conductor-{version}-sbom"] == downloads[f"tz-ps-conductor-{version}"]
+
+
+def test_the_wheel_sbom_is_written_into_the_kept_folder_after_the_smoke_test() -> None:
+    runs = [str(step.get("run", "")) for step in _load("build-wheel.yml")["jobs"]["build"]["steps"]]
+    smoke = next(i for i, run in enumerate(runs) if "release-smoke" in run)
+
+    assert any("make -C backend release-sbom" in run for run in runs[smoke + 1 :])
+
+
+def test_the_desktop_build_writes_an_sbom_for_each_installer_after_building_it() -> None:
+    steps = _desktop_build_steps()["steps"]
+    runs = [str(step.get("run", "")) for step in steps]
+    installer = next(i for i, step in enumerate(steps) if step.get("name") == "Build the installer")
+
+    assert any("sbom.py installer" in run for run in runs[installer + 1 :])
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
 def test_a_dry_run_releases_nothing(workflow: str) -> None:
     jobs = _load(workflow)["jobs"]
 
@@ -154,6 +218,16 @@ def test_a_release_uploads_its_installers_under_fixed_names_too() -> None:
     assert '> "$RUNNER_TEMP/fixed.txt"' in copy
     assert 'mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"' in _runs(jobs[publish])
     assert ' "${fixed[@]}" ' in _run_line(jobs[publish], "gh release create")
+
+
+def test_a_release_checks_the_sboms_of_its_fixed_name_installers_before_uploading() -> None:
+    jobs = _load("release.yml")["jobs"]
+    run = _runs(jobs[_job_running(jobs, "gh release create")])
+    read = run.index('mapfile -t fixed < "$RUNNER_TEMP/fixed.txt"')
+    check = run.index('sbom.py check "${fixed[@]}"')
+
+    assert read < check < run.index("gh release create")
+    assert "if ((${#fixed[@]}))" in run[read:check]
 
 
 def test_a_releases_notes_start_at_the_planned_previous_tag() -> None:
@@ -280,7 +354,10 @@ def test_the_built_wheel_and_sdist_are_kept_as_a_workflow_artifact() -> None:
     steps = _load("build-wheel.yml")["jobs"]["build"]["steps"]
     uploads = [step for step in steps if str(step.get("uses", "")).startswith("actions/upload-")]
 
-    assert [step["with"]["path"] for step in uploads] == ["backend/build/release/dist/"]
+    assert [step["with"]["path"] for step in uploads] == [
+        "backend/build/release/dist/",
+        "backend/build/release/sbom/",
+    ]
 
 
 def test_a_nightly_runs_at_three_utc_and_on_dispatch_with_an_opt_in_dry_run() -> None:
@@ -449,6 +526,92 @@ def test_a_nightly_never_deploys_pages() -> None:
     assert all(job.get("uses") != _DEPLOY_PAGES for job in jobs.values())
 
 
+_PYPI_UPLOAD = "pypa/gh-action-pypi-publish"
+_DOWNLOAD_ARTIFACT = "actions/download-artifact"
+
+
+def _jobs_of_every_workflow() -> dict[tuple[str, str], dict[str, Any]]:
+    # GitHub runs a workflow ending in .yaml as well as one ending in .yml.
+    paths = sorted([*_WORKFLOWS.glob("*.yml"), *_WORKFLOWS.glob("*.yaml")])
+    return {
+        (path.name, name): job for path in paths for name, job in _load(path.name)["jobs"].items()
+    }
+
+
+def _name_the_environment(job: dict[str, Any]) -> object:
+    environment = job.get("environment")
+    return environment["name"] if isinstance(environment, dict) else environment
+
+
+def test_only_a_release_uploads_to_pypi_and_a_nightly_never_does() -> None:
+    uploaders = {key for key, job in _jobs_of_every_workflow().items() if _PYPI_UPLOAD in str(job)}
+
+    assert uploaders == {("release.yml", "pypi")}
+
+
+def test_a_release_and_a_pre_release_upload_to_pypi_once_the_github_release_exists() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+
+    assert publish in _needs(jobs["pypi"])
+    assert _compact(jobs["pypi"]["if"]) == "${{!inputs.dry_run}}"
+
+
+def test_nothing_waits_on_the_upload_to_pypi() -> None:
+    # A reviewer approves the upload, so a job that needed it would hold the pages and
+    # the prune back until a person answered.
+    jobs = _load("release.yml")["jobs"]
+
+    assert [name for name in jobs if "pypi" in _ancestors(jobs, name)] == []
+
+
+def test_only_the_upload_job_can_mint_a_pypi_credential() -> None:
+    # PyPI trusts release.yml in the pypi environment, so any job that names the
+    # environment and holds id-token could upload.
+    every = _jobs_of_every_workflow()
+    job = every[("release.yml", "pypi")]
+
+    assert {key for key, other in every.items() if _name_the_environment(other) == "pypi"} == {
+        ("release.yml", "pypi")
+    }
+    assert job["permissions"] == {"id-token": "write"}
+    assert all("run" not in step for step in job["steps"])
+    assert [str(step["uses"]).partition("@")[0] for step in job["steps"]] == [
+        _DOWNLOAD_ARTIFACT,
+        _PYPI_UPLOAD,
+    ]
+
+
+def test_pypi_takes_the_files_the_smoke_test_proved() -> None:
+    jobs = _load("release.yml")["jobs"]
+    [download] = _steps_using(jobs["pypi"], _DOWNLOAD_ARTIFACT)
+    [upload] = _steps_using(jobs["pypi"], _PYPI_UPLOAD)
+    [github] = [
+        step
+        for step in _steps_using(jobs[_job_running(jobs, "gh release create")], _DOWNLOAD_ARTIFACT)
+        if "name" in step["with"] and not str(step["with"]["name"]).endswith("-sbom")
+    ]
+
+    assert download["with"]["name"] == github["with"]["name"]
+    assert upload["with"] == {"packages-dir": download["with"]["path"], "skip-existing": True}
+
+
+def test_every_build_asks_whether_pypi_would_take_its_files() -> None:
+    # A nightly and a dry run upload nothing, so the build is where they find out.
+    build = _load("build-wheel.yml")["jobs"]["build"]["steps"]
+    order = [str(step.get("run", "")) for step in build]
+    makefile = (REPOSITORY / "backend" / "Makefile").read_text(encoding="utf-8")
+
+    release = next(i for i, run in enumerate(order) if "make -C backend release " in run)
+    [check] = [i for i, run in enumerate(order) if "make -C backend release-metadata-check" in run]
+    assert check > release
+    assert "if" not in build[check]
+    assert not build[check].get("continue-on-error", False)
+    assert (
+        "release-metadata-check:\n\tuv run twine check --strict build/release/dist/*\n" in makefile
+    )
+
+
 def test_the_site_is_built_under_the_repository_path_against_the_configured_api() -> None:
     job, index = _site_build(_load("deploy-pages.yml")["jobs"])
     build = job["steps"][index]
@@ -581,6 +744,7 @@ _DESKTOP_FILES = [
     "desktop/release/*.zip",
     "desktop/release/*.zip.blockmap",
     "desktop/release/*.AppImage",
+    "desktop/release/*.cdx.json",
     "desktop/release/latest*.yml",
     "desktop/release/nightly*.yml",
     "desktop/release/rc*.yml",

@@ -1206,6 +1206,41 @@ test("a project whose own read answers 404 shows Not found", async () => {
 	expect(await screen.findByText("Page not found")).toBeVisible();
 });
 
+test("a project read that fails shows the page's error inside the shell, and Try again reads it again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getGetProjectMockHandler(() => {
+			if (failing) throw problem(500, "The warehouse is down.");
+			return getGetProjectResponseMock({ name: "Aurelia" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	const alert = await screen.findByRole("alert");
+
+	// Assert
+	expect(
+		within(alert).getByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(alert).toHaveTextContent("The warehouse is down.");
+	expect(within(alert).getByRole("link", { name: "Go to Home" })).toBeVisible();
+	expect(screen.getByRole("banner")).toBeVisible();
+
+	// Act
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Aurelia", level: 1 }),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("while the project is read, nothing offers to make a network in it", async () => {
 	// Arrange
 	const { router, queryClient } = await renderWithRouter({
@@ -1327,7 +1362,7 @@ test("a failed read of the networks shows the server's detail alone in place of 
 	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
 	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(screen.queryByText("Could not load networks")).toBeNull();
-	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toBeVisible();

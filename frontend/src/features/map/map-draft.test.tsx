@@ -328,7 +328,7 @@ test("a draft whose rename cannot be read offers Try again, which draws it", asy
 	await waitFor(() => expect(names("buses")).toContain("N2"));
 });
 
-test("a rename made mid-visit whose types cannot be read keeps the map, with Retry", async () => {
+test("a rename made mid-visit whose types cannot be read keeps the map, with Try again", async () => {
 	// Arrange
 	let fail = true;
 	server.use(
@@ -346,7 +346,7 @@ test("a rename made mid-visit whose types cannot be read keeps the map, with Ret
 
 	// Assert
 	const retry = await screen.findByRole("button", {
-		name: "Retry the map refresh",
+		name: "Try again to refresh the map",
 	});
 	expect(names("buses")).toContain("North");
 
@@ -482,7 +482,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	expect(names("buses")).toContain("East");
 	expect(tab(/^Buses/)).toHaveTextContent("Buses4");
 	const east = await row("Buses", /^East/);
-	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 
 	// Act
 	click("buses", named("buses", "East"));
@@ -508,7 +508,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	).toBeVisible();
 });
 
-test("a failed read of the saved version's map keeps the draft drawn with Retry, which draws the saved version", async () => {
+test("a failed read of the saved version's map keeps the draft drawn with Try again, which draws the saved version", async () => {
 	// Arrange
 	seed(ADD_EAST);
 	const { release, failReads } = serveSave();
@@ -522,7 +522,7 @@ test("a failed read of the saved version's map keeps the draft drawn with Retry,
 
 	// Assert
 	const retry = await screen.findByRole("button", {
-		name: "Retry the map refresh",
+		name: "Try again to refresh the map",
 	});
 	expect(names("branches")).toContain("n-e");
 
@@ -649,9 +649,7 @@ describe("selection", () => {
 
 		// Assert
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
-		expect(
-			await screen.findByRole("complementary", { name: "Edit N2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "N2" })).toBeVisible();
 		expect(named("buses", "N2")?.properties.selected).toBe(true);
 	});
 

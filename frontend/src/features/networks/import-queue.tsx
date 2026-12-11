@@ -329,7 +329,7 @@ function ImportQueueRow({
 	const bad = tooBig || status === "refused";
 	const stem = stemOf(file);
 	const meta = tooBig
-		? t`${size} · Over 1 GiB, the most the server takes`
+		? t`${size} · Over 4 GiB, the most the server takes`
 		: status === "refused"
 			? (row.reason ?? "")
 			: status === "not-sent"
@@ -408,7 +408,7 @@ function ImportQueueRow({
 					disabled={locked}
 					onClick={() => useImportQueue.getState().remove(file)}
 				>
-					<XIcon className="size-3.5" />
+					<XIcon />
 				</Button>
 			)}
 		</li>

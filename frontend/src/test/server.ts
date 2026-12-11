@@ -27,6 +27,7 @@ import {
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
+	getListFrameworkStartingViewsMockHandler,
 	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
@@ -176,6 +177,7 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getListFrameworkStartingViewsMockHandler({ items: [] }),
 	getListFrameworkViewPresetsMockHandler({ items: [] }),
 	getListNetworkViewsMockHandler({
 		items: [

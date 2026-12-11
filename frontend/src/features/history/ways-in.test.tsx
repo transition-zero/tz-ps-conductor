@@ -256,7 +256,7 @@ test.each([
 	},
 );
 
-test("a compare opened from the Overview keeps Back after Swap and the stepper", async () => {
+test("a compare opened from the Overview keeps Back after the stepper", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
@@ -265,12 +265,8 @@ test("a compare opened from the Overview keeps Back after Swap and the stepper",
 		}),
 	);
 	await expectComparing("v5", "v6");
-	await userEvent.click(
-		screen.getByRole("button", { name: "Swap Base and Compare" }),
-	);
-	await expectComparing("v6", "v5");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v5", "v4");
+	await expectComparing("v4", "v6");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Back" }));

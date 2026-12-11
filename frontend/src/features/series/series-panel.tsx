@@ -18,6 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { ChartWindow } from "@/components/chart";
 import {
 	type CellRange,
 	DataGrid,
@@ -70,6 +71,7 @@ import {
 	type SeriesValueRow,
 } from "@/features/series/series-value-editor";
 import { useNarrow } from "@/features/series/use-narrow";
+import { useSelectionShade } from "@/features/series/use-selection-shade";
 import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import {
@@ -820,6 +822,11 @@ export function SeriesPanelContent({
 	useEffect(() => {
 		if (hovered !== null) grid.current?.scrollToRow(String(hovered));
 	}, [hovered, grid]);
+	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
+	const { shade, onCellRangeChange } = useSelectionShade(
+		timeWindow?.offset ?? 0,
+		timeWindow ? timeWindow.offset + timeWindow.length : labels.length,
+	);
 	const viewport = useRef<HTMLDivElement>(null);
 	const above = useRef<HTMLDivElement>(null);
 	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
@@ -857,10 +864,12 @@ export function SeriesPanelContent({
 						series={chartSeries}
 						height={200}
 						compactReadout
-						onWindowChange={(window) =>
-							grid.current?.scrollToRow(String(window?.offset ?? 0))
-						}
+						onWindowChange={(window) => {
+							setTimeWindow(window);
+							grid.current?.scrollToRow(String(window?.offset ?? 0));
+						}}
 						onHover={hover}
+						shade={shade}
 					/>
 				</div>
 				<div style={{ height: gridHeight }} className="flex flex-col">
@@ -877,6 +886,7 @@ export function SeriesPanelContent({
 						focusCell={goTo}
 						onFocusCellUsed={() => setGoTo(undefined)}
 						hovered={hovered}
+						onCellRangeChange={onCellRangeChange}
 					/>
 				</div>
 			</div>
@@ -900,6 +910,7 @@ export function SeriesPanelValues({
 	focusCell,
 	onFocusCellUsed,
 	hovered = null,
+	onCellRangeChange,
 	ref,
 }: {
 	field: SeriesField;
@@ -917,6 +928,7 @@ export function SeriesPanelValues({
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	hovered?: number | null;
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
@@ -1142,6 +1154,7 @@ export function SeriesPanelValues({
 					focusCell={focusCell}
 					onFocusCellUsed={onFocusCellUsed}
 					cellRange
+					onCellRangeChange={onCellRangeChange}
 					{...(editing && {
 						onCellRangeClear: (range: CellRange) => {
 							if (clearText !== undefined)
@@ -1254,7 +1267,7 @@ export function SeriesPanelFailed({
 				{detail && <span className="text-foreground-secondary">{detail}</span>}
 			</div>
 			<Button variant="outline" size="sm" onClick={onRetry}>
-				{t`Retry`}
+				{t`Try again`}
 			</Button>
 		</div>
 	);

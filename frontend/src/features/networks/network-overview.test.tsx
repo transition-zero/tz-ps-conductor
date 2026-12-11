@@ -1728,7 +1728,10 @@ test("a failed read of the network with nothing to show raises the error", async
 			screen.queryByRole("heading", { level: 1, name: "zonal" }),
 		).toBeNull(),
 	);
-	expect(screen.getByText(/Something went wrong/i)).toBeVisible();
+	expect(
+		screen.getByRole("heading", { name: "This page could not be loaded" }),
+	).toBeVisible();
+	expect(screen.getByText("The stored network cannot be read.")).toBeVisible();
 	expect(reported).toHaveBeenCalledWith(
 		expect.objectContaining({ message: "Request failed with status 500" }),
 		expect.anything(),

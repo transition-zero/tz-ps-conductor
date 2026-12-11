@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getGetImportResponseMock } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -17,7 +18,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -142,8 +143,7 @@ test("a running solve shows its status and project, and View goes to its run and
 	// Assert
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
-	expect(tray.getByText(/^Running · 4m \d+s$/)).toBeVisible();
-	expect(tray.getByText("in North Sea")).toBeVisible();
+	expect(tray.getByText(/^Running · 4m \d+s · in North Sea$/)).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Dismiss" })).toBeNull();
 	expect(tray.queryByRole("button", { name: "Cancel" })).toBeNull();
 	const view = tray.getByRole("link", { name: "View" });
@@ -173,10 +173,10 @@ test("a queued solve counts its wait from when it was submitted", async () => {
 	const tray = await openTray("Activity: 1 running");
 
 	// Assert
-	expect(tray.getByText(/^Queued · 5m \d+s$/)).toBeVisible();
+	expect(tray.getByText(/^Queued · 5m \d+s · in North Sea$/)).toBeVisible();
 });
 
-test("a solved run shows how long it took, and View dismisses it", async () => {
+test("a solved run shows how long it took, and View keeps it listed", async () => {
 	// Arrange
 	await showTray(
 		aRun({
@@ -197,7 +197,28 @@ test("a solved run shows how long it took, and View dismisses it", async () => {
 	await userEvent.click(tray.getByRole("link", { name: "View" }));
 
 	// Assert
-	expect(useDismissedRuns.getState().ids).toEqual(["run-1"]);
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Activity" })).toBeNull(),
+	);
+	expect(useDismissedRuns.getState().ids).toEqual([]);
+	const again = await openTray("Activity");
+	expect(again.getByText("Solved base-2030")).toBeVisible();
+});
+
+test("the footer holds Clear finished, and its note sits behind an info button", async () => {
+	// Arrange
+	await showTray(aRun({ status: "succeeded", finished_at: minutesAgo(1) }));
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByRole("button", { name: "Clear finished" })).toBeVisible();
+	expect(
+		tray.getByRole("button", {
+			name: "Imports and solves carry on if you close this window. Finished ones clear after 24 hours.",
+		}),
+	).toBeVisible();
 });
 
 test("a modified click on View opens the run elsewhere and leaves it listed", async () => {
@@ -439,6 +460,71 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
 });
 
+async function showIdleTray({ mcp }: { mcp: boolean }) {
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(getGetCapabilitiesMockHandler(capabilities({ mcp })));
+	await showTray();
+	await screen.findByRole("button", { name: "Activity" });
+	// The poll starts once the capabilities are read.
+	await act(async () => vi.advanceTimersByTimeAsync(0));
+	server.use(getListRunsMockHandler(page(aRun({ status: "queued" }))));
+}
+
+test("while the MCP server is served, a solve started elsewhere shows with no run in flight before it", async () => {
+	// Arrange
+	await showIdleTray({ mcp: true });
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
+	).toBeVisible();
+});
+
+test("a solve the MCP server's client started shows each status it moves to", async () => {
+	// Arrange
+	await showIdleTray({ mcp: true });
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	const tray = await openTray("Activity: 1 running");
+	expect(await tray.findByText(/^Queued · /)).toBeVisible();
+
+	// Act
+	server.use(getListRunsMockHandler(page(aRun())));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await tray.findByText("Solving base-2030")).toBeVisible();
+
+	// Act
+	server.use(
+		getListRunsMockHandler(
+			page(aRun({ status: "failed", finished_at: minutesAgo(0) })),
+		),
+	);
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 failed" }),
+	).toBeVisible();
+});
+
+test("without the MCP server, the tray reads no runs while none is in flight", async () => {
+	// Arrange
+	await showIdleTray({ mcp: false });
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
+});
+
 const northSea = { project: "North Sea", name: "base-2030", id: "run-1" };
 
 function notifications() {
@@ -568,6 +654,64 @@ test("a solve that partly converges is notified as such", async () => {
 			run: northSea,
 		}),
 	);
+});
+
+test("a solve that starts and fails between two reads is notified", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			id: "run-2",
+			status: "failed",
+			failure_reason: "infeasible",
+			submitted_at: minutesAgo(0),
+			finished_at: minutesAgo(0),
+		}),
+		aRun(),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Couldn't solve base-2030",
+			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+			run: { ...northSea, id: "run-2" },
+		}),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("an older run that a delete brings into the list is not notified", async () => {
+	// Arrange
+	const { show } = notifications();
+	const failed = { status: "failed", failure_reason: "infeasible" } as const;
+
+	// Act
+	await settle(
+		aRun({
+			...failed,
+			id: "run-2",
+			submitted_at: minutesAgo(0),
+			finished_at: minutesAgo(0),
+		}),
+		aRun(),
+		aRun({
+			...failed,
+			id: "run-0",
+			submitted_at: minutesAgo(60),
+			finished_at: minutesAgo(59),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith(
+			expect.objectContaining({ run: { ...northSea, id: "run-2" } }),
+		),
+	);
+	expect(show).toHaveBeenCalledOnce();
 });
 
 test("the desktop app opening a run's notice opens its Solve page", async () => {

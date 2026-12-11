@@ -5,17 +5,13 @@ with a stub method through the real runner and publish."""
 from __future__ import annotations
 
 import json
-import logging
-from pathlib import Path
 from typing import Any
 
 import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import (
     RunRequest,
-    StorageConfig,
     WarehouseKind,
-    build_solved_network_writer,
 )
 from tz_ps_models import (
     OBJECTIVE,
@@ -48,7 +44,6 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import (
     FailureReason,
-    HandoverSpace,
     RunHasNoResultsError,
     Runner,
     RunWroteNoResultsError,
@@ -61,7 +56,7 @@ from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_conductor.measures_backfill import MeasuresBackfill
+from tz_ps_conductor.network_walk import list_succeeded_version_ids
 from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "inputs-fw"
@@ -391,30 +386,20 @@ def test_reading_a_fix_run_s_results_raises_that_it_wrote_none(
     assert refused.value.run_id == fix_run
 
 
-@pytest.fixture
-def backfill(runner: Runner, tmp_path: Path) -> MeasuresBackfill:
-    writer = build_solved_network_writer(StorageConfig(root_path=str(tmp_path)))
-    return MeasuresBackfill(runner, runner.solvers, HandoverSpace(InMemoryObjectStore(), writer))
-
-
-def test_the_backfill_skips_a_fix_run(backfill: MeasuresBackfill, fix_run: str) -> None:
-    # Act
-    written = backfill.write_missing_measures(fix_run)
-
-    # Assert
-    assert (written.measures, written.failure) == ((), None)
-
-
-def test_the_backfill_lists_no_fix_run_and_warns_of_none(
-    backfill: MeasuresBackfill, fix_run: str, caplog: pytest.LogCaptureFixture
+def test_the_measures_walk_passes_over_the_version_a_fix_run_published(
+    runner: Runner, fix_run: str
 ) -> None:
+    """A fix run publishes the inputs it changed and no results, so no measure of it could be
+    worked out. The measures backfill reads the versions this call lists."""
+    # Arrange
+    published = runner.get_run(fix_run).output_version_id
+    assert published is not None
+
     # Act
-    with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.measures_backfill"):
-        listed = backfill.list_runs_missing_measures()
+    walked = list_succeeded_version_ids(get_warehouse().networks, KEY)
 
     # Assert
-    assert listed == []
-    assert not [record for record in caplog.records if fix_run in record.getMessage()]
+    assert published not in walked
 
 
 def _read_output_version(runner: Runner, run_id: str) -> NetworkModel:

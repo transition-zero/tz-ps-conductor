@@ -46,6 +46,7 @@ import { blankChart, cardOf } from "@/features/visualisation/cards";
 import {
 	CARD_GAP,
 	CARD_ROW,
+	FACET_LIMIT,
 	GROUPS_KEPT,
 	PREFERRED_PLOT,
 	SAVE_PAUSE,
@@ -90,6 +91,7 @@ import { startUserpilot } from "@/test/usage-events";
 const downloads = captureDownloads();
 
 const chartRenders = vi.hoisted(() => new Map<string, number>());
+const brokenCharts = vi.hoisted(() => ({ on: false }));
 vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
 	const actual =
 		await importOriginal<
@@ -100,7 +102,14 @@ vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
 		ChartCard(props: Parameters<typeof actual.ChartCard>[0]) {
 			const { id } = props.settings;
 			chartRenders.set(id, (chartRenders.get(id) ?? 0) + 1);
+			if (brokenCharts.on && props.settings.aggregate !== "mean")
+				throw new TypeError("Cannot draw this chart");
 			return <actual.ChartCard {...props} />;
+		},
+		ChartCardFill(props: Parameters<typeof actual.ChartCardFill>[0]) {
+			if (brokenCharts.on && props.settings.aggregate !== "mean")
+				throw new TypeError("Cannot draw this chart");
+			return <actual.ChartCardFill {...props} />;
 		},
 	};
 });
@@ -1926,7 +1935,7 @@ test("a Customise change in full view shows on the card in the list", async () =
 		name: "Generators · Installed capacity by carrier",
 	});
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: /^Customise/ }),
+		within(dialog).getByRole("button", { name: /^Customise/, expanded: false }),
 	);
 	const popover = await screen.findByRole("complementary", {
 		name: "Customise",
@@ -1945,6 +1954,35 @@ test("a Customise change in full view shows on the card in the list", async () =
 	);
 	const listed = await card("p_nom by carrier");
 	await within(listed).findByText("Average of p_nom by carrier");
+});
+
+test("a chart that throws keeps its settings panel under Customise, and a change draws it again", async () => {
+	// Arrange
+	brokenCharts.on = true;
+	onTestFinished(() => {
+		brokenCharts.on = false;
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const heading = await screen.findByRole("heading", {
+		name: "Installed capacity by carrier",
+	});
+	await userEvent.click(
+		within(heading.closest("section") as HTMLElement).getByRole("button", {
+			name: "Customise",
+		}),
+	);
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Aggregation"));
+	await userEvent.click(await screen.findByRole("option", { name: "Average" }));
+
+	// Assert
+	await screen.findByRole("region", {
+		name: "Generators · p_nom by carrier",
+	});
 });
 
 test("full view names the types its formula spans, and its header runs Customise, Export, Full view, then the menu", async () => {
@@ -3826,7 +3864,7 @@ test("a dashboard of cards this build does not draw shows them though the chart 
 	expect(screen.queryByText("The store is down.")).toBeNull();
 });
 
-test("a read that fails under a card's editor address leaves Retry within reach", async () => {
+test("a read that fails under a card's editor address leaves Try again within reach", async () => {
 	// Arrange
 	serve([presetCard("installed-capacity")]);
 	server.use(PRESETS_DOWN);
@@ -5097,7 +5135,10 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 	});
 	expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
 	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
-	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
+	// The top bar's, ahead of the card header's toggle.
+	await userEvent.click(
+		screen.getAllByRole("button", { name: "Customise" }).at(0) as HTMLElement,
+	);
 	expect(
 		await screen.findByRole("complementary", { name: "Customise" }),
 	).toBeVisible();
@@ -7266,4 +7307,79 @@ test("a chart over time whose page window holds no values says so, and keeps the
 			({ body }) => body.time?.offset === 6 && body.time.limit === 12,
 		),
 	).toBe(true);
+});
+
+test("an editor address for a deleted card closes on an empty dashboard", async () => {
+	// Arrange
+	serve([]);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/gone`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "No cards yet" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+});
+
+// A stored answer is found only where the panel saves the very request the card sends, so
+// this compares the two rather than each against a value written here.
+test("a saved panel holds the window, the limits and the sign split its card asks for", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	};
+	serve([
+		presetCard("availability", {
+			resolution: "as-modelled",
+			facet: "bus",
+			type: "stacked-area",
+			aggregate: "sum",
+		}),
+	]);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await card(/over time/);
+	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
+
+	// Act
+	act(() => screen.getByRole("button", { name: /actions$/ }).focus());
+	await user.keyboard("{Enter}");
+	const menu = await screen.findByRole("menu");
+	act(() => within(menu).getByRole("menuitem", { name: "Width" }).focus());
+	await user.keyboard("{ArrowRight}");
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	const widths = screen.getAllByRole("menu")[1] as HTMLElement;
+	act(() => within(widths).getByRole("menuitemradio", { name: "2/3" }).focus());
+	await user.keyboard("{Enter}");
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await pastSavePause();
+
+	// Assert
+	const written = dashboards.state.sent.at(-1) as {
+		panels: { query: ValueQuery }[];
+	};
+	const saved = written.panels[0]?.query;
+	expect(saved?.time).toEqual({ offset: 0, limit: 168 });
+	expect(saved?.limits).toEqual({ bus: { count: FACET_LIMIT } });
+	expect(saved?.split_by_sign).toBe(true);
+	expect(
+		sent("Generator.p_max_pu").map(({ body }) => ({
+			time: body.time,
+			limits: body.limits,
+			split_by_sign: body.split_by_sign,
+		})),
+	).toContainEqual({
+		time: saved?.time,
+		limits: saved?.limits,
+		split_by_sign: saved?.split_by_sign,
+	});
 });

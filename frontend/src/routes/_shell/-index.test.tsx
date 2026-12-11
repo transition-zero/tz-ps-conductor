@@ -281,6 +281,34 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 	expect(reads).toBe(first);
 });
 
+test.each([
+	["running", /^r1Running/],
+	["succeeded", /^r1Succeeded/],
+] as const)(
+	"while MCP is served, a solve started elsewhere that is %s at the next read appears in the recent runs",
+	async (status, name) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let answer: Run[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
+			getListRunsMockHandler(() => page(answer)),
+		);
+		await renderWithRouter({ initialLocation: "/" });
+		await (await section("Projects")).findByRole("link", { name: /^gb/ });
+		expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
+		answer = [run("r1", status, 1)];
+
+		// Act
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+		// Assert
+		expect(
+			await (await section("Recent runs")).findByRole("link", { name }),
+		).toBeVisible();
+	},
+);
+
 test("while MCP is served, a failed read of the capabilities stops the project list poll", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -589,31 +617,43 @@ test("a slow load shows four placeholder runs, three projects and six networks",
 	await rendered;
 });
 
-test("a failed project read shows its detail in Projects alone", async () => {
+test("a failed project read shows an alert in Projects alone, and Try again reads it again", async () => {
 	// Arrange
+	let failing = true;
 	server.use(
 		getListRunsMockHandler(page([run("r1", "succeeded", 1)])),
-		http.get("*/projects", () =>
-			HttpResponse.json(
-				{
-					title: "Server error",
-					status: 500,
-					detail: "The warehouse is down.",
-				},
-				{ status: 500 },
-			),
-		),
+		getListProjectsMockHandler(() => {
+			if (failing)
+				throw HttpResponse.json(
+					{
+						title: "Server error",
+						status: 500,
+						detail: "The warehouse is down.",
+					},
+					{ status: 500 },
+				);
+			return page([project("gb")]);
+		}),
 	);
+	await renderWithRouter({ initialLocation: "/" });
+	const alert = await (await section("Projects")).findByRole("alert");
+
+	// Assert
+	expect(alert).toHaveTextContent("Could not load this section");
+	expect(alert).toHaveTextContent("The warehouse is down.");
+	expect(
+		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+	).toBeVisible();
 
 	// Act
-	await renderWithRouter({ initialLocation: "/" });
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
 
 	// Assert
 	expect(
-		await (await section("Projects")).findByText("The warehouse is down."),
-	).toBeVisible();
-	expect(
-		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
 	).toBeVisible();
 });
 

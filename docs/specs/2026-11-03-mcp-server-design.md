@@ -435,7 +435,8 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
   declares, so a client can optimise, fix the dispatch and then run a power flow.
   `Network.solve` checks the method, its options and its preconditions, as `POST …/runs`
   does. `idempotency_key` is optional.
-- `get_run` waits as `get_import` does, and answers the run's state, `writes` (whether
+- `get_run` answers at once unless the client sends a wait, which is bounded as
+  `get_import`'s is, and answers the run's state, `writes` (whether
   the version it wrote holds results or new inputs) and one page of the log. `list_runs`
   finds a run whose id the client does not hold, and `cancel_run` is `Runner.cancel`.
 - `get_results_summary` answers the objective, each constraint and each component's
@@ -538,11 +539,10 @@ investment period.
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
-- An import says what it left out and what it kept (#3253). The PyPSA reader gives one
-  warning, located at `results`, for a file that holds the results of a solve, which the
-  import leaves out. It gives one warning for each type and attribute that holds a value
-  that is not finite, with the count, and keeps each value. Both reach the UI's import
-  too. A value the framework's models accept, such as an unknown `control`, is kept and
+- An import says what it left out and what it kept (#3253). The PyPSA reader keeps the
+  results of a solve a file holds, and warns of each result it leaves out (#3334). It
+  gives one warning for each type and attribute that holds a value that is not finite,
+  with the count, and keeps each value. Both reach the UI's import too. A value the framework's models accept, such as an unknown `control`, is kept and
   not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
   import leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
@@ -617,6 +617,17 @@ it moves they read again what the open tab shows (`useFollowNetwork`). An open d
 stays on the version it was drafted on, and the Draft behind band offers to move it to the latest version.
 With MCP off nothing is read again, so a dialog that reads at the version its own write
 left is never read under.
+
+A solve an MCP client starts shows in the frontends without a reload (#3183). While the
+capability is available, the Activity tray reads the newest runs on the same poll, with or
+without a run in flight, so its count and its row show the status the run holds at each
+read. A run can move through more than one status between two reads, and the tray then
+shows only the last. When that read finds a run that the read before it did not hold, in
+flight or already ended, every other list of runs on the page is read again, so the
+network's own pages follow the run and say when it ends. The frontends listen to no
+event of the server, and the run list carries each run's status, so this needs no backend
+part. It adds no new notice: the tray, the toast for a solve that ends on the open network
+and the desktop notification are the notices the design has.
 
 ## Tests
 

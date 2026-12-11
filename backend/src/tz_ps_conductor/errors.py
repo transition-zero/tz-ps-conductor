@@ -31,6 +31,9 @@ class InvalidComponentAttributesError(ConductorError):
         self.failures = failures
 
 
+class SourceNameRefusedError(ConductorError): ...
+
+
 class DuplicateComponentError(ConductorError): ...
 
 
@@ -263,6 +266,10 @@ class RunValuesNotHeldError(ConductorError): ...
 
 
 class QueryTooLargeError(ConductorError): ...
+
+
+class ReadBudgetFullError(ConductorError):
+    """The bytes a read asked for are not free, and the caller cannot wait for them."""
 
 
 class InvalidValueQueryError(ConductorError):

@@ -125,6 +125,7 @@ from tz_ps_conductor.errors import (
     InvalidComponentAttributesError,
     NetworkNotSavedError,
     NetworkNotSolvedError,
+    SourceNameRefusedError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
@@ -256,6 +257,17 @@ def _get_registered(name: str) -> Framework:
         ) from None
 
 
+def _find_network_name_refusal(refusal: ValidationError) -> str | None:
+    # A component has a `name` field too, so the model that refused is checked as well.
+    if refusal.title != NetworkModel.__name__:
+        return None
+    for error in refusal.errors():
+        if error["loc"] == ("name",):
+            cause = error.get("ctx", {}).get("error")
+            return error["msg"] if cause is None else str(cause)
+    return None
+
+
 def _validate_registered_instance(framework: Framework) -> None:
     if _get_registered(framework.name) is not framework:
         raise UnknownFrameworkError(
@@ -319,14 +331,24 @@ class Network:
         cls, framework: Framework | str, network: Any, *, name: str | None = None
     ) -> Network:
         """Import a Network model via a framework, named ``name`` when given, else
-        after the source.
+        after the source. Raises ``SourceNameRefusedError`` when the source's own name is
+        one no network can hold.
 
         A name must be registered. An instance is used as given, registered or not, so the
         network's later edits build generic components and its `framework` raises
         UnknownFrameworkError when the instance is not registered.
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
-        inner_model = framework.import_network(network, name=name)
+        try:
+            inner_model = framework.import_network(network, name=name)
+        except ValidationError as refusal:
+            reason = None if name is not None else _find_network_name_refusal(refusal)
+            if reason is None:
+                raise
+            raise SourceNameRefusedError(
+                f"{reason}. The name comes from the network being imported: "
+                "pass `name` to give the network another name."
+            ) from refusal
         remove_refused_constraints(inner_model)
         remove_refused_derived_values(inner_model)
         return cls._build_around(inner_model)

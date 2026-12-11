@@ -59,7 +59,6 @@ import {
 	canStartSeries,
 	columnWidth,
 	deletedMessage,
-	HELP_ROOM,
 	headerWidth,
 	isSet,
 	isTrueFalse,
@@ -83,6 +82,7 @@ import {
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
@@ -95,6 +95,7 @@ import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
+import { Checkbox } from "@/ui/checkbox";
 import {
 	ChartLineIcon,
 	CircleAlertIcon,
@@ -113,6 +114,7 @@ export interface ComponentGridProps
 		| "compact"
 		| "rowClasses"
 		| "foot"
+		| "shrinkToRows"
 		| "clearOf"
 		| "onQuickFiltered"
 		| "onFocusCellHidden"
@@ -558,13 +560,9 @@ function exportValue(
 	return null;
 }
 
-// The ⓘ, and the series badge: 40px of icon, padding and border around a "1,234 series"
-// label.
-const besideName = (field: FieldDescription, counted: number) =>
-	(hasFieldHelp(field) ? HELP_ROOM : 0) +
-	(counted > 0
-		? 40 + `${counted.toLocaleString("en")} series`.length * 6.5
-		: 0);
+// The series badge: 40px of icon, padding and border around a "1,234 series" label.
+const besideName = (counted: number) =>
+	counted > 0 ? 40 + `${counted.toLocaleString("en")} series`.length * 6.5 : 0;
 
 function DraftedCell({
 	row,
@@ -979,6 +977,22 @@ export function ComponentGrid({
 			const expression = isExpressionField(type, field.name);
 			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
+			const flip = (row: DraftRow) => {
+				const edit = scope.current?.edit;
+				if (
+					edit === undefined ||
+					!canEdit(row) ||
+					scope.current?.editable(row) === false
+				)
+					return false;
+				const value = missing(field, row)
+					? undefined
+					: isSet(row.body, field.name)
+						? row.body[field.name]
+						: field.default;
+				edit(row, field.name, value !== true);
+				return true;
+			};
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -1003,13 +1017,21 @@ export function ComponentGrid({
 						</Badge>
 					),
 				}),
-				...(hasFieldHelp(field) && {
+				...((hasFieldHelp(field) || expression) && {
 					headerEnd: (
 						<FieldHelp
 							label={field.display_name}
 							attribute={field.name}
 							unit={field.unit}
 							description={field.description}
+							link={
+								expression
+									? {
+											href: EXPRESSION_LANGUAGE_URL,
+											text: t`The expression language`,
+										}
+									: undefined
+							}
 						/>
 					),
 				}),
@@ -1037,6 +1059,7 @@ export function ComponentGrid({
 						? `${cell.text} ${cell.value}`
 						: cell.text;
 				},
+				...(isBool && { cellRendererParams: BOOL_CELL_PARAMS }),
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
 					if (missing(field, data))
@@ -1058,7 +1081,15 @@ export function ComponentGrid({
 						held ||
 						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
-						cell.kind === "none" ? (
+						isBool && (cell.kind === "value" || cell.kind === "default") ? (
+							<BoolCell
+								label={t`${field.display_name} of ${data.body.name}`}
+								checked={cell.value === true}
+								fallback={cell.kind !== "value"}
+								readOnly={!editable || !editsInCell(data)}
+								onFlip={() => flip(data)}
+							/>
+						) : cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : expression ? (
 							<ExpressionCell row={data} text={cell.text} />
@@ -1164,8 +1195,8 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field.name, besideName(field, counted)),
-				minWidth: headerWidth(field.name, besideName(field, counted)),
+				initialWidth: columnWidth(field.name, besideName(counted)),
+				minWidth: headerWidth(field.name, besideName(counted)),
 				...(field.is_output && {
 					cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
 				}),
@@ -1178,25 +1209,7 @@ export function ComponentGrid({
 					editable: editsInCell,
 					editor: isBool ? BoolEditor : FieldEditor,
 				}),
-				...(editable &&
-					isBool && {
-						onSpace: (row: DraftRow) => {
-							const edit = scope.current?.edit;
-							if (
-								edit === undefined ||
-								!canEdit(row) ||
-								scope.current?.editable(row) === false
-							)
-								return false;
-							const value = missing(field, row)
-								? undefined
-								: isSet(row.body, field.name)
-									? row.body[field.name]
-									: field.default;
-							edit(row, field.name, value !== true);
-							return true;
-						},
-					}),
+				...(editable && isBool && { onSpace: flip }),
 			};
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
@@ -1312,7 +1325,9 @@ export function ComponentGrid({
 												ref={ref}
 												aria-label={label}
 												look="sheet"
+												headerEndOnHover
 												fitContent
+												fillWidth
 												framed={false}
 												columns={columns}
 												rows={shownRows}
@@ -1345,6 +1360,61 @@ export function ComponentGrid({
 				</SeriesCardSource>
 			</ExpressionMarksContext>
 		</DeletedReferenceContext>
+	);
+}
+
+// A double-click on the box is the box's to handle, not a request for the editor.
+const BOOL_CELL_PARAMS = {
+	suppressMouseEventHandling: ({ event }: { event: Event | null }) =>
+		event?.type === "dblclick" &&
+		event.target instanceof Element &&
+		event.target.closest("[role=checkbox]") !== null,
+};
+
+// Out of the tab order, so Enter on the cell opens its editor rather than pressing the
+// box.
+function BoolCell({
+	label,
+	checked,
+	fallback,
+	readOnly,
+	onFlip,
+}: {
+	label: string;
+	checked: boolean;
+	fallback: boolean;
+	readOnly: boolean;
+	onFlip: () => void;
+}) {
+	const clicks = useRef(1);
+	return (
+		<span className="flex h-full items-center">
+			<Checkbox
+				aria-label={label}
+				tabIndex={-1}
+				checked={checked}
+				readOnly={readOnly}
+				// The cell takes focus, not the box: the first edit unmounts the box when
+				// it marks the cell changed, which would drop focus out of the grid.
+				onMouseDown={(event) => {
+					event.preventDefault();
+					event.currentTarget
+						.closest<HTMLElement>('[role="gridcell"]')
+						?.focus();
+				}}
+				onClick={(event) => {
+					clicks.current = event.detail;
+				}}
+				onCheckedChange={() => {
+					if (clicks.current <= 1) onFlip();
+				}}
+				className={cn(
+					"border-foreground-faint",
+					fallback && "opacity-60",
+					readOnly && "cursor-default",
+				)}
+			/>
+		</span>
 	);
 }
 

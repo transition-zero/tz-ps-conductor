@@ -79,7 +79,11 @@ from tz_ps_models import (
     list_parameters_without_results,
 )
 from tz_ps_models.parameter import ReferenceStrength
-from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    build_document_with_snapshot_weightings,
+    normalise_snapshot_weightings,
+)
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -104,6 +108,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._query_answers import build_kept_answers
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_FILE,
     copy_run_values,
@@ -206,6 +211,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates
     AggregatesBySeries,
     StoredAggregates,
     read_selected_aggregates,
+    write_stored_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_carry import (
     SeriesCarryPlan,
@@ -240,6 +246,7 @@ from tz_ps_datawarehouse.warehouse import (
     ExpressionAggregate,
     InputsChange,
     NetworkWarehouse,
+    SeriesAggregatesWriter,
     SeriesChange,
     SeriesWriteResult,
     SnapshotWeightingsChange,
@@ -662,6 +669,74 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """Only the mirror's records: a commit cannot change, so an earlier version keeps
         the file its save wrote."""
         self._mirror.write_missing_series_aggregates()
+
+    def write_missing_commit_aggregates(
+        self,
+        key: NetworkKey,
+        version_id: VersionId,
+        writer: SeriesAggregatesWriter | None = None,
+    ) -> bool:
+        """Each aggregate of the version's series, worked out where its commit holds none
+        and pointed at by its ref, as a version whose commit holds none needs. True where the
+        version held none and this answered it: a version with nothing to group writes an
+        empty blob, so no later call works that version out again."""
+        commit_sha = self._get_commit_sha(key, version_id)
+        if not self._holds_no_aggregates_file(commit_sha):
+            return False
+        blob_sha = self._build_the_aggregates_blob(
+            key, commit_sha, writer or write_stored_aggregates
+        )
+        self._write_after_any_pending_rename(
+            lambda: self._write_aggregates_ref(key, commit_sha, blob_sha)
+        )
+        return True
+
+    def _holds_no_aggregates_file(self, commit_sha: str) -> bool:
+        """A ref holding the empty blob says the version was tried, and reads as no file,
+        so the two reads together are what says there is work to do."""
+        return (
+            _git.find_aggregates_sha(self._root, commit_sha, reader=self._reader) is None
+            and _git.find_aggregates_ref_sha(self._root, commit_sha, reader=self._reader)
+            == _git.UNBORN
+        )
+
+    def _build_the_aggregates_blob(
+        self, key: NetworkKey, commit_sha: str, writer: SeriesAggregatesWriter
+    ) -> str:
+        _, name = _build_segments(key)
+        lengths = read_parquet_series_lengths(self._read_document_at_commit(name, commit_sha))
+        with TemporaryDirectory() as scratch:
+            written = self._write_the_aggregates_file(commit_sha, Path(scratch), lengths, writer)
+            return _git.write_objects_from_files(self._root, [written])[0]
+
+    def _write_the_aggregates_file(
+        self,
+        commit_sha: str,
+        scratch: Path,
+        lengths: Mapping[SeriesIdentity, int],
+        writer: SeriesAggregatesWriter,
+    ) -> Path:
+        """An empty file where the version keeps every series in its document, which the
+        read aggregates from the numbers already there, and where the statement could not
+        group the values."""
+        written = scratch / _git.AGGREGATES_FILE
+        if lengths and writer(
+            _git.extract_series_holding(self._root, commit_sha, scratch, self._limits, lengths),
+            written,
+            self._limits,
+        ):
+            return written
+        written.write_bytes(b"")
+        return written
+
+    def _write_aggregates_ref(self, key: NetworkKey, commit_sha: str, blob_sha: str) -> None:
+        """Under the lock a delete holds, so no ref outlives its version."""
+        with self._mirror.hold(key):
+            self._validate_the_version_takes_a_ref(key, commit_sha)
+            expected = _git.find_aggregates_ref_sha(self._root, commit_sha, reader=self._reader)
+            _git.write_aggregates_ref(
+                self._root, commit_sha, blob_sha, expected=expected, writer=self._reads.writer
+            )
 
     def _reconcile_a_missing_mirror(self) -> None:
         """The other direction of ``_git.create_repository_if_absent``'s scan, which asks
@@ -1854,8 +1929,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if mirrored is None:
             return None
         selected = select(mirrored.document)
-        stored_aggregates = StoredAggregates.read(
-            selected, mirrored.files.aggregates, aggregates, self._limits
+        stored_aggregates = self._read_the_stored_aggregates(
+            mirrored, commit_sha, selected, aggregates
         )
         return find_the_mirrors_answer(
             mirrored.files,
@@ -1863,6 +1938,27 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 selected, stored, aggregates, self._limits, stored_aggregates
             ),
         )
+
+    def _read_the_stored_aggregates(
+        self,
+        mirrored: MirroredSeries,
+        commit_sha: str,
+        selected: dict[str, Any],
+        aggregates: Sequence[SeriesAggregate],
+    ) -> StoredAggregates:
+        # The mirror gains no aggregates file after a publish, so the job's file reaches a
+        # current version's read only from git.
+        if mirrored.files.aggregates.is_file():
+            return StoredAggregates.read(
+                selected, mirrored.files.aggregates, aggregates, self._limits
+            )
+        with TemporaryDirectory() as scratch:
+            return StoredAggregates.read(
+                selected,
+                _git.find_aggregates(self._root, commit_sha, Path(scratch), reader=self._reader),
+                aggregates,
+                self._limits,
+            )
 
     def _read_the_committed_aggregates(
         self,
@@ -2249,11 +2345,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
+        # The values first, then the answers: between the two the values already read as
+        # moved, so a write that comes in there is refused rather than stored stale.
         self._write_run_values_successor(
             key,
             version_id,
             lambda held, fresh: write_merged_run_values(held, run_values, fresh, self._limits),
         )
+        self._discard_the_query_answers_of(key, version_id)
         logger.info(
             "added run values to version %s of network %r (project %r)",
             version_id,
@@ -2307,6 +2406,106 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             self._records.discard_record(commit_sha)
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
+
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        commit_sha = self._get_commit_sha(key, version_id)
+        _, name = _build_segments(key)
+        document = self._read_document_at_commit(name, commit_sha)
+        return normalise_snapshot_weightings(document.get("snapshot_weightings"))
+
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        commit_sha = self._get_commit_sha(key, version_id)
+        return _git.find_run_values_sha(self._root, commit_sha, reader=self._reader) or ""
+
+    def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        # Read before the mapping, because an unknown network or version is an error
+        # whatever the mapping holds.
+        commit_sha = self._get_commit_sha(key, version_id)
+        if not answers:
+            return
+        self._write_after_any_pending_rename(
+            lambda: self._write_query_answers_ref(key, commit_sha, answers, expected_run_values)
+        )
+        logger.info(
+            "stored %d query answer(s) on version %s of network %r (project %r)",
+            len(answers),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def _validate_the_version_takes_a_ref(self, key: NetworkKey, commit_sha: str) -> None:
+        """Call under the lock a delete holds, so no ref outlives its version."""
+        refs = self._read_refs_of(key, commit_sha)
+        if self._is_a_rename_pending(key, refs):
+            raise _PendingRenameError(key.project)
+        if self._find_current_sha(key, refs) is None:
+            raise_logged(logger, NetworkNotFoundError(key))
+        if not self._has_version(key, VersionId(commit_sha), refs):
+            raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
+
+    def _write_query_answers_ref(
+        self,
+        key: NetworkKey,
+        commit_sha: str,
+        answers: Mapping[str, str],
+        expected_run_values: str | None,
+    ) -> None:
+        with self._mirror.hold(key):
+            self._validate_the_version_takes_a_ref(key, commit_sha)
+            if self._has_the_run_values_moved(commit_sha, expected_run_values):
+                return
+            expected = _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
+            held = build_kept_answers(
+                _git.read_added_query_answers(self._root, commit_sha, reader=self._reader), answers
+            )
+            _git.write_query_answers_ref(
+                self._root,
+                commit_sha,
+                json.dumps(held).encode("utf-8"),
+                expected=expected,
+                writer=self._reads.writer,
+            )
+
+    def _has_the_run_values_moved(self, commit_sha: str, expected: str | None) -> bool:
+        if expected is None:
+            return False
+        held = _git.find_run_values_sha(self._root, commit_sha, reader=self._reader) or ""
+        return held != expected
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        commit_sha = self._get_commit_sha(key, version_id)
+        held = _git.read_added_query_answers(self._root, commit_sha, reader=self._reader)
+        return held.get(digest)
+
+    def _discard_the_query_answers_of(self, key: NetworkKey, version_id: VersionId) -> None:
+        commit_sha = self._get_commit_sha(key, version_id)
+        if (
+            _git.find_query_answers_ref_sha(self._root, commit_sha, reader=self._reader)
+            == _git.UNBORN
+        ):
+            return
+        self._write_after_any_pending_rename(
+            lambda: self._discard_query_answers_ref(key, commit_sha)
+        )
+
+    def _discard_query_answers_ref(self, key: NetworkKey, commit_sha: str) -> None:
+        with self._mirror.hold(key):
+            self._validate_the_version_takes_a_ref(key, commit_sha)
+            _git.discard_query_answers_ref(self._root, commit_sha, writer=self._reads.writer)
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
@@ -2428,6 +2627,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
+                _git.QUERY_ANSWERS_REFS_PREFIX,
+                _git.AGGREGATES_REFS_PREFIX,
             )
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
@@ -2496,6 +2697,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
+                _git.QUERY_ANSWERS_REFS_PREFIX,
+                _git.AGGREGATES_REFS_PREFIX,
             )
             # Before any ref is acted on: a rename stopped before its ref transaction still
             # holds them under the old name, and its roll-forward expects every one.
@@ -2604,7 +2807,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         ]
         added = _git.list_run_values_refs_naming(refs.list_under(_git.RUN_VALUES_REFS_PREFIX), shas)
         figures = _git.list_figures_refs_naming(refs.list_under(_git.FIGURES_REFS_PREFIX), shas)
-        return [*attempts, *(ref for ref, _ in [*added, *figures])]
+        answers = _git.list_query_answers_refs_naming(
+            refs.list_under(_git.QUERY_ANSWERS_REFS_PREFIX), shas
+        )
+        aggregates = _git.list_aggregates_refs_naming(
+            refs.list_under(_git.AGGREGATES_REFS_PREFIX), shas
+        )
+        return [*attempts, *(ref for ref, _ in [*added, *figures, *answers, *aggregates])]
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _build_segments(key)

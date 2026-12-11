@@ -300,16 +300,16 @@ test("a file that is not .nc is refused on the file card", async () => {
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
 
-test("a file over 1 GiB is refused on the file card", async () => {
+test("a file over 4 GiB is refused on the file card", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 
 	// Act
-	await chooseFile(dialog, ncFile("big.nc", 2 ** 30 + 1));
+	await chooseFile(dialog, ncFile("big.nc", 2 ** 32 + 1));
 
 	// Assert
 	expect(dialog.getByRole("alert")).toHaveTextContent(
-		"The file is larger than 1 GiB, the most the server takes.",
+		"The file is larger than 4 GiB, the most the server takes.",
 	);
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
@@ -422,7 +422,12 @@ test("a failed read of the network an import opened replaces the page with the e
 	await poll();
 
 	// Assert
-	expect(await screen.findByText(/Something went wrong/i)).toBeVisible();
+	expect(
+		await screen.findByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(screen.getByText("The stored network cannot be read.")).toBeVisible();
 	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
 	expect(screen.queryByText("As the import wrote it")).toBeNull();
 });
@@ -1531,7 +1536,7 @@ test("a failed import's toast closes on its own, since the tray keeps its reason
 	);
 });
 
-test("Show in the Importing toast opens the tray, and Open there goes to the network and drops the entry", async () => {
+test("Show in the Importing toast opens the tray, and Open there goes to the network and keeps the entry", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { router } = await startImport();
@@ -1551,7 +1556,9 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
-	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
+	expect(useImportTray.getState().entries.map((entry) => entry.name)).toContain(
+		"scigrid-de 2",
+	);
 });
 
 test("Open in the tray forgets what this tab cached under the name, as another tab may have landed the import", async () => {
@@ -1766,18 +1773,18 @@ test("two chosen files show the queue without Name or Description, each named fo
 	).toBeEnabled();
 });
 
-test("a file over 1 GiB in the queue is marked and disables Import until it is removed", async () => {
+test("a file over 4 GiB in the queue is marked and disables Import until it is removed", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 	await chooseFiles(dialog, [
 		ncFile("a.nc"),
 		ncFile("b.nc"),
-		ncFile("big.nc", 2 ** 30 + 1),
+		ncFile("big.nc", 2 ** 32 + 1),
 	]);
 
 	// Assert
 	expect(
-		rowOf(dialog, "big.nc").getByText(/Over 1 GiB, the most the server takes/),
+		rowOf(dialog, "big.nc").getByText(/Over 4 GiB, the most the server takes/),
 	).toBeVisible();
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"Remove big.nc to import the other 2 files.",

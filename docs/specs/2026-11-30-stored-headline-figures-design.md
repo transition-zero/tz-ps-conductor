@@ -1090,16 +1090,28 @@ states.
   added today has no value on any version stored yesterday.
 - **Raising or removing the cell limit for the charts,** which #2800 would make possible for
   a small answer but does not do.
-- **The filling job holds the one-worker queue for a whole pass.**
-  `write_missing_figures_durably` lists every network and fills them all in one workflow,
-  on `MEASURES_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` shares and which is registered with
-  `worker_concurrency=1`. An export submitted after the job starts waits for the pass. The
-  measures backfill has the same shape, and `backend/CLAUDE.md` sizes the machine's memory
-  from the queues there are, so a queue of its own changes that budget. The fix is bounded
-  batches that free the queue between them, as `MAX_PARTS_PER_SCHEDULED_RUN` does for the
-  scheduled jobs, applied to both jobs together. Size: about 40 lines in `runtime.py` and
-  `executor.py`, plus a test for each job, and it changes what
-  `get_figures_backfill_result` answers, so it needs the owner.
+- **Each part of the filling job starts its walk again.** The job now fills one network for
+  each part, and each part is a workflow of its own, so an export waits for one part and
+  not for a whole pass. The cost of that shape is the walk:
+  `find_next_network_missing_figures` reads every network again for each part, and the
+  measures job reads every complete version again for each part. A backlog of 100 networks
+  therefore costs 100 walks in one firing, where the one-workflow shape walked once. The
+  walk is the only cost that grows; the work each part does is the same.
+  Two fixes are possible, and neither is in this work:
+  - **Carry a cursor through the port.** `ScheduledJobs.run_scheduled_job` would take and
+    answer where the last part stopped, and the part workflow would carry it between parts.
+    It changes the port contract, which four providers implement, and it bumps
+    `APPLICATION_VERSION`, because a workflow parameter changes. Size: about 60 to 90 lines
+    over `scheduled_jobs.py`, `runtime.py`, `measures_backfill.py`, `figures_backfill.py`
+    and the tests of each.
+  - **Ask the warehouse instead of walking.** A `NetworkWarehouse` listing would answer the
+    networks or versions that lack a figure or a measure. It leaves the port alone, and it
+    needs the method in the git and the PostgreSQL adapters, both async wrappers and the
+    warehouse contract suite. Size: about 200 to 300 lines over eight files.
+
+  One workflow for each part does not change the number of walks. It changes only which
+  process walks: with two containers a part may run on a process whose document cache is
+  cold, so that part's walk reads from the disk again.
 - **Every document read of the git backend starts a `git rev-parse`.**
   `read_document_with_added_figures` resolves the version's figures ref after the cached
   document read, plus a `cat-file` where the version has one, so a cache hit that started

@@ -80,7 +80,16 @@ const FIELDS: FieldDescription[] = [
 
 const CONSTRAINT_FIELDS: FieldDescription[] = [
 	field("type", { value_type: "string", default: "primary_energy", rank: 1 }),
-	field("sense", { value_type: "string", default: "==", rank: 2 }),
+	field("sense", {
+		value_type: "string",
+		default: "==",
+		rank: 2,
+		allowed: [
+			{ value: "<=", label: null },
+			{ value: ">=", label: null },
+			{ value: "==", label: null },
+		],
+	}),
 	field("constant", { default: 0, rank: 3 }),
 ];
 
@@ -839,15 +848,15 @@ test("the header shows the type's glyph and the title, with no type badge, in Ad
 		}),
 	);
 	const editHeader = headerOf(
-		within(await screen.findByRole("form", { name: "Edit Z1 gas" })),
-		"Edit Z1 gas",
+		within(await screen.findByRole("form", { name: "Z1 gas" })),
+		"Z1 gas",
 	);
 
 	// Assert
 	expect([addHeader, duplicateHeader, editHeader]).toEqual([
 		{ title: "Add generators", glyph: true, badge: false },
 		{ title: "Duplicate Z1 gas", glyph: true, badge: false },
-		{ title: "Edit Z1 gas", glyph: true, badge: false },
+		{ title: "Z1 gas", glyph: true, badge: false },
 	]);
 });
 
@@ -1070,9 +1079,7 @@ test("Edit… in the range menu opens the panel on the row and applies its chang
 
 	// Act
 	await userEvent.click(menu.getByRole("menuitem", { name: "Edit…" }));
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	expect(panel.getByText("24 steps")).toBeVisible();
 	await setText(panel, "p_nom", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
@@ -1089,7 +1096,7 @@ test("Edit… in the range menu opens the panel on the row and applies its chang
 			},
 		],
 	});
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull();
 });
 
 test("Ctrl/⌘D on one row duplicates nothing", async () => {
@@ -1123,7 +1130,8 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 			"With == the total is held at the constant; a cap needs <=.",
 		),
 	).toBeVisible();
-	await setText(panel, "Sense", "<=");
+	await userEvent.click(panel.getByRole("combobox", { name: "sense" }));
+	await userEvent.click(await screen.findByRole("option", { name: "<=" }));
 	expect(
 		panel.queryByText(
 			"With == the total is held at the constant; a cap needs <=.",
@@ -1150,9 +1158,10 @@ test("a CO2 limit warns only for the names whose own sense is left at ==", async
 		.map((input) => (input as HTMLInputElement).value);
 
 	// Act
-	const sense = panel.getByRole("textbox", { name: `Sense for ${first}` });
-	await userEvent.clear(sense);
-	await userEvent.type(sense, "<=");
+	await userEvent.click(
+		panel.getByRole("combobox", { name: `Sense for ${first}` }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "<=" }));
 
 	// Assert
 	expect(panel.getByText(/held at the constant for New/)).not.toHaveTextContent(
@@ -1239,7 +1248,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	});
 	const edit = await rangeMenu("L1", "bus0");
 	await userEvent.click(edit.getByRole("menuitem", { name: "Edit…" }));
-	const editing = within(await screen.findByRole("form", { name: "Edit L1" }));
+	const editing = within(await screen.findByRole("form", { name: "L1" }));
 	expect(editing.getByLabelText("bus2")).toHaveValue("Z3");
 });
 
@@ -1254,7 +1263,7 @@ test("Apply on a row the draft no longer holds keeps the panel open and says so"
 		}),
 	);
 	const panel = within(
-		await screen.findByRole("form", { name: "Edit New generator 1" }),
+		await screen.findByRole("form", { name: "New generator 1" }),
 	);
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 	await waitFor(() =>
@@ -1280,9 +1289,7 @@ test("a rename with field changes is one draft change, which one Undo takes back
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await setText(panel, "p_nom", "2000");
 
@@ -1291,7 +1298,7 @@ test("a rename with field changes is one draft change, which one Undo takes back
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull(),
 	);
 	expect(await stored()).toMatchObject({
 		entries: [
@@ -1461,7 +1468,7 @@ test("replacing a panel that holds input asks first", async () => {
 
 	// Assert
 	expect(panel.getByRole("textbox", { name: "p_nom" })).toHaveValue("50");
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull();
 });
 
 test("leaving for another type with input in the panel asks first", async () => {
@@ -1534,7 +1541,7 @@ test("an empty type's foot Add a row leaves the main click opening the panel", a
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Add a row" }),
+		await screen.findByRole("button", { name: /^Add an? / }),
 	);
 	await findCellOf("New store 1", "name");
 
@@ -1550,7 +1557,7 @@ test("the foot's Add a row leaves the remembered way alone", async () => {
 	// Arrange
 	act(() => useAddWay.setState({ way: "panel" }));
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 	await findCellOf("New generator 1", "name");
 
 	// Act
@@ -1626,9 +1633,7 @@ test("a field whose name holds brackets is read and written under its own name",
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	const input = panel.getByLabelText("cost_flow_cap[costs=monetary]");
 	expect(input).toHaveValue("5");
 
@@ -1653,7 +1658,7 @@ test("asking for the panel already open, with no input, changes nothing", async 
 			}),
 		);
 	await edit();
-	const form = await screen.findByRole("form", { name: "Edit Z1 gas" });
+	const form = await screen.findByRole("form", { name: "Z1 gas" });
 
 	// Act
 	await edit();
@@ -1662,7 +1667,7 @@ test("asking for the panel already open, with no input, changes nothing", async 
 	expect(
 		screen.queryByRole("dialog", { name: "Discard your input?" }),
 	).toBeNull();
-	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBe(form);
+	expect(screen.getByRole("form", { name: "Z1 gas" })).toBe(form);
 });
 
 test("a panel reopened after its input was discarded starts afresh, and guards new input", async () => {
@@ -1681,7 +1686,7 @@ test("a panel reopened after its input was discarded starts afresh, and guards n
 			).getByRole("button", { name: "Discard" }),
 		);
 	await edit();
-	let panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
+	let panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "p_nom", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
 	await discard();
@@ -1690,7 +1695,7 @@ test("a panel reopened after its input was discarded starts afresh, and guards n
 	await edit();
 
 	// Assert
-	panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
+	panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	expect(panel.getByRole("textbox", { name: "p_nom" })).toHaveValue("1600");
 	await setText(panel, "p_nom", "3000");
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
@@ -1957,9 +1962,7 @@ test("Apply writes its field changes when the grid already made its rename", asy
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await setText(panel, "p_nom", "2000");
 	await userEvent.dblClick(cell("Z1 gas", "name"));
@@ -2014,9 +2017,7 @@ test("a field whose column is hidden after its text was typed keeps its check", 
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Efficiency", "abc");
 	await toggleEfficiency();
 	expect(
@@ -2157,7 +2158,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 	await userEvent.click(
 		(await rangeMenu("Z1", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
 	);
-	const panel = within(await screen.findByRole("form", { name: "Edit Z1" }));
+	const panel = within(await screen.findByRole("form", { name: "Z1" }));
 	await setText(panel, "Name", "Z7");
 	await setText(panel, "v_nom", "2");
 	await userEvent.dblClick(cell("Z1", "name"));
@@ -2171,7 +2172,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 	await userEvent.clear(editor);
 	await userEvent.type(editor, "Z7{Enter}");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
-	expect(screen.getByRole("form", { name: "Edit Z1" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z1" })).toBeVisible();
 
 	// Act
 	release();
@@ -2190,7 +2191,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		}),
 	);
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit Z1" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "Z1" })).toBeNull(),
 	);
 	expect(screen.queryByText("Couldn't rename Z1.")).toBeNull();
 });
@@ -2238,7 +2239,7 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 	await userEvent.click(
 		(await rangeMenu("Z8", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
 	);
-	const panel = within(await screen.findByRole("form", { name: "Edit Z8" }));
+	const panel = within(await screen.findByRole("form", { name: "Z8" }));
 	await setText(panel, "Name", "Z7");
 	await setText(panel, "v_nom", "2");
 	await userEvent.dblClick(cell("Z8", "name"));
@@ -2252,7 +2253,7 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 	await userEvent.clear(editor);
 	await userEvent.type(editor, "Z7{Enter}");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
-	expect(screen.getByRole("form", { name: "Edit Z8" })).toBeVisible();
+	expect(screen.getByRole("form", { name: "Z8" })).toBeVisible();
 
 	// Act
 	release();
@@ -2272,7 +2273,7 @@ test("Apply writes its field changes when a grid rename of an add the old app wr
 		}),
 	);
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit Z8" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "Z8" })).toBeNull(),
 	);
 	expect(screen.queryByText("Couldn't rename Z8.")).toBeNull();
 });
@@ -2298,9 +2299,7 @@ test("Edit accepts an untouched reference to a component the draft renamed", asy
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "p_nom", "2000");
 
 	// Act
@@ -2359,7 +2358,7 @@ test("an Edit keeps its change to a port member that leaves the grid mid-edit", 
 	await userEvent.click(
 		(await rangeMenu("L1", "bus0")).getByRole("menuitem", { name: "Edit…" }),
 	);
-	const panel = within(await screen.findByRole("form", { name: "Edit L1" }));
+	const panel = within(await screen.findByRole("form", { name: "L1" }));
 	await setText(panel, "bus3", "Z5");
 	act(() => {
 		updateDraft("gb", "zonal", "v7", (draft) => ({
@@ -2517,9 +2516,7 @@ test("an Edit refuses a typed value whose field a refresh gave a series, and kee
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z2 wind" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z2 wind" }));
 	await userEvent.click(panel.getByRole("button", { name: /^Operation/ }));
 	await setText(panel, "p_max_pu", "0.5");
 	let release = () => {};
@@ -2615,9 +2612,7 @@ test("an Edit whose rename fails keeps the cell's Save refusal", async () => {
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await setText(panel, "p_nom", "2100");
 
@@ -2683,9 +2678,7 @@ test.each([
 				name: "Edit…",
 			}),
 		);
-		const panel = within(
-			await screen.findByRole("form", { name: "Edit Z1 gas" }),
-		);
+		const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 		if (rename !== undefined) await setText(panel, "Name", rename);
 		await setText(panel, "p_nom", "2100");
 
@@ -2695,7 +2688,7 @@ test.each([
 		);
 		await screen.findByText("This browser would not store your draft.");
 		await waitFor(() =>
-			expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+			expect(screen.queryByRole("form", { name: "Z1 gas" })).toBeNull(),
 		);
 
 		// Assert
@@ -2731,9 +2724,7 @@ test("an Edit's rename whose write failed is not stored once another tab's write
 			name: "Edit…",
 		}),
 	);
-	const panel = within(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	);
+	const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 	await setText(panel, "Name", "Z1 ocgt");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
 	expect(
@@ -3133,9 +3124,7 @@ describe("several names", () => {
 		await userEvent.click(menu.getByRole("menuitem", { name: "Edit…" }));
 
 		// Assert
-		const panel = within(
-			await screen.findByRole("form", { name: "Edit Z1 gas" }),
-		);
+		const panel = within(await screen.findByRole("form", { name: "Z1 gas" }));
 		expect(panel.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
 		expect(
 			panel.queryByRole("button", { name: "Add another name" }),

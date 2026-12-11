@@ -18,6 +18,7 @@ import {
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { FieldHelp } from "@/features/forms/field-help";
 import {
 	OverviewList,
@@ -44,6 +45,7 @@ import { ArrowRight, ChevronRight } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const SHOWN = 5;
+const SUB_HEADING = "ps-3 text-sm font-semibold text-foreground";
 
 function text(value: unknown) {
 	return typeof value === "string" && value !== "" ? value : null;
@@ -102,7 +104,13 @@ function CustomRows({
 						</span>
 						<ChevronRight className="size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover:opacity-100" />
 					</Link>
-					<FieldHelp label={constraint.name}>
+					<FieldHelp
+						label={constraint.name}
+						link={{
+							href: EXPRESSION_LANGUAGE_URL,
+							text: t`The expression language`,
+						}}
+					>
 						<code className="font-mono text-xs whitespace-pre-wrap">
 							{constraint.expression}
 						</code>
@@ -155,7 +163,14 @@ function GlobalRow({
 						<span className="font-medium wrap-anywhere text-foreground">
 							{constraint.name}
 						</span>
-						{type && <Badge variant="outline">{type}</Badge>}
+						{type && (
+							<Badge
+								variant="outline"
+								className="rounded-full border-transparent bg-muted"
+							>
+								{type}
+							</Badge>
+						)}
 					</span>
 					<span className="truncate text-foreground-secondary tabular-nums">
 						{words}
@@ -337,7 +352,7 @@ export function ConstraintsCard({
 					</CardAction>
 				)}
 			</CardHeader>
-			<CardContent className="flex flex-col gap-4">
+			<CardContent className="flex flex-col gap-4 p-4">
 				{pending && (customPending || noCustom) ? (
 					skeleton(t`Loading constraints`)
 				) : noCustom && noGlobal ? (
@@ -347,6 +362,7 @@ export function ConstraintsCard({
 						{customBody !== null && (
 							<OverviewListSection
 								label={t({ message: "Custom", context: "constraints" })}
+								headingClassName={SUB_HEADING}
 							>
 								{customBody}
 							</OverviewListSection>
@@ -356,6 +372,7 @@ export function ConstraintsCard({
 							: globalBody !== null && (
 									<OverviewListSection
 										label={t({ message: "Global", context: "constraints" })}
+										headingClassName={SUB_HEADING}
 									>
 										{globalBody}
 									</OverviewListSection>

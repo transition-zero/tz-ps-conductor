@@ -10,8 +10,11 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { DraftEditsBadge } from "@/features/components/draft-edits-badge";
+import { typeCounts } from "@/features/drafts/draft";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
 import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
@@ -62,6 +65,8 @@ const ROW_ICON = "size-4.5";
 const ALL_COMPONENTS = "mt-0.5 py-1.75 font-medium text-foreground-secondary";
 const ICON = "flex size-6 shrink-0 items-center justify-center";
 
+const LabelColumnContext = createContext(false);
+
 const OUTCOME_DOT: Record<NetworkStatus, string> = {
 	succeeded: RUN_STATUS_DOT.succeeded,
 	failed: RUN_STATUS_DOT.failed,
@@ -99,6 +104,7 @@ function Row({
 	className?: string;
 }) {
 	const linked = link !== undefined || onClick !== undefined;
+	const labelColumn = useContext(LabelColumnContext);
 	const body = (
 		<>
 			<span
@@ -109,7 +115,11 @@ function Row({
 			>
 				{icon}
 			</span>
-			<span className="shrink-0 text-foreground">{label}</span>{" "}
+			<span
+				className={cn("shrink-0 text-foreground", labelColumn && "min-w-28")}
+			>
+				{label}
+			</span>{" "}
 			<span
 				className={cn(
 					"ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end tabular-nums",
@@ -179,6 +189,9 @@ function ComponentRows({
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
 	const counts = network.component_counts ?? {};
+	const edits = typeCounts(
+		useDraftRecord(project, name, version === undefined),
+	);
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
 	const [expanded, setExpanded] = useState(false);
@@ -224,7 +237,14 @@ function ComponentRows({
 						<Row
 							icon={<ComponentGlyph glyph={glyph} />}
 							label={typeLabel(token)}
-							value={i18n.number(count)}
+							value={
+								<>
+									{edits.has(token) && (
+										<DraftEditsBadge count={edits.get(token) ?? 0} />
+									)}
+									{i18n.number(count)}
+								</>
+							}
 							link={
 								linked
 									? componentTypeLink(project, name, version ?? null, token)
@@ -491,11 +511,13 @@ export function NetworkFacts({
 	version,
 	newestRun = false,
 	compact = false,
+	labelColumn = false,
 }: {
 	network: Network;
 	version?: string;
 	newestRun?: boolean;
 	compact?: boolean;
+	labelColumn?: boolean;
 }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
@@ -521,7 +543,7 @@ export function NetworkFacts({
 	}
 
 	return (
-		<>
+		<LabelColumnContext value={labelColumn}>
 			<div className="mx-1 rounded-inset bg-background p-1">
 				<ComponentRows network={network} version={version} linked={!compact} />
 			</div>
@@ -642,6 +664,6 @@ export function NetworkFacts({
 					/>
 				</>
 			)}
-		</>
+		</LabelColumnContext>
 	);
 }

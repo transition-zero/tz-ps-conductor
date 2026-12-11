@@ -20,7 +20,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -55,6 +55,7 @@ import {
 import {
 	act,
 	fireEvent,
+	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
@@ -62,6 +63,18 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { holdElsewhere } from "@/test/web-locks";
+
+const drawing = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/features/map/use-map-drawing", async (actual) => {
+	const { useMapDrawing } =
+		await actual<typeof import("@/features/map/use-map-drawing")>();
+	return {
+		useMapDrawing: (...args: Parameters<typeof useMapDrawing>) => {
+			if (drawing.broken) throw new TypeError("clustering broke");
+			return useMapDrawing(...args);
+		},
+	};
+});
 
 const MAP = networkMap({
 	buses: [
@@ -559,7 +572,7 @@ test("a row's right-click menu opens its inspector form, and reads Close inspect
 
 	// Assert
 	expect(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		await screen.findByRole("form", { name: "North" }),
 	).toBeInTheDocument();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 	const capital = await menuOf("Capital");
@@ -590,7 +603,9 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		(await menuOf()).getByRole("menuitem", { name: "Edit…" }),
 	);
 	const aside = within(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		(await screen.findByRole("form", { name: "North" })).closest(
+			"aside",
+		) as HTMLElement,
 	);
 	const voltage = await aside.findByRole("textbox", { name: /^v_nom$/ });
 	await userEvent.clear(voltage);
@@ -606,7 +621,7 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		await screen.findByRole("dialog", { name: "Discard your input?" }),
 	).toBeVisible();
 	expect(
-		screen.getByRole("complementary", { name: "Edit North", hidden: true }),
+		screen.getByRole("form", { name: "North", hidden: true }),
 	).toBeInTheDocument();
 
 	// Act
@@ -894,9 +909,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	expect(line).toHaveAttribute("aria-selected", "true");
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
-	expect(
-		await screen.findByRole("complementary", { name: "Edit n-c" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "n-c" })).toBeVisible();
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
@@ -1560,7 +1573,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
+test("an empty tab under the filter keeps its headers with Add a load under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1573,7 +1586,9 @@ test("an empty tab under the filter keeps its headers with Add a row under them"
 	expect(
 		await table.findByRole("columnheader", { name: /^name/ }),
 	).toBeVisible();
-	expect(await table.findByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(
+		await table.findByRole("button", { name: "Add a load" }),
+	).toBeVisible();
 	expect(table.queryByText(/^No /)).toBeNull();
 });
 
@@ -1887,7 +1902,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
-		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	});
 
 	test("a value edited in Full view is saved from its bar", async () => {
@@ -2408,9 +2423,7 @@ describe("the draft", () => {
 		);
 
 		// Assert
-		expect(
-			await screen.findByRole("complementary", { name: "Edit n-c2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "n-c2" })).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
@@ -2471,7 +2484,7 @@ describe("the draft", () => {
 		await cell("wind", "name");
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 		// Assert
 		await act(async () => draftsSettled());
@@ -2532,7 +2545,7 @@ describe("the draft", () => {
 		expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 		// Assert
 		expect(await cell("New generator 1", "name")).toBeInTheDocument();
@@ -2551,7 +2564,7 @@ describe("the draft", () => {
 		await cell("wind", "name");
 
 		// Assert
-		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	});
 
 	test("an earlier version's table edits nothing", async () => {
@@ -2762,4 +2775,22 @@ test("an earlier version's table shows its rows when the framework's types canno
 		await screen.findByTestId(gridTestId.cell("n-c", "s_nom")),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a throw in the map's drawing stays in the map, and the table still works", async () => {
+	// Arrange
+	drawing.broken = true;
+	onTestFinished(() => {
+		drawing.broken = false;
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The map could not be drawn",
+	);
+	await userEvent.click(tab(/^Buses/));
+	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
 });

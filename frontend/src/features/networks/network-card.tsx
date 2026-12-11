@@ -6,7 +6,6 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { MapRef } from "@vis.gl/react-maplibre";
 import {
-	Component,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -14,6 +13,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
@@ -51,6 +52,7 @@ export function NetworkCard({
 	version?: string;
 }) {
 	const { t, i18n } = useLingui();
+	const writes = useDraftAccess() === "writer";
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -111,7 +113,7 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
-				{version === undefined && (
+				{writes && (
 					<Link
 						{...componentTypeLink(network.project, network.name, null, "buses")}
 						search={{ add: true }}
@@ -142,7 +144,7 @@ export function NetworkCard({
 		);
 	else
 		body = (
-			<MapChunkBoundary fallback={text(countsLine)}>
+			<ErrorBoundary fallback={() => text(countsLine)}>
 				<Suspense fallback={skeleton}>
 					<NetworkCardMap
 						key={`${network.project}/${network.name}/${version ?? ""}`}
@@ -152,7 +154,7 @@ export function NetworkCard({
 						onNoWebGL={() => setNoWebGL(true)}
 					/>
 				</Suspense>
-			</MapChunkBoundary>
+			</ErrorBoundary>
 		);
 
 	return (
@@ -172,19 +174,6 @@ export function NetworkCard({
 			{body}
 		</Card>
 	);
-}
-
-class MapChunkBoundary extends Component<
-	{ fallback: ReactNode; children: ReactNode },
-	{ failed: boolean }
-> {
-	state = { failed: false };
-	static getDerivedStateFromError() {
-		return { failed: true };
-	}
-	render() {
-		return this.state.failed ? this.props.fallback : this.props.children;
-	}
 }
 
 function NetworkCardMap({

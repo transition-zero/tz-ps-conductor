@@ -143,6 +143,7 @@ export function ColumnFilterChecklist({
 	ticked,
 	filtered,
 	onTick,
+	onOnly,
 	onClear,
 }: {
 	label: string;
@@ -153,6 +154,7 @@ export function ColumnFilterChecklist({
 	ticked: (value: string) => boolean;
 	filtered: boolean;
 	onTick: (values: string[], on: boolean) => void;
+	onOnly: (values: string[]) => void;
 	onClear: () => void;
 }) {
 	const { t } = useLingui();
@@ -170,6 +172,7 @@ export function ColumnFilterChecklist({
 				}
 				ticked={ticked}
 				onTick={onTick}
+				onOnly={onOnly}
 				tickAll
 				limit={LISTED}
 				footer={

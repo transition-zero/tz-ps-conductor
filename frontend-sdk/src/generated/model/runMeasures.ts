@@ -63,6 +63,6 @@ export interface RunMeasures {
   measures: MeasureValues[];
   /** The measures the run's framework declares that its version does not hold yet. The measures backfill computes them; until then each answers no rows. */
   measures_computing: string[];
-  /** The measures the run's version does not hold that the measures backfill could not work out. Each answers no rows, and the backfill does not try it again until a release changes how measures are worked out. */
+  /** The measures the run's version does not hold that the measures backfill could not work out. Each answers no rows, and the backfill does not try it again until the server restarts, or a release changes how measures are worked out. */
   measures_unavailable: UnavailableMeasure[];
 }
