@@ -4,6 +4,7 @@ import {
 	useWorkflowDrafts,
 	type WorkflowDraft,
 } from "@/features/workflows/use-workflow-drafts";
+import { anotherTab, withoutWebLocks } from "@/test/web-locks";
 
 const form = (name: string) => ({ name, variables: [], steps: [] });
 
@@ -19,9 +20,11 @@ const storedDrafts = () =>
 	JSON.parse(localStorage.getItem(KEY) ?? "{}").state?.drafts;
 
 describe("useWorkflowDrafts", () => {
-	test("creates an empty draft with no version", () => {
+	test("creates an empty draft with no version", async () => {
 		// Act
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 
 		// Assert
 		expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toEqual({
@@ -30,13 +33,13 @@ describe("useWorkflowDrafts", () => {
 		});
 	});
 
-	test("never writes over a draft the name already has", () => {
+	test("never writes over a draft the name already has", async () => {
 		// Arrange
 		const { create } = useWorkflowDrafts.getState();
-		create("Demo", "raise-gas", form("raise-gas"));
+		await create("Demo", "raise-gas", form("raise-gas"));
 
 		// Act
-		const created = create("Demo", "raise-gas", form("other"));
+		const created = await create("Demo", "raise-gas", form("other"));
 
 		// Assert
 		expect(created).toBe(false);
@@ -45,11 +48,11 @@ describe("useWorkflowDrafts", () => {
 		).toEqual(form("raise-gas"));
 	});
 
-	test("keeps the drafts of a project named a/b apart from project a's", () => {
+	test("keeps the drafts of a project named a/b apart from project a's", async () => {
 		// Arrange
 		const { create } = useWorkflowDrafts.getState();
-		create("a/b", "c", form("c"));
-		create("a", "b-c", form("b-c"));
+		await create("a/b", "c", form("c"));
+		await create("a", "b-c", form("b-c"));
 
 		// Act
 		const { drafts } = useWorkflowDrafts.getState();
@@ -59,12 +62,14 @@ describe("useWorkflowDrafts", () => {
 		expect(Object.keys(drafts["a/b"] ?? {})).toEqual(["c"]);
 	});
 
-	test("discards a draft", () => {
+	test("discards a draft", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 
 		// Act
-		useWorkflowDrafts.getState().discard("Demo", "raise-gas");
+		await useWorkflowDrafts.getState().discard("Demo", "raise-gas");
 
 		// Assert
 		expect(useWorkflowDrafts.getState().drafts).toEqual({});
@@ -72,7 +77,9 @@ describe("useWorkflowDrafts", () => {
 
 	test("keeps a draft across a reload", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		const stored = localStorage.getItem(KEY) ?? "";
 		useWorkflowDrafts.setState({ drafts: {} });
 		localStorage.setItem(KEY, stored);
@@ -88,7 +95,9 @@ describe("useWorkflowDrafts", () => {
 
 	test("reads the draft another tab wrote", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		const other = {
 			state: {
 				drafts: {
@@ -117,16 +126,20 @@ describe("useWorkflowDrafts", () => {
 			.toEqual(["raise-gas", "sweep"]);
 	});
 
-	test("keeps another tab's draft written before this tab heard of it", () => {
+	test("keeps another tab's draft written before this tab heard of it", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		writeFromOtherTab({
 			Demo: { "raise-gas": draft("raise-gas"), sweep: draft("sweep") },
 			Other: { retire: draft("retire") },
 		});
 
 		// Act
-		useWorkflowDrafts.getState().create("Demo", "cut-coal", form("cut-coal"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "cut-coal", form("cut-coal"));
 
 		// Assert
 		const expected = {
@@ -144,12 +157,12 @@ describe("useWorkflowDrafts", () => {
 		expect(names(storedDrafts())).toEqual(expected);
 	});
 
-	test("refuses a name another tab's draft took before this tab heard of it", () => {
+	test("refuses a name another tab's draft took before this tab heard of it", async () => {
 		// Arrange
 		writeFromOtherTab({ Demo: { sweep: draft("sweep") } });
 
 		// Act
-		const created = useWorkflowDrafts
+		const created = await useWorkflowDrafts
 			.getState()
 			.create("Demo", "sweep", form("other"));
 
@@ -158,16 +171,18 @@ describe("useWorkflowDrafts", () => {
 		expect(storedDrafts().Demo.sweep.form).toEqual(form("sweep"));
 	});
 
-	test("a discard keeps the drafts another tab wrote", () => {
+	test("a discard keeps the drafts another tab wrote", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		writeFromOtherTab({
 			Demo: { "raise-gas": draft("raise-gas"), sweep: draft("sweep") },
 			Other: { retire: draft("retire") },
 		});
 
 		// Act
-		useWorkflowDrafts.getState().discard("Demo", "raise-gas");
+		await useWorkflowDrafts.getState().discard("Demo", "raise-gas");
 
 		// Assert
 		expect(storedDrafts()).toEqual({
@@ -177,16 +192,18 @@ describe("useWorkflowDrafts", () => {
 		expect(useWorkflowDrafts.getState().drafts).toEqual(storedDrafts());
 	});
 
-	test("a project move keeps the drafts another tab wrote", () => {
+	test("a project move keeps the drafts another tab wrote", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		writeFromOtherTab({
 			Demo: { "raise-gas": draft("raise-gas"), sweep: draft("sweep") },
 			Other: { retire: draft("retire") },
 		});
 
 		// Act
-		useWorkflowDrafts.getState().moveProject("Demo", "Demo v2");
+		await useWorkflowDrafts.getState().moveProject("Demo", "Demo v2");
 
 		// Assert
 		expect(storedDrafts()).toEqual({
@@ -195,16 +212,18 @@ describe("useWorkflowDrafts", () => {
 		});
 	});
 
-	test("dropping a project keeps the other projects' drafts, another tab's too", () => {
+	test("dropping a project keeps the other projects' drafts, another tab's too", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		writeFromOtherTab({
 			Demo: { "raise-gas": draft("raise-gas") },
 			Other: { retire: draft("retire") },
 		});
 
 		// Act
-		useWorkflowDrafts.getState().dropProject("Demo");
+		await useWorkflowDrafts.getState().dropProject("Demo");
 
 		// Assert
 		expect(storedDrafts()).toEqual({ Other: { retire: draft("retire") } });
@@ -216,7 +235,9 @@ describe("useWorkflowDrafts", () => {
 		["storage cleared", null],
 	])("forgets every draft when another tab leaves %s", async (_, key) => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		localStorage.removeItem(KEY);
 
 		// Act
@@ -232,13 +253,15 @@ describe("useWorkflowDrafts", () => {
 		await expect.poll(() => useWorkflowDrafts.getState().drafts).toEqual({});
 	});
 
-	test("a create after another tab removed the key starts from no drafts", () => {
+	test("a create after another tab removed the key starts from no drafts", async () => {
 		// Arrange
-		useWorkflowDrafts.getState().create("Demo", "raise-gas", form("raise-gas"));
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
 		localStorage.removeItem(KEY);
 
 		// Act
-		useWorkflowDrafts.getState().create("Demo", "sweep", form("sweep"));
+		await useWorkflowDrafts.getState().create("Demo", "sweep", form("sweep"));
 
 		// Assert
 		expect(Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {})).toEqual(
@@ -248,14 +271,14 @@ describe("useWorkflowDrafts", () => {
 
 	test.each(["constructor", "toString", "__proto__"])(
 		"keeps a draft named %s, in a project of that name too",
-		(name) => {
+		async (name) => {
 			// Arrange
 			const { create } = useWorkflowDrafts.getState();
-			create("Demo", "raise-gas", form("raise-gas"));
+			await create("Demo", "raise-gas", form("raise-gas"));
 
 			// Act
-			const inDemo = create("Demo", name, form(name));
-			const inProject = create(name, "raise-gas", form("raise-gas"));
+			const inDemo = await create("Demo", name, form(name));
+			const inProject = await create(name, "raise-gas", form("raise-gas"));
 
 			// Assert
 			expect(inDemo).toBe(true);
@@ -265,4 +288,52 @@ describe("useWorkflowDrafts", () => {
 			expect(Object.keys(storedDrafts()[name])).toEqual(["raise-gas"]);
 		},
 	);
+
+	test("a create waits for another tab's write, and keeps its draft", async () => {
+		// Arrange
+		let finish = () => {};
+		let started = () => {};
+		const holding = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		const elsewhere = anotherTab().locks.request(KEY, async () => {
+			started();
+			const raw = localStorage.getItem(KEY);
+			const drafts: Drafts = raw === null ? {} : JSON.parse(raw).state.drafts;
+			await new Promise<void>((resolve) => {
+				finish = resolve;
+			});
+			writeFromOtherTab({
+				...drafts,
+				Demo: { ...drafts.Demo, sweep: draft("sweep") },
+			});
+		});
+		await holding;
+
+		// Act
+		const created = useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
+		finish();
+		await elsewhere;
+
+		// Assert
+		expect(await created).toBe(true);
+		expect(Object.keys(storedDrafts().Demo)).toEqual(["sweep", "raise-gas"]);
+	});
+
+	test("writes without the lock where the browser has none", async () => {
+		// Arrange
+		const restore = withoutWebLocks();
+
+		// Act
+		const created = await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
+		restore();
+
+		// Assert
+		expect(created).toBe(true);
+		expect(Object.keys(storedDrafts().Demo)).toEqual(["raise-gas"]);
+	});
 });

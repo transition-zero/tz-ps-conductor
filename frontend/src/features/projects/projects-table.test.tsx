@@ -296,7 +296,7 @@ test("deleting several projects drops the unsaved workflows of each that went", 
 	// Arrange
 	const form = { name: "raise-gas", variables: [], steps: [] };
 	for (const project of ["alpha", "beta", "gamma"])
-		useWorkflowDrafts.getState().create(project, "raise-gas", form);
+		await useWorkflowDrafts.getState().create(project, "raise-gas", form);
 
 	// Act
 	await deleteBoth(["beta"]);

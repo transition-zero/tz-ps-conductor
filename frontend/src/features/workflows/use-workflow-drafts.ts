@@ -15,10 +15,14 @@ export type Drafts = Record<string, ProjectDrafts>;
 interface WorkflowDrafts {
 	drafts: Drafts;
 	// False, and nothing written, when the project already has a draft of that name.
-	create: (project: string, name: string, form: WorkflowForm) => boolean;
-	discard: (project: string, name: string) => void;
-	moveProject: (from: string, to: string) => void;
-	dropProject: (project: string) => void;
+	create: (
+		project: string,
+		name: string,
+		form: WorkflowForm,
+	) => Promise<boolean>;
+	discard: (project: string, name: string) => Promise<void>;
+	moveProject: (from: string, to: string) => Promise<void>;
+	dropProject: (project: string) => Promise<void>;
 }
 
 const DRAFTS_KEY = "conductor:workflow-drafts";
@@ -58,62 +62,74 @@ function latestDrafts(inMemory: Drafts): Drafts {
 	}
 }
 
+// Every tab reads, changes and writes the stored drafts under one lock, so no tab
+// writes over a draft another stored while it was changing them.
+function underLock<T>(write: () => T): Promise<T> {
+	if (!("locks" in navigator)) return Promise.resolve(write());
+	return navigator.locks.request(DRAFTS_KEY, async () => write());
+}
+
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
 		(set, get) => ({
 			drafts: {},
-			create: (project, name, form) => {
-				const drafts = latestDrafts(get().drafts);
-				if (workflowDraftOf(drafts, project, name) !== undefined) {
-					set({ drafts });
-					return false;
-				}
-				set({
-					drafts: {
-						...drafts,
-						[project]: {
-							...projectDraftsOf(drafts, project),
-							[name]: { form, edits: 0 },
+			create: (project, name, form) =>
+				underLock(() => {
+					const drafts = latestDrafts(get().drafts);
+					if (workflowDraftOf(drafts, project, name) !== undefined) {
+						set({ drafts });
+						return false;
+					}
+					set({
+						drafts: {
+							...drafts,
+							[project]: {
+								...projectDraftsOf(drafts, project),
+								[name]: { form, edits: 0 },
+							},
 						},
-					},
-				});
-				return true;
-			},
-			discard: (project, name) => {
-				const drafts = latestDrafts(get().drafts);
-				const rest = without(projectDraftsOf(drafts, project), name);
-				const others = without(drafts, project);
-				set({
-					drafts:
-						Object.keys(rest).length === 0
-							? others
-							: { ...others, [project]: rest },
-				});
-			},
+					});
+					return true;
+				}),
+			discard: (project, name) =>
+				underLock(() => {
+					const drafts = latestDrafts(get().drafts);
+					const rest = without(projectDraftsOf(drafts, project), name);
+					const others = without(drafts, project);
+					set({
+						drafts:
+							Object.keys(rest).length === 0
+								? others
+								: { ...others, [project]: rest },
+					});
+				}),
 			// A draft the new name already holds stays, and the old name keeps the one it displaced.
-			moveProject: (from, to) => {
-				const drafts = latestDrafts(get().drafts);
-				const moving = projectDraftsOf(drafts, from);
-				if (moving === NO_DRAFTS || from === to) {
-					set({ drafts });
-					return;
-				}
-				const target = projectDraftsOf(drafts, to);
-				const kept = Object.fromEntries(
-					Object.entries(moving).filter(([name]) =>
-						Object.hasOwn(target, name),
-					),
-				);
-				set({
-					drafts: {
-						...without(drafts, from),
-						[to]: { ...moving, ...target },
-						...(Object.keys(kept).length > 0 && { [from]: kept }),
-					},
-				});
-			},
+			moveProject: (from, to) =>
+				underLock(() => {
+					const drafts = latestDrafts(get().drafts);
+					const moving = projectDraftsOf(drafts, from);
+					if (moving === NO_DRAFTS || from === to) {
+						set({ drafts });
+						return;
+					}
+					const target = projectDraftsOf(drafts, to);
+					const kept = Object.fromEntries(
+						Object.entries(moving).filter(([name]) =>
+							Object.hasOwn(target, name),
+						),
+					);
+					set({
+						drafts: {
+							...without(drafts, from),
+							[to]: { ...moving, ...target },
+							...(Object.keys(kept).length > 0 && { [from]: kept }),
+						},
+					});
+				}),
 			dropProject: (project) =>
-				set({ drafts: without(latestDrafts(get().drafts), project) }),
+				underLock(() => {
+					set({ drafts: without(latestDrafts(get().drafts), project) });
+				}),
 		}),
 		{
 			name: DRAFTS_KEY,

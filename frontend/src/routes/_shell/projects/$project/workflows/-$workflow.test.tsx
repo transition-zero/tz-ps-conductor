@@ -125,7 +125,7 @@ const serveStored = (name: string) =>
 
 test("opens a new draft with Unsaved on the bar and no workspace tabs", async () => {
 	// Arrange
-	draftWorkflow("Demo", "sweep-carbon-price");
+	await draftWorkflow("Demo", "sweep-carbon-price");
 
 	// Act
 	await open("sweep-carbon-price", "?draft=true");
@@ -159,7 +159,7 @@ test("opens a stored workflow", async () => {
 
 test("opens the stored workflow when no local draft is newer", async () => {
 	// Arrange
-	draftWorkflow("Other", "raise-gas");
+	await draftWorkflow("Other", "raise-gas");
 	serveStored("raise-gas");
 
 	// Act
@@ -173,7 +173,7 @@ test("opens the stored workflow when no local draft is newer", async () => {
 
 test("opens a draft from its plain URL when no stored workflow has the name", async () => {
 	// Arrange
-	draftWorkflow("Demo", "sweep-carbon-price");
+	await draftWorkflow("Demo", "sweep-carbon-price");
 
 	// Act
 	await open("sweep-carbon-price");
@@ -185,7 +185,7 @@ test("opens a draft from its plain URL when no stored workflow has the name", as
 
 test("opens the stored workflow, not an unsaved draft of its name, from its plain URL", async () => {
 	// Arrange
-	draftWorkflow("Demo", "raise-gas");
+	await draftWorkflow("Demo", "raise-gas");
 	serveStored("raise-gas");
 
 	// Act
@@ -261,7 +261,7 @@ test("reads the stored workflow again when the URL leaves its draft", async () =
 	serveStored("raise-gas");
 	const { router } = await open("raise-gas");
 	await screen.findByRole("tab", { name: "Output" });
-	draftWorkflow("Demo", "raise-gas");
+	await draftWorkflow("Demo", "raise-gas");
 	await router.navigate({
 		to: "/projects/$project/workflows/$workflow",
 		params: { project: "Demo", workflow: "raise-gas" },
@@ -299,7 +299,7 @@ test.each(["", "?draft=true"])(
 	"invents no draft named constructor%s",
 	async (search) => {
 		// Arrange
-		draftWorkflow("Demo", "raise-gas");
+		await draftWorkflow("Demo", "raise-gas");
 
 		// Act
 		await open("constructor", search);
@@ -379,7 +379,7 @@ test("shows the unavailable state", async () => {
 
 test("switches dock tabs and keeps the tab in the URL", async () => {
 	// Arrange
-	draftWorkflow("Demo", "raise-gas");
+	await draftWorkflow("Demo", "raise-gas");
 	const { router } = await open("raise-gas", "?draft=true");
 	expect(
 		await screen.findByText("Select a step to see what it gave in the run."),
@@ -399,7 +399,7 @@ test("switches dock tabs and keeps the tab in the URL", async () => {
 test("keeps the dock width", async () => {
 	// Arrange
 	useWorkflowDockWidth.setState({ width: 520 });
-	draftWorkflow("Demo", "raise-gas");
+	await draftWorkflow("Demo", "raise-gas");
 
 	// Act
 	await open("raise-gas", "?draft=true");
@@ -432,7 +432,7 @@ test("lists a stored workflow and an unsaved draft of its name as two entries in
 			],
 		}),
 	);
-	draftWorkflow("Demo", "raise-gas");
+	await draftWorkflow("Demo", "raise-gas");
 	serveStored("raise-gas");
 	await open("raise-gas");
 
@@ -464,7 +464,7 @@ test("lists the drafts in the crumb switcher when the workflows cannot be read",
 			throw problem(500, "The store is down.");
 		}),
 	);
-	draftWorkflow("Demo", "raise-gas");
+	await draftWorkflow("Demo", "raise-gas");
 	await open("raise-gas", "?draft=true");
 
 	// Act

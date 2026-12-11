@@ -43,8 +43,8 @@ export function WorkflowBar({
 					</span>
 					<Button
 						variant="ghost"
-						onClick={() => {
-							useWorkflowDrafts.getState().discard(project, workflow);
+						onClick={async () => {
+							await useWorkflowDrafts.getState().discard(project, workflow);
 							if (draft.baseVersionId === undefined)
 								void navigate({
 									to: "/projects/$project",

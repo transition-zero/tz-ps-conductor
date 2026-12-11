@@ -105,7 +105,7 @@ export function ProjectsTable({
 	const forget = (project: string) => {
 		removePath(queryClient, getGetProjectQueryKey(project)[0]);
 		void forgetProjectOnDelete(project);
-		useWorkflowDrafts.getState().dropProject(project);
+		void useWorkflowDrafts.getState().dropProject(project);
 		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
 	};
 	const deleteProject = useDeleteProject({

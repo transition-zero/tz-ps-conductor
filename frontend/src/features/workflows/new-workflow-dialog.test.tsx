@@ -86,7 +86,7 @@ test("suggests the next free name", async () => {
 
 test("refuses a name a stored workflow or a draft has", async () => {
 	// Arrange
-	useWorkflowDrafts.getState().create("Demo", "sweep", {
+	await useWorkflowDrafts.getState().create("Demo", "sweep", {
 		name: "sweep",
 		variables: [],
 		steps: [],
@@ -242,7 +242,7 @@ test("creates a draft and opens the editor", async () => {
 
 test("creates a draft named constructor beside the project's other drafts", async () => {
 	// Arrange
-	useWorkflowDrafts.getState().create("Demo", "sweep", {
+	await useWorkflowDrafts.getState().create("Demo", "sweep", {
 		name: "sweep",
 		variables: [],
 		steps: [],

@@ -2521,7 +2521,7 @@ test("hides workflows only a run names", async () => {
 test("lists an unsaved draft first, marked Unsaved", async () => {
 	// Arrange
 	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
-	draftWorkflow("sweep-carbon-price");
+	await draftWorkflow("sweep-carbon-price");
 
 	// Act
 	await openPage();
@@ -2562,7 +2562,7 @@ const serveWorkflow = (name: string) =>
 test("marks an unsaved draft whose name a stored workflow has as Name taken", async () => {
 	// Arrange
 	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
-	draftWorkflow("raise-gas");
+	await draftWorkflow("raise-gas");
 
 	// Act
 	await openPage();
@@ -2579,7 +2579,7 @@ test("opens the unsaved draft from its row though a stored workflow has its name
 	// Arrange
 	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
 	serveWorkflow("raise-gas");
-	draftWorkflow("raise-gas");
+	await draftWorkflow("raise-gas");
 	const { router } = await openPage();
 	await screen.findByRole("grid", { name: "Workflows" });
 
@@ -2601,7 +2601,7 @@ test("opens the stored workflow from its row though an unsaved draft has its nam
 	// Arrange
 	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
 	serveWorkflow("raise-gas");
-	draftWorkflow("raise-gas");
+	await draftWorkflow("raise-gas");
 	const { router } = await openPage();
 	await screen.findByRole("grid", { name: "Workflows" });
 
@@ -2723,7 +2723,7 @@ test("keeps the unsaved workflows above the failed read", async () => {
 			throw problem(500, "The store is down.");
 		}),
 	);
-	draftWorkflow("raise-gas");
+	await draftWorkflow("raise-gas");
 
 	// Act
 	await openPage();

@@ -148,7 +148,9 @@ function ActionsCell({ data }: Cell) {
 				</DropdownMenuItem>
 				<DropdownMenuItem
 					variant="destructive"
-					onClick={() => useWorkflowDrafts.getState().discard(project, name)}
+					onClick={() =>
+						void useWorkflowDrafts.getState().discard(project, name)
+					}
 				>
 					<Trash2Icon />
 					{t`Discard`}

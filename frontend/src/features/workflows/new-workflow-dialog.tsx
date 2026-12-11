@@ -79,7 +79,7 @@ function NewWorkflowForm({
 			if (result.isError || result.data === undefined) return;
 			const stored = new Set(storedWorkflowNames(result.data.items));
 			if (workflowNameProblem(name, stored) !== undefined) return;
-			const created = useWorkflowDrafts
+			const created = await useWorkflowDrafts
 				.getState()
 				.create(project, name, { name, variables: [], steps: [] });
 			if (!created) return;

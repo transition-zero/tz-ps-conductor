@@ -39,7 +39,7 @@ export function useRenameProject() {
 			track("project_renamed");
 			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
 			await moveProjectDraftsOnRename(from, saved.name, locked);
-			useWorkflowDrafts.getState().moveProject(from, saved.name);
+			await useWorkflowDrafts.getState().moveProject(from, saved.name);
 			return saved;
 		});
 		if (!held.ran) return held.why;

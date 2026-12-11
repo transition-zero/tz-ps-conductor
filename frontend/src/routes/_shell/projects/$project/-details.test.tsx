@@ -281,7 +281,7 @@ test("the name in the details renames the project in place, and the page follows
 
 test("renaming the project moves its unsaved workflows to the new name", async () => {
 	// Arrange
-	useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
 		name: "raise-gas",
 		variables: [],
 		steps: [],
@@ -304,8 +304,8 @@ test("deleting the project drops its unsaved workflows", async () => {
 	// Arrange
 	const { create } = useWorkflowDrafts.getState();
 	const form = { name: "raise-gas", variables: [], steps: [] };
-	create("Aurelia", "raise-gas", form);
-	create("Other", "raise-gas", form);
+	await create("Aurelia", "raise-gas", form);
+	await create("Other", "raise-gas", form);
 	server.use(getDeleteProjectMockHandler());
 	const { router, details } = await openDetails();
 	await userEvent.click(
