@@ -281,6 +281,9 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         "read_output_series",
         "read_constraint_cells",
         "show_chart",
+        "list_constraints",
+        "read_input_series",
+        "read_timesteps",
     }
     for name in ("remove_components", "restore_version", "cancel_run"):
         annotations = tools[name].annotations

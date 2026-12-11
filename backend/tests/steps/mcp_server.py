@@ -12,6 +12,7 @@ from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_models import CustomConstraint
 from tz_ps_testing.paths import BACKEND
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
@@ -25,6 +26,8 @@ from tz_ps_conductor.dependencies import clear_dependencies, discover_frameworks
 _NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
 _ENDED_IMPORTS = ("succeeded", "failed", "cancelled")
 _ENDED_RUNS = _ENDED_IMPORTS
+_HELD_CONSTRAINT = "sum(Generator.p_nom) <= 500"
+_CHANGED_CONSTRAINT = "sum(Generator.p_nom) <= 900"
 
 
 @dataclass
@@ -86,6 +89,68 @@ def _(network: str, project: str) -> None:
     held = Project.get(project).get_network_without_series_values(network)
     held.update_component("Generator", "wind", set={"p_nom": 20.0})
     held.save(title="edit in the UI")
+
+
+@given(parsers.parse('network "{network}" of "{project}" holds the custom constraints "{names}"'))
+def _(network: str, project: str, names: str) -> None:
+    Project.get(project).update_constraints(
+        network,
+        [CustomConstraint(name=name, expression=_HELD_CONSTRAINT) for name in names.split(", ")],
+        title="add constraints",
+    )
+
+
+@when(
+    parsers.parse(
+        'an MCP client changes the custom constraint "{name}" of network "{network}" of "{project}"'
+    )
+)
+def _(mcp_context: McpContext, name: str, network: str, project: str) -> None:
+    _call(
+        mcp_context,
+        "update_constraints",
+        {
+            "project": project,
+            "network": network,
+            "set": [{"name": name, "expression": _CHANGED_CONSTRAINT}],
+        },
+    )
+
+
+@when(
+    parsers.parse(
+        'an MCP client keeps the first {count:d} timesteps it reads of network "{network}" '
+        'of "{project}"'
+    )
+)
+def _(mcp_context: McpContext, count: int, network: str, project: str) -> None:
+    named = {"project": project, "network": network}
+    read = _call(mcp_context, "read_timesteps", {**named, "limit": count})
+    _call(mcp_context, "slice_timesteps", {**named, "keep": read["timesteps"]})
+
+
+@then(parsers.parse('the MCP answer lists the custom constraints "{names}"'))
+def _(mcp_context: McpContext, names: str) -> None:
+    held = [constraint["name"] for constraint in mcp_context.answer["constraints"]]
+    assert held == names.split(", ")
+
+
+@then(parsers.parse('the MCP answer holds the changed custom constraint "{name}"'))
+def _(mcp_context: McpContext, name: str) -> None:
+    by_name = {
+        constraint["name"]: constraint["expression"]
+        for constraint in mcp_context.answer["constraints"]
+    }
+    assert by_name.pop(name) == _CHANGED_CONSTRAINT
+    assert set(by_name.values()) == {_HELD_CONSTRAINT}
+
+
+@then(
+    parsers.parse('network "{network}" of "{project}" holds the first {count:d} of its timesteps')
+)
+def _(network: str, project: str, count: int) -> None:
+    held = Project.get(project).get_network_record(network).timesteps
+    assert held == tuple(THREE_NODE_TIMESTEPS[:count])
 
 
 @when("an MCP client lists the tools")
@@ -461,7 +526,16 @@ def _call(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> dict
     return answer
 
 
-_WRITES = frozenset({"add_components", "update_components", "remove_components", "write_series"})
+_WRITES = frozenset(
+    {
+        "add_components",
+        "update_components",
+        "remove_components",
+        "write_series",
+        "update_constraints",
+        "slice_timesteps",
+    }
+)
 
 
 def _call_tool(

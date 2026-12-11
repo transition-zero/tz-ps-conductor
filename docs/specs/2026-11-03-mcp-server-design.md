@@ -221,10 +221,10 @@ its history. Each edit batch is one version, and one that changes nothing writes
   undeclared type, so only the five numbers of each series on the page become Python
   floats. A mean or total that overflows is null, and `total` is the plain sum of the
   finite values, which ignores the snapshot weightings. The query still aggregates every
-  selected series, so a page costs as much as the whole selection. No tool reads an input
-  series' values: an hourly year is about 50,000 tokens of JSON, which would crowd out
-  everything else a client holds. An output series is read one window at a time, by
-  `read_output_series` below.
+  selected series, so a page costs as much as the whole selection. No tool reads a whole
+  input series: an hourly year is about 50,000 tokens of JSON, which would crowd out
+  everything else a client holds. `read_input_series` reads one window of it, as
+  `read_output_series` below reads an output series.
 - `add_components`, `update_components` and `remove_components` build `ComponentEdit`s
   and let `Project.update_components_from_edits` apply them, as the component routes
   do, so one sequence serves both transports.
@@ -235,8 +235,9 @@ its history. Each edit batch is one version, and one that changes nothing writes
   earlier entry's cascade already took out is passed over; without `cascade`, an entry
   named twice is refused. It answers each component it took out, once, and a warning for
   each advisory reference the removal leaves naming nothing.
-- `slice_timesteps` and `update_constraints` write as `POST …/timesteps:slice` and
-  `PUT …/constraints` do. `update_constraints` replaces the whole list.
+- `slice_timesteps` writes as `POST …/timesteps:slice` does. `update_constraints` changes
+  the constraints by name and writes the list that results as `PUT …/constraints` does;
+  "The reads before an edit" below says how.
 - `copy_component_values` copies the attributes it names from one component onto others,
   static values and series alike, as one version. The server reads the source's series
   and writes it onto each target, so no value passes through the client. An attribute
@@ -248,9 +249,67 @@ its history. Each edit batch is one version, and one that changes nothing writes
   `list_versions` lists one page of versions, newest first, and names the version a
   copied network's first version came from. `compare_versions` answers names and changed
   fields, not the whole bodies the HTTP comparison answers: one page of `changes`, each a
-  component, a series or a constraint in its group, and `counts`, which holds how many
-  members each change of each group holds, whatever the page. `group` keeps the changes
-  of one group: a component type, `series` or `custom_constraints`.
+  component, a series, a constraint, a derived value or a snapshot weighting in its
+  group, and `counts`, which holds how many members each change of each group holds,
+  whatever the page. `group` keeps the changes of one group: a component type, `series`,
+  `custom_constraints`, `derived_values` or `snapshot_weightings`.
+
+### The reads before an edit
+
+#3188 to #3191 add the reads an agent needs before it edits constraints, series and
+timesteps. No read runs on an edit: an agent calls one only when it needs the answer.
+The owner chose each shape on 2026-12-08.
+
+- `list_constraints` answers one page of a version's custom constraints, each whole. An
+  agent that sent one changed constraint of two to `update_constraints` removed the
+  other, and no tool let it read the list first.
+- `update_constraints` takes `set` and `remove` in place of the whole list. `set` adds a
+  constraint or replaces the one of that name where it stands, `remove` takes a name out,
+  and a constraint neither names stays. A name the network does not hold is refused in
+  `remove`, and so is a name sent twice. The tool reads the list at
+  `expected_version_id` and writes the list that results at that version, so a change
+  that lands between the two is refused by the warehouse.
+- `read_input_series` reads one input attribute of up to 20 named components over a
+  window of at most 500 timesteps, with the limits and the value cap of
+  `read_output_series`. It refuses an attribute the type does not declare, and names the
+  components that hold no series under `missing_components`.
+- `read_timesteps` answers the count of timesteps, the first and the last label, and a
+  window of at most 500 labels on request; with no `limit` it answers no label. No tool
+  answered the labels of a version with no results, and `slice_timesteps` takes labels.
+  It also answers each snapshot weighting as the count of timesteps at each of its
+  values, at most five, so a weighting that is equal at every timestep is one value and a
+  count. A weighting that is not equal also answers its values over the window.
+- `export_series` writes one input attribute's series as the wide CSV of
+  `POST …/series:csv` into the export folder, and answers the file's path. The file is
+  named for the network, its version number, the type and the attribute, then 8 hex
+  digits of a digest of the project and network names, so two networks never share a
+  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  agent names the file to the user by the readable part, and gives the path only when
+  the user asks where the file is (owner, 2026-12-09).
+- `write_series` takes `csv` in place of `series`: one attribute's series in such a file
+  in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
+  network's timestep labels in order, so a file made for another time axis writes
+  nothing. A column with no value writes nothing; a column with a value in some rows only
+  is refused. The values of the file become Python floats, as the values of `series` do.
+  A header loses a unit in square brackets only when it is the attribute's unit, so a
+  component named `solar [roof]` keeps its name.
+- `compare_versions` takes `series_values`: one type and attribute, and the components
+  to keep if not all. `Project.read_series_value_differences` stages that selection of
+  both versions and one DuckDB query joins them by url token and timestep index, each
+  version's series under the spelling of its type that a read of that version answers,
+  so only the five numbers of each series that differs become Python floats. It takes the
+  comparison itself, and refuses a network deleted and created again since the
+  comparison. The answer names each such
+  series as `changed_values` with how many timesteps changed, the first and the last of
+  them, and the largest and the mean difference; it answers no value. One call compares
+  one attribute, so no call reads every series of the network. Two versions with
+  different timesteps are refused, because the join is by index.
+- `compare_versions` also lists a derived value by name in `derived_values`, and a
+  snapshot weighting with another value at a timestep both versions hold in
+  `snapshot_weightings`, with the count of timesteps at each of its values in each
+  version.
+- `tz_ps_http/tests/test_read_sizes.py` holds each of these answers to
+  `DEFAULT_MAX_RESPONSE_BYTES` on a network of 8,760 timesteps and 240 generators.
 
 Every tool that changes a network requires `expected_version_id`, `add_components`,
 `write_series` and `set_timesteps` included, so a client always reads a network before it
@@ -506,22 +565,17 @@ says clients can connect once the saved settings apply.
   restart. Until then `mcp.enabled` and a restart are the switch.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
-- The complete definitions of the custom constraints at a pinned version, which a safe
-  partial edit needs because `update_constraints` replaces the whole list.
-- A read of the snapshot weightings of a version with no results.
 - A cancel of an export, and a file name of the user's own for it.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
-- A read of a window of an input series' values, and an export of series to a file in the
-  import folder, which a client then reads with its own tools. A write of series from a
-  CSV in the import folder, so a long series costs no tokens to write either.
+- A write of series from a CSV that decodes no value. `write_series` reads the file's
+  values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB
+  reads, which a CSV could be turned into.
+- A comparison of series values between two versions with different timesteps, by label.
+- An export of an output series to a CSV in the export folder.
 - A copy of a curve between components.
 - A copy of a series between components that decodes no value. `copy_component_values`
   reads the source's series as JSON, so each of its values becomes a Python float; one
   component's series is small, so this was left.
-- A comparison of series values. `compare_versions` lists a series added, removed or of
-  another length, but not one whose values alone changed.
-- The derived values and the snapshot weightings in `compare_versions`, which
-  `Project.compare_versions` compares.
 - A `list_networks` that reads only its page. It reads every network's record before it
   takes one page, because the warehouse's paged `list_summaries` holds no description and
   filters on the network name only.

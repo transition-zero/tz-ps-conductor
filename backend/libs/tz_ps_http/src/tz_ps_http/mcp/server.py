@@ -3,7 +3,7 @@ process that holds the storage root."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -25,6 +25,7 @@ from tz_ps_models import (
     ProjectRecord,
     SeriesSelection,
     TypeVisibility,
+    UnknownAttributeError,
     VersionId,
 )
 
@@ -57,11 +58,13 @@ from tz_ps_http.mcp.errors import (
     UnreadableImportFileError,
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
+from tz_ps_http.mcp.input_tools import add_input_tools
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
+from tz_ps_http.mcp.series_files import SeriesCsv, read_series_csv
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
 from tz_ps_http.mcp.tool_support import (
     CREATES,
@@ -268,7 +271,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
         """Read one network's facts, with no values: the same facts as its list_networks
-        entry, plus its project.
+        entry, plus its project. read_timesteps reads the timestep labels and the snapshot
+        weightings.
 
         ``project`` and ``network`` are exact names. ``version_id`` omitted reads the
         current version.
@@ -354,6 +358,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest. A series' ``total`` is the plain sum of its finite values: it
         ignores the snapshot weightings, so for a power series it is not the energy.
+        read_input_series reads the values of a window of timesteps.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
         of theirs. The series come sorted by type, attribute and component; the page's
@@ -534,23 +539,31 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         project: str,
         network: str,
         expected_version_id: str,
-        series: list[SeriesToWrite],
+        series: list[SeriesToWrite] | None = None,
+        csv: SeriesCsv | None = None,
     ) -> SavedVersion:
         """Write time series onto components that exist, saved as one version.
 
-        Each entry names the component's ``type``, the ``attribute``, the ``component``
-        and one value for each timestep, in the network's timestep order. ``values``
-        null removes the series; an empty list is refused, and so is a series named
-        twice. A write that changes nothing writes no version.
+        Pass exactly one of ``series`` or ``csv``. Each entry of ``series`` names the
+        component's ``type``, the ``attribute``, the ``component`` and one value for
+        each timestep, in the network's timestep order. ``values`` null removes the
+        series; an empty list is refused, and so is a series named twice. ``csv`` reads
+        one attribute's series from a file in the import folder, so a long series does
+        not pass through the call; export_series writes such a file. A write that
+        changes nothing writes no version.
         """
         with raise_refusals_as_tool_errors():
+            if (series is None) == (csv is None):
+                raise McpError("Pass one of series or csv.")
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             summary = owner.write_series(
                 network,
-                _build_series_patch(spellings, series),
+                _build_series_patch(spellings, series)
+                if series is not None
+                else _read_csv_patch(spellings, csv, record.timesteps, settings.import_folder),
                 title="write series",
                 description=build_version_note(ctx),
                 expected_version_id=before,
@@ -612,6 +625,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         )
         return _build_import_state(current)
 
+    add_input_tools(server, cap)
     add_edit_tools(server)
     add_version_tools(server, cap)
     add_run_tools(server, cap)
@@ -628,6 +642,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        "read_input_series reads one window of a series' values, read_timesteps the "
+        "timestep labels and the snapshot weightings, and list_constraints the custom "
+        "constraints. "
         f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
         "component-types: its fields, units, defaults and references, for the framework "
         "version this server runs. The methods and constraint-vocabulary resources there "
@@ -642,15 +659,22 @@ def _build_instructions(settings: McpSettings) -> str:
         "server, so they never pass through you. "
         "To build a network: create_project, "
         "create_network, set_timesteps, add_components in batches, then write_series. "
-        f"A file to import or a timestep CSV must be inside {settings.import_folder}; "
+        f"A file to import, a timestep CSV or a series CSV must be inside "
+        f"{settings.import_folder}; "
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
-        "version for the whole batch. Every tool that changes a network requires "
+        "version for the whole batch. update_constraints changes constraints by name, so "
+        "send only the constraint that changes; slice_timesteps takes the labels "
+        "read_timesteps answers. For a long series, export_series writes one attribute's "
+        f"series as a CSV into {settings.export_folder}, and write_series reads a CSV from "
+        "the import folder, so its values do not pass through you. Every tool that "
+        "changes a network requires "
         "expected_version_id, the version_id you last read with get_network or "
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
         "a refusal names the current version. list_versions, compare_versions and "
-        "restore_version work with the history. "
+        "restore_version work with the history; compare_versions compares the values of a "
+        "series only when series_values names its type and attribute. "
         "To solve: solve_network on a version_id. The run continues in Conductor in the "
         "background, so tell the user the run you started, that they can keep working "
         "and ask you for its status, and that a quit of Conductor stops the solve. Then "
@@ -813,6 +837,22 @@ def _build_series_patch(
             raise DuplicateSeriesError(declared.name, attribute, component)
         by_component[component] = values
     return patch
+
+
+def _read_csv_patch(
+    spellings: ComponentTypeSpellings,
+    csv: SeriesCsv | None,
+    labels: Sequence[str],
+    import_folder: Path,
+) -> dict[str, dict[str, dict[str, list[ExtendedFloat]]]]:
+    assert csv is not None
+    declared = get_declared_type(spellings, csv.type)
+    parameter = declared.find_parameter_type(csv.attribute)
+    if parameter is None:
+        raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
+    file = validate_path_in_folder(csv.path, import_folder)
+    read = read_series_csv(file, labels, csv.component_names, parameter.unit)
+    return {declared.url_token: {csv.attribute: read}}
 
 
 def _build_network_imports() -> NetworkImports:
