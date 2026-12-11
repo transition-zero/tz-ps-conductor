@@ -15,7 +15,7 @@ def open_connection(
     rather than a key."""
     connection = duckdb.connect()
     try:
-        set_limits(connection, limits)
+        _set_limits(connection, limits)
         connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
     except Exception:
         # The caller's `with` never engages if this raises, so nothing else would close it.
@@ -24,7 +24,7 @@ def open_connection(
     return connection
 
 
-def set_limits(connection: duckdb.DuckDBPyConnection, limits: SolveLimits | None) -> None:
+def _set_limits(connection: duckdb.DuckDBPyConnection, limits: SolveLimits | None) -> None:
     if limits is None:
         return
     limits.spill_directory.mkdir(parents=True, exist_ok=True)

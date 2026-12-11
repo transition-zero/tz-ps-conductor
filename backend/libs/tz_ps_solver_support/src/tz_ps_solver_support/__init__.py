@@ -12,7 +12,7 @@ from tz_ps_solver_support._measure_windows import (
     TimestepFootprint,
     WindowSeries,
     build_measure_windows,
-    read_handover_series,
+    open_handover_series,
 )
 from tz_ps_solver_support._output_document import (
     SolvedFrame,
@@ -45,7 +45,7 @@ __all__ = [
     "build_output_document",
     "open_connection",
     "open_run_value_parts",
-    "read_handover_series",
+    "open_handover_series",
     "read_input_document",
     "read_wide_frames",
     "write_output_handover",

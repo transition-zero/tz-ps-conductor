@@ -41,6 +41,7 @@ from tz_ps_solver_support import (
     read_input_document,
     read_wide_frames,
 )
+from tz_ps_testing.duckdb_connections import set_connection_recorder
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -318,7 +319,8 @@ def test_measures_read_one_timestep_window_at_a_time_are_the_solves_own(
 ) -> None:
     # Arrange
     version = _write_solved_version(store)
-    windows = _record_windows(monkeypatch)
+    windows: list[TimestepWindow] = []
+    _set_recording_window_builder(monkeypatch, windows)
     # Too little room for one timestep's rows, so each window reads one timestep.
     limits = SolveLimits(_QUERY_LIMIT_BYTES, tmp_path / "spill", _QUERY_LIMIT_BYTES + 1)
     solver = CalliopeSolver(SolverDependencies(object_store=store, limits=limits))
@@ -332,8 +334,9 @@ def test_measures_read_one_timestep_window_at_a_time_are_the_solves_own(
     assert _read_measure_rows(version) == pytest.approx(_read_measure_rows(solved))
 
 
-def _record_windows(monkeypatch: pytest.MonkeyPatch) -> list[TimestepWindow]:
-    windows: list[TimestepWindow] = []
+def _set_recording_window_builder(
+    monkeypatch: pytest.MonkeyPatch, windows: list[TimestepWindow]
+) -> None:
     build_windows = _measures._build_windows
 
     def record_windows(*arguments: Any) -> list[TimestepWindow]:
@@ -342,7 +345,6 @@ def _record_windows(monkeypatch: pytest.MonkeyPatch) -> list[TimestepWindow]:
         return built
 
     monkeypatch.setattr(_measures, "_build_windows", record_windows)
-    return windows
 
 
 def test_every_text_column_of_a_part_holds_each_name_once_as_a_category(
@@ -394,3 +396,47 @@ def test_the_measures_of_the_declared_series_alone_are_those_of_every_series(
     # Assert
     assert len(declared) < len(every)
     assert rows == _write_measure_rows(version, HeldSeries(every))
+
+
+def test_a_stored_version_s_measures_are_written_through_one_duckdb_connection(
+    store: InMemoryObjectStore, solved: NetworkHandover, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    opened: list[object] = []
+    set_connection_recorder(monkeypatch, opened)
+
+    # Act
+    CalliopeSolver(SolverDependencies(object_store=store)).write_measures(
+        MeasuresRequest("run-1", frozenset({"supply", "opex"}), version)
+    )
+
+    # Assert
+    assert len(opened) == 1
+
+
+def test_a_solve_opens_one_duckdb_connection_for_its_input_and_one_for_what_it_hands_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, _build_network())
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    opened: list[object] = []
+    set_connection_recorder(monkeypatch, opened)
+
+    # Act
+    CalliopeSolver(SolverDependencies(object_store=store)).solve(
+        SolveRequest("run-1", {}, source, output, method="plan")
+    )
+
+    # Assert
+    assert len(opened) == 2

@@ -19,8 +19,8 @@ from tz_ps_ports import MeasuresRequest, SolveError, SolveLimits, SolveRequest, 
 from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
 from tz_ps_solver_support import (
     open_connection,
+    open_handover_series,
     open_run_value_parts,
-    read_handover_series,
     read_input_document,
     write_output_handover,
     write_run_values,
@@ -170,7 +170,7 @@ def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | Non
         open_connection(request.handover, limits) as connection,
         open_run_value_parts(connection, limits) as parts,
     ):
-        series = read_handover_series(connection, document.timesteps, is_measured_series)
+        series = open_handover_series(connection, document.timesteps, is_measured_series)
         write_measure_values(MeasuredNetwork(network, series, limits), parts, request.measures)
         write_run_values(request.handover, parts, list_measure_names(request.measures))
 

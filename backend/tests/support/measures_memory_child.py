@@ -1,8 +1,8 @@
 """Write the PyPSA measures of a synthetic solved version and print how far the RSS rose.
 
-Usage: ``measures_memory_child.py <root> <timestep count> <measures memory limit bytes>``.
-It prints one JSON object: ``rss_before``, ``rss_peak``, ``values_held`` and
-``run_value_rows``.
+Usage: ``measures_memory_child.py <root> <timestep count> <measures memory limit bytes>
+[<measure>,...]``, every measure when none is named. It prints one JSON object:
+``rss_before``, ``rss_peak``, ``values_held`` and ``run_value_rows``.
 """
 
 from __future__ import annotations
@@ -113,9 +113,10 @@ def _write_version(store: LocalObjectStore, name: str, timestep_count: int) -> N
     return handover
 
 
-def _write_measures(handover: NetworkHandover, limits: SolveLimits) -> None:
-    every_measure = frozenset(measure.name for measure in MEASURES)
-    write_measures_of_solved(MeasuresRequest("measured", every_measure, handover), limits)
+def _write_measures(
+    handover: NetworkHandover, limits: SolveLimits, measures: frozenset[str]
+) -> None:
+    write_measures_of_solved(MeasuresRequest("measured", measures, handover), limits)
 
 
 def _read_run_value_row_count(handover: NetworkHandover) -> int:
@@ -133,17 +134,17 @@ def _build_limits(root: Path, limit_bytes: int) -> SolveLimits:
     return memory_limits.build_measures_limits_in(root / "spill")
 
 
-def main(root: Path, timestep_count: int, limit_bytes: int) -> None:
+def main(root: Path, timestep_count: int, limit_bytes: int, measures: frozenset[str]) -> None:
     """The warm-up write pays once for the imports, PyPSA's statistics and DuckDB."""
     store = LocalObjectStore(root / "objects")
     limits = _build_limits(root, limit_bytes)
-    _write_measures(_write_version(store, "warm_up", _WARM_UP_TIMESTEPS), limits)
+    _write_measures(_write_version(store, "warm_up", _WARM_UP_TIMESTEPS), limits, measures)
     measured = _write_version(store, "measured", timestep_count)
     gc.collect()
     sampler = PeakRssSampler()
     rss_before = sampler.read_rss()
     sampler.start()
-    _write_measures(measured, limits)
+    _write_measures(measured, limits, measures)
     rss_peak = sampler.stop()
     print(
         json.dumps(
@@ -157,5 +158,11 @@ def main(root: Path, timestep_count: int, limit_bytes: int) -> None:
     )
 
 
+def _parse_measures(arguments: list[str]) -> frozenset[str]:
+    if arguments:
+        return frozenset(arguments[0].split(","))
+    return frozenset(measure.name for measure in MEASURES)
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
+    main(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), _parse_measures(sys.argv[4:]))

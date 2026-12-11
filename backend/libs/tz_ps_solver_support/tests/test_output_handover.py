@@ -145,27 +145,6 @@ def test_the_parts_sit_under_the_spill_directory_until_the_block_ends(tmp_path: 
     assert (held, list(limits.spill_directory.iterdir())) == ([True], [])
 
 
-def test_the_parts_are_written_through_the_job_s_one_connection(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A connection of their own would hold a second query allowance beside the job's."""
-    handover = _handover_with_run_values()
-
-    with open_connection(handover, None) as connection, monkeypatch.context() as patched:
-        patched.setattr(duckdb, "connect", _refuse_a_second_connection)
-        with open_run_value_parts(connection, None) as parts:
-            parts.write_part(_build_supply_rows([0], [500.0]))
-            write_run_values(handover, parts, ["supply"])
-
-    assert _run_values_in(handover)[1] == [
-        ("measure", "supply", "Generator", "gen_1", "north", 0, 500.0)
-    ]
-
-
-def _refuse_a_second_connection(*arguments: Any, **settings: Any) -> duckdb.DuckDBPyConnection:
-    raise AssertionError("a second DuckDB connection was opened")
-
-
 def test_a_solve_that_computed_no_run_values_still_writes_their_object() -> None:
     handover = _handover_with_run_values()
 

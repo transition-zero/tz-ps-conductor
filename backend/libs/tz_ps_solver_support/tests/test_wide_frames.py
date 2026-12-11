@@ -10,7 +10,7 @@ from tz_ps_ports import NetworkHandover, SolveError, SolveLimits
 from tz_ps_solver_support import (
     RaggedSeriesError,
     open_connection,
-    read_handover_series,
+    open_handover_series,
     read_wide_frames,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -168,7 +168,7 @@ def _is_every_pair_kept(component_type: str, attribute: str) -> bool:
 
 
 def _read_window(connection: duckdb.DuckDBPyConnection, window: TimestepWindow) -> list[Any]:
-    series = read_handover_series(connection, _TIMESTEPS, _is_every_pair_kept)
+    series = open_handover_series(connection, _TIMESTEPS, _is_every_pair_kept)
     return [wide.frame for wide in series.iterate_frames(window)]
 
 
@@ -191,7 +191,7 @@ def test_a_read_keeps_only_the_pairs_its_selection_keeps() -> None:
     rows += [("Generator", "gen_1", "p_max_pu", step, 2.0) for step in range(3)]
 
     with open_connection(_write_output_handover(rows), None) as connection:
-        series = read_handover_series(
+        series = open_handover_series(
             connection, _TIMESTEPS, lambda component_type, attribute: attribute == "p"
         )
         found = [
@@ -313,7 +313,7 @@ def test_each_window_reads_its_frame_in_one_statement_and_checks_nothing_again()
     with open_connection(handover, None) as plain:
         counting = _CountingConnection(plain)
         connection = cast("duckdb.DuckDBPyConnection", counting)
-        series = read_handover_series(connection, labels, _is_every_pair_kept)
+        series = open_handover_series(connection, labels, _is_every_pair_kept)
         planned = counting.statements
         for start in range(0, 6, 2):
             list(series.iterate_frames(TimestepWindow(start, start + 2)))

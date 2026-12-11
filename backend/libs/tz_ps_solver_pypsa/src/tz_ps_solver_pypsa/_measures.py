@@ -146,7 +146,6 @@ def is_measured_series(component_type: str, attribute: str) -> bool:
 
 
 def build_held_series(network: pypsa.Network) -> HeldSeries:
-    """The measured series that ``network`` holds for its whole horizon."""
     return HeldSeries(
         tuple(
             WideFrame(component.name, attribute, frame)
@@ -256,15 +255,20 @@ def _list_measures(names: Collection[str] | None) -> list[Measure]:
 
 
 def _calculate_rows_per_timestep(network: pypsa.Network, measures: Sequence[Measure]) -> int:
-    """At least the timestep rows each timestep adds: one for each port of each type a
-    measure over time may hold."""
+    """At least the timestep rows the largest measure over time adds for each timestep: one
+    for each port of each type it may hold."""
     ports = _calculate_ports_by_type(network)
-    return sum(
-        count
-        for measure in measures
-        if measure.is_over_time
-        for component_type, count in ports.items()
-        if measure.component_types is None or component_type in measure.component_types
+    return max(
+        (
+            sum(
+                count
+                for component_type, count in ports.items()
+                if measure.component_types is None or component_type in measure.component_types
+            )
+            for measure in measures
+            if measure.is_over_time
+        ),
+        default=0,
     )
 
 
@@ -283,38 +287,41 @@ class _MeasureSums:
 
     def __init__(self, parts: RunValueParts, measures: Sequence[Measure]) -> None:
         self._parts = parts
-        self._term_totals: dict[str, pd.Series | None] = {
-            measure.name: None for measure in measures if measure.is_over_time
+        self._term_totals = {
+            measure.name: _build_empty_totals() for measure in measures if measure.is_over_time
         }
-        self._price_halves: tuple[pd.Series, pd.Series] | None = None
+        self._price_halves = (_build_empty_totals(), _build_empty_totals())
 
     def write_timestep_rows(self, name: str, over_time: pd.DataFrame, start: int) -> None:
         self._parts.write_part(_build_timestep_rows(name, over_time, start))
 
     def update_term_totals(self, name: str, term_totals: pd.Series) -> None:
-        held = self._term_totals[name]
-        self._term_totals[name] = (
-            term_totals if held is None else _calculate_sum_keeping_missing(held, term_totals)
+        self._term_totals[name] = _calculate_sum_keeping_missing(
+            self._term_totals[name], term_totals
         )
 
     def update_price_halves(self, numerators: pd.Series, denominators: pd.Series) -> None:
         """The numerators add up across windows and so do the denominators, where the
         prices they make do not."""
-        if self._price_halves is None:
-            self._price_halves = (numerators, denominators)
-        else:
-            held_numerators, held_denominators = self._price_halves
-            self._price_halves = (held_numerators + numerators, held_denominators + denominators)
+        held_numerators, held_denominators = self._price_halves
+        self._price_halves = (
+            _calculate_sum_keeping_missing(held_numerators, numerators),
+            _calculate_sum_keeping_missing(held_denominators, denominators),
+        )
 
     def write_total_rows(self, network: pypsa.Network) -> None:
         for name, term_totals in self._term_totals.items():
-            if term_totals is not None:
-                totals = _calculate_bus_totals(network, name, term_totals)
+            totals = _calculate_bus_totals(network, name, term_totals)
+            if not totals.empty:
                 self._parts.write_part(_build_total_rows(name, totals))
-        if self._price_halves is not None:
+        if not self._price_halves[0].empty:
             prices = _calculate_load_weighted_prices(*self._price_halves)
             if not prices.empty:
                 self._parts.write_part(_build_total_rows(_LOAD_WEIGHTED_PRICE, prices))
+
+
+def _build_empty_totals() -> pd.Series:
+    return pd.Series(dtype=np.float64)
 
 
 def _calculate_sum_keeping_missing(held: pd.Series, added: pd.Series) -> pd.Series:
@@ -350,7 +357,7 @@ def _write_window_values(
     if not measure.is_over_time:
         return
     statistic = _build_statistic(network, measure)
-    term_totals = _read_term_totals(measure.name, statistic)
+    term_totals = _calculate_term_totals(measure.name, statistic)
     totals = _calculate_bus_totals(network, measure.name, term_totals)
     if totals.empty:
         return
@@ -377,30 +384,42 @@ def _build_statistic(network: pypsa.Network, measure: Measure) -> Callable[..., 
     return statistic
 
 
-def _read_term_totals(name: str, statistic: Callable[..., Any]) -> pd.Series:
+def _calculate_term_totals(name: str, statistic: Callable[..., Any]) -> pd.Series:
     """One total for each term PyPSA weights over time: each port, and for an opex measure
     each cost type at each port. A term's total is NaN when one of its values is missing, and
     PyPSA's sum of the terms then reads that NaN as zero, so the windows keep the NaN until
     ``_calculate_bus_totals`` makes the same sum."""
     cost_types = _COST_TYPES_BY_OPEX_MEASURE.get(name)
     if cost_types is None:
-        return _read_port_totals(statistic)
+        return _calculate_port_totals(statistic)
     by_cost_type = {
         cost_type: totals
         for cost_type in cost_types
-        if not (totals := _read_cost_type_totals(partial(statistic, cost_types=[cost_type]))).empty
+        if not (
+            totals := _calculate_cost_type_totals(partial(statistic, cost_types=[cost_type]))
+        ).empty
     }
     if not by_cost_type:
-        return pd.Series(dtype=np.float64)
+        return _build_empty_totals()
     term_totals: pd.Series = pd.concat(by_cost_type, names=[_COST_TYPE])
-    return term_totals
+    ports = cast("pd.MultiIndex", term_totals.index).droplevel([_COST_TYPE])
+    return term_totals.loc[pd.Index(ports.isin(_list_opex_ports(statistic)))]
 
 
-def _read_cost_type_totals(statistic: Callable[..., Any]) -> pd.Series:
+def _list_opex_ports(statistic: Callable[..., Any]) -> pd.MultiIndex:
+    """Warning: PyPSA's ``opex`` gives no total for any port of a type when one series of one
+    cost type is absent, so a term of another cost type must not keep that port."""
+    return cast(
+        "pd.MultiIndex",
+        _calculate_port_totals(partial(statistic, groupby_time=_has_missing_value)).index,
+    )
+
+
+def _calculate_cost_type_totals(statistic: Callable[..., Any]) -> pd.Series:
     """PyPSA's ``opex`` sums a port's terms before it groups the ports, which reads a term
     with a missing value as zero, so this reads that term as NaN in place of its sum."""
-    totals = _read_port_totals(statistic)
-    holes = _read_port_totals(partial(statistic, groupby_time=_has_missing_value))
+    totals = _calculate_port_totals(statistic)
+    holes = _calculate_port_totals(partial(statistic, groupby_time=_has_missing_value))
     return totals.mask(holes.reindex(totals.index, fill_value=0) > 0)
 
 
@@ -408,7 +427,7 @@ def _has_missing_value(values: pd.Series) -> bool:
     return bool(values.isna().any())
 
 
-def _read_port_totals(statistic: Callable[..., Any]) -> pd.Series:
+def _calculate_port_totals(statistic: Callable[..., Any]) -> pd.Series:
     totals: pd.Series = statistic(
         groupby=_build_port_grouping,
         groupby_method="first",
@@ -441,11 +460,11 @@ def _calculate_bus_totals(network: pypsa.Network, name: str, term_totals: pd.Ser
         else term_totals.groupby(level=[_COMPONENT, _NAME, _BUS]).sum().dropna()
     )
     if name in _OPEX_PARTS:
-        return totals.reindex(_read_costed_components(network, _OPEX_PARTS[name]), fill_value=0.0)
+        return totals.reindex(_build_costed_components(network, _OPEX_PARTS[name]), fill_value=0.0)
     return totals
 
 
-def _read_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiIndex:
+def _build_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiIndex:
     """PyPSA's ``opex`` has a start-up or shut-down term only for a committable component,
     so every component of a type with the attribute is listed through its marginal cost."""
     types = [

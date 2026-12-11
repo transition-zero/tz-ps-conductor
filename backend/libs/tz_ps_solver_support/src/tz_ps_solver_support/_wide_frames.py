@@ -66,8 +66,6 @@ class FramePlan:
 
 @dataclass(frozen=True)
 class _FrameRange:
-    """The timesteps of one read, as positions in the network's whole horizon."""
-
     start: int
     stop: int
 
@@ -83,11 +81,11 @@ class _FrameRange:
 def read_wide_frames(
     connection: duckdb.DuckDBPyConnection, timesteps: Sequence[str]
 ) -> Iterator[WideFrame]:
-    plan = read_frame_plan(connection, timesteps, _is_every_pair_kept)
+    plan = create_frame_plan(connection, timesteps, _is_every_pair_kept)
     yield from read_planned_frames(connection, plan, WHOLE_AXIS)
 
 
-def read_frame_plan(
+def create_frame_plan(
     connection: duckdb.DuckDBPyConnection,
     timesteps: Sequence[str],
     is_kept: Callable[[str, str], bool],

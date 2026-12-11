@@ -109,7 +109,7 @@ def write_measure_values(
         for measure in over_time:
             values = _calculate_series_sum(reader, series, measure.name)
             parts.write_part(_build_timestep_rows(measure.name, values, window.start))
-            _update_totals(totals[measure.name], values)
+            totals[measure.name] = _calculate_summed_totals(totals[measure.name], values)
     for name, held in totals.items():
         _write_total_rows(parts, name, held)
 
@@ -121,7 +121,7 @@ def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
 def _build_windows(
     outputs: MeasuredOutputs, reader: _OutputReader, over_time: Sequence[Measure]
 ) -> list[TimestepWindow]:
-    rows_per_timestep = len(list(reader.iterate_holders())) * len(over_time)
+    rows_per_timestep = len(list(reader.iterate_holders())) if over_time else 0
     footprint = TimestepFootprint(rows_per_timestep, outputs.series.column_count)
     return build_measure_windows(outputs.limits, len(outputs.model.timesteps), footprint)
 
@@ -133,9 +133,16 @@ def _calculate_series_sum(
     return reader.calculate_series_sum(series, _FAMILY_BY_MEASURE[name], scale)
 
 
-def _update_totals(totals: dict[Holder, float], values: _Values) -> None:
-    for holder, window_values in values.items():
-        totals[holder] = totals.get(holder, 0.0) + float(window_values.sum())
+def _calculate_summed_totals(
+    totals: Mapping[Holder, float], values: _Values
+) -> dict[Holder, float]:
+    return {
+        **totals,
+        **{
+            holder: totals.get(holder, 0.0) + float(window_values.sum())
+            for holder, window_values in values.items()
+        },
+    }
 
 
 def _write_total_rows(parts: RunValueParts, name: str, totals: Mapping[Holder, float]) -> None:

@@ -127,11 +127,9 @@ def _solve_every_type() -> pypsa.Network:
     return network
 
 
-def _record_reads(network: pypsa.Network) -> set[tuple[str, str]]:
-    touched: set[tuple[str, str]] = set()
+def _set_recording_dynamics(network: pypsa.Network, touched: set[tuple[str, str]]) -> None:
     for component in network.components.values():
         component.dynamic = _RecordingDynamic(component.dynamic, component.name, touched)
-    return touched
 
 
 @requires_pypsa
@@ -139,7 +137,8 @@ def test_every_series_pypsa_s_statistics_read_for_a_measure_is_declared() -> Non
     # Arrange
     network = _solve_every_type()
     series = build_held_series(network)
-    touched = _record_reads(network)
+    touched: set[tuple[str, str]] = set()
+    _set_recording_dynamics(network, touched)
 
     # Act
     with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:

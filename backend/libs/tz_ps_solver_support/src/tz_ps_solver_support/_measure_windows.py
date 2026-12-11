@@ -1,5 +1,3 @@
-"""The timestep windows a solver works its measures out in, and the series of each window."""
-
 from __future__ import annotations
 
 import math
@@ -14,20 +12,20 @@ from tz_ps_ports import SolveLimits
 from tz_ps_solver_support._wide_frames import (
     FramePlan,
     WideFrame,
-    read_frame_plan,
+    create_frame_plan,
     read_planned_frames,
 )
 
-RUN_VALUE_ROW_BYTES = 38.7
-"""What one run value row of a measure costs while its frame is built, measured on a solved
-network of 114,033,649 rows (issue 3387). It holds while each text column of a row is
-categorical, so a component's name costs once and not once for each row.
-``test_measures_memory.py`` fails when it drifts."""
+RUN_VALUE_ROW_BYTES = 150.0
+"""What one run value row of the largest single measure costs, with what the window's
+earlier measures leave in the process. Every PyPSA measure at once measured 116 bytes, and
+this leaves room above that. It holds while each text column of a row is categorical.
+Calliope uses it unmeasured."""
 
 SERIES_VALUE_BYTES = 48.8
-"""What one value of a series a measure reads costs while the window holds it. PyPSA's
-load-weighted price alone, which writes no row for a timestep, measured 48.8 and 47.8 bytes
-on 7.0 and 14.0 million values on one Apple Silicon Mac."""
+"""What one value of a series a measure reads costs while the window holds it, measured on
+PyPSA's load-weighted price alone, which writes no row for a timestep. Calliope uses it
+unmeasured."""
 
 
 @dataclass(frozen=True)
@@ -35,7 +33,8 @@ class TimestepFootprint:
     """What the measures hold for each timestep of a window."""
 
     run_value_rows: int
-    """At least the rows that each timestep adds to the measures."""
+    """At least the rows that the largest single measure adds for each timestep, because a
+    window works its measures out one at a time."""
     series_values: int
     """The values of each timestep that the measures read."""
 
@@ -101,13 +100,13 @@ class HandoverSeries:
         yield from read_planned_frames(self.connection, self.plan, window)
 
 
-def read_handover_series(
+def open_handover_series(
     connection: duckdb.DuckDBPyConnection,
     timesteps: Sequence[str],
     is_kept: Callable[[str, str], bool],
 ) -> HandoverSeries:
     """The series groups, their names and their checks are read once, for every window."""
-    return HandoverSeries(connection, read_frame_plan(connection, timesteps, is_kept))
+    return HandoverSeries(connection, create_frame_plan(connection, timesteps, is_kept))
 
 
 @dataclass(frozen=True)
