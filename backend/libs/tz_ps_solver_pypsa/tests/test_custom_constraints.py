@@ -1101,3 +1101,222 @@ def test_a_constraint_the_solver_left_no_dual_for_reports_where_it_binds_alone(
     # Assert
     assert _constraint_rows(written, "dual", "hourly_wind") == []
     assert _constraint_rows(written, "binding", "hourly_wind") != []
+
+
+_DAILY_GAS = ("daily_gas", 'sum(Generator["gas"].p, over=day) <= 1600')
+
+
+def _build_two_day_network(
+    step_hours: int,
+    *constraints: tuple[str, str],
+    load: Any = None,
+    days: tuple[str, str] = ("2030-01-01", "2030-01-02"),
+) -> NetworkModel:
+    """Two days with a load of 100 MW then 50 MW, gas at 20 and oil at 80. Each timestep
+    stands for ``step_hours`` hours."""
+    per_day = 24 // step_hours
+    timesteps = [f"{day} {step * step_hours:02d}:00" for day in days for step in range(per_day)]
+    model = NetworkModel.model_validate(
+        {
+            "name": "two-day",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": timesteps,
+            "components": [
+                {"component_type": "Bus", "name": "bus"},
+                {
+                    "component_type": "Load",
+                    "name": "load",
+                    "bus": "bus",
+                    "p_set": [100.0] * per_day + [50.0] * per_day if load is None else load,
+                },
+                {
+                    "component_type": "Generator",
+                    "name": "gas",
+                    "bus": "bus",
+                    "p_nom": 100.0,
+                    "marginal_cost": 20.0,
+                },
+                {
+                    "component_type": "Generator",
+                    "name": "oil",
+                    "bus": "bus",
+                    "p_nom": 100.0,
+                    "marginal_cost": 80.0,
+                },
+            ],
+            "constraints": [
+                {"name": name, "expression": expression} for name, expression in constraints
+            ],
+        }
+    )
+    weights = [float(step_hours)] * len(timesteps)
+    model.set_snapshot_weightings({"objective": weights, "generators": weights, "stores": weights})
+    return model
+
+
+@requires_pypsa
+@pytest.mark.parametrize("step_hours", [1, 3], ids=["hourly", "3-hourly with a weighting of 3"])
+def test_a_limit_for_each_day_holds_the_gas_of_each_day_and_costs_120_000(step_hours: int) -> None:
+    # Act
+    written = _solve_keeping_run_values(_build_two_day_network(step_hours, _DAILY_GAS))
+
+    # Assert
+    per_day = 24 // step_hours
+    gas = _series_of(written, "Generator", "p", "gas")
+    assert _metadata(written)[OBJECTIVE] == pytest.approx(120_000.0, abs=1e-3)
+    assert step_hours * sum(gas[:per_day]) == pytest.approx(1600.0, abs=1e-6)
+    assert step_hours * sum(gas[per_day:]) == pytest.approx(1200.0, abs=1e-6)
+
+
+@requires_pypsa
+@pytest.mark.parametrize("step_hours", [1, 3], ids=["hourly", "3-hourly with a weighting of 3"])
+def test_a_limit_for_each_day_reports_a_row_at_the_first_timestep_of_each_day(
+    step_hours: int,
+) -> None:
+    # Arrange
+    written = _solve_keeping_run_values(_build_two_day_network(step_hours, _DAILY_GAS))
+    second_day = 24 // step_hours
+
+    # Act
+    duals = _constraint_rows(written, "dual", "daily_gas")
+    values = _constraint_rows(written, "value", "daily_gas")
+    slacks = _constraint_rows(written, "slack", "daily_gas")
+    binding = _constraint_rows(written, "binding", "daily_gas")
+
+    # Assert
+    assert [held[2] for held in duals] == [None, 0, second_day]
+    assert [held[3] for held in duals] == pytest.approx([-60.0, -60.0, 0.0], abs=1e-6)
+    assert [held[2] for held in values + slacks] == [None, 0, second_day] * 2
+    assert [held[3] for held in values] == pytest.approx([2800.0, 1600.0, 1200.0], abs=1e-6)
+    assert [held[3] for held in slacks] == pytest.approx([400.0, 0.0, 400.0], abs=1e-6)
+    assert [held[2:] for held in binding] == [(None, 1.0), (0, 1.0), (second_day, 0.0)]
+
+
+@requires_pypsa
+def test_a_limit_for_each_month_has_one_row_for_a_month_the_timesteps_share() -> None:
+    # Arrange
+    monthly = ("monthly_gas", 'sum(Generator["gas"].p, over=month) <= 3000')
+
+    # Act
+    written = _solve_keeping_run_values(_build_two_day_network(1, monthly))
+
+    # Assert
+    values = _constraint_rows(written, "value", "monthly_gas")
+    assert [held[2] for held in values] == [None, 0]
+    assert [held[3] for held in values] == pytest.approx([3000.0, 3000.0], abs=1e-6)
+
+
+@requires_pypsa
+def test_a_limit_for_each_month_holds_the_gas_of_each_month_apart() -> None:
+    # Arrange
+    monthly = ("monthly_gas", 'sum(Generator["gas"].p, over=month) <= 1600')
+    model = _build_two_day_network(1, monthly, days=("2030-01-31", "2030-02-01"))
+
+    # Act
+    written = _solve_keeping_run_values(model)
+
+    # Assert
+    values = _constraint_rows(written, "value", "monthly_gas")
+    assert [held[2] for held in values] == [None, 0, 24]
+    assert [held[3] for held in values] == pytest.approx([2800.0, 1600.0, 1200.0], abs=1e-6)
+
+
+@requires_pypsa
+def test_each_side_of_a_daily_share_is_summed_for_its_own_day() -> None:
+    """Gas would serve every hour, so a share of half the day's load binds on both days."""
+    # Arrange
+    share = (
+        "daily_share",
+        'sum(Generator["gas"].p, over=day) <= 0.5 * sum(Load["load"].p_set, over=day)',
+    )
+
+    # Act
+    written = _solve_keeping_run_values(_build_two_day_network(3, share))
+
+    # Assert
+    gas = _series_of(written, "Generator", "p", "gas")
+    assert 3 * sum(gas[:8]) == pytest.approx(1200.0, abs=1e-6)
+    assert 3 * sum(gas[8:]) == pytest.approx(600.0, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_mean_for_each_day_is_the_weighted_sum_over_the_hours_of_the_day() -> None:
+    # Arrange
+    mean = ("daily_mean", 'mean(Generator["gas"].p, over=day) <= 40')
+    model = _build_two_day_network(3, mean)
+    weights = [1.0, 5.0] * 8
+    model.set_snapshot_weightings({"objective": weights, "generators": weights})
+
+    # Act
+    written = _solve_keeping_run_values(model)
+
+    # Assert
+    gas = _series_of(written, "Generator", "p", "gas")
+    weighted = [weight * power for weight, power in zip(weights, gas, strict=True)]
+    assert sum(weighted[:8]) == pytest.approx(960.0, abs=1e-6)
+    assert sum(weighted[8:]) == pytest.approx(960.0, abs=1e-6)
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    ("bound", "first_day", "second_day"),
+    [
+        ("0.1 * max(Load.p_set, over=day)", 240.0, 216.0),
+        ("0.1 * min(Load.p_set, over=day)", 144.0, 216.0),
+        ("0.5 * count(Load.p_set, over=day)", 288.0, 288.0),
+    ],
+    ids=["max", "min", "count"],
+)
+def test_an_input_reduced_for_each_day_bounds_the_gas_of_that_day(
+    bound: str, first_day: float, second_day: float
+) -> None:
+    """The load varies within the first day, so its max and its min there differ."""
+    # Arrange
+    load = [100.0] * 4 + [60.0] * 4 + [90.0] * 8
+    limit = ("limit", f'mean(Generator["gas"].p, over=day) <= sum({bound}, over=components)')
+
+    # Act
+    written = _solve_keeping_run_values(_build_two_day_network(3, limit, load=load))
+
+    # Assert
+    gas = _series_of(written, "Generator", "p", "gas")
+    assert 3 * sum(gas[:8]) == pytest.approx(first_day, abs=1e-6)
+    assert 3 * sum(gas[8:]) == pytest.approx(second_day, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_lower_bound_on_the_mean_for_a_day_of_no_weight_fails_the_run_naming_the_day() -> None:
+    """The mean of a day of no weight is zero, as the mean over all of time is."""
+    # Arrange
+    mean = ("daily_mean", 'mean(Generator["gas"].p, over=day) >= 10')
+    model = _build_two_day_network(3, mean)
+    weights = [3.0] * 8 + [0.0] * 8
+    model.set_snapshot_weightings({"objective": [3.0] * 16, "generators": weights})
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve_keeping_run_values(model)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert raised.value.detail == (
+        "Custom constraint `daily_mean` cannot hold at `2030-01-02 00:00`: it holds no "
+        "decision variable there, and its fixed values break it."
+    )
+
+
+@requires_pypsa
+def test_an_upper_bound_on_the_mean_for_a_day_of_no_weight_leaves_the_other_day_bound() -> None:
+    # Arrange
+    mean = ("daily_mean", 'mean(Generator["gas"].p, over=day) <= 40')
+    model = _build_two_day_network(3, mean)
+    weights = [3.0] * 8 + [0.0] * 8
+    model.set_snapshot_weightings({"objective": [3.0] * 16, "generators": weights})
+
+    # Act
+    written = _solve_keeping_run_values(model)
+
+    # Assert
+    gas = _series_of(written, "Generator", "p", "gas")
+    assert 3 * sum(gas[:8]) == pytest.approx(960.0, abs=1e-6)
+    assert [held[2] for held in _constraint_rows(written, "value", "daily_mean")] == [None, 0]

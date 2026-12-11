@@ -16,11 +16,13 @@ from tz_ps_models.derived_values import DerivedValue
 from tz_ps_models.expressions import (
     ConstraintLookup,
     ExpressionProblem,
+    Period,
     ProblemSeverity,
     Quantity,
     Reference,
     ValueLookup,
 )
+from tz_ps_models.snapshot_windows import UnreadableLabel, build_period_keys
 
 from tz_ps_expressions._checks import (
     build_constraint_shape,
@@ -30,7 +32,13 @@ from tz_ps_expressions._checks import (
     validate_derived_measures,
 )
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
-from tz_ps_expressions._tree import Call, Expression, ParsedConstraint, iterate_references
+from tz_ps_expressions._tree import (
+    Call,
+    Expression,
+    ParsedConstraint,
+    iterate_calls,
+    iterate_references,
+)
 
 
 def list_constraint_problems(
@@ -70,7 +78,7 @@ def list_form_problems(
     parsed: ParsedConstraint, lookup: ConstraintLookup, framework: Framework
 ) -> list[ExpressionProblem]:
     """Errors in names and filters first; then the first kind or shape refusal; then what
-    the network shows about each reference."""
+    the network shows about its timesteps and about each reference."""
     held = list(iterate_references(parsed))
     errors = _list_reference_errors(held, lookup)
     if errors:
@@ -79,7 +87,7 @@ def list_form_problems(
         build_constraint_shape(parsed, lookup, framework)
     except ConstraintCheckError as refusal:
         return [ExpressionProblem(refusal.message, refusal.position, refusal.end)]
-    return _list_matched_problems(held, lookup)
+    return [*_list_period_problems(parsed, lookup), *_list_matched_problems(held, lookup)]
 
 
 def list_derived_form_problems(
@@ -166,6 +174,37 @@ def _list_reference_errors(
     references: Sequence[Reference], lookup: ConstraintLookup | ValueLookup
 ) -> list[ExpressionProblem]:
     return [problem for found in references for problem in lookup.list_reference_problems(found)]
+
+
+def _list_period_problems(
+    parsed: ParsedConstraint, lookup: ConstraintLookup
+) -> list[ExpressionProblem]:
+    """An error at the first calendar window, where the network's timesteps cannot give its
+    periods."""
+    call = next((held for held in iterate_calls(parsed) if isinstance(held.window, Period)), None)
+    if call is None or not isinstance(call.window, Period):
+        return []
+    axis = lookup.find_time_axis()
+    if axis is None:
+        return []
+    assert call.over_position is not None and call.over_end is not None
+    if not axis.labels:
+        message = f"`over={call.window}` needs a date for each timestep, and the network has none."
+        return [ExpressionProblem(message, call.over_position, call.over_end)]
+    read = build_period_keys(axis.labels, call.window)
+    if isinstance(read, UnreadableLabel):
+        message = _build_label_message(call.window, read)
+        return [ExpressionProblem(message, call.over_position, call.over_end)]
+    return []
+
+
+def _build_label_message(period: Period, unreadable: UnreadableLabel) -> str:
+    if unreadable.is_out_of_order:
+        return (
+            f"`over={period}` needs the timesteps in order of time, and `{unreadable.label}` "
+            "is earlier than the one before it."
+        )
+    return f"`over={period}` needs a date for each timestep, and `{unreadable.label}` is not one."
 
 
 def _list_formula_problems(

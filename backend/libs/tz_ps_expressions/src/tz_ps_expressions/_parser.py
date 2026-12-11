@@ -11,7 +11,14 @@ from antlr4 import CommonTokenStream, InputStream, Token
 from antlr4.error.ErrorListener import ErrorListener
 from antlr4.tree.Tree import TerminalNode
 from tz_ps_models import ConstraintSyntaxError
-from tz_ps_models.expressions import Filter, FilterOperator, Quantity, Reference, Selection
+from tz_ps_models.expressions import (
+    Filter,
+    FilterOperator,
+    Period,
+    Quantity,
+    Reference,
+    Selection,
+)
 
 from tz_ps_expressions._functions import normalise_function_name
 from tz_ps_expressions._generated.ExpressionLexer import ExpressionLexer
@@ -30,7 +37,9 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
     ParsedConstraint,
+    RollingWindow,
     Sense,
+    Window,
 )
 
 _SENSE_REFUSALS = {
@@ -40,6 +49,10 @@ _SENSE_REFUSALS = {
 }
 _ESCAPE = re.compile(r"""\\(["'\\])""")
 NAME_KEY = "name"
+_ROLLING = "rolling"
+_MOST_SIZE_DIGITS = 9
+"""The digits a rolling window's size may hold, leading zeros apart. ``int`` raises a bare
+``ValueError`` on a text of more than 4,300 digits, so a size is refused before it is read."""
 _AFTER_A_VALUE = frozenset({END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"})
 
 
@@ -162,6 +175,16 @@ def _iterate_refusals(node: Any) -> Iterator[ConstraintSyntaxError]:
         number = node.NUMBER()
         if number is not None and not math.isfinite(float(number.getText())):
             yield _build_token_refusal(build_refusal_message("number_too_large"), number.symbol)
+    elif isinstance(node, ExpressionParser.WindowContext):
+        size = node.NUMBER()
+        if size is not None and node.name().getText() != _ROLLING:
+            yield ConstraintSyntaxError(
+                build_refusal_message("window_size"), node.LPAR().symbol.start, _calculate_end(node)
+            )
+        elif size is not None and not size.getText().isdecimal():
+            yield _build_token_refusal(build_refusal_message("window_size_whole"), size.symbol)
+        elif size is not None and len(size.getText().lstrip("0")) > _MOST_SIZE_DIGITS:
+            yield _build_token_refusal(build_refusal_message("number_too_large"), size.symbol)
     elif isinstance(node, ExpressionParser.ArgumentsContext):
         overs = [argument for argument in node.argument() if argument.OVER() is not None]
         if len(overs) > 1:
@@ -288,20 +311,36 @@ def _build_call(name: Any, node: Any, end: int) -> Call:
     arguments: list[Expression] = []
     over: str | None = None
     over_position: int | None = None
+    over_end: int | None = None
+    window: Window | None = None
     for argument in node.argument():
         if argument.OVER() is None:
             arguments.append(_build_condition(argument.condition()))
         else:
-            over = argument.name().getText()
-            over_position = argument.name().start.start
+            written = argument.window()
+            over_position = written.start.start
+            over_end = _calculate_end(written)
+            window = _find_window(written)
+            over = None if window is not None else written.name().getText()
     return Call(
         normalise_function_name(name.getText()),
         tuple(arguments),
         name.start.start,
         over,
         over_position,
+        window,
         end=end,
+        over_end=over_end,
     )
+
+
+def _find_window(node: Any) -> Window | None:
+    """None for a dimension, and for a name that is neither, which the check refuses."""
+    name = node.name().getText()
+    size = node.NUMBER()
+    if size is not None:
+        return RollingWindow(int(size.getText())) if name == _ROLLING else None
+    return Period(name) if name in list(Period) else None
 
 
 def _build_reference(type_name: Any, node: Any, end: int) -> Reference:

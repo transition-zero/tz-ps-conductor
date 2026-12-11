@@ -497,6 +497,35 @@ test("in a derived expression a type's dot offers every number it holds, results
 	);
 });
 
+test("after over= a constraint offers the dimensions and the calendar windows", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() =>
+		expect(offered()).toEqual(["components", "time", "day", "month"]),
+	);
+});
+
+test("after over= a derived expression offers the dimensions and no window", async () => {
+	// Arrange
+	const { box } = renderEditor({
+		initial: "sum(Generator.p, over=",
+		mode: "derived",
+	});
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() => expect(offered()).toEqual(["components", "time"]));
+});
+
 const checkRequests: unknown[] = [];
 
 const UNKNOWN_P_NMO =

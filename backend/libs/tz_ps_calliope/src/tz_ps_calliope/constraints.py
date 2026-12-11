@@ -24,6 +24,7 @@ from tz_ps_models.expressions import (
     MatchCount,
     Quantity,
     Reference,
+    TimeAxis,
 )
 
 from tz_ps_calliope.attribute_names import AttributeNameError, parse_attribute_name
@@ -181,6 +182,9 @@ class ConstraintLookup:
 
     def has_network(self) -> bool:
         return self._network is not None
+
+    def find_time_axis(self) -> TimeAxis | None:
+        return None if self._network is None else self._network.build_time_axis()
 
     def list_matches(self, reference: Reference) -> list[str]:
         if not isinstance(reference, Quantity):

@@ -65,6 +65,49 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | a step in a value through bus0 | Link.bus0.v_nom >= 1        | 5        | 9        |
       | a step in a filter through bus | Link[bus.v_nom >= 1].p_nom <= 5 | 5    | 19   |
 
+  Scenario Outline: A sum for each calendar period checks with no problem where every timestep is a date, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with ["2030-01-31 00:00", "2030-01-31 12:00", "2030-02-01 00:00", "2030-02-01 12:00"]
+    And the constraints [{"name": "c", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem
+
+    Examples:
+      | case                        | expression                                                                 |
+      | each day                    | sum(Generator.p, over=day) <= 1600                                         |
+      | each month                  | sum(Generator.p, over=month) <= 1600                                       |
+      | each day on both sides      | sum(Generator[\"gas\"].p, over=day) <= 0.5 * sum(Load[\"demand\"].p_set, over=day) |
+      | a mean and a count of inputs | mean(Generator.p, over=day) <= count(Generator.p_max_pu, over=day)        |
+
+  Scenario Outline: A check refuses a calendar period that the timesteps cannot give, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with <timesteps>
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=<period>) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check refuses "<message>" from 22 to <end>
+
+    Examples:
+      | case                              | timesteps                                    | period | end | message                                                                                              |
+      | no timesteps                      | []                                           | month  | 27  | `over=month` needs a date for each timestep, and the network has none.                               |
+      | labels that are not dates         | ["t0", "t1", "t2"]                           | day    | 25  | `over=day` needs a date for each timestep, and `t0` is not one.                                      |
+      | one label that is not a date      | ["2030-01-01", "2030-13-01"]                 | month  | 27  | `over=month` needs a date for each timestep, and `2030-13-01` is not one.                            |
+      | a label earlier than the one before | ["2030-01-02 00:00", "2030-01-01 00:00"]   | day    | 25  | `over=day` needs the timesteps in order of time, and `2030-01-01 00:00` is earlier than the one before it. |
+      | an offset that puts a label earlier | ["2030-01-01T00:30+00:00", "2030-01-01T01:00+02:00"] | day | 25 | `over=day` needs the timesteps in order of time, and `2030-01-01T01:00+02:00` is earlier than the one before it. |
+
+  Scenario: A save refuses a calendar period on timesteps that are not dates, and keeps the network as it was
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with ["t0", "t1", "t2"]
+    And the network's current version is remembered
+    And the constraints of the network are replaced with [{"name": "c", "expression": "sum(Generator.p, over=day) <= 1600"}]
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal locates "body.constraints.0.expression" from 22 to 25
+    And the refusal says "`over=day` needs a date for each timestep, and `t0` is not one."
+    And the network is still at the version that was remembered
+
   # Only one name written alone drops the component dimension; a filter that happens to
   # match one link keeps it, so the shape never depends on the data.
   Scenario: One named link has no component dimension, while a filter matching one link keeps it

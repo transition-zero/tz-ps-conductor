@@ -5,8 +5,10 @@ from typing import Any
 
 import pytest
 from tz_ps_expressions import (
+    Shape,
     build_constraint_shape,
     build_derived_shape,
+    build_window_text,
     list_built_ins,
     parse_constraint,
     parse_derived_value,
@@ -111,6 +113,19 @@ def test_a_refusal_does_not_depend_on_what_was_parsed_before() -> None:
     assert raised.value.message == "Expected `,` or `]`, but found the end."
 
 
+def test_a_rolling_size_too_long_for_python_to_read_is_refused_as_too_large() -> None:
+    # Arrange
+    text = f"sum(Generator.p, over=rolling({'9' * 5000})) <= 5"
+
+    # Act
+    with pytest.raises(ConstraintSyntaxError) as raised:
+        parse_constraint(text)
+
+    # Assert
+    assert raised.value.message == "This number is too large."
+    assert (raised.value.position, raised.value.end) == (30, 5030)
+
+
 @pytest.mark.parametrize("case", _load_check_cases())
 def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, Any]) -> None:
     # Arrange
@@ -120,7 +135,7 @@ def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, An
     outcome: dict[str, dict[str, Any]]
     try:
         shape = build_constraint_shape(parsed, _CaseLookup(), _PYPSA)
-        outcome = {"shape": {"components": shape.has_components, "time": shape.has_time}}
+        outcome = {"shape": _build_case_shape(shape)}
     except ConstraintCheckError as raised:
         outcome = {
             "refusal": {"position": raised.position, "end": raised.end, "message": raised.message}
@@ -128,6 +143,13 @@ def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, An
 
     # Assert
     assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
+
+
+def _build_case_shape(shape: Shape) -> dict[str, Any]:
+    held: dict[str, Any] = {"components": shape.has_components, "time": shape.has_time}
+    if shape.window is not None:
+        held["window"] = build_window_text(shape.window)
+    return held
 
 
 class _NetworkCaseLookup(_CaseLookup):

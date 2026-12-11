@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from tz_ps_models.expressions import Quantity, Reference, Selection
+from tz_ps_models.expressions import Period, Quantity, Reference, Selection
 
 
 class Sense(StrEnum):
@@ -68,22 +68,38 @@ class Operation:
 
 
 @dataclass(frozen=True)
+class RollingWindow:
+    """``rolling(size)``: a timestep and the ``size - 1`` after it."""
+
+    size: int
+
+
+Window = Period | RollingWindow
+
+
+def build_window_text(window: Window) -> str:
+    return window.value if isinstance(window, Period) else f"rolling({window.size})"
+
+
+@dataclass(frozen=True)
 class Call:
     """``function(arguments, over=over)``. ``position`` is where the function's name
-    starts."""
+    starts. ``over=`` with a window holds it in ``window`` and leaves ``over`` None, so
+    that no reader of ``over`` takes a window for a dimension."""
 
     function: str
     arguments: tuple[Expression, ...]
     position: int
     over: str | None = None
     over_position: int | None = None
+    window: Window | None = None
     end: int = field(kw_only=True)
+    over_end: int | None = field(default=None, kw_only=True)
+    """Just past what ``over=`` names. Worked out from ``over`` where it is not given."""
 
-    @property
-    def over_end(self) -> int | None:
-        if self.over is None or self.over_position is None:
-            return None
-        return self.over_position + len(self.over)
+    def __post_init__(self) -> None:
+        if self.over_end is None and self.over is not None and self.over_position is not None:
+            object.__setattr__(self, "over_end", self.over_position + len(self.over))
 
 
 @dataclass(frozen=True)
