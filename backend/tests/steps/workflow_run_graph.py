@@ -312,14 +312,20 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
     installed = {step.name: step for step in list_steps()}
     expected = {
         name: {
+            "name": name,
             "version": installed[name].version,
             "label": installed[name].label,
             "group": installed[name].group,
             "description": installed[name].description,
+            "package": installed[name].package,
+            "is_editable": installed[name].is_editable,
         }
         for name in names.split(", ")
     }
-    described = _body(lifecycle_context)["step_descriptions"]
+    described = {
+        name: {key: held[key] for key in expected.get(name, held)}
+        for name, held in _body(lifecycle_context)["step_descriptions"].items()
+    }
     assert described == expected, described
 
 
