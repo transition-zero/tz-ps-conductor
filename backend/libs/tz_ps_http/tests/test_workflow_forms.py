@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import Final
 
 import pytest
+from tz_ps_http import workflow_forms
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.workflow_forms import (
     WorkflowStepDescription,
+    build_step_catalog,
     build_step_descriptions,
     build_workflow_form,
 )
@@ -723,6 +725,27 @@ def test_a_step_that_cannot_be_described_is_logged_by_name_and_package(
 
     # Assert
     assert "'unreadable.number_label' of 'unreadable-steps'" in caplog.text
+
+
+@pytest.mark.inspects_code
+def test_a_step_that_cannot_be_described_is_logged_once_across_catalog_reads(
+    install_step_package: InstallStepPackage, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    _build_unreadable_graph(install_step_package, "number_label")
+
+    # Act
+    with caplog.at_level(logging.ERROR, logger="tz_ps_http"):
+        build_step_catalog()
+        build_step_catalog()
+
+    # Assert
+    assert caplog.text.count("'unreadable.number_label' of 'unreadable-steps'") == 1
+
+
+@pytest.fixture(autouse=True)
+def _forget_logged_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(workflow_forms, "_logged_left_out", set())
 
 
 def _build_unreadable_graph(install_step_package: InstallStepPackage, name: str) -> WorkflowGraph:

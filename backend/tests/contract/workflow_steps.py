@@ -93,6 +93,34 @@ def once(value: float) -> float:
 """
 
 
+_HOSTILE_STEPS = """\
+from tz_ps_workflow import step
+
+
+class Bomb:
+    def __getattr__(self, name):
+        raise RuntimeError("no attribute " + name)
+
+
+class Unordered(str):
+    def __lt__(self, other):
+        raise RuntimeError("no order")
+
+
+BOMB = Bomb()
+
+
+@step(name=Unordered("hostile.bad"), version=1)
+def bad(value: float) -> float:
+    return value
+
+
+@step(name="hostile.fine", version=1)
+def fine(value: float) -> float:
+    return value
+"""
+
+
 def _install_unreadable_steps(install_step_package: InstallStepPackage) -> None:
     install_step_package(
         "unreadable-steps",
@@ -262,6 +290,30 @@ def test_the_graph_of_a_run_that_calls_a_step_that_cannot_be_described_answers_4
     # Assert
     assert response.status_code == 409, response.text
     assert response.json()["type"].endswith("/workflow-run-unreadable")
+
+
+@pytest.mark.inspects_code
+def test_a_hostile_step_module_leaves_the_step_list_and_the_run_graph_answering(
+    in_process_client: TestClient, install_step_package: InstallStepPackage, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package(
+        "hostile-steps", {"hostile_steps": _HOSTILE_STEPS}, {"hostile": "hostile_steps"}
+    )
+    hostile = importlib.import_module("hostile_steps")
+    run_id = _create_run_calling(hostile.fine, tmp_path)
+    left_out_run_id = _create_run_calling(hostile.bad, tmp_path)
+
+    # Act
+    listed = in_process_client.get(_STEPS_URL)
+    graph = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+    left_out_graph = in_process_client.get(f"/api/workflow-runs/{left_out_run_id}/graph")
+
+    # Assert
+    assert listed.status_code == 200, listed.text
+    assert _find_step(listed.json(), "hostile.fine")["name"] == "hostile.fine"
+    assert graph.status_code == 200, graph.text
+    assert left_out_graph.status_code == 409, left_out_graph.text
 
 
 @pytest.mark.inspects_code

@@ -54,6 +54,8 @@ _FINISH_CHECK_PLACE: Final = "a finished-when test"
 
 logger = logging.getLogger(__name__)
 
+_logged_left_out: set[tuple[str, str]] = set()
+
 
 class WorkflowVariable(BaseModel):
     name: str
@@ -151,7 +153,7 @@ class WorkflowStepDescription(BaseModel):
 
 def build_workflow_form(graph: WorkflowGraph, catalog: StepCatalog | None = None) -> WorkflowForm:
     """Raises ``UnconvertibleGraphError`` for a part of the graph that the form cannot hold."""
-    node_builder = _NodeBuilder(catalog or build_step_catalog())
+    node_builder = _NodeBuilder(build_step_catalog() if catalog is None else catalog)
     return WorkflowForm(
         name=graph.name,
         variables=[_build_variable(variable) for variable in graph.variables],
@@ -164,7 +166,7 @@ def build_step_descriptions(
 ) -> dict[str, WorkflowStepDescription]:
     """The description of each step that the graph calls, by step name, as this server
     installs it."""
-    held = catalog or build_step_catalog()
+    held = build_step_catalog() if catalog is None else catalog
     steps = (held.get_step(call) for call in list_step_calls(graph))
     return {step.name: step for step in steps}
 
@@ -334,9 +336,13 @@ def _describe(step: StepDescription) -> WorkflowStepDescription | None:
         description = _build_step_description(step)
         description.model_dump_json()
     except Exception:
-        logger.exception(
-            "leaving out the step %r of %r, which cannot be described", step.name, step.package
-        )
+        if (step.module, step.function_name) not in _logged_left_out:
+            _logged_left_out.add((step.module, step.function_name))
+            logger.exception(
+                "leaving out the step %r of %r, which cannot be described",
+                step.name,
+                step.package,
+            )
         return None
     return description
 
