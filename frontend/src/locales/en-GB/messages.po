@@ -3867,6 +3867,11 @@ msgstr "Could not delete the network. Try again."
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
+#: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflows-table.tsx
+msgid "Could not discard the workflow in this browser."
+msgstr "Could not discard the workflow in this browser."
+
 #: src/features/solve/solver-log.tsx
 msgid "Could not download the log."
 msgstr "Could not download the log."

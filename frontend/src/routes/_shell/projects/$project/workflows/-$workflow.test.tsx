@@ -17,6 +17,7 @@ import type { GroupProps, PanelProps } from "react-resizable-panels";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -139,6 +140,24 @@ test("opens a new draft with Unsaved on the bar and no workspace tabs", async ()
 	).toBeVisible();
 	expect(screen.queryByRole("navigation", { name: "Workspace" })).toBeNull();
 	expect(workflowReads).toBe(0);
+});
+
+test("says so when the browser cannot discard the draft from the bar", async () => {
+	// Arrange
+	await draftWorkflow("Demo", "sweep");
+	const { router } = await open("sweep", "?draft=true");
+	await screen.findByText("Unsaved");
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Could not discard the workflow in this browser."),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/sweep");
+	expect(screen.getByText("Unsaved")).toBeVisible();
 });
 
 test("opens a stored workflow", async () => {

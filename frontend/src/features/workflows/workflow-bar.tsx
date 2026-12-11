@@ -6,6 +6,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { Button } from "@/ui/button";
+import { toast } from "@/ui/toast";
 
 export function WorkflowBar({
 	project,
@@ -44,7 +45,15 @@ export function WorkflowBar({
 					<Button
 						variant="ghost"
 						onClick={async () => {
-							await useWorkflowDrafts.getState().discard(project, workflow);
+							try {
+								await useWorkflowDrafts.getState().discard(project, workflow);
+							} catch {
+								toast.add({
+									title: t`Could not discard the workflow in this browser.`,
+									type: "error",
+								});
+								return;
+							}
 							if (draft.baseVersionId === undefined)
 								void navigate({
 									to: "/projects/$project",

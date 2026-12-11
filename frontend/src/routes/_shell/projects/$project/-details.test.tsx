@@ -19,6 +19,7 @@ import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -338,18 +339,6 @@ test("deleting the project drops its unsaved workflows", async () => {
 	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual(["Other"]);
 });
 
-const refuseWorkflowDrafts = () => {
-	const setItem = Storage.prototype.setItem;
-	const refused = vi
-		.spyOn(Storage.prototype, "setItem")
-		.mockImplementation(function (this: Storage, key, value) {
-			if (key === "conductor:workflow-drafts")
-				throw new DOMException("Full.", "QuotaExceededError");
-			setItem.call(this, key, value);
-		});
-	onTestFinished(() => refused.mockRestore());
-};
-
 test("a rename the browser cannot move the unsaved workflows for still follows the new name", async () => {
 	// Arrange
 	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
@@ -358,7 +347,7 @@ test("a rename the browser cannot move the unsaved workflows for still follows t
 		steps: [],
 	});
 	const { router, details } = await openDetails();
-	refuseWorkflowDrafts();
+	refuseLocalStorageWrites("conductor:workflow-drafts");
 
 	// Act
 	await renameInDetails(details, "Aurelia v2");
@@ -396,7 +385,7 @@ test("a delete the browser cannot remove the unsaved workflows for still leaves 
 		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
 		"Aurelia",
 	);
-	refuseWorkflowDrafts();
+	refuseLocalStorageWrites("conductor:workflow-drafts");
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));

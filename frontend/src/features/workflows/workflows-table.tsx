@@ -26,6 +26,7 @@ import {
 } from "@/ui/dropdown-menu";
 import { EllipsisIcon, FolderOpenIcon, Trash2Icon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 type Cell<TValue = unknown> = DataGridCellProps<WorkflowRow, TValue>;
 
@@ -149,7 +150,15 @@ function ActionsCell({ data }: Cell) {
 				<DropdownMenuItem
 					variant="destructive"
 					onClick={() =>
-						void useWorkflowDrafts.getState().discard(project, name)
+						useWorkflowDrafts
+							.getState()
+							.discard(project, name)
+							.catch(() =>
+								toast.add({
+									title: t`Could not discard the workflow in this browser.`,
+									type: "error",
+								}),
+							)
 					}
 				>
 					<Trash2Icon />

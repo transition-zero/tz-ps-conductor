@@ -50,6 +50,7 @@ import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
@@ -2595,6 +2596,29 @@ test("opens the unsaved draft from its row though a stored workflow has its name
 	expect(router.state.location.search).toEqual({ draft: true });
 	expect(await screen.findByRole("tab", { name: "Output" })).toBeVisible();
 	expect(screen.getByText("Unsaved")).toBeVisible();
+});
+
+test("says so when the browser cannot discard an unsaved draft from its row", async () => {
+	// Arrange
+	serveWorkflows([]);
+	await draftWorkflow("sweep");
+	await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for sweep" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Discard" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Could not discard the workflow in this browser."),
+	).toBeVisible();
+	expect(workflowRowNames()).toEqual(["sweepUnsaved"]);
 });
 
 test("opens the stored workflow from its row though an unsaved draft has its name", async () => {
