@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import math
 from pathlib import Path
 from typing import Any
@@ -711,3 +712,99 @@ def test_a_semicolon_file_reads_no_comma_in_a_float_as_grouping(tmp_path: Path, 
     # Assert
     assert isinstance(refused, ComponentFileInvalidCellError)
     assert refused.reason == "row 2, column 2 ('p_nom') holds no finite number"
+
+
+@pytest.mark.parametrize("blank_record", ["", '""\n'])
+def test_a_tab_file_whose_second_header_is_blank_refuses_a_value_under_it(
+    tmp_path: Path, blank_record: str
+) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name\t\ngas\tunexpected\n{blank_record}")
+
+    # Assert
+    assert isinstance(refused, ComponentFileUnknownAttributeError)
+    assert refused.reason == "row 2 holds a value in column 2, which has no header"
+
+
+@pytest.mark.parametrize("blank_record", ["", '""\n'])
+def test_a_file_of_names_alone_is_read(tmp_path: Path, blank_record: str) -> None:
+    # Arrange
+    path = _write_file(tmp_path, f"name\ngas\nwind\n{blank_record}")
+
+    # Act
+    edits = read_component_csv(path, _get_type())
+
+    # Assert
+    assert [(edit.name, dict(edit.attributes)) for edit in edits] == [("gas", {}), ("wind", {})]
+
+
+def test_a_text_cell_holding_the_nul_character_is_refused(tmp_path: Path) -> None:
+    # Act
+    refused = _refuse(tmp_path, "name,carrier\ngas,so\N{NULL}lar\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == (
+        "row 2, column 2 ('carrier') holds the NUL character, which no text may hold"
+    )
+
+
+def test_a_path_that_cannot_name_a_file_is_refused(tmp_path: Path) -> None:
+    # Act
+    with pytest.raises(UnreadableComponentFileError) as refused:
+        read_component_csv(tmp_path / "bad\N{NULL}.csv", _get_type())
+
+    # Assert
+    assert refused.value.reason == "it cannot be opened: embedded null byte"
+    assert str(tmp_path) not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("cell", "where"),
+    [
+        ("{long}", "line 2, column 2 ('carrier')"),
+        ('"{long}"', "line 2, column 2 ('carrier')"),
+        ('"x""\n{long}"', "line 3, column 2 ('carrier')"),
+        ('x,"{long}"', "line 2, column 3 ('bus')"),
+        ('"{at}"""', "line 2, column 2 ('carrier')"),
+    ],
+)
+def test_a_field_past_the_csv_field_limit_is_refused_naming_its_column(
+    tmp_path: Path, cell: str, where: str
+) -> None:
+    # Arrange
+    limit = csv.field_size_limit()
+    text = f"name,carrier,bus\ngas,{cell.format(long='a' * (limit + 1), at='a' * limit)}\n"
+
+    # Act
+    refused = _refuse(tmp_path, text)
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == (
+        f"it cannot be read as CSV at {where}: field larger than field limit ({limit})"
+    )
+
+
+def test_a_field_at_the_csv_field_limit_is_read(tmp_path: Path) -> None:
+    # Arrange
+    long = "a" * csv.field_size_limit()
+
+    # Act
+    attributes = _read_attributes(tmp_path, f"name,carrier\ngas,{long}\n")
+
+    # Assert
+    assert attributes == [{"carrier": long}]
+
+
+def test_a_field_at_the_csv_field_limit_before_a_broken_quote_names_the_quotes_column(
+    tmp_path: Path,
+) -> None:
+    # Act
+    refused = _refuse(tmp_path, f'name,carrier,bus\ngas,{"a" * csv.field_size_limit()},"x"y\n')
+
+    # Assert
+    assert isinstance(refused, UnreadableComponentFileError)
+    assert refused.reason == (
+        "it cannot be read as CSV at line 2, column 3 ('bus'): ',' expected after '\"'"
+    )

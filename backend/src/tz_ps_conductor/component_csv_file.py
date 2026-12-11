@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from tz_ps_models import ComponentType, ParameterType, SeriesSupport, ValueType
+from tz_ps_models import (
+    ComponentType,
+    NulCharacterError,
+    ParameterType,
+    SeriesSupport,
+    ValueType,
+    validate_storable_text,
+)
 
 from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.errors import (
@@ -138,11 +145,14 @@ def _build_break_location(record: str, delimiter: str, headers: Sequence[str]) -
 
 def _find_broken_field(record: str, delimiter: str) -> int | None:
     """The field, counting from 0, where the strict CSV reader refuses ``record``: a closing
-    quote followed by neither the delimiter nor a line end, or a quote still open at its
-    end. As that reader reads one, a quote opens a field only as its first character, and a
-    doubled quote inside one is a quote. Not the sniff's quote scan, which reads text after a
-    closing quote as part of the field. None where the record holds no such break."""
+    quote followed by neither the delimiter nor a line end, a quote still open at its end,
+    or a field that grows past ``csv.field_size_limit()``. As that reader reads one, a quote
+    opens a field only as its first character, and a doubled quote inside one is a quote.
+    Not the sniff's quote scan, which reads text after a closing quote as part of the field.
+    None where the record holds no such break."""
+    limit = csv.field_size_limit()
     field = 0
+    length = 0
     at_start = True
     quoted = False
     position = 0
@@ -153,18 +163,24 @@ def _find_broken_field(record: str, delimiter: str) -> int | None:
             following = record[position : position + 1]
             if following == '"':
                 position += 1
+                length += 1
             elif following and following != delimiter and following not in _LINE_ENDS:
                 return field
             else:
                 quoted = False
         elif not quoted and character == delimiter:
             field += 1
+            length = 0
             at_start = True
             continue
         elif not quoted and character == '"' and at_start:
             quoted = True
         elif not quoted and character in _LINE_ENDS:
             return None
+        else:
+            length += 1
+        if length > limit:
+            return field
         at_start = False
     return field if quoted else None
 
@@ -189,8 +205,18 @@ class _CellNotParsedError(Exception):
 
 @contextmanager
 def _open_text(path: Path) -> Iterator[IO[str]]:
+    """A ``ValueError`` is caught at the open alone, since a ``UnicodeDecodeError`` from a
+    read is one too."""
     try:
-        with path.open(encoding="utf-8-sig", newline="") as stream:
+        opened = path.open(encoding="utf-8-sig", newline="")
+    except ValueError as unopenable:
+        raise UnreadableComponentFileError(path, f"it cannot be opened: {unopenable}") from None
+    except OSError as unopened:
+        raise UnreadableComponentFileError(
+            path, f"it cannot be opened: {unopened.strerror}"
+        ) from unopened
+    try:
+        with opened as stream:
             yield stream
     except UnicodeDecodeError as undecodable:
         raise UnreadableComponentFileError(path, "it is not UTF-8 text") from undecodable
@@ -203,22 +229,25 @@ def _open_text(path: Path) -> Iterator[IO[str]]:
 
 
 def _find_delimiter_by_name(records: Sequence[str]) -> str:
-    """The sniffed delimiter, unless it splits no ``name`` out of the header: the sniff
-    wants every sampled record to be one width, which a blank or ragged record breaks.
-    The one delimiter that does then wins, if only one does."""
+    """The sniffed delimiter, unless it does not split the header into cells one of which
+    is ``name``: the sniff wants every sampled record to be one width, which a blank or
+    ragged record breaks. The one delimiter that does then wins, if only one does. A header
+    no delimiter splits keeps the sniffed one, as a file of names alone does."""
     sniffed = find_delimiter(records)
-    if not records or _holds_name(records[0], sniffed):
+    if not records:
         return sniffed
-    named = [delimiter for delimiter in PREFERRED_DELIMITERS if _holds_name(records[0], delimiter)]
-    return named[0] if len(named) == 1 else sniffed
+    splitting = [
+        delimiter for delimiter in PREFERRED_DELIMITERS if _can_split_name(records[0], delimiter)
+    ]
+    return splitting[0] if len(splitting) == 1 else sniffed
 
 
-def _holds_name(header: str, delimiter: str) -> bool:
+def _can_split_name(header: str, delimiter: str) -> bool:
     try:
         cells = next(csv.reader(io.StringIO(header, newline=""), delimiter=delimiter, strict=True))
     except (csv.Error, StopIteration):
         return False
-    return any(cell.strip(UI_WHITESPACE) == _NAME for cell in cells)
+    return len(cells) > 1 and any(cell.strip(UI_WHITESPACE) == _NAME for cell in cells)
 
 
 def _list_columns(
@@ -335,7 +364,10 @@ def _parse_cell(cell: str, parameter_type: ParameterType, delimiter: str) -> Any
         return _parse_int(text, delimiter)
     if value_type is ValueType.FLOAT:
         return _parse_float(text, parameter_type, delimiter)
-    return normalise_guarded(cell)
+    try:
+        return validate_storable_text(normalise_guarded(cell))
+    except NulCharacterError:
+        raise _CellNotParsedError("the NUL character, which no text may hold") from None
 
 
 def _validate_no_placeholder(text: str, parameter_type: ParameterType) -> None:
