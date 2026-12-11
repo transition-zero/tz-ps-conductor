@@ -219,7 +219,9 @@ def _read_into_grid(
     prunes every row group of the object again, and a handover is one large file, so on a
     solved network of 43,788 components and 8,760 timesteps that measured 9,313 statements
     and 42 minutes against 65 statements and 28 seconds here. The batches, not a second
-    statement, are what bounds the memory of the read.
+    statement, are what bounds the memory of the read. A measures job reads each frame once
+    for each timestep window, so its statements are the frames times the windows: every
+    measure over 5,000 timesteps took 2.6 seconds in one window and 43 seconds in 186.
     """
     batches = connection.execute(
         "SELECT (stored.timestep_index::BIGINT - ?) * ? + names.name_index AS position, "

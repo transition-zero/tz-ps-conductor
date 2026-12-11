@@ -42,6 +42,7 @@ from tz_ps_solver_support import (
     read_wide_frames,
 )
 from tz_ps_testing.duckdb_connections import set_connection_recorder
+from tz_ps_testing.held_memory import set_held_memory_recorder
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -440,3 +441,31 @@ def test_a_solve_opens_one_duckdb_connection_for_its_input_and_one_for_what_it_h
 
     # Assert
     assert len(opened) == 2
+
+
+def test_a_solve_writes_its_solved_series_before_it_sizes_the_measure_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, _build_network())
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    is_written: list[bool] = []
+    set_held_memory_recorder(monkeypatch, store, ObjectKey("out/series.parquet"), is_written)
+    limits = SolveLimits(64 * 1024**2, tmp_path / "spill", 1024**3)
+
+    # Act
+    CalliopeSolver(SolverDependencies(object_store=store, limits=limits)).solve(
+        SolveRequest("run-1", {}, source, output, method="plan")
+    )
+
+    # Assert
+    assert is_written == [True]

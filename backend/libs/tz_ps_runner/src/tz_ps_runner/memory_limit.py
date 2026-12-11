@@ -14,9 +14,18 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 
-_BYTES_PER_KIB = 1024
+from tz_ps_solver_support.process_memory import (
+    read_footprint,
+    read_process_memory_bytes,
+    read_status_sizes,
+    set_held_memory_at_limit,
+)
+
+if sys.platform == "win32":
+    from tz_ps_solver_support.process_memory import read_committed_size
+
+__all__ = ["is_near_the_memory_limit", "limit_memory", "read_footprint"]
 
 _HARD_LIMIT_FACTOR = 1 if sys.platform == "win32" else 2
 """Above the 1.1 to 1.4 times the footprint that a PyPSA solve reserves on macOS. Windows
@@ -26,10 +35,6 @@ _NEAR_THE_LIMIT_BYTES = 64 * 1024**2
 """More than most allocations that fail at the limit ask for: a thread stack is 8 MiB, and
 DuckDB asks for far smaller blocks."""
 
-# The fields of /proc/<pid>/status that phys_footprint counts on macOS: the file pages a
-# process maps are left out, because the kernel can drop them.
-_FOOTPRINT_STATUS_FIELDS = ("RssAnon:", "RssShmem:", "VmSwap:")
-
 _ceiling_bytes: int | None = None
 
 
@@ -37,12 +42,14 @@ def limit_memory(limit_bytes: int) -> int | None:
     """Answers the footprint ceiling for the starting process to watch, or None on
     Windows."""
     global _ceiling_bytes
+    held_bytes = read_process_memory_bytes()
+    set_held_memory_at_limit(held_bytes)
     ceiling = _read_counted_size() + _HARD_LIMIT_FACTOR * limit_bytes
     if sys.platform == "win32":
         _limit_with_a_job_object(ceiling)
         _ceiling_bytes = ceiling
         return None
-    footprint_ceiling = read_footprint(os.getpid()) + limit_bytes
+    footprint_ceiling = held_bytes + limit_bytes
     _limit_with_rlimit(ceiling)
     _ceiling_bytes = ceiling
     return footprint_ceiling
@@ -57,17 +64,9 @@ def is_near_the_memory_limit() -> bool:
     return _read_counted_size() + _NEAR_THE_LIMIT_BYTES >= _ceiling_bytes
 
 
-def read_footprint(pid: int) -> int:
-    """macOS's ``phys_footprint``, and on Linux the resident anonymous and shared memory
-    and the swap. Not on Windows."""
-    if sys.platform == "darwin":
-        return _read_phys_footprint(pid)
-    return _read_status_sizes(pid, _FOOTPRINT_STATUS_FIELDS)
-
-
 def _read_counted_size() -> int:
     if sys.platform == "win32":
-        return _read_committed_size()
+        return read_committed_size()
     if sys.platform == "darwin":
         # Darwin checks RLIMIT_DATA against the whole virtual map, about 420 GiB at start.
         return _read_virtual_size()
@@ -86,22 +85,15 @@ def _limit_with_rlimit(limit_bytes: int) -> None:
 
 def _read_data_size() -> int:
     """``VmData`` is what Linux counts against ``RLIMIT_DATA``."""
-    return _read_status_sizes(os.getpid(), ("VmData:",))
-
-
-def _read_status_sizes(pid: int, fields: tuple[str, ...]) -> int:
-    """A field a kernel does not report counts as none; each is in KiB."""
-    lines = Path(f"/proc/{pid}/status").read_text().splitlines()
-    return _BYTES_PER_KIB * sum(int(line.split()[1]) for line in lines if line.startswith(fields))
+    return read_status_sizes(os.getpid(), ("VmData:",))
 
 
 if sys.platform == "darwin":
     import ctypes
 
-    # mach/task_info.h, and sys/resource.h
+    # mach/task_info.h
     _MACH_TASK_BASIC_INFO = 20
     _KERN_SUCCESS = 0
-    _RUSAGE_INFO_V0 = 0
 
     class _TimeValue(ctypes.Structure):
         _fields_ = [("seconds", ctypes.c_int32), ("microseconds", ctypes.c_int32)]
@@ -129,28 +121,6 @@ if sys.platform == "darwin":
         if status != _KERN_SUCCESS:
             raise OSError(f"task_info failed with kern_return_t {status}")
         return int(info.virtual_size)
-
-    class _RusageInfoV0(ctypes.Structure):
-        _fields_ = [
-            ("uuid", ctypes.c_uint8 * 16),
-            ("user_time", ctypes.c_uint64),
-            ("system_time", ctypes.c_uint64),
-            ("pkg_idle_wkups", ctypes.c_uint64),
-            ("interrupt_wkups", ctypes.c_uint64),
-            ("pageins", ctypes.c_uint64),
-            ("wired_size", ctypes.c_uint64),
-            ("resident_size", ctypes.c_uint64),
-            ("phys_footprint", ctypes.c_uint64),
-            ("proc_start_abstime", ctypes.c_uint64),
-            ("proc_exit_abstime", ctypes.c_uint64),
-        ]
-
-    def _read_phys_footprint(pid: int) -> int:
-        system = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
-        info = _RusageInfoV0()
-        if system.proc_pid_rusage(pid, _RUSAGE_INFO_V0, ctypes.byref(info)) != 0:
-            raise OSError(ctypes.get_errno(), f"proc_pid_rusage failed for process {pid}")
-        return int(info.phys_footprint)
 
 
 if sys.platform == "win32":
@@ -184,21 +154,6 @@ if sys.platform == "win32":
             ("SchedulingClass", wintypes.DWORD),
         ]
 
-    class _ProcessMemoryCounters(ctypes.Structure):
-        _fields_ = [
-            ("cb", wintypes.DWORD),
-            ("PageFaultCount", wintypes.DWORD),
-            ("PeakWorkingSetSize", ctypes.c_size_t),
-            ("WorkingSetSize", ctypes.c_size_t),
-            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-            ("PagefileUsage", ctypes.c_size_t),
-            ("PeakPagefileUsage", ctypes.c_size_t),
-            ("PrivateUsage", ctypes.c_size_t),
-        ]
-
     class _ExtendedLimits(ctypes.Structure):
         _fields_ = [
             ("BasicLimitInformation", _BasicLimits),
@@ -208,23 +163,6 @@ if sys.platform == "win32":
             ("PeakProcessMemoryUsed", ctypes.c_size_t),
             ("PeakJobMemoryUsed", ctypes.c_size_t),
         ]
-
-    def _read_committed_size() -> int:
-        """``PrivateUsage`` is the commit charge, which a Job Object's process limit counts."""
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-        kernel32.K32GetProcessMemoryInfo.argtypes = [
-            wintypes.HANDLE,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-        ]
-        counters = _ProcessMemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        if not kernel32.K32GetProcessMemoryInfo(
-            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
-        ):
-            raise ctypes.WinError(ctypes.get_last_error())
-        return int(counters.PrivateUsage)
 
     def _limit_with_a_job_object(limit_bytes: int) -> None:
         """The handle is never closed: the job, and its limit, then last as long as this

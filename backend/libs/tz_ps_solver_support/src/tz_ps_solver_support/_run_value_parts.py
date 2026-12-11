@@ -28,6 +28,15 @@ RUN_VALUE_TYPES = {
 
 _REGISTERED_PART = "run_value_part"
 
+_ROWS_BUFFERED_BY_EVERY_THREAD = 368_640
+"""Each thread of a Parquet write buffers one row group, which DuckDB's memory limit does
+not count. 54 million run values written by 12 threads under a 256 MiB limit grew the
+footprint by 481 MB at DuckDB's own row group, and by 243 MB at this."""
+
+_DEFAULT_ROW_GROUP_ROWS = 122_880
+
+_LEAST_ROW_GROUP_ROWS = 2_048
+
 
 class RunValueParts:
     def __init__(self, connection: duckdb.DuckDBPyConnection, directory: Path) -> None:
@@ -82,10 +91,21 @@ def write_run_values_object(
     """Written whether or not the solve computed any, so that a version's empty set of run
     values reads apart from one written before they existed."""
     metadata = f"KV_METADATA {{{COMPUTED_MEASURES_KEY}: {encode_sql_literal(','.join(measures))}}}"
+    row_group_rows = _calculate_row_group_rows(_read_thread_count(connection))
     connection.execute(
         f"COPY ({_build_run_values_query(run_values)}) TO {encode_sql_literal(RUN_VALUES_URL)} "
-        f"({PARQUET_COPY_OPTIONS}, {metadata})"
+        f"({PARQUET_COPY_OPTIONS}, ROW_GROUP_SIZE {row_group_rows}, {metadata})"
     )
+
+
+def _read_thread_count(connection: duckdb.DuckDBPyConnection) -> int:
+    found = connection.execute("SELECT current_setting('threads')").fetchone()
+    return int(found[0]) if found is not None else 1
+
+
+def _calculate_row_group_rows(thread_count: int) -> int:
+    shared = _ROWS_BUFFERED_BY_EVERY_THREAD // max(thread_count, 1)
+    return max(_LEAST_ROW_GROUP_ROWS, min(_DEFAULT_ROW_GROUP_ROWS, shared))
 
 
 def _build_run_values_query(run_values: RunValueParts | None) -> str:

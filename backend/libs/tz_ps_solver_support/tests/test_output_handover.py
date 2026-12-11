@@ -135,6 +135,28 @@ def test_every_part_of_the_run_values_goes_into_the_one_object() -> None:
     ]
 
 
+def test_the_run_values_object_takes_smaller_row_groups_the_more_threads_write_it() -> None:
+    # Arrange
+    handover = _handover_with_run_values()
+    row_count = 100_000
+
+    # Act
+    with (
+        open_connection(handover, None) as connection,
+        open_run_value_parts(connection, None) as parts,
+    ):
+        connection.execute("SET threads=12")
+        parts.write_part(_build_supply_rows(list(range(row_count)), [1.0] * row_count))
+        write_run_values(handover, parts, ["supply"])
+
+    # Assert
+    with open_connection(handover, None) as connection:
+        found = connection.execute(
+            "SELECT max(row_group_num_rows) FROM parquet_metadata('handover://run_values')"
+        ).fetchone()
+    assert found == (30_720,)
+
+
 def test_the_parts_sit_under_the_spill_directory_until_the_block_ends(tmp_path: Path) -> None:
     limits = SolveLimits(64 * 1024**2, tmp_path / "spill")
 

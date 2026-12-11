@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-import mmap
-import os
 import subprocess
 import sys
 
 import pytest
 from tz_ps_runner import memory_limit
-from tz_ps_runner.memory_limit import read_footprint
 
 _TIMEOUT_SECONDS = 60.0
 _SMALL_LIMIT_BYTES = 256 * 1024**2
@@ -57,6 +54,14 @@ over = ceiling - read_footprint(os.getpid())
 raise SystemExit(0 if {_SMALL_LIMIT_BYTES * 7 // 8} < over <= {_SMALL_LIMIT_BYTES} else 1)
 """
 
+_COUNT_HELD_MEMORY_FROM_THE_LIMIT = f"""
+from tz_ps_runner.memory_limit import limit_memory
+from tz_ps_solver_support.process_memory import read_held_memory_bytes
+held_before = bytes({2 * _HARD_LIMIT_BYTES})
+limit_memory({_SMALL_LIMIT_BYTES})
+raise SystemExit(0 if read_held_memory_bytes() < {_SMALL_LIMIT_BYTES // 8} else 1)
+"""
+
 
 def _run_in_a_process_of_its_own(source: str) -> int:
     # The limit cannot be lifted once it applies.
@@ -78,54 +83,10 @@ def test_the_process_is_near_its_limit_only_once_it_holds_almost_all_of_its_hard
     assert _run_in_a_process_of_its_own(_TELL_NEAR_FROM_FAR) == 0
 
 
+def test_the_held_memory_counts_from_what_the_process_holds_when_the_limit_applies() -> None:
+    assert _run_in_a_process_of_its_own(_COUNT_HELD_MEMORY_FROM_THE_LIMIT) == 0
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no footprint ceiling")
 def test_the_footprint_ceiling_is_the_limit_over_what_the_process_uses() -> None:
     assert _run_in_a_process_of_its_own(_ANSWER_THE_CEILING_OVER_THE_FOOTPRINT) == 0
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no footprint ceiling")
-def test_the_footprint_counts_memory_written_and_not_memory_reserved() -> None:
-    # Arrange
-    before = read_footprint(os.getpid())
-
-    # Act
-    reserved = mmap.mmap(-1, 4 * _SMALL_LIMIT_BYTES, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
-    after_reserving = read_footprint(os.getpid())
-    written = b"\x01" * _SMALL_LIMIT_BYTES
-    after_writing = read_footprint(os.getpid())
-
-    # Assert
-    assert after_reserving - before < _SMALL_LIMIT_BYTES // 8
-    assert after_writing - after_reserving >= _SMALL_LIMIT_BYTES * 7 // 8
-    del written
-    reserved.close()
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no footprint ceiling")
-def test_the_footprint_of_another_process_is_read() -> None:
-    # Arrange
-    child = subprocess.Popen(
-        [sys.executable, "-c", f"import sys; held = b'1' * {_SMALL_LIMIT_BYTES}; sys.stdin.read()"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    )
-    try:
-        # Act
-        found = _wait_for_a_footprint_over(child.pid, _SMALL_LIMIT_BYTES)
-
-        # Assert
-        assert found
-    finally:
-        child.kill()
-        child.wait(timeout=_TIMEOUT_SECONDS)
-
-
-def _wait_for_a_footprint_over(pid: int, size_bytes: int) -> bool:
-    import time
-
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if read_footprint(pid) > size_bytes:
-            return True
-        time.sleep(0.05)
-    return False

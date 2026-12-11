@@ -9,6 +9,7 @@ import duckdb
 from tz_ps_models import TimestepWindow
 from tz_ps_ports import SolveLimits
 
+from tz_ps_solver_support import process_memory
 from tz_ps_solver_support._wide_frames import (
     FramePlan,
     WideFrame,
@@ -16,11 +17,12 @@ from tz_ps_solver_support._wide_frames import (
     read_planned_frames,
 )
 
-RUN_VALUE_ROW_BYTES = 150.0
-"""What one run value row of the largest single measure costs, with what the window's
-earlier measures leave in the process. Every PyPSA measure at once measured 116 bytes, and
-this leaves room above that. It holds while each text column of a row is categorical.
-Calliope uses it unmeasured."""
+RUN_VALUE_ROW_BYTES = 200.0
+"""What one run value row of the largest single measure adds to the footprint, with what the
+window's earlier measures and DuckDB's reads leave in the process. Every PyPSA measure at
+once measured 175 bytes on one Apple Silicon Mac, so the measures fit their budget without
+DuckDB's share. It holds while each text column of a row is categorical. Calliope uses it
+unmeasured."""
 
 SERIES_VALUE_BYTES = 48.8
 """What one value of a series a measure reads costs while the window holds it, measured on
@@ -45,25 +47,17 @@ class TimestepFootprint:
 def build_measure_windows(
     limits: SolveLimits | None, timestep_count: int, footprint: TimestepFootprint
 ) -> list[TimestepWindow]:
-    length = _calculate_window_length(limits, timestep_count, footprint.calculate_bytes())
+    budget_bytes = _read_budget_bytes(limits)
+    length = _calculate_window_length(budget_bytes, timestep_count, footprint.calculate_bytes())
     return [
         TimestepWindow(start, min(start + length, timestep_count))
         for start in range(0, timestep_count, length)
     ] or [TimestepWindow(0, timestep_count)]
 
 
-def _calculate_window_length(
-    limits: SolveLimits | None, timestep_count: int, timestep_bytes: float
-) -> int:
-    if timestep_bytes == 0:
-        return max(timestep_count, 1)
-    fitting = _calculate_budget_bytes(limits) / timestep_bytes
-    return max(1, int(min(timestep_count, fitting)))
-
-
-def _calculate_budget_bytes(limits: SolveLimits | None) -> float:
-    """What the process may use less what its one connection's queries may use, and
-    infinity with no limit."""
+def _read_budget_bytes(limits: SolveLimits | None) -> float:
+    """What the process may use less what its one connection's queries may use and less
+    what it already holds, and infinity with no limit."""
     if limits is None:
         return math.inf
     process_limit = limits.solve_memory_limit_bytes
@@ -71,7 +65,18 @@ def _calculate_budget_bytes(limits: SolveLimits | None) -> float:
         process_limit = limits.visible_memory_bytes
     if process_limit is None:
         return math.inf
-    return max(process_limit - limits.memory_limit_bytes, 0)
+    return max(
+        process_limit - limits.memory_limit_bytes - process_memory.read_held_memory_bytes(), 0
+    )
+
+
+def _calculate_window_length(
+    budget_bytes: float, timestep_count: int, timestep_bytes: float
+) -> int:
+    if timestep_bytes == 0:
+        return max(timestep_count, 1)
+    fitting = budget_bytes / timestep_bytes
+    return max(1, int(min(timestep_count, fitting)))
 
 
 class WindowSeries(Protocol):

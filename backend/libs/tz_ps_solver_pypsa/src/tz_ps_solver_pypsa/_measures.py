@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
-from dataclasses import replace
 from functools import partial
 from typing import Any, Final, cast
 
@@ -24,7 +23,8 @@ from tz_ps_solver_support import (
     build_measure_windows,
     open_connection,
     open_run_value_parts,
-    write_output_handover_through,
+    write_run_values,
+    write_solved_series_through,
 )
 
 from tz_ps_solver_pypsa.errors import UnweightedMeasureError
@@ -231,19 +231,19 @@ def write_solved_with_measures(
     constraint_values: pd.DataFrame | None,
     limits: SolveLimits | None,
 ) -> None:
-    """Sizes each window from the solve limit less the query limit, which leaves out what
-    the solve process already holds, and leaves ``network`` set to the last window."""
+    """The measures run inside the solve's own limit: the solved series are written first,
+    and each window is sized from what the limit leaves after all the process holds. Leaves
+    ``network`` set to the last window."""
     handover = request.output_handover
     with (
         open_connection(handover, limits) as connection,
         open_run_value_parts(connection, limits) as parts,
     ):
-        measured = MeasuredNetwork(network, build_held_series(network), limits)
-        write_measure_values(measured, parts)
+        write_solved_series_through(connection, handover, solved)
+        write_measure_values(MeasuredNetwork(network, build_held_series(network), limits), parts)
         if constraint_values is not None:
             parts.write_part(constraint_values)
-        solved = replace(solved, run_values=parts, measures=list_measure_names())
-        write_output_handover_through(connection, handover, solved)
+        write_run_values(handover, parts, list_measure_names())
 
 
 def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
@@ -403,10 +403,10 @@ def _calculate_term_totals(name: str, statistic: Callable[..., Any]) -> pd.Serie
         return _build_empty_totals()
     term_totals: pd.Series = pd.concat(by_cost_type, names=[_COST_TYPE])
     ports = cast("pd.MultiIndex", term_totals.index).droplevel([_COST_TYPE])
-    return term_totals.loc[pd.Index(ports.isin(_list_opex_ports(statistic)))]
+    return term_totals.loc[pd.Index(ports.isin(_build_opex_ports(statistic)))]
 
 
-def _list_opex_ports(statistic: Callable[..., Any]) -> pd.MultiIndex:
+def _build_opex_ports(statistic: Callable[..., Any]) -> pd.MultiIndex:
     """Warning: PyPSA's ``opex`` gives no total for any port of a type when one series of one
     cost type is absent, so a term of another cost type must not keep that port."""
     return cast(

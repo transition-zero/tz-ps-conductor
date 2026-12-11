@@ -18,6 +18,7 @@ from tz_ps_models import NetworkModel, ObjectKey
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveLimits
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.measures import MEASURES
+from tz_ps_runner.memory_limit import limit_memory
 from tz_ps_solver_pypsa.solve import write_measures_of_solved
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.input_handover import write_input_handover
@@ -135,12 +136,14 @@ def _build_limits(root: Path, limit_bytes: int) -> SolveLimits:
 
 
 def main(root: Path, timestep_count: int, limit_bytes: int, measures: frozenset[str]) -> None:
-    """The warm-up write pays once for the imports, PyPSA's statistics and DuckDB."""
+    """The warm-up write pays once for the imports, PyPSA's statistics and DuckDB. The limit
+    then applies, as a measures process applies it before its write."""
     store = LocalObjectStore(root / "objects")
     limits = _build_limits(root, limit_bytes)
     _write_measures(_write_version(store, "warm_up", _WARM_UP_TIMESTEPS), limits, measures)
     measured = _write_version(store, "measured", timestep_count)
     gc.collect()
+    limit_memory(limit_bytes)
     sampler = PeakRssSampler()
     rss_before = sampler.read_rss()
     sampler.start()

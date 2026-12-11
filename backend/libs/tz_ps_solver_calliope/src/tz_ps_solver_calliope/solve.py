@@ -6,7 +6,7 @@ import itertools
 import logging
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -51,8 +51,8 @@ from tz_ps_solver_support import (
     read_input_document,
     read_wide_frames,
     write_output_handover,
-    write_output_handover_through,
     write_run_values,
+    write_solved_series_through,
 )
 
 from tz_ps_solver_calliope._constraint_values import build_constraint_values
@@ -190,10 +190,10 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
         open_connection(handover, limits) as connection,
         open_run_value_parts(connection, limits) as parts,
     ):
+        write_solved_series_through(connection, handover, solved_network)
         write_measure_values(outputs, parts)
         parts.write_part(constraint_values)
-        solved_network = replace(solved_network, run_values=parts, measures=list_measure_names())
-        write_output_handover_through(connection, handover, solved_network)
+        write_run_values(handover, parts, list_measure_names())
 
 
 def _run_capacity_fix(

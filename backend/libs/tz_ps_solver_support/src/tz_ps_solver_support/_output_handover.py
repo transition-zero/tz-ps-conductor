@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 import duckdb
@@ -43,15 +44,29 @@ def write_output_handover_through(
     connection: duckdb.DuckDBPyConnection, handover: NetworkHandover, solved: SolvedNetwork
 ) -> None:
     """``connection`` is one ``open_connection`` opened over ``handover``."""
-    try:
+    write_solved_series_through(connection, handover, solved)
+    if handover.run_values is not None:
+        with _discard_on_failure(handover.discard):
+            write_run_values_object(connection, solved.run_values, solved.measures)
+
+
+def write_solved_series_through(
+    connection: duckdb.DuckDBPyConnection, handover: NetworkHandover, solved: SolvedNetwork
+) -> None:
+    """The topology and the series, and not the run values."""
+    with _discard_on_failure(handover.discard):
         _write_topology(handover, solved.document)
         _write_series(connection, solved.frames)
-        if handover.run_values is not None:
-            write_run_values_object(connection, solved.run_values, solved.measures)
+
+
+@contextmanager
+def _discard_on_failure(discard: Callable[[], None]) -> Iterator[None]:
+    """A write through a handover commits when its stream closes, so a half written object
+    outlives the failure unless this takes it back out."""
+    try:
+        yield
     except Exception as error:
-        # A write through a handover commits when its stream closes, so a half
-        # written object outlives the failure unless this takes it back out.
-        handover.discard()
+        discard()
         if isinstance(error, duckdb.OutOfMemoryException):
             raise build_out_of_memory_error(error) from error
         raise
@@ -76,17 +91,11 @@ def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFra
 def write_run_values(
     handover: NetworkHandover, run_values: RunValueParts, measures: Sequence[str]
 ) -> None:
-    """Writes the handover's run values object alone, for work that reads a solved
-    network rather than solving one, through the connection the parts were opened over,
-    which must be over ``handover``."""
-    try:
+    """Writes the handover's run values object alone, through the connection the parts were
+    opened over, which must be over ``handover``."""
+    target = handover.run_values
+    with _discard_on_failure(target.discard if target is not None else lambda: None):
         run_values.write_object(measures)
-    except Exception as error:
-        if handover.run_values is not None:
-            handover.run_values.discard()
-        if isinstance(error, duckdb.OutOfMemoryException):
-            raise build_out_of_memory_error(error) from error
-        raise
 
 
 def _build_every_frame_query(frames: tuple[SolvedFrame, ...]) -> str:

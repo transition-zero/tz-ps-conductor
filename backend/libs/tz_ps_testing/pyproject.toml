@@ -36,6 +36,7 @@ dependencies = [
     "tz-ps-local-objectstore",
     "tz-ps-ports",
     "tz-ps-runner",
+    "tz-ps-solver-support",
 ]
 
 # Registers the fixtures as a plugin, so every suite in the workspace picks them up
@@ -60,6 +61,7 @@ tz-ps-durable-runner = { workspace = true }
 tz-ps-local-objectstore = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
+tz-ps-solver-support = { workspace = true }
 
 [tool.tz-ps-conductor]
 released = false

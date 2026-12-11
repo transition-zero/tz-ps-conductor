@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from tz_ps_models import TimestepWindow
 from tz_ps_ports import SolveLimits
 from tz_ps_solver_support import (
@@ -10,11 +11,23 @@ from tz_ps_solver_support import (
     TimestepFootprint,
     WideFrame,
     build_measure_windows,
+    process_memory,
 )
 
 _QUERY_LIMIT_BYTES = 1000
 
+_HELD_BYTES = 5000
+
 _TEN_ROWS = TimestepFootprint(run_value_rows=10, series_values=0)
+
+
+@pytest.fixture(autouse=True)
+def _held_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_held_bytes(monkeypatch, _HELD_BYTES)
+
+
+def _set_held_bytes(monkeypatch: pytest.MonkeyPatch, held_bytes: int) -> None:
+    monkeypatch.setattr(process_memory, "read_held_memory_bytes", lambda: held_bytes)
 
 
 def _build_limits(process_limit_bytes: int | None, visible_bytes: int | None = None) -> SolveLimits:
@@ -22,7 +35,8 @@ def _build_limits(process_limit_bytes: int | None, visible_bytes: int | None = N
 
 
 def _calculate_process_limit(timesteps_in_a_window: int, footprint: TimestepFootprint) -> int:
-    return _QUERY_LIMIT_BYTES + int(timesteps_in_a_window * footprint.calculate_bytes()) + 1
+    window_bytes = int(timesteps_in_a_window * footprint.calculate_bytes())
+    return _QUERY_LIMIT_BYTES + _HELD_BYTES + window_bytes + 1
 
 
 def test_a_window_holds_the_timesteps_whose_rows_fit_what_the_queries_leave() -> None:
@@ -42,6 +56,17 @@ def test_a_window_holds_the_timesteps_whose_series_values_fit_what_the_queries_l
     assert windows == [TimestepWindow(0, 4), TimestepWindow(4, 8), TimestepWindow(8, 10)]
 
 
+def test_a_window_holds_only_the_timesteps_that_fit_what_the_process_does_not_already_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limits = _build_limits(_calculate_process_limit(4, _TEN_ROWS))
+    _set_held_bytes(monkeypatch, _HELD_BYTES + int(2 * _TEN_ROWS.calculate_bytes()))
+
+    windows = build_measure_windows(limits, 4, _TEN_ROWS)
+
+    assert windows == [TimestepWindow(0, 2), TimestepWindow(2, 4)]
+
+
 def test_with_no_process_limit_the_visible_memory_bounds_the_window() -> None:
     limits = _build_limits(None, _calculate_process_limit(5, _TEN_ROWS))
 
@@ -55,7 +80,7 @@ def test_with_no_limits_one_window_holds_the_whole_horizon() -> None:
 
 
 def test_a_limit_too_small_for_one_timestep_still_takes_one_timestep_at_a_time() -> None:
-    limits = _build_limits(_QUERY_LIMIT_BYTES)
+    limits = _build_limits(_QUERY_LIMIT_BYTES + _HELD_BYTES)
 
     windows = build_measure_windows(limits, 3, _TEN_ROWS)
 

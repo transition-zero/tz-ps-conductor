@@ -7,6 +7,7 @@ import json
 import logging
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pypsa
@@ -32,6 +33,7 @@ from tz_ps_solver_pypsa._measures import MeasuredNetwork
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_support import open_connection, read_input_document, read_wide_frames
 from tz_ps_testing.duckdb_connections import set_connection_recorder
+from tz_ps_testing.held_memory import set_held_memory_recorder
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -285,8 +287,7 @@ def _write_in_windows(
 
 
 def _calculate_pypsa_totals(version: NetworkHandover) -> dict[tuple[Any, ...], float]:
-    """PyPSA's own statistics over the whole stored horizon, which the writer before windows
-    wrote as its totals."""
+    """PyPSA's own statistics over the whole stored horizon."""
     document = read_input_document(version)
     network = build_pypsa_network(document.model)
     with open_connection(version, None) as connection:
@@ -439,6 +440,26 @@ def test_a_solve_opens_one_duckdb_connection_for_its_input_and_one_for_what_it_h
     assert len(opened) == 2
 
 
+@requires_pypsa
+def test_a_solve_writes_its_solved_series_before_it_sizes_the_measure_windows(
+    build_committable_network: Callable[[], NetworkModel],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    store = InMemoryObjectStore()
+    request = _write_solve_handovers(store, build_committable_network(), "run-1")
+    is_written: list[bool] = []
+    set_held_memory_recorder(monkeypatch, store, ObjectKey("run-1/out/series.parquet"), is_written)
+    limits = SolveLimits(64 * 1024**2, tmp_path / "spill", 1024**3)
+
+    # Act
+    PyPSASolver(SolverDependencies(object_store=store, limits=limits)).solve(request)
+
+    # Assert
+    assert is_written == [True]
+
+
 def _build_untimed_network() -> NetworkModel:
     return NetworkModel.model_validate(
         {
@@ -459,8 +480,7 @@ def _build_untimed_network() -> NetworkModel:
 def test_a_version_with_no_timestep_has_its_measures_over_pypsa_s_one_default_snapshot(
     recorded_windows: list[TimestepWindow],
 ) -> None:
-    """PyPSA gives a network with no timestep one snapshot, as the writer before windows
-    found too."""
+    """PyPSA gives a network with no timestep one snapshot."""
     # Arrange
     store = InMemoryObjectStore()
     version = NetworkHandover(

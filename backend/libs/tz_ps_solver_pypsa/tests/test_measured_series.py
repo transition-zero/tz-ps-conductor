@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 import duckdb
+import pandas as pd
 import pypsa
 import pytest
 from pypsa.definitions.structures import Dict
@@ -22,6 +23,8 @@ from tz_ps_solver_support import open_run_value_parts
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
 )
+
+_TEXT_COLUMNS = ("kind", "name", "component_type", "component_name", "bus")
 
 
 class _RecordingDynamic(Dict):
@@ -147,3 +150,23 @@ def test_every_series_pypsa_s_statistics_read_for_a_measure_is_declared() -> Non
     # Assert
     assert {("Generator", "start_up"), ("Link", "p2")} <= touched
     assert sorted(pair for pair in touched if not is_measured_series(*pair)) == []
+
+
+@requires_pypsa
+def test_every_text_column_of_a_part_holds_each_name_once_as_a_category(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    network = _solve_every_type()
+    frames: list[pd.DataFrame] = []
+    with duckdb.connect() as connection, open_run_value_parts(connection, None) as parts:
+        monkeypatch.setattr(parts, "write_part", frames.append)
+
+        # Act
+        write_measure_values(MeasuredNetwork(network, build_held_series(network), None), parts)
+
+    # Assert
+    assert frames
+    assert {str(frame[column].dtype) for frame in frames for column in _TEXT_COLUMNS} == {
+        "category"
+    }

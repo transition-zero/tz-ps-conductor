@@ -24,6 +24,7 @@ from tz_ps_solver_support._output_handover import (
     write_output_handover,
     write_output_handover_through,
     write_run_values,
+    write_solved_series_through,
 )
 from tz_ps_solver_support._run_value_parts import RunValueParts, open_run_value_parts
 from tz_ps_solver_support._wide_frames import RaggedSeriesError, WideFrame, read_wide_frames
@@ -51,4 +52,5 @@ __all__ = [
     "write_output_handover",
     "write_output_handover_through",
     "write_run_values",
+    "write_solved_series_through",
 ]
