@@ -74,3 +74,38 @@ Feature: Reading and building networks through the MCP server
     And an MCP client solves network "grid" of "aus" and waits for the run
     And an MCP client exports the version the run wrote and waits for the file
     Then the MCP export folder holds that file and no other
+
+  Scenario Outline: An AI client writes a network's series from a <file_type> file and the network holds them
+    Given the MCP import folder holds the <file_type> file "<file>" giving generators "vic_wind" and "sa_solar" a value for each timestep
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client writes the series file "<file>" of "p_max_pu" for generators of network "grid" of "aus"
+    Then network "grid" of "aus" is at version 4
+    And generators "vic_wind" and "sa_solar" of network "grid" of "aus" hold the "p_max_pu" the file gave them
+
+    Examples:
+      | file_type | file             |
+      | CSV       | p_max_pu.csv     |
+      | Parquet   | p_max_pu.parquet |
+
+  Scenario: An AI client cannot write a series from a file outside the import folder
+    Given a series file beside the MCP import folder that cannot be read
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client writes the series file "../outside.csv" of "p_max_pu" for generators of network "grid" of "aus"
+    Then the MCP call is refused because the file "is not inside the import folder"
+    And network "grid" of "aus" is at version 3
+
+  Scenario: An AI client builds a network from component files and series files, and solves it
+    Given the MCP import folder holds the three-node network as component files and series files
+    When an MCP client creates the empty three-node network "grid" in project "aus"
+    And an MCP client adds the components of network "grid" of "aus" from the component files
+    And an MCP client writes the series of network "grid" of "aus" from the series files
+    Then network "grid" of "aus" is at version 3
+    When an MCP client solves network "grid" of "aus" and waits for the run
+    Then the MCP run has succeeded and wrote a version of network "grid" of "aus" that holds results
+
+  Scenario: An AI client's component file with a row that does not convert adds none of its components
+    Given the MCP import folder holds the component file "buses.csv" with a row whose "v_nom" is "abc"
+    When an MCP client creates the empty three-node network "grid" in project "aus"
+    And an MCP client adds buses to network "grid" of "aus" from the file "buses.csv"
+    Then the MCP call is refused because the file "holds no finite number"
+    And network "grid" of "aus" is at version 1
