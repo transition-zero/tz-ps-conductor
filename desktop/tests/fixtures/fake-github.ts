@@ -32,6 +32,7 @@ export interface ServedRequest {
 	readonly range?: string;
 	readonly asset?: string;
 	readonly bytes: number;
+	readonly sentAuthorization: boolean;
 }
 
 export interface FakeGitHub {
@@ -208,6 +209,7 @@ export async function startFakeGitHub(
 			range: request.headers.range,
 			asset,
 			bytes,
+			sentAuthorization: request.headers.authorization !== undefined,
 		});
 	};
 	const servers = [createServer(handle), createServer(handle)];
