@@ -5,9 +5,12 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from dbos import DBOS, SetWorkflowID, WorkflowStatusString
+from dbos import _core as dbos_core
+from dbos import _queue as dbos_queue
 from tz_ps_durable_runner import runtime, start_durable_runtime, stop_durable_runtime
 from tz_ps_durable_runner.runtime import (
     IN_PROCESS_JOB_QUEUE_NAME,
@@ -581,12 +584,103 @@ def test_a_stop_in_the_test_process_waits_for_the_running_part_of_a_scheduled_jo
     # Arrange
     jobs = SlowJobs()
     start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=(jobs,)))
-    with SetWorkflowID(_build_cron_firing_id(FIRED_AT)):
-        DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
-    _wait_until(jobs.started.is_set, "the part started")
+    try:
+        with SetWorkflowID(_build_cron_firing_id(FIRED_AT)):
+            DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+        _wait_until(jobs.started.is_set, "the part started")
 
-    # Act
-    stop_durable_runtime()
+        # Act
+        stop_durable_runtime()
 
-    # Assert
-    assert jobs.ended.is_set()
+        # Assert
+        assert jobs.ended.is_set()
+    finally:
+        stop_durable_runtime()
+
+
+def _hold_until_the_stop(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """A wait that returns a while after ``DBOS.destroy`` is called, so a step held by it
+    comes after the drain has first looked for running parts."""
+    stop_began = threading.Event()
+    destroy = DBOS.destroy
+
+    def mark_then_destroy(cls: type[DBOS], /, **kwargs: Any) -> None:
+        stop_began.set()
+        destroy(**kwargs)
+
+    monkeypatch.setattr(DBOS, "destroy", classmethod(mark_then_destroy))
+
+    def wait() -> None:
+        stop_began.wait(_TIMEOUT_SECONDS)
+        time.sleep(0.2)
+
+    return wait
+
+
+def test_a_stop_in_the_test_process_waits_for_a_part_whose_thread_has_not_begun_it(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DBOS counts a workflow as active only once the thread it was handed to begins it."""
+    # Arrange
+    jobs = SlowJobs()
+    firing_id = _build_cron_firing_id(FIRED_AT)
+    start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=(jobs,)))
+    try:
+        wait_for_the_stop = _hold_until_the_stop(monkeypatch)
+        assert runtime._dbos is not None
+        active = runtime._dbos._active_workflows_set
+        add = active.add
+
+        def add_after_the_stop(workflow_id: str, *args: Any) -> Any:
+            if workflow_id == firing_id:
+                wait_for_the_stop()
+            return add(workflow_id, *args)
+
+        monkeypatch.setattr(active, "add", add_after_the_stop)
+        with SetWorkflowID(firing_id):
+            DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+
+        # Act
+        stop_durable_runtime()
+
+        # Assert
+        assert jobs.ended.is_set()
+    finally:
+        stop_durable_runtime()
+
+
+def test_a_stop_in_the_test_process_waits_for_a_part_the_queue_is_handing_over(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A queue's thread claims a part before it hands the part to a thread to run."""
+    # Arrange
+    jobs = SlowJobs()
+    firing_id = _build_cron_firing_id(FIRED_AT)
+    handing_over = threading.Event()
+    wait_for_the_stop = _hold_until_the_stop(monkeypatch)
+    execute = dbos_core.execute_dequeued_workflow
+
+    def execute_after_the_stop(dbos: DBOS, status: Any, *args: Any) -> Any:
+        if status["workflow_uuid"] == firing_id:
+            handing_over.set()
+            wait_for_the_stop()
+        return execute(dbos, status, *args)
+
+    monkeypatch.setattr(dbos_queue, "execute_dequeued_workflow", execute_after_the_stop)
+    start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=(jobs,)))
+    try:
+        with SetWorkflowID(firing_id):
+            DBOS.enqueue_workflow(SCHEDULED_JOB_QUEUE_NAME, run_scheduled_job, FIRED_AT, JOB.name)
+        _wait_until(handing_over.is_set, "the queue claimed the part")
+
+        # Act
+        stop_durable_runtime()
+
+        # Assert
+        assert jobs.ended.is_set()
+    finally:
+        stop_durable_runtime()

@@ -41,11 +41,10 @@ def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="session", autouse=True)
 def scheduled_jobs_drained_on_stop() -> Iterator[None]:
-    from dbos import DBOS
-    from tz_ps_testing.scheduled_job_drain import build_draining_destroy
+    from tz_ps_testing.scheduled_job_drain import drain_scheduled_jobs_on_stop
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(DBOS, "destroy", classmethod(build_draining_destroy(DBOS.destroy)))
+        drain_scheduled_jobs_on_stop(patch)
         yield
 
 
