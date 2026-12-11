@@ -808,8 +808,7 @@ msgstr "{count, plural, one {{step}, {start} to {end} · # timestep} other {{ste
 msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
-#: src/features/map/map-page.tsx
-#: src/features/networks/network-card.tsx
+#: src/features/map/use-drawn-map.ts
 #: src/features/visualisation/filters.ts
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
