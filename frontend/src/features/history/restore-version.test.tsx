@@ -28,7 +28,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
@@ -176,20 +176,7 @@ beforeEach(() => {
 		getListNetworksMockHandler(page([])),
 		getListAllNetworksMockHandler(page([])),
 		getListProjectsMockHandler(page([])),
-		getGetCapabilitiesMockHandler(() => {
-			const kept = {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-			} as const;
-			return {
-				network_history: kept,
-				run_measures: kept,
-				network_files: { ...kept, formats: [] },
-				workflow_runs: kept,
-				mcp_server: kept,
-			};
-		}),
+		getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
 	);
 });
 

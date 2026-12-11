@@ -159,3 +159,30 @@ def _is_kept(wanted: frozenset[str], value: str) -> bool:
 @dataclass(frozen=True)
 class SolvedSeriesFile:
     location: Path
+
+
+@dataclass(frozen=True)
+class SeriesItem:
+    """One series as the item route addresses it, by the url token the framework declares
+    rather than the component type storage keys it by."""
+
+    url_token: str
+    attribute: str
+    component_name: str
+
+
+@dataclass(frozen=True)
+class SeriesValueDifference:
+    """One series two versions both hold, with a value that differs at one timestep or
+    more. Each index counts from the start of the window the two reads share."""
+
+    item: SeriesItem
+    changed_count: int
+    first_changed_index: int
+    last_changed_index: int
+    max_absolute_difference: float | None
+    """Over the timesteps at which both versions hold a finite value, as
+    ``mean_difference`` is, which is the second version's value less the first's. None
+    when no timestep holds two."""
+
+    mean_difference: float | None

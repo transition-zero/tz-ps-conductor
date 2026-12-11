@@ -21,6 +21,7 @@ from tz_ps_models import (
     Inconsistency,
     InvalidNetworkValuesError,
 )
+from tz_ps_models.series_table import SeriesItem
 
 from tz_ps_conductor.component_handle import ComponentHandle
 from tz_ps_conductor.dependencies import (
@@ -77,7 +78,8 @@ from tz_ps_conductor.seed import (
     write_demo_project,
     write_demo_project_at_first_start,
 )
-from tz_ps_conductor.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
+from tz_ps_conductor.series_patch import SeriesStagingSpace, SeriesWriteSummary
+from tz_ps_conductor.timestep_slices import TimestepGapsWarning
 
 __version__ = get_release().version
 
@@ -91,6 +93,7 @@ __all__ = [
     "ProjectFactory",
     "SeriesItem",
     "SeriesWriteSummary",
+    "TimestepGapsWarning",
     "TimestepsSliceSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",

@@ -20,7 +20,7 @@ from tz_ps_datawarehouse.errors import DamagedIndexFileError, StorageUnwritableE
 logger = logging.getLogger(__name__)
 
 INDEX_FILE_NAME = "warehouse-index.sqlite"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 """Raise it when what a row holds changes, not only its columns, so each file is built again."""
 BUSY_TIMEOUT_SECONDS = 30.0
 _BUSY_RETRY_SECONDS = 0.01
@@ -40,6 +40,7 @@ _CREATE_STATEMENTS = (
         project_sort TEXT NOT NULL,
         name TEXT NOT NULL,
         name_sort TEXT NOT NULL,
+        name_search TEXT NOT NULL,
         version_sha TEXT NOT NULL,
         version_id TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -72,6 +73,7 @@ _VALUE_COLUMNS = (
     "project_sort",
     "name",
     "name_sort",
+    "name_search",
     "version_sha",
     "version_id",
     "updated_at",
@@ -114,8 +116,8 @@ _ORDER_CLAUSES = {
 def build_summary_page_statements(
     order: NetworkOrder, search: str
 ) -> tuple[str, str, tuple[str, ...]]:
-    where = "WHERE instr(name_sort, ?) > 0" if search else ""
-    matched: tuple[str, ...] = (normalise_name_case(search),) if search else ()
+    where = "WHERE instr(name_search, ?) > 0" if search else ""
+    matched: tuple[str, ...] = (search.casefold(),) if search else ()
     statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
     count = f"SELECT COUNT(*) FROM network_summary {where}"
     return statement, count, matched
@@ -310,6 +312,7 @@ def _build_row(network: IndexedNetwork) -> tuple[Any, ...]:
         normalise_name_case(serialize_project_name(summary.key.project)),
         summary.key.name,
         normalise_name_case(summary.key.name),
+        summary.key.name.casefold(),
         network.version_sha,
         str(summary.version_id),
         _write_time(summary.updated_at),

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from tz_ps_models import (
@@ -15,6 +15,7 @@ from tz_ps_models import (
     ValueKind,
     document_without_results,
 )
+from tz_ps_models.series_table import SeriesItem
 from tz_ps_models.snapshot_weightings import (
     SnapshotWeightings,
     build_full_snapshot_weightings,
@@ -23,7 +24,6 @@ from tz_ps_models.snapshot_weightings import (
 )
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_patch import SeriesItem
 
 _IDENTITY_KEYS = frozenset({"name", "component_type"})
 _SUMMARISED_VALUES = 5
@@ -77,6 +77,8 @@ class SeriesComparison:
     added: tuple[ComparedSeries, ...]
     removed: tuple[ComparedSeries, ...]
     changed: tuple[ChangedSeries, ...]
+    shared: frozenset[SeriesItem] = field(default_factory=frozenset, compare=False)
+    """Selection metadata. Only added, removed and changed series describe differences."""
 
 
 @dataclass(frozen=True)
@@ -360,7 +362,9 @@ def _compare_series(
     def _ordered(items: Iterable[SeriesItem]) -> list[SeriesItem]:
         return sorted(items, key=lambda item: (item.url_token, item.component_name, item.attribute))
 
+    shared = before.keys() & after.keys()
     return SeriesComparison(
+        shared=frozenset(shared),
         added=tuple(
             ComparedSeries(item, after[item]) for item in _ordered(after.keys() - before.keys())
         ),
@@ -369,7 +373,7 @@ def _compare_series(
         ),
         changed=tuple(
             ChangedSeries(item, before[item], after[item])
-            for item in _ordered(before.keys() & after.keys())
+            for item in _ordered(shared)
             if before[item] != after[item]
         ),
     )

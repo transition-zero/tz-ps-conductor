@@ -9,7 +9,14 @@ import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support
-from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter, ValueKind
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    DerivedValue,
+    NetworkModel,
+    Parameter,
+    ValueKind,
+)
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -212,23 +219,119 @@ def test_slice_timesteps_keeps_only_the_labels_named(
     assert held_network.get_network_record("zonal").timesteps == ("t1", "t3")
 
 
-def test_update_constraints_replaces_the_list(call_tool: CallTool, held_network: Project) -> None:
+def test_slice_timesteps_warns_of_a_gap_and_of_a_capital_cost_charged_in_full(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _edit(
+        call_tool,
+        "update_components",
+        {
+            **_NETWORK,
+            "components": [
+                {
+                    "type": "Generator",
+                    "name": "solar",
+                    "attributes": {"p_nom_extendable": True, "capital_cost": 90_000.0},
+                }
+            ],
+        },
+    )
+
+    # Act
+    sliced = _content(_edit(call_tool, "slice_timesteps", {**_NETWORK, "keep": ["t1", "t3"]}))
+
+    # Assert
+    assert sliced["warnings"] == [
+        "investment costs are charged in full, and the timesteps now stand for 2 hours, "
+        "down from 3",
+        "the kept timesteps leave a gap at 1 place, so a limit that links one timestep to "
+        "the next, such as a storage level or a ramp limit, links timesteps that were not "
+        "next to each other",
+    ]
+
+
+def test_update_constraints_adds_a_constraint_one_time(
+    call_tool: CallTool, held_network: Project
+) -> None:
     # Arrange
     constraint = {"name": "solar_cap", "expression": "sum(Generator.p_nom) <= 500"}
 
     # Act
-    saved = _content(
-        _edit(call_tool, "update_constraints", {**_NETWORK, "constraints": [constraint]})
-    )
-    unchanged = _content(
-        _edit(call_tool, "update_constraints", {**_NETWORK, "constraints": [constraint]})
-    )
+    saved = _content(_edit(call_tool, "update_constraints", {**_NETWORK, "set": [constraint]}))
+    unchanged = _content(_edit(call_tool, "update_constraints", {**_NETWORK, "set": [constraint]}))
 
     # Assert
     assert saved["created"] is True
     assert unchanged["created"] is False
     held = held_network.get_network_without_series_values("zonal").constraints
     assert [held_constraint.name for held_constraint in held] == ["solar_cap"]
+
+
+def test_update_constraints_replaces_a_constraint_named_in_another_case(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        _edit(
+            call_tool,
+            "update_constraints",
+            {**_NETWORK, "set": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}]},
+        )
+    )
+
+    # Act
+    _content(
+        _edit(
+            call_tool,
+            "update_constraints",
+            {**_NETWORK, "set": [{"name": "CAP", "expression": "sum(Generator.p_nom) <= 6"}]},
+        )
+    )
+
+    # Assert
+    held = held_network.get_network_without_series_values("zonal").constraints
+    assert [(constraint.name, constraint.expression) for constraint in held] == [
+        ("CAP", "sum(Generator.p_nom) <= 6")
+    ]
+
+
+def test_update_constraints_removes_a_constraint_named_in_another_case(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        _edit(
+            call_tool,
+            "update_constraints",
+            {**_NETWORK, "set": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}]},
+        )
+    )
+
+    # Act
+    _content(_edit(call_tool, "update_constraints", {**_NETWORK, "remove": ["CAP"]}))
+
+    # Assert
+    assert held_network.get_network_without_series_values("zonal").constraints == ()
+
+
+def test_update_constraints_refuses_one_constraint_named_in_two_cases(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = _edit(
+        call_tool,
+        "update_constraints",
+        {
+            **_NETWORK,
+            "set": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}],
+            "remove": ["CAP"],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "constraint 'cap' is named more than once" in _text(result)
 
 
 def test_list_components_reads_the_values_an_edit_will_change(
@@ -539,7 +642,7 @@ def test_an_edit_without_the_version_it_read_is_refused(
 
     # Assert
     assert result.is_error
-    assert "expected_version_id\n  Field required" in _text(result)
+    assert "expected_version_id: Field required" in _text(result)
     assert _version_numbers(held_network) == [1]
 
 
@@ -928,9 +1031,7 @@ def test_compare_versions_lists_a_constraint_by_name_in_its_own_group(
     # Arrange
     first = held_network.get_network_record("zonal").version.version_id
     constraint = {"name": "solar_cap", "expression": "sum(Generator.p_nom) <= 500"}
-    saved = _content(
-        _edit(call_tool, "update_constraints", {**_NETWORK, "constraints": [constraint]})
-    )
+    saved = _content(_edit(call_tool, "update_constraints", {**_NETWORK, "set": [constraint]}))
 
     # Act
     difference = _content(
@@ -974,8 +1075,8 @@ def test_compare_versions_refuses_an_unknown_group_and_names_the_groups_it_takes
     # Assert
     assert result.is_error
     assert _text(result).endswith(
-        "'constraints' is not a group of changes; send a component type, or 'series' or "
-        "'custom_constraints'"
+        "'constraints' is not a group of changes; send a component type, or one of "
+        "'series', 'custom_constraints', 'derived_values', 'snapshot_weightings'"
     )
 
 
@@ -1008,3 +1109,208 @@ def test_compare_versions_answers_only_the_changes_whose_page_fits_the_byte_cap(
     assert capped["changes"] == [*_BUSES_ADDED, _GENERATOR_REMOVED, _GENERATOR_CHANGED]
     assert (capped["next_offset"], capped["total"]) == (4, 5)
     assert capped["counts"] == whole["counts"]
+
+
+def _write_p_max_pu(call_tool: CallTool, values: dict[str, list[float]]) -> str:
+    series = [
+        {"type": "Generator", "attribute": "p_max_pu", "component": name, "values": held}
+        for name, held in values.items()
+    ]
+    saved = _content(_edit(call_tool, "write_series", {**_NETWORK, "series": series}))
+    return str(saved["version_id"])
+
+
+def test_compare_versions_names_a_series_whose_values_alone_changed_when_asked(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = _write_p_max_pu(call_tool, {"solar": [0.1, 0.2, 0.3], "wind": [0.5, 0.5, 0.5]})
+    second = _write_p_max_pu(call_tool, {"solar": [0.1, 0.5, 0.6]})
+    versions = {**_NETWORK, "from_version_id": first, "to_version_id": second}
+
+    # Act
+    unasked = _content(call_tool("compare_versions", versions))
+    asked = _content(
+        call_tool(
+            "compare_versions",
+            {**versions, "series_values": {"type": "Generator", "attribute": "p_max_pu"}},
+        )
+    )
+
+    # Assert
+    assert unasked["changes"] == []
+    (change,) = asked["changes"]
+    difference = change.pop("difference")
+    assert change == {
+        "group": "series",
+        "change": "changed_values",
+        "type": "generators",
+        "attribute": "p_max_pu",
+        "component": "solar",
+    }
+    assert difference == {
+        "changed_count": 2,
+        "first_changed_timestep": "t2",
+        "last_changed_timestep": "t3",
+        "max_absolute_difference": pytest.approx(0.3),
+        "mean_difference": pytest.approx(0.2),
+    }
+    assert asked["counts"] == {"series": {"changed_values": 1}}
+
+
+def test_compare_versions_distinguishes_equal_values_from_an_unmatched_selection(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    version = _write_p_max_pu(call_tool, {"solar": [0.1, 0.2, 0.3]})
+    versions = {**_NETWORK, "from_version_id": version, "to_version_id": version}
+    for attribute in ("p_max_pu", "misspelled_attribute"):
+        result = _content(
+            call_tool(
+                "compare_versions",
+                {
+                    **versions,
+                    "series_values": {"type": "Generator", "attribute": attribute},
+                },
+            )
+        )
+        assert result["changes"] == []
+        assert ("series_values_note" in result) == (attribute == "misspelled_attribute")
+
+
+def test_compare_versions_compares_the_values_of_only_the_components_named(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = _write_p_max_pu(call_tool, {"solar": [0.1, 0.2, 0.3], "wind": [0.5, 0.5, 0.5]})
+    second = _write_p_max_pu(call_tool, {"solar": [0.1, 0.5, 0.6], "wind": [0.5, 0.5, 0.9]})
+    compared = {"type": "generators", "attribute": "p_max_pu", "components": ["wind"]}
+
+    # Act
+    difference = _content(
+        call_tool(
+            "compare_versions",
+            {
+                **_NETWORK,
+                "from_version_id": first,
+                "to_version_id": second,
+                "series_values": compared,
+            },
+        )
+    )
+
+    # Assert
+    assert [change["component"] for change in difference["changes"]] == ["wind"]
+
+
+def test_compare_versions_refuses_to_compare_values_over_two_time_axes(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = _write_p_max_pu(call_tool, {"solar": [0.1, 0.2, 0.3]})
+    sliced = _content(_edit(call_tool, "slice_timesteps", {**_NETWORK, "keep": ["t1", "t3"]}))
+
+    # Act
+    result = call_tool(
+        "compare_versions",
+        {
+            **_NETWORK,
+            "from_version_id": first,
+            "to_version_id": sliced["version_id"],
+            "series_values": {"type": "Generator", "attribute": "p_max_pu"},
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "hold different timesteps" in _text(result)
+
+
+def test_compare_versions_lists_a_derived_value_by_name_in_its_own_group(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = held_network.get_network_record("zonal").version.version_id
+    added = held_network.update_derived_values(
+        "zonal",
+        [DerivedValue(name="capacity", expression="sum(Generator.p_nom)", unit="MW")],
+        title="add a derived value",
+    )
+    changed = held_network.update_derived_values(
+        "zonal",
+        [DerivedValue(name="capacity", expression="sum(Generator.p_nom)", unit="GW")],
+        title="change a derived value",
+    )
+
+    # Act
+    created = _content(
+        call_tool(
+            "compare_versions",
+            {**_NETWORK, "from_version_id": str(first), "to_version_id": str(added.version_id)},
+        )
+    )
+    edited = _content(
+        call_tool(
+            "compare_versions",
+            {
+                **_NETWORK,
+                "from_version_id": str(added.version_id),
+                "to_version_id": str(changed.version_id),
+                "group": "derived_values",
+            },
+        )
+    )
+
+    # Assert
+    assert created["changes"] == [
+        {"group": "derived_values", "change": "added", "name": "capacity"}
+    ]
+    assert edited["changes"] == [
+        {
+            "group": "derived_values",
+            "change": "changed",
+            "name": "capacity",
+            "fields": [{"field": "unit", "from_value": "MW", "to_value": "GW"}],
+        }
+    ]
+
+
+def test_compare_versions_lists_a_changed_weighting_with_the_count_of_each_value(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = held_network.get_network_record("zonal").version.version_id
+    weighted = held_network.update_snapshot_weightings(
+        "zonal", {"objective": [1.0, 24.0, 24.0]}, title="weigh the snapshots"
+    )
+
+    # Act
+    difference = _content(
+        call_tool(
+            "compare_versions",
+            {
+                **_NETWORK,
+                "from_version_id": str(first),
+                "to_version_id": str(weighted.version_id),
+            },
+        )
+    )
+
+    # Assert
+    assert difference["changes"] == [
+        {
+            "group": "snapshot_weightings",
+            "change": "changed",
+            "name": "objective",
+            "fields": [
+                {
+                    "field": "values",
+                    "from_value": {"counts": [{"value": 1.0, "count": 3}], "other_count": 0},
+                    "to_value": {
+                        "counts": [{"value": 24.0, "count": 2}, {"value": 1.0, "count": 1}],
+                        "other_count": 0,
+                    },
+                }
+            ],
+        }
+    ]
+    assert difference["counts"] == {"snapshot_weightings": {"changed": 1}}

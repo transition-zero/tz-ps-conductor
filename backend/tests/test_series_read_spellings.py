@@ -36,7 +36,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import SeriesChangeStaging
-from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.series_read import NetworkSeriesRead, read_series_value_differences
 
 _WHEN = datetime(2026, 11, 30, tzinfo=UTC)
 _TIMESTEPS = ("2026-01-01T00:00:00", "2026-01-01T01:00:00")
@@ -121,6 +121,14 @@ def test_two_stored_spellings_of_one_type_answer_one_series(
 
     # Assert: one spelling's values, never the two merged.
     assert answered == {"loads": {"p_set": {"north": expected}}}
+
+
+def test_a_comparison_uses_each_versions_selected_type_spelling(tmp_path: Path) -> None:
+    before = _build_read(_OTHER_CASE, tmp_path)
+    after = _build_read(_OTHER_CASE + _DECLARED, tmp_path)
+    (difference,) = read_series_value_differences(before, after)
+    assert difference.changed_count == 2
+    assert difference.mean_difference == -6
 
 
 def test_one_stored_spelling_of_each_type_answers_each_series(tmp_path: Path) -> None:

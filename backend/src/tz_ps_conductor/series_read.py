@@ -19,9 +19,13 @@ from tz_ps_models import (
     TimestepWindow,
     VersionId,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
+from tz_ps_conductor.series_patch import (
+    SeriesChangeStaging,
+    open_limited_connection,
+)
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -238,6 +242,87 @@ class NetworkSeriesRead:
         self.staging.discard()
 
 
+_AFTER_OBJECT = "series_after"
+
+
+def read_series_value_differences(
+    before: NetworkSeriesRead, after: NetworkSeriesRead
+) -> tuple[SeriesValueDifference, ...]:
+    """Each series both reads staged whose values differ, sorted by url token, attribute
+    and component, matched by timestep index and by the spelling of the type each version
+    stores. Two NaN are the same value. DuckDB compares the values where they are staged,
+    so only the numbers of a series that differs become Python floats. Both reads are
+    discarded."""
+    from tz_ps_duckdb_filesystem import StoredObjectFileSystem
+
+    try:
+        if not before.has_series or not after.has_series:
+            return ()
+        with open_limited_connection(after.staging.limits) as connection:
+            connection.register_filesystem(
+                StoredObjectFileSystem(
+                    series=before.staging.staged_parquet,
+                    named={_AFTER_OBJECT: after.staging.staged_parquet},
+                )
+            )
+            for table, read in (("before_series", before), ("after_series", after)):
+                _create_staged_series_table(
+                    connection, _build_staged_rows(read.index, read.staging.spellings), table
+                )
+            found = connection.execute(_build_difference_query()).fetchall()
+    finally:
+        before.discard()
+        after.discard()
+    differences = []
+    for token, component_name, attribute, *numbers in found:
+        changed_count, first, last, maximum, mean = numbers
+        differences.append(
+            SeriesValueDifference(
+                SeriesItem(token, attribute, component_name),
+                changed_count,
+                first,
+                last,
+                _as_finite(maximum),
+                _as_finite(mean),
+            )
+        )
+    return tuple(
+        sorted(
+            differences,
+            key=lambda difference: (
+                difference.item.url_token,
+                difference.item.attribute,
+                difference.item.component_name,
+            ),
+        )
+    )
+
+
+def _build_difference_query() -> str:
+    from tz_ps_duckdb_filesystem import SERIES_URL, build_url
+
+    differs = "before.value IS DISTINCT FROM after.value"
+    both_finite = "isfinite(before.value) AND isfinite(after.value)"
+    return f"""
+    WITH before AS (
+        SELECT * FROM read_parquet('{SERIES_URL}')
+        JOIN before_series USING (component_type, component_name, attribute)
+    ), after AS (
+        SELECT * FROM read_parquet('{build_url(_AFTER_OBJECT)}')
+        JOIN after_series USING (component_type, component_name, attribute)
+    )
+    SELECT before.url_token, before.component_name, before.attribute,
+        count(*) FILTER (WHERE {differs}),
+        min(before.timestep_index) FILTER (WHERE {differs}),
+        max(before.timestep_index) FILTER (WHERE {differs}),
+        max(abs(after.value - before.value)) FILTER (WHERE {both_finite}),
+        avg(after.value - before.value) FILTER (WHERE {both_finite})
+    FROM before JOIN after USING (url_token, component_name, attribute, timestep_index)
+    GROUP BY before.url_token, before.component_name, before.attribute
+    HAVING count(*) FILTER (WHERE {differs}) > 0
+    """
+
+
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
     _create_staged_series_table(connection, _build_staged_rows(read.index, read.staging.spellings))
@@ -314,15 +399,17 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
 _STAGED_COLUMNS = ("url_token", "component_type", "component_name", "attribute")
 
 
-def _create_staged_series_table(connection: DuckDBPyConnection, rows: list[_StagedRow]) -> None:
+def _create_staged_series_table(
+    connection: DuckDBPyConnection, rows: list[_StagedRow], table: str = _STAGED_SERIES_TABLE
+) -> None:
     """One statement: ``executemany`` inserts a row at a time, and a wide network stages
     thousands of series, which cost more to insert that way than the read they serve."""
     columns = ", ".join(f"{name} VARCHAR" for name in _STAGED_COLUMNS)
-    connection.execute(f"CREATE TABLE {_STAGED_SERIES_TABLE} ({columns})")
+    connection.execute(f"CREATE TABLE {table} ({columns})")
     if rows:
         unnested = ", ".join("unnest(?::VARCHAR[])" for _ in _STAGED_COLUMNS)
         connection.execute(
-            f"INSERT INTO {_STAGED_SERIES_TABLE} SELECT {unnested}",
+            f"INSERT INTO {table} SELECT {unnested}",
             [list(column) for column in zip(*rows, strict=True)],
         )
 

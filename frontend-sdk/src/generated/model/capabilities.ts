@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Capability } from './capability.ts';
+import type { McpServerCapability } from './mcpServerCapability.ts';
 import type { NetworkFilesCapability } from './networkFilesCapability.ts';
 
 /**
@@ -68,5 +69,5 @@ export interface Capabilities {
   /** Whether this server installs a workflow engine. When it does not, no workflow run can run here: a start is accepted, the run waits queued while this server lives, and the first server that takes the run over records it failed. The run routes still answer for the runs that the server holds. */
   workflow_runs: Capability;
   /** Whether this server serves MCP at `/api/mcp`. It does so when `mcp.enabled` is true: on the API's port when that host is loopback, or on port 8081 when `mcp.own_port` is true, as in the Docker image. When it does not, `is_available` is false and `reason` is `configured`. */
-  mcp_server: Capability;
+  mcp_server: McpServerCapability;
 }
