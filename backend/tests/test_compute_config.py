@@ -284,6 +284,86 @@ def test_no_solve_limit_is_refused_beside_more_than_one_solve_at_a_time() -> Non
     assert "durable.worker_concurrency (2)" in str(raised.value)
 
 
+@pytest.mark.parametrize(
+    ("visible_memory", "measures_limit", "query_limit"),
+    [
+        pytest.param(_A_32_GIB_MACHINE, 2 * GIB, 512 * MIB, id="32 GiB machine"),
+        pytest.param(8 * GIB, 2 * GIB, 512 * MIB, id="8 GiB machine"),
+        pytest.param(2 * GIB, 1_717_986_918, 429_496_729, id="2 GiB container"),
+    ],
+)
+def test_the_measures_job_gets_2_gib_by_default_capped_at_80_percent_of_the_memory(
+    visible_memory: int, measures_limit: int, query_limit: int
+) -> None:
+    limits = ComputeConfig().calculate_memory_limits(_SOLVES_AT_ONCE, visible_memory)
+
+    assert limits.measures_memory_limit_bytes == measures_limit
+    assert limits.measures_query_limit_bytes == query_limit
+
+
+def test_a_set_measures_limit_wins_over_the_default() -> None:
+    config = ComputeConfig(measures_memory_limit_bytes=3 * GIB)
+
+    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    assert limits.measures_memory_limit_bytes == 3 * GIB
+    assert limits.measures_query_limit_bytes == 768 * MIB
+
+
+def test_the_measures_queries_get_no_more_than_1_gib() -> None:
+    config = ComputeConfig(measures_memory_limit_bytes=16 * GIB)
+
+    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    assert limits.measures_query_limit_bytes == GIB
+
+
+@pytest.mark.parametrize("visible_memory", [2 * GIB, 8 * GIB, _A_32_GIB_MACHINE])
+def test_a_derived_solve_limit_is_never_below_the_default_measures_limit(
+    visible_memory: int,
+) -> None:
+    """The two defaults are worked out apart, so the slot the solve limit reserves must
+    still hold what the measures job may use. On a small machine the two are equal."""
+    limits = ComputeConfig().calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, visible_memory)
+
+    assert limits.solve_memory_limit_bytes is not None
+    assert limits.measures_memory_limit_bytes <= limits.solve_memory_limit_bytes
+
+
+def test_a_set_query_limit_leaves_the_measures_queries_at_a_quarter_of_their_own_limit() -> None:
+    config = ComputeConfig(memory_limit_bytes=4096, measures_memory_limit_bytes=2 * GIB)
+
+    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    assert limits.memory_limit_bytes == 4096
+    assert limits.measures_query_limit_bytes == 512 * MIB
+
+
+def test_no_solve_limit_leaves_the_measures_job_limited() -> None:
+    config = ComputeConfig(solve_memory_unlimited=True)
+
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
+
+    assert limits.solve_memory_limit_bytes is None
+    assert limits.measures_memory_limit_bytes == 2 * GIB
+
+
+@pytest.mark.parametrize("measures_limit", [-1, 0, 3])
+def test_a_measures_limit_too_small_for_a_query_limit_is_refused(measures_limit: int) -> None:
+    with pytest.raises(ValueError, match="measures_memory_limit_bytes"):
+        ComputeConfig(measures_memory_limit_bytes=measures_limit)
+
+
+def test_the_measures_limits_spill_where_they_are_asked_to(tmp_path: Path) -> None:
+    limits = ComputeConfig().calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    measures = limits.build_measures_limits_in(tmp_path / "work")
+
+    assert measures.spill_directory == tmp_path / "work"
+    assert measures.solve_memory_limit_bytes == 2 * GIB
+    assert measures.memory_limit_bytes == 512 * MIB
+
+
 @pytest.mark.parametrize("unlimited", [False, True])
 def test_the_solve_limits_carry_the_visible_memory(tmp_path: Path, unlimited: bool) -> None:
     config = ComputeConfig(solve_memory_unlimited=unlimited)

@@ -17,6 +17,7 @@ from tz_ps_ports import (
     MeasuresRequestRecord,
     MeasuresWriter,
     SolveError,
+    SolveLimits,
     Solver,
     SolverDependencies,
     SolveRequest,
@@ -62,7 +63,9 @@ def build_prepared_measures(
     set_low_process_priority()
     configure_forwarded_logging(build_logging_config(), log.write_log_record)
     discover_frameworks()
-    dependencies = _build_solver_dependencies(storage, directory)
+    dependencies = _build_solver_dependencies(
+        storage, build_memory_limits().build_measures_limits_in(directory)
+    )
     solver = _get_solver(dependencies, request.framework)
     if not isinstance(solver, MeasuresWriter):
         raise SolveError(
@@ -84,7 +87,9 @@ def set_low_process_priority() -> None:
 def _build_from_the_registry(
     storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
-    dependencies = _build_solver_dependencies(storage, directory)
+    dependencies = _build_solver_dependencies(
+        storage, build_memory_limits().build_limits_in(directory)
+    )
     solver = _get_solver(dependencies, request.framework)
     solve_request = SolveRequest.build_from_record(request, dependencies.object_store, log)
     return PreparedSolve(solver, solve_request)
@@ -107,12 +112,12 @@ def load_solve_runtime(framework: str) -> None:
             entry_point.load()
 
 
-def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> SolverDependencies:
-    """The solve's own directory is its spill directory, so a solver that clears its
-    scratch space when it is created clears no other solve's."""
+def _build_solver_dependencies(storage: StorageConfig, limits: SolveLimits) -> SolverDependencies:
+    """Each caller spills into the work's own directory, so a solver that clears its
+    scratch space when it is created clears no other work's."""
     return SolverDependencies(
         build_object_store(storage),
-        build_memory_limits().build_limits_in(directory),
+        limits,
         get_config(DurableConfig).log_poll_seconds,
         get_config(GurobiConfig).licence_file,
     )

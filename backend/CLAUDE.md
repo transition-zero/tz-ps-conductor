@@ -328,13 +328,27 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   only the code that opens a connection knows that format. The warehouse's cap
   (`storage.duckdb_memory_limit_bytes`) and the solve side's (`compute.memory_limit_bytes`)
   are separate settings.
-- **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
-  `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit. The one is a measures part's process, which takes the solve limit
-  (`MEASURES_BACKFILL_PROCESSES`). **Every solve-sized process outside a solve runs on the
-  scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
-  too), and that queue runs one part at a time across every process, so a measures part
-  and an export never run at once. Work that spawns such a process goes on that queue.
+- **The memory limits must fit the machine:** `durable.worker_concurrency` times
+  `compute.solve_memory_limit_bytes`, plus one slot for a measures part or an export
+  (`MEASURES_BACKFILL_PROCESSES`), plus what the API uses, stays below the container's
+  limit. **Budget that one slot at the larger of `compute.solve_memory_limit_bytes` and
+  `compute.measures_memory_limit_bytes`:** an export takes the solve limit and a measures
+  part takes the measures limit. A derived solve limit is never below the default measures
+  limit, so a deployment that sets neither limit budgets the slot at the solve limit. **A
+  solve limit below the default measures limit, which is the lower of 2 GiB and 80% of the
+  visible memory, does not hold it, so a deployment that sets such a solve limit sets the
+  measures limit too.** **Every solve-sized process
+  outside a solve runs on the scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which
+  `EXPORT_QUEUE_NAME` names too), and that queue runs one part at a time across every
+  process, so a measures part and an export never run at once. Work that spawns such a
+  process goes on that queue.
+- **The measures job's memory is its own setting, and is always set** (owner, 2026-12-10,
+  issue 3387). `compute.measures_memory_limit_bytes` limits the process that works out a
+  stored version's statistics, and its queries get a quarter of it, the rule
+  `QUERY_LIMITS_PER_SOLVE_LIMIT` states. Left unset it is the lower of 2 GiB and 80% of the
+  visible memory: a fixed figure, so a large machine does not give background work more.
+  `compute.solve_memory_unlimited` does not remove it, and there is no second flag that
+  does.
 - **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
   the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
   `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at

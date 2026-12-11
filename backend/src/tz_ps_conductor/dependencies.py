@@ -519,12 +519,14 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
     from tz_ps_conductor.export_process import build_prepared_export
     from tz_ps_conductor.solve_process import build_prepared_measures, build_prepared_solve
 
+    limits = build_memory_limits()
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
         build_prepared_measures=functools.partial(build_prepared_measures, storage),
         build_prepared_export=functools.partial(build_prepared_export, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
-        memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
+        memory_limit_bytes=limits.solve_memory_limit_bytes,
+        measures_memory_limit_bytes=limits.measures_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
     )
 
