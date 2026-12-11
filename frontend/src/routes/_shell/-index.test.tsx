@@ -80,7 +80,7 @@ function network(
 		updated_at: minutesAgo(5),
 		version_id: "v1",
 		status: "not_run",
-		unfinished_run_status: null,
+		latest_run_status: null,
 		component_counts: { buses: 3, lines: 2, generators: 1 },
 		snapshot_count: 24,
 		...overrides,
@@ -108,7 +108,7 @@ async function networkRows() {
 const lastSolves = async () => (await networkRows()).map((cells) => cells[6]);
 
 function serveSolving(
-	networks = [network("solving", { unfinished_run_status: "running" })],
+	networks = [network("solving", { latest_run_status: "running" })],
 	latest = run("first", "running", 1),
 ) {
 	const served = {
@@ -643,7 +643,11 @@ test("networks list as the server orders them, even after a header click, each w
 					snapshot_count: 8760,
 				}),
 				network("draft", { project: "za" }),
-				network("base", { project: "vn", status: "succeeded" }),
+				network("base", {
+					project: "vn",
+					status: "succeeded",
+					latest_run_status: "succeeded",
+				}),
 			]);
 		}),
 	);
@@ -660,6 +664,48 @@ test("networks list as the server orders them, even after a header click, each w
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
+});
+
+test("a network whose version holds results but has no run reads Results, no run", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([
+				network("imported", { status: "succeeded" }),
+				network("cancelled", {
+					status: "not_run",
+					latest_run_status: "cancelled",
+				}),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await lastSolves()).toEqual(["Results, no run", "Cancelled"]);
+});
+
+test("a network whose solve ended infeasible reads Infeasible, not the run's Failed", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([
+				network("infeasible", {
+					status: "infeasible",
+					latest_run_status: "failed",
+				}),
+				network("broken", { status: "failed", latest_run_status: "failed" }),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await lastSolves()).toEqual(["Infeasible", "Failed"]);
 });
 
 test("the Networks section's View all opens every network with the Networks tab lit", async () => {
@@ -744,9 +790,12 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 test("a network the list reports queued reads Running from its own run, and its outcome once that run ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	const settledNetwork = network("settled", { status: "succeeded" });
+	const settledNetwork = network("settled", {
+		status: "succeeded",
+		latest_run_status: "succeeded",
+	});
 	const served = serveSolving([
-		network("solving", { unfinished_run_status: "queued" }),
+		network("solving", { latest_run_status: "queued" }),
 		settledNetwork,
 	]);
 	await renderWithRouter({ initialLocation: "/" });
@@ -755,7 +804,10 @@ test("a network the list reports queued reads Running from its own run, and its 
 	);
 	expect(served.networkReads).toBe(1);
 	await waitFor(() => expect(served.runReads).toHaveLength(1));
-	served.networks = [network("solving", { status: "failed" }), settledNetwork];
+	served.networks = [
+		network("solving", { status: "failed", latest_run_status: "failed" }),
+		settledNetwork,
+	];
 	served.latest = run("first", "failed", 1);
 	const projectReads = listProjectsUrls.length;
 
@@ -781,14 +833,16 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
-	served.networks = [network("solving", { status: "succeeded" })];
+	served.networks = [
+		network("solving", { status: "succeeded", latest_run_status: "succeeded" }),
+	];
 	served.latest = run("first", "succeeded", 1);
 	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
 	served.networks = [
 		network("solving", {
 			status: "succeeded",
-			unfinished_run_status: "running",
+			latest_run_status: "running",
 		}),
 	];
 	served.latest = run("second", "running", 0);
@@ -869,7 +923,7 @@ test("a queued network reads Queued before its run is read", async () => {
 	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(
-			page([network("waiting", { unfinished_run_status: "queued" })]),
+			page([network("waiting", { latest_run_status: "queued" })]),
 		),
 	);
 

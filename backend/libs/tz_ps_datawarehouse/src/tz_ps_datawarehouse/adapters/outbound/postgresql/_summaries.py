@@ -22,11 +22,13 @@ SNAPSHOT_COUNT = "snapshot_count"
 
 
 def build_summary_page_query(
-    order: NetworkOrder, *, search: str, limit: int, offset: int
+    order: NetworkOrder, *, project: str | None, search: str, limit: int, offset: int
 ) -> Select[Any]:
     """The page is picked from ``network`` and ``project`` alone, so only its rows join
     their current version and count their components."""
-    page = _build_page_query(order, search=search, limit=limit, offset=offset).subquery("page")
+    page = _build_page_query(
+        order, project=project, search=search, limit=limit, offset=offset
+    ).subquery("page")
     return (
         select(
             page.c[PROJECT_NAME],
@@ -53,7 +55,9 @@ def build_summary_page_query(
     )
 
 
-def _build_page_query(order: NetworkOrder, *, search: str, limit: int, offset: int) -> Select[Any]:
+def _build_page_query(
+    order: NetworkOrder, *, project: str | None, search: str, limit: int, offset: int
+) -> Select[Any]:
     every_network = select(
         NETWORK.c.network_id,
         NETWORK.c.current_version_number,
@@ -64,7 +68,7 @@ def _build_page_query(order: NetworkOrder, *, search: str, limit: int, offset: i
         NETWORK.c.created_at.label(NETWORK_CREATED_AT),
     ).join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
     return (
-        _build_searched_query(every_network, search)
+        _build_narrowed_query(every_network, project, search)
         .order_by(
             *_build_sort_keys(
                 order, build_project_sort_name(), NETWORK.c.name, NETWORK.c.current_created_at
@@ -95,16 +99,19 @@ def _build_sort_keys(
     return (first, project_in_any_case, project, network_name.collate(BYTE_ORDER))
 
 
-def build_summary_total_query(search: str) -> Select[Any]:
-    return _build_searched_query(
+def build_summary_total_query(project: str | None, search: str) -> Select[Any]:
+    return _build_narrowed_query(
         select(func.count())
         .select_from(NETWORK)
         .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id),
+        project,
         search,
     )
 
 
-def _build_searched_query(query: Select[Any], search: str) -> Select[Any]:
+def _build_narrowed_query(query: Select[Any], project: str | None, search: str) -> Select[Any]:
+    if project is not None:
+        query = query.where(PROJECT.c.name == project)
     if not search:
         return query
     return query.where(func.strpos(func.lower(NETWORK.c.name), func.lower(search)) > 0)

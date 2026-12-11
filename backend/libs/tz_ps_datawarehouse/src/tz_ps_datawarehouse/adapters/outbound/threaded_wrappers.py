@@ -66,7 +66,13 @@ from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.export_store import ExportStore
 from tz_ps_datawarehouse.import_store import ImportStore
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunFilter,
+    RunNameSpan,
+    RunRequest,
+    RunSubmission,
+)
 from tz_ps_datawarehouse.view_warehouse import (
     ViewGuard,
     ViewsChange,
@@ -437,12 +443,18 @@ class ThreadedNetworkWarehouse:
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
         return await to_thread(
-            self._networks.list_summaries, order, search=search, limit=limit, offset=offset
+            self._networks.list_summaries,
+            order,
+            project=project,
+            search=search,
+            limit=limit,
+            offset=offset,
         )
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -527,6 +539,11 @@ class ThreadedDurableRunStore:
 
     async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         return await to_thread(self._store.record_dispatch, job_id, workflow_id)
+
+    async def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        return await to_thread(self._store.read_latest_runs, spans_by_network)
 
     async def list_pending_dispatches(self) -> list[Job]:
         return await to_thread(self._store.list_pending_dispatches)

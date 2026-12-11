@@ -2726,6 +2726,47 @@ def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> N
     ]
 
 
+def test_list_summaries_keeps_one_projects_networks_and_counts_only_those(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+
+    # Act
+    page = tools.networks.list_summaries(project="acme", limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("acme", "early"),
+        NetworkKey("acme", "later"),
+    ]
+    assert page.total == 2
+
+
+def test_list_summaries_names_the_unassigned_project_by_the_empty_name(tools: _Tools) -> None:
+    # Arrange
+    for project, name in [("acme", "early"), ("", "loose")]:
+        _add_network(tools, project, name)
+
+    # Act
+    page = tools.networks.list_summaries(project="", limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("", "loose")]
+
+
+def test_list_summaries_of_a_project_with_no_networks_is_empty(tools: _Tools) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+
+    # Act
+    page = tools.networks.list_summaries(project="nothing", limit=100)
+
+    # Assert
+    assert page.items == ()
+    assert page.total == 0
+
+
 @pytest.mark.parametrize("change", _CHANGES)
 def test_list_summaries_sorts_the_unassigned_project_as_its_token(
     tools: _Tools, change: Callable[[_Tools], None]

@@ -13,6 +13,8 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import type { NetworkSummaryStatus } from "@tz-ps-conductor/sdk/generated/model/networkSummaryStatus";
+import type { RunStatus } from "@tz-ps-conductor/sdk/generated/model/runStatus";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -609,18 +611,45 @@ export function calmColour(colour: string): string {
 		.join("")}`;
 }
 
-export const networkRow = (network: Network): NetworkSummary => ({
-	project: network.project,
-	name: network.name,
-	framework: network.framework,
-	created_at: network.created_at,
-	updated_at: network.updated_at,
-	version_id: network.version_id ?? "",
-	status: network.status ?? "not_run",
-	unfinished_run_status: null,
-	component_counts: network.component_counts ?? {},
-	snapshot_count: network.timesteps?.length ?? 0,
-});
+/**
+ * What a network's "Last solve" reads: its latest run's status where it has a run,
+ * otherwise what its current version holds. `results_without_a_run` is the one state
+ * neither carries a word for: the version holds results that no run we can show
+ * produced, as an import of a solved file leaves. A solve that ends infeasible or
+ * invalid records a failed run, and only the version says which of the two it was, so
+ * a failed run reads the version's word there.
+ */
+export type LastSolve =
+	| RunStatus
+	| NetworkSummaryStatus
+	| "results_without_a_run";
+
+export const readLastSolve = (network: NetworkSummary): LastSolve => {
+	const run = network.latest_run_status;
+	if (run === null || run === undefined) {
+		return network.status === "succeeded"
+			? "results_without_a_run"
+			: network.status;
+	}
+	return run === "failed" &&
+		(network.status === "infeasible" || network.status === "invalid")
+		? network.status
+		: run;
+};
+
+/**
+ * Whether `readLastSolve` takes its word from the network's current version rather
+ * than from a run, so the version's `updated_at` is the time of what the word names.
+ * A run carries its own time, which a summary does not hold.
+ */
+export const isLastSolveOnTheVersion = (network: NetworkSummary): boolean => {
+	const run = network.latest_run_status;
+	if (run === null || run === undefined) return true;
+	return (
+		run === "failed" &&
+		(network.status === "infeasible" || network.status === "invalid")
+	);
+};
 
 /** Keeps the rows whose name contains `search` anywhere, in any case. */
 export function filterByName<T extends { name: string }>(

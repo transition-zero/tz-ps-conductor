@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
 	getRouteApi,
 	notFound,
@@ -9,8 +9,8 @@ import {
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
-	getListNetworksQueryKey,
-	getListNetworksQueryOptions,
+	getListAllNetworksQueryKey,
+	listAllNetworks,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -35,18 +35,18 @@ import {
 import { SearchBox } from "@/components/search-box";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
-import { NETWORKS_SORTS } from "@/features/networks/constants";
+import {
+	NETWORKS_SORTS,
+	WHOLE_PROJECT_PAGE_SIZE,
+	WHOLE_PROJECT_READS,
+} from "@/features/networks/constants";
 import { DeleteNetworksBar } from "@/features/networks/delete-networks-bar";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import {
-	filterByName,
-	lastUpdatedFirst,
-	networkRow,
-} from "@/features/networks/utils";
+import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectDetails } from "@/features/projects/project-details";
@@ -60,8 +60,59 @@ import { SearchIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
+// The page filters and sorts the whole project itself, so it reads every page of the
+// listing, and reads them again while the listing moves under it.
 export const projectNetworksQueryOptions = (project: string) =>
-	getListNetworksQueryOptions(project, { query: { retryOnMount: false } });
+	queryOptions({
+		queryKey: [...getListAllNetworksQueryKey({ project }), "all"],
+		retryOnMount: false,
+		queryFn: async ({ signal }) => {
+			let listing = await readEveryPage(project, signal);
+			for (
+				let read = 1;
+				!listing.isWhole && read < WHOLE_PROJECT_READS;
+				read += 1
+			)
+				listing = await readEveryPage(project, signal);
+			return { items: listing.items };
+		},
+	});
+
+/** Every network the listing answered, and whether it stood still while it was read. */
+type ProjectListing = { items: NetworkSummary[]; isWhole: boolean };
+
+// The listing can change between two page reads, and the pages joined across that
+// change can miss a row the table would show. Two signs say so: a `total` that moves,
+// which an add or a delete gives, and a name that two pages both answer, which a rename
+// gives by moving a network across a page boundary it already passed. The read still
+// runs to the last page, so the caller always holds the whole listing as it stood,
+// never the pages before the change.
+const readEveryPage = async (
+	project: string,
+	signal: AbortSignal,
+): Promise<ProjectListing> => {
+	const held = new Map<string, NetworkSummary>();
+	let rowsRead = 0;
+	let total = 0;
+	let isWhole = true;
+	for (;;) {
+		// The offset counts the rows the pages answered, not the names held, so a page
+		// that repeats a name still moves the read on to the next page.
+		const page = await listAllNetworks(
+			{ project, limit: WHOLE_PROJECT_PAGE_SIZE, offset: rowsRead },
+			{ signal },
+		);
+		if (rowsRead > 0 && page.total !== total) isWhole = false;
+		total = page.total;
+		rowsRead += page.items.length;
+		for (const network of page.items) {
+			if (held.has(network.name)) isWhole = false;
+			held.set(network.name, network);
+		}
+		if (rowsRead >= total || page.items.length === 0)
+			return { items: [...held.values()], isWhole };
+	}
+};
 
 export function ProjectPage() {
 	const { t } = useLingui();
@@ -112,7 +163,6 @@ export function ProjectPage() {
 		() =>
 			data?.items
 				.filter((network) => !gone?.includes(network.name))
-				.map(networkRow)
 				.sort(lastUpdatedFirst),
 		[data, gone],
 	);
@@ -273,7 +323,7 @@ function ProjectNetworks({
 			<DeleteNetworksBar
 				ticked={ticked}
 				shown={networks}
-				listPath={getListNetworksQueryKey(project)[0]}
+				listPath={getListAllNetworksQueryKey({ project })[0]}
 				grid={grid}
 				searchBox={searchBox}
 				onRemovingChange={onRemovingChange}

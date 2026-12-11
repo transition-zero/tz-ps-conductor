@@ -111,6 +111,16 @@ export const NETWORKS_SORTS = [
 
 export const NETWORKS_PAGE_SIZE = 50;
 
+// Reads of a whole project's networks before the page shows what the last one gave,
+// each read started again because the listing changed while it was read.
+export const WHOLE_PROJECT_READS = 3;
+
+// Networks in one page of a whole project's read, which is `PageLimit`'s maximum in
+// contracts/openapi/core-api.yaml. Every page of this read costs the unversioned
+// warehouse a read of each of the project's records, so the read takes the fewest pages
+// the contract allows.
+export const WHOLE_PROJECT_PAGE_SIZE = 200;
+
 // Failed reads in a row before the activity tray says it cannot check.
 export const CANT_CHECK_AFTER = 3;
 

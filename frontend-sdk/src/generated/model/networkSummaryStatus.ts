@@ -54,7 +54,7 @@
  */
 
 /**
- * What the last solve made of the current version, as `Network.status`. A network saved after a solve reads `not_run`.
+ * Whether the current version holds results, and what the solve that produced them made of it, as `Network.status`. An import of a file that holds results reads `succeeded` with no run, and a save that changes the inputs reads `not_run`.
  */
 export type NetworkSummaryStatus = typeof NetworkSummaryStatus[keyof typeof NetworkSummaryStatus];
 

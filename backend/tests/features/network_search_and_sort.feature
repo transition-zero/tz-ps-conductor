@@ -112,3 +112,10 @@ Feature: Searching and sorting the listing of every network
     Then the API answers 422
     And the response is served as application/problem+json
     And the problem is a "validation-failed"
+
+  Scenario: A project holding the NUL character is refused
+    Given a running API against an empty versioned warehouse
+    When every network is listed with "project=a%00b"
+    Then the API answers 422
+    And the response is served as application/problem+json
+    And the problem is a "validation-failed"

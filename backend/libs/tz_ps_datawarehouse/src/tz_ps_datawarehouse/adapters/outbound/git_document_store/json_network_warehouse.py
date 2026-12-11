@@ -1638,11 +1638,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
-        records = self._iterate_readable_records(None)
+        records = self._iterate_readable_records(project)
         summaries = (build_network_summary(record) for record in records)
         return build_summary_page(summaries, order, search=search, limit=limit, offset=offset)
 
