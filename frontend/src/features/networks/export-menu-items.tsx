@@ -67,7 +67,7 @@ export function ExportMenuItems({
 					onClick={() => void start({ project, name, format, title, version })}
 				>
 					<DownloadIcon />
-					{t`Export as ${title}`}
+					<span className="whitespace-nowrap">{t`Export as ${title}`}</span>
 					{drafted && (
 						<DropdownMenuShortcut
 							className="tracking-normal whitespace-nowrap"
