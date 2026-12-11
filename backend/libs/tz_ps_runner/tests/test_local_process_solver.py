@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -31,6 +31,7 @@ from tz_ps_ports import (
     SolveRequest,
     SolveRequestRecord,
     SolverLog,
+    SolveStoppedError,
     TransientSolveError,
     TransientSolveErrorResponse,
     UnwritableNetworkError,
@@ -42,6 +43,8 @@ from tz_ps_runner import (
     SolveProcessSettings,
     discard_left_solve_directories,
     local_process_solver,
+    start_solves_in_this_process,
+    stop_solves_in_this_process,
 )
 from tz_ps_runner.local_process_solver import ProcessResponse, UnwritableNetworkResponse
 from tz_ps_testing import solve_process_stand_ins as stand_ins
@@ -735,6 +738,73 @@ def test_a_cancelled_solve_kills_its_process_and_raises(tmp_path: Path) -> None:
     size = heartbeat.stat().st_size
     time.sleep(_QUIET_SECONDS)
     assert heartbeat.stat().st_size == size
+
+
+class _SolveInAThread:
+    def __init__(self, solver: LocalProcessSolver) -> None:
+        self.raised: list[BaseException] = []
+        self._thread = threading.Thread(target=self._solve, args=(solver,), daemon=True)
+        self._thread.start()
+
+    def _solve(self, solver: LocalProcessSolver) -> None:
+        try:
+            solver.solve(_request())
+        except BaseException as raised:
+            self.raised.append(raised)
+
+    def wait(self) -> None:
+        self._thread.join(_TIMEOUT_SECONDS)
+        assert not self._thread.is_alive()
+
+
+@pytest.fixture
+def solves_started_again() -> Iterator[None]:
+    yield
+    start_solves_in_this_process()
+
+
+@pytest.mark.usefixtures("solves_started_again")
+def test_a_stop_of_this_process_kills_the_solve_process_and_raises(tmp_path: Path) -> None:
+    # Arrange
+    heartbeat = tmp_path / "heartbeat"
+    solve = _SolveInAThread(_solver(tmp_path, functools.partial(stand_ins.beat_into, heartbeat)))
+    _wait_until(heartbeat.exists)
+
+    # Act
+    stopped_at = time.monotonic()
+    stop_solves_in_this_process(0.0)
+    solve.wait()
+
+    # Assert
+    assert time.monotonic() - stopped_at < _KILL_DEADLINE_SECONDS
+    assert [type(raised) for raised in solve.raised] == [SolveStoppedError]
+    assert _stops_growing(heartbeat)
+
+
+@pytest.mark.usefixtures("solves_started_again")
+def test_a_solve_starts_no_process_while_this_process_stops(tmp_path: Path) -> None:
+    # Arrange
+    heartbeat = tmp_path / "heartbeat"
+    stop_solves_in_this_process(0.0)
+
+    # Act
+    with pytest.raises(SolveStoppedError):
+        _solver(tmp_path, functools.partial(stand_ins.beat_into, heartbeat)).solve(_request())
+
+    # Assert
+    assert not (tmp_path / "work").exists()
+
+
+def test_a_solve_runs_once_the_solves_start_again(tmp_path: Path) -> None:
+    # Arrange
+    stop_solves_in_this_process(0.0)
+
+    # Act
+    start_solves_in_this_process()
+
+    # Assert
+    request = _request()
+    assert _solver(tmp_path, stand_ins.build_a_success).solve(request) is request.output_handover
 
 
 class _Steps:

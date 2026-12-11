@@ -113,7 +113,7 @@ def _list_inputs(workflow: str, name: str) -> list[object]:
     ]
 
 
-def test_only_the_nightly_runs_the_memory_tests() -> None:
+def test_only_the_nightly_and_a_release_run_the_memory_tests() -> None:
     # Act
     memory = _load_jobs("backend-tests.yml")["memory"]
 
@@ -121,12 +121,13 @@ def test_only_the_nightly_runs_the_memory_tests() -> None:
     assert memory["if"] == "inputs.memory"
     assert _list_inputs("backend.yml", "memory") == [False, False, False]
     assert _list_inputs("nightly-release.yml", "memory") == [True, True, True]
+    assert _list_inputs("release.yml", "memory") == [True, True, True]
 
 
-def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
+def test_only_the_nightly_and_a_release_read_a_root_the_last_release_filled() -> None:
     """The job installs the last release's wheel, which costs minutes, so no pull request
-    runs it and only the nightly does (owner, 2026-12-03). It has a workflow of its own, so
-    no caller can turn it on by accident."""
+    runs it, only the nightly and a release do (owner, 2026-12-03 and 2026-12-08). It has a
+    workflow of its own, so no caller can turn it on by accident."""
     # Act
     callers = _find_the_callers(_CALLS_READS_THE_LAST_RELEASE_DATA)
 
@@ -134,7 +135,10 @@ def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
     assert list(_load_jobs("backend-reads-the-last-release-data.yml")) == [
         "reads-the-last-release-data"
     ]
-    assert callers == [("nightly-release.yml", "reads-the-last-release-data")]
+    assert callers == [
+        ("nightly-release.yml", "reads-the-last-release-data"),
+        ("release.yml", "reads-the-last-release-data"),
+    ]
 
 
 def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() -> None:

@@ -115,6 +115,7 @@ main {
 	flex: none;
 	width: 150px;
 	color: var(--muted-foreground);
+	text-wrap: pretty;
 }
 
 fieldset {

@@ -920,3 +920,29 @@ chart over the year asks for one row for each of the 8,760 snapshots. No run at 
 published shape has been made since the merge, so this is not measured. The benchmark
 reports a refusal as a refusal and a timing as a timing, so the first nightly says which it
 is, and neither answer fails the leg.
+
+## What the second merge of `main` changed
+
+`main` moved on again while this work waited for review. Every point below replaces what the
+sections above say.
+
+**A version now stores the answer of a value query, and the benchmark still times the read.**
+`main` gave each version a store of answers, which the `write-missing-query-answers` job
+fills ahead of a page load, and the HTTP route reads before it works a query out
+(`Project.find_stored_values`). The benchmark reads through `Project.read_grouped_values`,
+which reads no stored answer, so a timing measures the formula and not the store.
+
+**The fixture writes its measures through `run_measures_backfill` at the composition root.**
+`main` made the backfill a scheduled job that works for two minutes at a time, and deleted
+the call that ran it to its end. That call is back in `dependencies.py`, built on the job, so
+the wiring of the warehouse, the solvers and the handover stays in one place. The fixture
+reports the measures each solved version holds, because the job answers no list of its own.
+
+**The nightly waits on the frontend, the frontend SDK and the end-to-end suites too.** They
+are `main`'s legs, and the formula query gate joins them in the nightly's `build`.
+
+**The nightly's `build` waits on one leg a release does not.** `main` added a test that the
+two `build` jobs wait on the same legs, less the one that reads the last release's data. The
+formula query gate is the second difference, because a release waits on no benchmark: that
+leg holds the one self-hosted Mac for hours. `.github/CLAUDE.md` records it, and
+`_NIGHTLY_ONLY_NEEDS` in `tests/test_release_workflow.py` names it.

@@ -47,7 +47,6 @@ from tz_ps_testing.expression_cases import AVAILABILITY_DEFAULT
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
     from tz_ps_models import NetworkKey
-    from tz_ps_ports import MeasuresWritten
 
 ELEC_BUSES = 5_392
 
@@ -209,12 +208,13 @@ class FixtureReport:
     version_id: str
     input_values: int
     dispatch_values: int
-    measures_by_run: dict[str, tuple[str, ...]]
+    measures_by_version: dict[str, tuple[str, ...]]
     seconds: float
 
     def build_lines(self) -> list[str]:
         measures = ", ".join(
-            f"{run}: {len(names)}" for run, names in sorted(self.measures_by_run.items())
+            f"{version}: {len(names)}"
+            for version, names in sorted(self.measures_by_version.items())
         )
         return [
             f"version {self.version_id}",
@@ -319,7 +319,8 @@ def write_fixture(shape: Shape) -> FixtureReport:
         input_values = _insert_input_series(connection, shape)
         _write_input_series(connection, key)
         version_id = _write_made_up_results(connection, key, shape)
-    written = _read_written_measures(run_measures_backfill())
+    run_measures_backfill()
+    written = _read_written_measures(key)
     return FixtureReport(
         version_id,
         input_values,
@@ -335,13 +336,24 @@ def _calculate_result_value_count(shape: Shape) -> int:
     return (shape.generators + reactive) * shape.snapshots
 
 
-def _read_written_measures(backfilled: Sequence[MeasuresWritten]) -> dict[str, tuple[str, ...]]:
-    """A failed backfill leaves the measure rows a measure case reads absent, and every
-    such case then refuses rather than answering, so the build fails here instead."""
-    failures = [f"{held.run_id}: {held.failure}" for held in backfilled if held.failure]
-    if failures:
-        raise RuntimeError("the measures backfill failed: " + "; ".join(failures))
-    written = {held.run_id: tuple(held.measures) for held in backfilled}
+def _read_written_measures(key: NetworkKey) -> dict[str, tuple[str, ...]]:
+    """The measures each solved version holds once the backfill has run. A failed backfill
+    leaves the measure rows a measure case reads absent, and every such case then refuses
+    rather than answering, so the build fails here instead."""
+    from tz_ps_models import RunValueKind
+
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network_walk import list_succeeded_version_ids
+
+    networks = get_warehouse().networks
+    written = {
+        str(version): tuple(
+            held.name
+            for held in networks.list_run_value_names(key, version_id=version)
+            if held.kind is RunValueKind.MEASURE
+        )
+        for version in list_succeeded_version_ids(networks, key)
+    }
     if not any(written.values()):
         raise RuntimeError("the measures backfill wrote no measure, so no measure case can answer")
     return written

@@ -54,7 +54,7 @@
  */
 
 /**
- * `infeasible` is a step whose solve was not feasible. `not_converged` is a loop that stopped at its pass limit.
+ * `infeasible` is a step whose solve was not feasible. `not_converged` is a loop that stopped at its pass limit. `stopped` is a loop, or a pass, around the step after which a stopped run stopped. `reused` is a step, a pass or a loop of a run from a step that gives the recorded output of an earlier run, and runs nothing.
  */
 export type StepStatus = typeof StepStatus[keyof typeof StepStatus];
 
@@ -66,4 +66,6 @@ export const StepStatus = {
   not_converged: 'not_converged',
   failed: 'failed',
   cancelled: 'cancelled',
+  stopped: 'stopped',
+  reused: 'reused',
 } as const;

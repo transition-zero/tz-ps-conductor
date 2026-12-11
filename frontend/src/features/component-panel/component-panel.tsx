@@ -32,6 +32,7 @@ import {
 import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
+import { Badge } from "@/ui/badge";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type PanelMode =
@@ -105,6 +106,8 @@ export interface ComponentPanelProps {
 	onDone?: () => void;
 	// Cancel, Close and Escape; the host asks first when the panel holds input.
 	onCancel?: () => void;
+	// Shown beside Close, for a host that does not already name the type around the panel.
+	typeName?: string;
 	// The form is how the panel always shows: it has no Cancel, and takes no focus as it
 	// mounts, which a reseed does unasked.
 	standing?: boolean;
@@ -128,6 +131,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		footer,
 		allGroups,
 		onAllGroupsChange,
+		typeName,
 	} = props;
 	if (mode.kind === "add" || mode.kind === "edit") {
 		const { editing, noun, add } = props;
@@ -173,6 +177,11 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				glyph={description?.display.glyph ?? "generic"}
 				title={mode.kind === "status" ? mode.name : mode.row.body.name}
 				savedAs={mode.kind === "view" ? mode.savedAs : undefined}
+				actions={
+					typeName !== undefined && (
+						<Badge variant="secondary">{typeName}</Badge>
+					)
+				}
 				headingId={headingId}
 				onClose={onClose}
 				closeContainer={closeContainer}

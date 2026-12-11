@@ -39,6 +39,15 @@ def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp("matplotlib")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def scheduled_jobs_drained_on_stop() -> Iterator[None]:
+    from tz_ps_testing.scheduled_job_drain import configure_the_stop_to_let_scheduled_jobs_end
+
+    with pytest.MonkeyPatch.context() as patch:
+        configure_the_stop_to_let_scheduled_jobs_end(patch)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def isolated_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path, matplotlib_folder: Path
@@ -115,13 +124,13 @@ def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
 
 @pytest.fixture
 def registered_frameworks() -> None:
-    """``registry_without_discovery`` leaves both out until a test imports their packages."""
-    from tz_ps_calliope import CalliopeFramework
-    from tz_ps_models.framework import Framework
-    from tz_ps_pypsa import PyPSAFramework
+    """``registry_without_discovery`` leaves each out until a test imports its package."""
+    from importlib.metadata import entry_points
 
-    Framework.register(PyPSAFramework())
-    Framework.register(CalliopeFramework())
+    from tz_ps_models.framework import Framework
+
+    for entry_point in entry_points(group="tz_ps_conductor.frameworks"):
+        Framework.register(entry_point.load()())
 
 
 @pytest.fixture

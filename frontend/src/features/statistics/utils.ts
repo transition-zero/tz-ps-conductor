@@ -4,12 +4,12 @@ import { queryOptions } from "@tanstack/react-query";
 import type {
 	MeasureQuery,
 	MeasureValues,
-	RunMeasures,
+	NetworkMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getQueryRunMeasuresMutationKey,
-	queryRunMeasures,
-} from "@tz-ps-conductor/sdk/generated/runs/runs";
+	getQueryNetworkMeasuresMutationKey,
+	queryNetworkMeasures,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isClientError, problemOf } from "@/lib/errors";
 
@@ -58,12 +58,12 @@ export const measureLabel = (i18n: I18n, measure: string) => {
 };
 
 /**
- * Whether a measures read answered that the run's measures backfill is still working
- * some out, which a later read of the same query answers; `only` narrows it to one
- * measure. A refused read is never polled.
+ * Whether a measures read answered that the measures job is still working some out,
+ * which a later read of the same query answers; `only` narrows it to one measure. A
+ * refused read is never polled.
  */
 export const measuresComputing = (
-	data: RunMeasures | undefined,
+	data: NetworkMeasures | undefined,
 	error: unknown,
 	only?: string,
 ) =>
@@ -73,17 +73,44 @@ export const measuresComputing = (
 		? data.measures_computing.length > 0
 		: data.measures_computing.includes(only));
 
-export function measuresQueryOptions(runId: string, query: MeasureQuery) {
+/**
+ * The network whose stored results a measures read answers from. Without a `version`
+ * the server reads the one holding the latest results, as it does for the rest of the
+ * page.
+ */
+export interface MeasuresTarget {
+	project: string;
+	name: string;
+	version?: string;
+	// What the server will answer for, where no version names it: an unversioned
+	// warehouse keeps one version, so a new solve changes only this. It is part of the
+	// key and never part of the request.
+	results?: string | null;
+}
+
+export function measuresQueryOptions(
+	{ project, name, version, results }: MeasuresTarget,
+	query: MeasureQuery,
+) {
+	const params = version === undefined ? undefined : { version };
 	return queryOptions({
-		queryKey: [...getQueryRunMeasuresMutationKey(), runId, query],
-		queryFn: ({ signal }) => queryRunMeasures(runId, query, { signal }),
+		queryKey: [
+			...getQueryNetworkMeasuresMutationKey(),
+			project,
+			name,
+			version,
+			{ results },
+			query,
+		],
+		queryFn: ({ signal }) =>
+			queryNetworkMeasures(project, name, query, params, { signal }),
 		refetchInterval: ({ state }) =>
 			measuresComputing(state.data, state.error) ? RUN_POLL_MS : false,
 	});
 }
 
 export interface MeasureSeries {
-	runId: string;
+	target: MeasuresTarget;
 	measure: string;
 	label: string;
 	unit: string;
@@ -95,13 +122,13 @@ export interface MeasureSeries {
 }
 
 export const measureSeriesQueryOptions = ({
-	runId,
+	target,
 	measure,
 	keys,
 	group,
 	filters,
 }: MeasureSeries) =>
-	measuresQueryOptions(runId, {
+	measuresQueryOptions(target, {
 		measures: [measure],
 		group_by: [...keys],
 		filters: {
@@ -168,9 +195,26 @@ export function grouping(
 	);
 }
 
-export function cardGroupings(measureKeys: readonly string[]) {
-	const first = grouping(measureKeys, undefined);
-	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])];
+// PyPSA's and Calliope's word for money, as neither fixes a currency.
+const MONEY_UNITS = new Set(["currency", "cost"]);
+
+/** A unit as the Overview's card shows it: none for money. */
+export const cardUnit = (unit: string | null | undefined) =>
+	unit != null && MONEY_UNITS.has(unit) ? null : unit;
+
+const CARD_MEASURES = ["optimal_capacity", "supply", "capex", "opex"];
+
+/**
+ * The four measures the Overview's card totals: these where the framework has them,
+ * then its others in their own order.
+ * @example
+ * cardMeasures(["supply", "withdrawal", "opex", "curtailment", "revenue"]);
+ * // ["supply", "opex", "withdrawal", "curtailment"]
+ */
+export function cardMeasures(offered: readonly string[]) {
+	const preferred = CARD_MEASURES.filter((each) => offered.includes(each));
+	const rest = offered.filter((each) => !CARD_MEASURES.includes(each));
+	return [...preferred, ...rest].slice(0, CARD_MEASURES.length);
 }
 
 export function tabGroupings(measureKeys: readonly string[]) {
@@ -211,7 +255,7 @@ const isSeriesSearch = (value: unknown): value is StatisticsSeriesSearch =>
  * and the measure runs over time: what a cell offers as a series.
  */
 export function seriesUnit(
-	measures: RunMeasures,
+	measures: NetworkMeasures,
 	keys: readonly string[],
 	{ measure, row }: StatisticsSeriesSearch,
 ): string | undefined {
@@ -294,7 +338,7 @@ function compareGroups(a: Group, b: Group): number {
 	return 0;
 }
 
-export function tabulate({ group_by: keys, measures }: RunMeasures): {
+export function tabulate({ group_by: keys, measures }: NetworkMeasures): {
 	keys: string[];
 	measures: MeasureValues[];
 	rows: StatisticsRow[];
@@ -323,15 +367,7 @@ export function tabulate({ group_by: keys, measures }: RunMeasures): {
 	};
 }
 
-export type AddCustomStatisticPlace = "card" | "tab";
+export const ADD_CUSTOM_STATISTIC = "data-add-custom-statistic";
 
-export const ADD_CUSTOM_STATISTIC_PLACE = "data-add-custom-statistic";
-
-export const addCustomStatisticButton = (
-	place: AddCustomStatisticPlace | null,
-) =>
-	place === null
-		? null
-		: document.querySelector<HTMLElement>(
-				`[${ADD_CUSTOM_STATISTIC_PLACE}="${place}"]`,
-			);
+export const addCustomStatisticButton = () =>
+	document.querySelector<HTMLElement>(`[${ADD_CUSTOM_STATISTIC}]`);

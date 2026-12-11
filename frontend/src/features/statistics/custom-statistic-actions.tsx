@@ -8,7 +8,6 @@ import {
 	takeReturnFocus,
 	useReturnFocus,
 } from "@/features/statistics/use-return-focus";
-import type { AddCustomStatisticPlace } from "@/features/statistics/utils";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -22,11 +21,9 @@ import { EllipsisIcon, PencilIcon, Trash2Icon } from "@/ui/icons";
 export function CustomStatisticActions({
 	network: { project, name },
 	statistic,
-	place,
 }: {
 	network: Network;
 	statistic: string;
-	place: AddCustomStatisticPlace;
 }) {
 	const { t } = useLingui();
 	const edit = useCustomStatisticPanel((state) => state.open);
@@ -62,7 +59,7 @@ export function CustomStatisticActions({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem
-					onClick={() => edit({ project, name, editing: statistic }, place)}
+					onClick={() => edit({ project, name, editing: statistic })}
 				>
 					<PencilIcon />
 					{t`Edit`}

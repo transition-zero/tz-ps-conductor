@@ -16,7 +16,10 @@ import { useState } from "react";
 import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { useStaleReload } from "@/features/networks/use-stale-reload";
 import { ifMatch, refusalOf } from "@/features/networks/utils";
-import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
+import {
+	derivedValuesQueryOptions,
+	isNotSolved,
+} from "@/features/statistics/derived-values";
 import { toast } from "@/ui/toast";
 
 // Resolves once the network and the values of the version it now holds are read again,
@@ -43,20 +46,22 @@ async function refresh(
 		...getGetNetworkQueryOptions(project, name),
 		staleTime: 0,
 	});
-	if (
-		network.results_run_id != null &&
-		(network.derived_values ?? []).length > 0
-	)
-		await queryClient.fetchQuery({
-			...derivedValuesQueryOptions(
-				project,
-				name,
-				network.version_id,
-				network.results_run_id,
-				{ computing: false, probeFailed: false },
-			),
-			staleTime: 0,
-		});
+	// A version holding no results refuses the read; its own component says so.
+	if ((network.derived_values ?? []).length > 0)
+		await queryClient
+			.fetchQuery({
+				...derivedValuesQueryOptions(
+					project,
+					name,
+					network.version_id,
+					network.results_run_id ?? undefined,
+					{ computing: false, probeFailed: false },
+				),
+				staleTime: 0,
+			})
+			.catch((error: unknown) => {
+				if (!isNotSolved(error)) throw error;
+			});
 }
 
 /**
@@ -71,6 +76,7 @@ export function useSaveCustomStatistics(network: Network) {
 	const [base, setBase] = useState(() => ({
 		version: network.version_id ?? undefined,
 		derived: network.derived_values ?? [],
+		hasResults: network.status === "succeeded",
 		runId: network.results_run_id ?? undefined,
 	}));
 	const { refusal, refuse, reload, reloading } = useStaleReload(
@@ -141,6 +147,7 @@ export function useSaveCustomStatistics(network: Network) {
 		const next = {
 			version: fresh.network.version_id ?? undefined,
 			derived: fresh.network.derived_values ?? [],
+			hasResults: fresh.network.status === "succeeded",
 			runId: fresh.network.results_run_id ?? undefined,
 		};
 		setBase(next);

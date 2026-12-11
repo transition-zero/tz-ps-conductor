@@ -93,6 +93,22 @@ def test_the_image_carries_the_licence_and_the_notice() -> None:
     assert "COPY LICENSE NOTICE /app/" in instructions
 
 
+def test_the_notices_list_the_debian_packages_after_the_last_one_is_installed() -> None:
+    # Arrange
+    instructions = _read_runtime_instructions()
+
+    # Act
+    notices = next(
+        index for index, line in enumerate(instructions) if "write_third_party_notices.py" in line
+    )
+    installs = [index for index, line in enumerate(instructions) if "apt-get install" in line]
+
+    # Assert
+    assert "--debian-packages" in instructions[notices]
+    assert installs
+    assert max(installs) < notices
+
+
 def test_the_image_takes_its_database_as_a_build_argument_that_defaults_to_git() -> None:
     # Act
     instructions = _read_runtime_instructions()

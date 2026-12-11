@@ -6,7 +6,7 @@ import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
 import {
 	claimAnnouncement,
 	formatObjective,
-	isInFlight,
+	hasEndedSince,
 	isPartlyConverged,
 	recentRunsQueryOptions,
 	solveToastId,
@@ -31,8 +31,7 @@ export function useLandingToast(project: string, name: string) {
 		if (before === undefined || runs === undefined || onSolve) return;
 		for (const run of runs) {
 			if (
-				isInFlight(run) ||
-				!isInFlight(before.find((each) => each.id === run.id)) ||
+				!hasEndedSince(before, run) ||
 				!claimAnnouncement(queryClient, run.id)
 			)
 				continue;

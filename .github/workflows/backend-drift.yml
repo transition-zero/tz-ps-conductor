@@ -1,9 +1,10 @@
 name: Backend drift checks
 
 # The checks that a generated or vendored file still matches its source: the PyPSA and
-# Calliope registries, the release manifest and the expression parser. The nightly runs
-# them all. backend.yml runs each on a pull request only when the PR changes a file that
-# check reads (backend/ci_scripts/ci_areas.py), and every one on a push to main.
+# Calliope registries, the release manifest and the expression parser. The nightly and
+# release.yml run them all. backend.yml runs each on a pull request only when the PR
+# changes a file that check reads (backend/ci_scripts/ci_areas.py), and every one on a
+# push to main.
 #
 # A job's `if` names only its input, and a check step has none, so the caller alone
 # decides whether a check runs. tests/test_generate_registry.py,
@@ -48,7 +49,7 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -91,7 +92,7 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -120,7 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock

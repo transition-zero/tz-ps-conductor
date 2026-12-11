@@ -42,21 +42,30 @@ def test_a_base_field_the_stub_does_not_name_stops_generation(
     monkeypatch.setattr(gen, "_INHERITED_FIELD_ANNOTATIONS", {})
 
     with pytest.raises(ValueError, match="unmapped"):
-        gen.build(_committed_registry())
+        gen.build(_committed_registry(), allowed={})
 
 
 def test_an_attribute_with_no_group_stops_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delitem(attribute_groups.GROUP_BY_NAME, "p_nom")
 
     with pytest.raises(ValueError, match=r"Generator\.p_nom: no attribute group"):
-        gen.build(_committed_registry())
+        gen.build(_committed_registry(), allowed={})
 
 
 def test_a_type_with_no_display_stops_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delitem(type_display.DISPLAY_BY_URL_TOKEN, "stores")
 
     with pytest.raises(ValueError, match=r"Store: no display for 'stores'"):
-        gen.build(_committed_registry())
+        gen.build(_committed_registry(), allowed={})
+
+
+def test_allowed_values_for_an_input_the_registry_does_not_declare_stop_generation() -> None:
+    # Arrange
+    allowed = {("GlobalConstraint", "sense"): ("<=",), ("GlobalConstraint", "snese"): ("<=",)}
+
+    # Act / Assert
+    with pytest.raises(ValueError, match=r"\('GlobalConstraint', 'snese'\)"):
+        gen.build(_committed_registry(), allowed=allowed)
 
 
 def test_a_scaling_capacity_with_no_switch_stops_generation() -> None:
@@ -67,7 +76,7 @@ def test_a_scaling_capacity_with_no_switch_stops_generation() -> None:
     ]
 
     with pytest.raises(ValueError, match="e_nom_extendable.*frees a curve's capacity"):
-        gen.build(registry)
+        gen.build(registry, allowed={})
 
 
 @pytest.mark.parametrize("name", ["a.b", "a+b"])
@@ -104,7 +113,7 @@ def test_a_map_entry_no_base_field_declares_stops_generation(
     )
 
     with pytest.raises(ValueError, match="gone"):
-        gen.build(_committed_registry())
+        gen.build(_committed_registry(), allowed={})
 
 
 _NAMES_A_COMPONENT = re.compile(r"^bus\d*$|^carrier$")

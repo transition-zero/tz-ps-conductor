@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { NodeStatus } from './nodeStatus.ts';
+import type { WorkflowRunPassItem } from './workflowRunPassItem.ts';
 
 export interface WorkflowRunPass {
   /** The step key of the loop. */
@@ -65,4 +66,9 @@ export interface WorkflowRunPass {
      * @nullable
      */
   detail: string | null;
+  /**
+     * The item of a pass of a loop over a list, as JSON, such as `2025`. Null for a pass of a `loop_until`.
+     * @nullable
+     */
+  item: WorkflowRunPassItem;
 }

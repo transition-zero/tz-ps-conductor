@@ -42,6 +42,7 @@ from tz_ps_conductor.dependencies import (
     get_import_staging_space,
     get_import_store,
     get_network_file_formats,
+    get_scheduled_job_submitter,
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
@@ -650,9 +651,13 @@ def _build_instructions(settings: McpSettings) -> str:
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
         "a refusal names the current version. list_versions, compare_versions and "
         "restore_version work with the history. "
-        "To solve: solve_network on a version_id, then get_run until its status is "
-        "succeeded, failed or cancelled; after an answer you did not receive, find the run "
-        "with list_runs before you solve again. To read results: get_results_summary, then "
+        "To solve: solve_network on a version_id. The run continues in Conductor in the "
+        "background, so tell the user the run you started, that they can keep working "
+        "and ask you for its status, and that a quit of Conductor stops the solve. Then "
+        "stop: call get_run only when the user asks for the status, and read results only "
+        "once the run has ended. In a later chat, or after an answer you did not receive, "
+        "find the run with list_runs before you solve again. To read results: "
+        "get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "
         "Name the version you report, and when it is not the current version say so: those "
         "results are not a solve of the current inputs. Read every page you need before you "
@@ -816,6 +821,7 @@ def _build_network_imports() -> NetworkImports:
         get_import_store(),
         get_import_staging_space(),
         get_import_executor(),
+        get_scheduled_job_submitter(),
     )
 
 

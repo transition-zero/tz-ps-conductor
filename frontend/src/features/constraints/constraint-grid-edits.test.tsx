@@ -895,9 +895,7 @@ describe("a multi-line expression", () => {
 		await userEvent.keyboard("{Enter}");
 
 		// Assert
-		expect(
-			await screen.findByRole("form", { name: "Edit gas_cap" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "gas_cap" })).toBeVisible();
 		expect(
 			screen.queryByRole("textbox", { name: "Expression of gas_cap" }),
 		).not.toBeInTheDocument();
@@ -1095,9 +1093,7 @@ describe("a multi-line description", () => {
 		await userEvent.keyboard("{Enter}");
 
 		// Assert
-		expect(
-			await screen.findByRole("form", { name: "Edit noted" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "noted" })).toBeVisible();
 		expect(
 			screen.queryByRole("textbox", { name: "Description of noted" }),
 		).not.toBeInTheDocument();
@@ -1112,7 +1108,7 @@ describe("a multi-line description", () => {
 		await userEvent.keyboard("{Enter}");
 
 		// Assert
-		const opened = await screen.findByRole("form", { name: "Edit noted" });
+		const opened = await screen.findByRole("form", { name: "noted" });
 		await waitFor(() =>
 			expect(within(opened).getByLabelText("description")).toHaveFocus(),
 		);
@@ -1123,7 +1119,7 @@ describe("a multi-line description", () => {
 		await open();
 		act(() => cell("noted", "description").focus());
 		await userEvent.keyboard("{Enter}");
-		const opened = await screen.findByRole("form", { name: "Edit noted" });
+		const opened = await screen.findByRole("form", { name: "noted" });
 		await waitFor(() =>
 			expect(within(opened).getByLabelText("description")).toHaveFocus(),
 		);
@@ -1335,7 +1331,7 @@ describe("the server check", () => {
 		await within(cell("wind_share", "expression")).findByText(
 			"Error: No attribute p_nmo.",
 		);
-		expect(marksOf("c9")).toEqual([]);
+		expect(marksOf("c:c9")).toEqual([]);
 	});
 
 	describe("as the list changes", () => {

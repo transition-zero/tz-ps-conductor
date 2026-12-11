@@ -25,14 +25,14 @@ from tz_ps_datawarehouse import (
     Warehouse,
     WarehouseKind,
     WorkflowRunStore,
+    build_solved_network_writer,
 )
 from tz_ps_durable_runner import (
     DbosExportExecutor,
     DbosImportExecutor,
+    DbosScheduledJobSubmitter,
     DbosWorkflowRunExecutor,
     DurableConfig,
-    get_measures_backfill_result,
-    submit_measures_backfill,
 )
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -41,15 +41,16 @@ from tz_ps_ports import (
     ExportExecutor,
     ImportExecutor,
     ImportSteps,
-    MeasuresWritten,
     NetworkFileFormat,
     ObjectStore,
     ScheduledJobs,
+    ScheduledJobSubmitter,
     SolverDependencies,
     WorkflowRunExecutor,
     WorkflowRuns,
 )
 from tz_ps_runner import (
+    HandoverSpace,
     LocalProcessExporter,
     LocalProcessSolver,
     Runner,
@@ -79,6 +80,11 @@ from tz_ps_conductor.figures_backfill import FiguresBackfill
 from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_conductor.measures_backfill import (
+    MEASURES_JOB,
+    MeasuresBackfill,
+    build_measures_retry_token,
+)
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
@@ -90,6 +96,8 @@ from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.project import ProjectFactory
+    from tz_ps_conductor.tidy_up_jobs import TidyUpPace
     from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
@@ -115,6 +123,7 @@ _parsed_networks: ParsedNetworks | None = None
 _planned_reads: PlannedReads[PlannedRead] | None = None
 _read_limits: ReadLimits | None = None
 _read_budget: ReadBudget | None = None
+_measures_retry_token: str | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 _workflow_engine: WorkflowRuns | None = None
@@ -256,12 +265,12 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return start_runner(submits_the_backfills=True)
+    return start_runner()
 
 
-def start_runner(*, submits_the_backfills: bool) -> Runner:
-    """``submits_the_backfills`` counts only on the call that builds the runner; a runner
-    already started is answered as it is."""
+def start_runner(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
+    """``submits_the_jobs_due_at_start`` counts only on the call that builds the runner; a
+    runner already started is answered as it is."""
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -271,17 +280,8 @@ def start_runner(*, submits_the_backfills: bool) -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner(submits_the_backfills=submits_the_backfills)
+            _runner = build_runner(submits_the_jobs_due_at_start=submits_the_jobs_due_at_start)
         return _runner
-
-
-def run_measures_backfill() -> list[MeasuresWritten]:
-    """Gives each run the measures its framework declares and its version lacks, and
-    answers what each run gained. A runner this starts queues no backfill of its own, so
-    the one this waits for is the one that does the work. On a runner already started,
-    it waits for the one that lists the runs after the call."""
-    start_runner(submits_the_backfills=False)
-    return get_measures_backfill_result(submit_measures_backfill())
 
 
 def stop_runner() -> None:
@@ -289,6 +289,29 @@ def stop_runner() -> None:
     with _lock:
         stop_durable_runner()
         _runner = None
+
+
+def run_measures_backfill() -> None:
+    """Gives every stored version the measures its framework declares and it lacks, and
+    answers once no version lacks one. ``ci_scripts/build_elec_scale_fixture.py`` fills a
+    storage root with it, so a measure case reads the rows a backfill wrote. The service
+    does the same work on the scheduled job instead, two minutes at a time."""
+    backfill = _build_measures_backfill()
+    while backfill.find_next_version_missing_measures() is not None:
+        # A firing's window closes with work still left, and the call after it opens one
+        # of its own, so a part that answers False here is not the end of the work.
+        backfill.run_scheduled_job(MEASURES_JOB.name)
+
+
+def _build_measures_backfill() -> MeasuresBackfill:
+    storage = get_config(StorageConfig)
+    object_store = get_object_store()
+    return MeasuresBackfill(
+        get_warehouse(),
+        build_solvers(storage, object_store),
+        HandoverSpace(object_store, build_solved_network_writer(storage)),
+        get_measures_retry_token(),
+    )
 
 
 def get_persistence() -> Persistence:
@@ -389,6 +412,16 @@ def build_read_budget(limits: ReadLimits) -> ReadBudget:
     return ReadBudget(limits.budget_bytes)
 
 
+def get_measures_retry_token() -> str:
+    """The measures job and every read of a measure's status take this one token, because a
+    read that built its own would answer a state the job does not."""
+    global _measures_retry_token
+    with _lock:
+        if _measures_retry_token is None:
+            _measures_retry_token = build_measures_retry_token()
+        return _measures_retry_token
+
+
 def get_series_staging_space() -> SeriesStagingSpace:
     return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
@@ -422,6 +455,12 @@ def get_import_executor() -> ImportExecutor:
     return DbosImportExecutor(get_import_store())
 
 
+def get_scheduled_job_submitter() -> ScheduledJobSubmitter:
+    # The submitter enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosScheduledJobSubmitter()
+
+
 def get_export_executor() -> ExportExecutor:
     # The executor enqueues into the durable runtime, which only get_runner() starts.
     get_runner()
@@ -436,6 +475,7 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
     global _parsed_networks, _planned_reads, _read_limits, _read_budget
+    global _measures_retry_token
     global _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
@@ -454,6 +494,7 @@ def clear_dependencies() -> None:
                 _planned_reads = None
                 _read_limits = None
                 _read_budget = None
+                _measures_retry_token = None
                 _workflow_engine = None
                 _workflow_engine_discovered = False
 
@@ -470,11 +511,11 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner(*, submits_the_backfills: bool = True) -> Runner:
+def build_runner(*, submits_the_jobs_due_at_start: bool = True) -> Runner:
     storage = get_config(StorageConfig)
     return start_durable_runner(
         _build_durable_runner_dependencies(storage, get_object_store()),
-        submits_the_backfills=submits_the_backfills,
+        submits_the_jobs_due_at_start=submits_the_jobs_due_at_start,
     )
 
 
@@ -545,15 +586,16 @@ def read_takeover_seconds() -> float:
 def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> DurableRunnerDependencies:
-    config = get_config(DurableConfig)
+    solvers = build_solvers(storage, object_store)
+    handover = HandoverSpace(object_store, build_solved_network_writer(storage))
     return DurableRunnerDependencies(
         storage=storage,
         object_store=object_store,
         runs=get_persistence().run_store,
-        networks=get_warehouse().networks,
-        projects=get_warehouse().projects,
-        solvers=build_solvers(storage, object_store),
-        config=config,
+        warehouse=get_warehouse(),
+        solvers=solvers,
+        handover=handover,
+        config=get_config(DurableConfig),
         imports=_build_import_steps(),
         import_store=get_import_store(),
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
@@ -562,51 +604,72 @@ def _build_durable_runner_dependencies(
         workflow_runs=find_workflow_engine(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
-        figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
-        scheduled_jobs=_find_scheduled_jobs(),
+        scheduled_jobs=_find_scheduled_jobs(_build_tidy_up_jobs(solvers, handover)),
+        executor_mark=_root_lock,
     )
 
 
-def _find_scheduled_jobs() -> ScheduledJobs | None:
+def _build_tidy_up_jobs(
+    solvers: SolverRegistry, handover: HandoverSpace
+) -> tuple[ScheduledJobs, ...]:
+    # Imported here because tidy_up_jobs reaches project.py, which imports this module.
+    from tz_ps_conductor.tidy_up_jobs import TidyUpJobs
+
+    return (
+        MeasuresBackfill(get_warehouse(), solvers, handover, get_measures_retry_token()),
+        FiguresBackfill(get_warehouse(), get_series_staging_space()),
+        TidyUpJobs(_build_project_factory(), get_read_budget(), _build_tidy_up_pace()),
+    )
+
+
+def _build_tidy_up_pace() -> TidyUpPace:
+    from tz_ps_conductor.tidy_up_jobs import TidyUpPace
+
+    held = get_config(ComputeConfig)
+    return TidyUpPace(held.tidy_up_seconds, held.tidy_up_pause_multiple)
+
+
+def _build_project_factory() -> ProjectFactory:
+    # Imported here because project.py imports this module.
+    from tz_ps_conductor.project import Project
+
+    return Project.build_factory(
+        get_warehouse(),
+        get_series_staging_space(),
+        get_parsed_networks(),
+        get_planned_reads(),
+        get_read_limits(),
+    )
+
+
+def _find_scheduled_jobs(conductor_jobs: tuple[ScheduledJobs, ...]) -> tuple[ScheduledJobs, ...]:
     # Only the process that owns the storage root runs them: a notebook's run stops with it.
     if _root_lock is None:
-        return None
-    return get_persistence().scheduled_jobs
+        return ()
+    providers = (get_persistence().scheduled_jobs, *conductor_jobs)
+    return tuple(provider for provider in providers if provider is not None)
 
 
 def _build_import_steps() -> ImportSteps:
-    # Imported here because project.py, which NetworkImports builds on, imports this module.
+    # Imported here because network_imports reaches project.py, which imports this module.
     from tz_ps_conductor.network_imports import NetworkImports
-    from tz_ps_conductor.project import Project
 
     store = get_import_store()
     return NetworkImports(
-        projects=Project.build_factory(
-            get_warehouse(),
-            get_series_staging_space(),
-            get_parsed_networks(),
-            get_planned_reads(),
-            get_read_limits(),
-        ),
+        projects=_build_project_factory(),
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
+        jobs=DbosScheduledJobSubmitter(),
     )
 
 
 def build_network_exports(executor: ExportExecutor) -> NetworkExports:
-    # Imported here because project.py, which NetworkExports builds on, imports this module.
+    # Imported here because network_exports reaches project.py, which imports this module.
     from tz_ps_conductor.network_exports import NetworkExports
-    from tz_ps_conductor.project import Project
 
     return NetworkExports(
-        projects=Project.build_factory(
-            get_warehouse(),
-            get_series_staging_space(),
-            get_parsed_networks(),
-            get_planned_reads(),
-            get_read_limits(),
-        ),
+        projects=_build_project_factory(),
         networks=get_warehouse().networks,
         store=get_export_store(),
         space=get_export_space(),
