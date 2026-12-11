@@ -2236,7 +2236,7 @@ export function ComponentsPageCard({
 											}
 											foot={
 												addsRows ? (
-													<AddRow onAdd={() => addRow(false)} />
+													<AddRow noun={noun} onAdd={() => addRow(false)} />
 												) : undefined
 											}
 											clearOf={barUp ? bar : undefined}

@@ -853,10 +853,17 @@ reason `retries_exhausted`.
 - **Recovery is a take-over, `takeover_seconds` after a process stops.** Each launch has an
   executor id of its own and writes a heartbeat every `heartbeat_seconds`. A live process
   continues the work of a process whose last heartbeat is older than `takeover_seconds`:
-  its solves and imports, and each workflow run whose step packages it has. A restarted
-  process does not know its old id, so its own interrupted work continues after that
-  limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
-  the process starts, so the take-over runs without waiting for traffic.
+  its solves and imports, and each workflow run whose step packages it has. The HTTP app's
+  lifespan builds the runner when the process starts, so the take-over runs without
+  waiting for traffic.
+- **The next server on a storage root continues a solve at once.** A server that stops
+  ends each solve process and each workflow run, and removes its heartbeat. A server that
+  ends without its stop, such as a kill, leaves its executor id in
+  `<root_path>/state/conductor.lock`, and the next server on that root removes the
+  heartbeat of that id when it starts. A stop during an import, an export or a backfill
+  keeps the heartbeat, so all work of that process then continues after
+  `takeover_seconds`, 5 minutes by default. So does the work of a notebook that is killed,
+  because a notebook takes no root lock.
 - **A process paused for longer than `takeover_seconds` looks stopped.** A live process
   then takes over its workflow runs and runs the current step again. When the paused
   process continues, it also runs that step to the end, so the side effects of the step

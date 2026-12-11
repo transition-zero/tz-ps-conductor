@@ -482,7 +482,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	expect(names("buses")).toContain("East");
 	expect(tab(/^Buses/)).toHaveTextContent("Buses4");
 	const east = await row("Buses", /^East/);
-	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 
 	// Act
 	click("buses", named("buses", "East"));

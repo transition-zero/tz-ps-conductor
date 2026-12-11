@@ -736,7 +736,12 @@ function VisualisationTabCharts({
 	);
 	if (cards.length === 0 && adding === undefined)
 		return page(
-			<AddCardBox heading={t`No cards yet`} className="h-75" onPick={add}>
+			<AddCardBox
+				heading={t`No cards yet`}
+				className="h-75"
+				size="lg"
+				onPick={add}
+			>
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
@@ -987,10 +992,12 @@ function VisualisationTabCharts({
 				onReset={onReset}
 				editor={{
 					panel: settingsPanel,
+					hidden: editing.panel === "hidden",
 					tab: editing.tab ?? "chart",
 					onTab: onEditorTab,
 					onType: setEditedType,
 					onHide,
+					onShow: () => edit(editing.card, { ...search(), panel: undefined }),
 				}}
 			/>
 		);
@@ -1589,11 +1596,13 @@ function VisualisationTabCharts({
 function AddCardBox({
 	heading,
 	className,
+	size,
 	onPick,
 	children,
 }: {
 	heading: string;
 	className?: string;
+	size?: "lg";
 	onPick: (kind: CardContent["kind"]) => void;
 	children?: ReactNode;
 }) {
@@ -1611,7 +1620,12 @@ function AddCardBox({
 			/>
 			<h2 className="mt-1.5 font-semibold text-base">{heading}</h2>
 			{children}
-			<AddCardMenu variant="default" kinds={KINDS} onPick={onPick} />
+			<AddCardMenu
+				variant="default"
+				size={size}
+				kinds={KINDS}
+				onPick={onPick}
+			/>
 		</div>
 	);
 }

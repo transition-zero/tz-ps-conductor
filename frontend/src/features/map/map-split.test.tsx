@@ -1562,7 +1562,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
+test("an empty tab under the filter keeps its headers with Add a load under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1575,7 +1575,9 @@ test("an empty tab under the filter keeps its headers with Add a row under them"
 	expect(
 		await table.findByRole("columnheader", { name: /^name/ }),
 	).toBeVisible();
-	expect(await table.findByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(
+		await table.findByRole("button", { name: "Add a load" }),
+	).toBeVisible();
 	expect(table.queryByText(/^No /)).toBeNull();
 });
 
@@ -1889,7 +1891,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
-		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	});
 
 	test("a value edited in Full view is saved from its bar", async () => {
@@ -2471,7 +2473,7 @@ describe("the draft", () => {
 		await cell("wind", "name");
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 		// Assert
 		await act(async () => draftsSettled());
@@ -2532,7 +2534,7 @@ describe("the draft", () => {
 		expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 		// Assert
 		expect(await cell("New generator 1", "name")).toBeInTheDocument();
@@ -2551,7 +2553,7 @@ describe("the draft", () => {
 		await cell("wind", "name");
 
 		// Assert
-		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	});
 
 	test("an earlier version's table edits nothing", async () => {

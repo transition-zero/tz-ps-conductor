@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import pickle
+import threading
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import NamedTuple, override
@@ -47,6 +48,7 @@ from tz_ps_ports import (
     SolveAttempt,
     SolverDependencies,
     SolveRequest,
+    SolveStoppedError,
     SolveTask,
     TransientSolveError,
     build_log_context,
@@ -60,8 +62,18 @@ from tz_ps_runner import (
     Runner,
     SolveError,
     SolverRegistry,
+    start_solves_in_this_process,
+    stop_solves_in_this_process,
+)
+from tz_ps_runner.solves_in_this_process import (
+    add_solve_in_this_process,
+    validate_the_solves_are_not_stopping,
 )
 from tz_ps_testing.solved_handover import write_solved_handover
+
+_TIMEOUT_SECONDS = 60.0
+# Long enough for the stop to start its wait before the solve leaves.
+_RELEASE_SECONDS = 0.5
 
 
 class _Solver:
@@ -80,6 +92,8 @@ class _Solver:
             raise RuntimeError("solver crashed")
         if self._behaviour == "transient":
             raise TransientSolveError("licence server refused the connection")
+        if self._behaviour == "stopped":
+            raise SolveStoppedError
         return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
 
 
@@ -162,6 +176,113 @@ def test_a_transient_failure_escapes_the_worker_and_records_no_outcome(
     job = runner.runs.get_job(job_id)
     assert job.outcome is None
     assert job.status is not JobStatus.FAILED
+
+
+def test_a_solve_the_stop_of_its_process_ended_escapes_the_worker_and_records_no_outcome(
+    runner: Runner, run_id: str, stored_network: NetworkRef
+) -> None:
+    # Arrange
+    runner.solvers.add_solver(_Solver("stopped"))
+    job_id = runner.runs.create_job(run_id)
+
+    # Act
+    with pytest.raises(SolveStoppedError):
+        _drive(runner, job_id, stored_network)
+
+    # Assert
+    assert runner.runs.get_job(job_id).outcome is None
+
+
+class _SolverHeldBeforeItSolves(_Solver):
+    """Holds the solve step at the provisioning check, which the worker makes before it
+    reaches the solver."""
+
+    def __init__(self) -> None:
+        super().__init__("ok")
+        self.asked = threading.Event()
+        self.release = threading.Event()
+
+    def is_provisioned(self) -> bool:
+        self.asked.set()
+        self.release.wait(_TIMEOUT_SECONDS)
+        return True
+
+
+@pytest.fixture
+def solve_held_before_its_solver(
+    runner: Runner, run_id: str, stored_network: NetworkRef
+) -> Iterator[tuple[_SolverHeldBeforeItSolves, str]]:
+    """The held solver and the id of the job whose solve step waits on it."""
+    solver = _SolverHeldBeforeItSolves()
+    runner.solvers.add_solver(solver)
+    job_id = runner.runs.create_job(run_id)
+    task = SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+    step = threading.Thread(target=runner.worker.solve, args=(task,), daemon=True)
+    step.start()
+    assert solver.asked.wait(_TIMEOUT_SECONDS)
+    yield solver, job_id
+    solver.release.set()
+    step.join(_TIMEOUT_SECONDS)
+    start_solves_in_this_process()
+
+
+def test_a_stop_answers_a_solve_that_has_not_reached_its_solver(
+    solve_held_before_its_solver: tuple[_SolverHeldBeforeItSolves, str],
+) -> None:
+    # Arrange
+    _, job_id = solve_held_before_its_solver
+
+    # Act
+    running = stop_solves_in_this_process(0.0)
+
+    # Assert
+    assert running == [job_id]
+
+
+def test_a_stop_waits_for_a_solve_to_leave_its_step(
+    solve_held_before_its_solver: tuple[_SolverHeldBeforeItSolves, str],
+) -> None:
+    # Arrange
+    solver, _ = solve_held_before_its_solver
+    threading.Timer(_RELEASE_SECONDS, solver.release.set).start()
+
+    # Act
+    running = stop_solves_in_this_process(_TIMEOUT_SECONDS)
+
+    # Assert
+    assert running == []
+
+
+def test_a_solve_that_outlives_the_stop_stays_refused_after_the_next_start() -> None:
+    with add_solve_in_this_process("old-job"):
+        assert stop_solves_in_this_process(0.0) == ["old-job"]
+
+        start_solves_in_this_process()
+
+        with pytest.raises(SolveStoppedError):
+            validate_the_solves_are_not_stopping()
+
+    with add_solve_in_this_process("new-job"):
+        validate_the_solves_are_not_stopping()
+
+
+def test_a_solve_is_refused_while_this_process_stops(
+    runner: Runner, run_id: str, stored_network: NetworkRef
+) -> None:
+    # Arrange
+    runner.solvers.add_solver(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+    stop_solves_in_this_process(0.0)
+
+    # Act
+    try:
+        with pytest.raises(SolveStoppedError):
+            _drive(runner, job_id, stored_network)
+    finally:
+        start_solves_in_this_process()
+
+    # Assert
+    assert runner.runs.get_job(job_id).status is JobStatus.SUBMITTED
 
 
 def test_a_malformed_solve_failure_still_reaches_a_terminal_state(

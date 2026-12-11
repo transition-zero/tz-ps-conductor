@@ -14,6 +14,7 @@ import {
 	useState,
 } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
@@ -51,6 +52,7 @@ export function NetworkCard({
 	version?: string;
 }) {
 	const { t, i18n } = useLingui();
+	const writes = useDraftAccess() === "writer";
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -111,7 +113,7 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
-				{version === undefined && (
+				{writes && (
 					<Link
 						{...componentTypeLink(network.project, network.name, null, "buses")}
 						search={{ add: true }}

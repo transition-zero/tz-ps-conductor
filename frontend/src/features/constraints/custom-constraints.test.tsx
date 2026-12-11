@@ -451,7 +451,7 @@ test("a network with no custom constraints shows its grid with only Add a row", 
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Add a row" }),
+		await screen.findByRole("button", { name: /^Add an? / }),
 	).toBeVisible();
 	expect(screen.queryByText("No custom constraints")).toBeNull();
 	expect(
