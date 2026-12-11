@@ -35,7 +35,7 @@ With the 21 tools of #2812, the server then holds 30.
 | Tool | Contract |
 | --- | --- |
 | `solve_network(project, network, version_id, method?, params?, idempotency_key?)` | Run one method on one stored version. Return `run_id`, the input version, the status and the warnings at once. |
-| `get_run(run_id, wait_seconds=30, log_limit=10, log_after?, log_attempt?)` | Return the run state and one page of the log. Wait at most 50 seconds for the run to end. |
+| `get_run(run_id, wait_seconds=0, log_limit=10, log_after?, log_attempt?)` | Return the run state and one page of the log, at once. With `wait_seconds`, wait at most 50 seconds for the run to end. |
 | `list_runs(project?, network?, version_id?, is_in_flight?, offset=0, limit=20)` | Return one page of runs, newest first, through the filters of `RunFilter`. |
 | `cancel_run(run_id)` | Use `Runner.cancel`. Keep its refusals: `RunFinishedError` and `RunWritingResultsError`. |
 | `get_results_summary(project, network, version_id?, group?, name_prefix?, offset=0, limit=20)` | Return the objective, the constraints and the output constants of each component type. |
@@ -93,7 +93,8 @@ The structured run state decides whether a run succeeded. The log text does not.
 - With no `log_after`, it returns the last `log_limit` lines of the attempt.
 - With `log_after`, it returns the first `log_limit` lines whose `seq` is greater.
 - `log_limit=0` returns no lines, for a status check that repeats.
-- `log_attempt` selects an earlier attempt, as a response named it. Left out, the read takes the attempt that wrote the most recent line.
+- `log_attempt` selects an earlier attempt, as a response named it. Left out, the read takes the attempt that wrote the most recent line. An attempt that holds no line is refused: a response names only an attempt that wrote one.
+- A response names an attempt by its job and its number alone (owner, 2026-12-09). The run store's count of an attempt's restarts is not answered: it counts only a restart that dropped lines, so it reads 0 after a recovery that dropped none. A line of the log says that the attempt restarted.
 
 `log_limit` is at most 200, and one log page holds at most 32 KiB of JSON.
 A line that is too long for the page keeps its start.
@@ -254,7 +255,7 @@ These are two reads, so a run that is submitted between them moves `total` and `
 
 ### Waits
 
-`get_run` and `get_export` follow `get_import`: a default of 30 seconds, a maximum of 50, and 0 for the state now.
+`get_export` follows `get_import`: a default of 30 seconds, a maximum of 50, and 0 for the state now. `get_run` takes the same maximum and a default of 0 (#3182): a solve can take hours, so the client starts it, tells the user that it continues in the background and that a quit of Conductor stops it, and reads its state only when the user asks.
 An operation that ended returns at once.
 The wait uses a monotonic deadline and an asynchronous sleep, and each storage call runs in a worker thread.
 Progress shows the time waited. It does not show how much of the solve is done.
@@ -398,6 +399,7 @@ The [test design](2026-12-01-mcp-read-results-test-design.md) holds the fixtures
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | A solve is followed to `succeeded` without any call outlasting the client's timeout | Scenario: `solve_network`, then `get_run` with a wait until `succeeded`. Unit: a wait over 50 seconds is cut to 50. |
+| A solve is left in the background | Scenario: `solve_network`, then one `get_run` with no wait answers a run that has not ended. Unit: the default of `wait_seconds` is 0. A real server: a client that disconnects during its wait leaves the solve to succeed. |
 | A summary stays within its cap | Unit: a summary of a large network holds at most 60,000 bytes, and each group returns its `total`. Unit: the text block of the largest exact read is compact JSON within the cap. |
 | Output series page | Unit: `read_output_series` over two windows returns each cell once, and `next_offset` is `null` at the end. |
 | An export writes to the allowed folder only | Scenario: `export_results`, then `get_export`. The file is in `mcp.export_folder`, and a project or network name that holds `:` writes there too. |

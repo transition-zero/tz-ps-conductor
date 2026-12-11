@@ -61,6 +61,7 @@ from tz_ps_ports import (
     SolveError,
     Solver,
     SolveRequest,
+    SolveStoppedError,
     SolveTask,
     TransientSolveError,
     build_log_context,
@@ -71,6 +72,7 @@ from tz_ps_runner.errors import RunTargetMismatchError, UnknownSolverError
 from tz_ps_runner.fold import as_network_status
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.solves_in_this_process import add_solve_in_this_process
 
 logger = logging.getLogger(__name__)
 
@@ -342,9 +344,10 @@ class LocalSolveWorker:
     def solve(self, task: SolveTask) -> SolveAttempt:
         """Do not narrow the guards below to the failures a conforming solver raises. Only
         ``TransientSolveError`` may leave here; any other escape strands the job in
-        RUNNING.
+        RUNNING. Do not widen them to ``BaseException`` either: ``SolveStoppedError`` leaves
+        the job in RUNNING on purpose, for the process that continues it.
         """
-        with set_log_context(job=task.job_id):
+        with add_solve_in_this_process(task.job_id), set_log_context(job=task.job_id):
             try:
                 run_id = self._lifecycle.get_run_of_job(task.job_id).run_id
             except Exception as failure:
@@ -447,7 +450,7 @@ class LocalSolveWorker:
         decides, whatever the solver gave."""
         try:
             handover = solver.solve(request)
-        except Exception:
+        except (Exception, SolveStoppedError):
             if request.cancellation.is_cancelled():
                 return self._discard_the_cancelled_attempt(job_id)
             raise

@@ -547,7 +547,7 @@ test("a reader offers no Add, no Add a row, no Edit… and no cell edits", async
 		screen.queryByRole("button", { name: "Add custom constraint" }),
 	).not.toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: "Add a row" }),
+		screen.queryByRole("button", { name: /^Add an? / }),
 	).not.toBeInTheDocument();
 	await userEvent.pointer({
 		keys: "[MouseRight]",
@@ -696,7 +696,7 @@ test("an earlier version has no Add a row", async () => {
 
 	// Assert
 	expect(
-		screen.queryByRole("button", { name: "Add a row" }),
+		screen.queryByRole("button", { name: /^Add an? / }),
 	).not.toBeInTheDocument();
 });
 
@@ -2003,7 +2003,7 @@ test("Add a row under the grid numbers each new constraint past the names in use
 	await open();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 	// Assert
 	expect(await findAdded("New custom constraint 2")).toBeVisible();
@@ -2113,7 +2113,7 @@ test("a name typed into its cell keeps a leading U+FEFF, which the API keeps", a
 test("a row added with no expression is left out of the check, so another constraint's Apply goes through", async () => {
 	// Arrange
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 	await findAdded("New custom constraint 1");
 	await openPanelOn("gas_cap");
 

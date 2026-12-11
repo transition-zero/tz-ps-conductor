@@ -684,7 +684,7 @@ export class WebDriver implements DraftLockDriver {
 		const [first] = this.spec?.generators ?? [];
 		await expect(cell(page, first?.name ?? "", "name")).toBeVisible();
 		for (const name of [
-			"Add a row",
+			"Add a generator",
 			"Add generator",
 			"More ways to add generators",
 		])
@@ -728,7 +728,7 @@ export class WebDriver implements DraftLockDriver {
 	async confirmCanAddComponents(tab: string) {
 		const page = await this.pageOf(tab);
 		for (const name of [
-			"Add a row",
+			"Add a generator",
 			"Add generator",
 			"More ways to add generators",
 		]) {

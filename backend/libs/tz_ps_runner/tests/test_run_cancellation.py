@@ -25,6 +25,7 @@ from tz_ps_ports import (
     SolveCancelledError,
     SolveError,
     SolveRequest,
+    SolveStoppedError,
     SolveTask,
 )
 from tz_ps_runner import (
@@ -275,6 +276,14 @@ class TestTheWorkerAndACancel:
         assert attempt.outcome == Outcome.build_cancelled()
         assert HandoverSpace(handover_store, handover_writer).list_job_ids() == []
 
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            SolveError(FailureReason.SOLVER_ERROR, "the solve process closed its pipe"),
+            SolveStoppedError(),
+        ],
+        ids=["solve-error", "stop-of-the-process"],
+    )
     def test_a_solve_that_fails_after_a_cancel_ends_cancelled_and_leaves_no_handover(
         self,
         runner: Runner,
@@ -282,11 +291,12 @@ class TestTheWorkerAndACancel:
         stored_network: NetworkRef,
         handover_store: ObjectStore,
         handover_writer: SolvedNetworkWriter,
+        failure: BaseException,
     ) -> None:
         def fail_after_the_cancel(request: SolveRequest) -> None:
             runner.cancel(run_id)
             write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
-            raise SolveError(FailureReason.SOLVER_ERROR, "the solve process closed its pipe")
+            raise failure
 
         runner.solvers.add_solver(_Solver(fail_after_the_cancel))
 

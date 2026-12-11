@@ -1,5 +1,7 @@
 import type { ResizeHandleAxis } from "react-grid-layout";
 import type { ChartFilter } from "@/features/visualisation/filters";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/ui/button";
 
 // One array for a network with no snapshots: the save path memoises on it, so a fresh
 // one each render would rebuild the actions.
@@ -8,11 +10,14 @@ export const FACET_LIMIT = 12;
 export const X_LIMIT = 100;
 export const ZOOM_PAUSE = 350;
 /**
- * A card header's text toggle, such as Customise or Export: underlined while open, and an
- * icon alone in a card under `@2xl` (42rem) wide. Its label takes HEADER_LABEL.
+ * A card header's text toggle, such as Customise or Export: the link button in the
+ * header's own colour, underlined while open, and an icon alone in a card under `@2xl`
+ * (42rem) wide. Its label takes HEADER_LABEL.
  */
-export const HEADER_TOGGLE =
-	"relative inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-1 @max-2xl:w-7 font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5";
+export const HEADER_TOGGLE = cn(
+	buttonVariants({ variant: "link", size: "sm" }),
+	"relative gap-1.5 rounded-sm px-1 @max-2xl:w-7 text-inherit text-sm aria-expanded:underline data-popup-open:underline active:not-aria-[haspopup]:translate-y-0 [&_svg]:size-3.5",
+);
 export const HEADER_LABEL = "@max-2xl:sr-only";
 // The container queries' widths in rem, `@md` and `@2xl`, for what CSS cannot reach:
 // the portalled menu and tooltips.
