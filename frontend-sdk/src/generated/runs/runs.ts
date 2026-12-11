@@ -89,8 +89,6 @@ import type {
   NetworkDerivedValues,
   NetworkMethodPage,
   Run,
-  RunComparison,
-  RunComparisonQuery,
   RunCreate,
   RunLogPage,
   RunMeasures,
@@ -773,86 +771,7 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
 
 
 
-export const getCompareRunsUrl = () => {
-
-
-
-
-  return `/runs:compare`
-}
-
-/**
- * Reads each run's measures as `POST /runs/{id}/measures:query` does and its
- * network's current derived values as `GET /runs/{id}/derived-values` does,
- * then lines them up by name, derived values ignoring case. Writes nothing.
- * @summary Compare the measures and derived values of completed runs.
- */
-export const compareRuns = async (runComparisonQuery: RunComparisonQuery, options?: Parameters<typeof customFetch>[1]): Promise<RunComparison> => {
-
-  return customFetch<RunComparison>(getCompareRunsUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(runComparisonQuery)
-  }
-);}
-
-
-
-
-
-export const getCompareRunsMutationKey = () => ['compareRuns'] as const;
-
-export const getCompareRunsMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compareRuns>>, TError,CompareRunsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof compareRuns>>, TError,CompareRunsMutationVariables, TContext> => {
-
-const mutationKey = getCompareRunsMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof compareRuns>>, CompareRunsMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  compareRuns(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CompareRunsMutationResult = NonNullable<Awaited<ReturnType<typeof compareRuns>>>
-    export type CompareRunsMutationBody = RunComparisonQuery
-    export type CompareRunsMutationError = ErrorType<Error>
-    export type CompareRunsMutationVariables = {data: RunComparisonQuery}
-
-    /**
- * Reads each run's measures as `POST /runs/{id}/measures:query` does and its
- * network's current derived values as `GET /runs/{id}/derived-values` does,
- * then lines them up by name, derived values ignoring case. Writes nothing.
- * @summary Compare the measures and derived values of completed runs.
- */
-export const useCompareRuns = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compareRuns>>, TError,CompareRunsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof compareRuns>>,
-        TError,
-        CompareRunsMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCompareRunsMutationOptions(options), queryClient);
-    }
-    export const getGetRunUrl = (id: string,) => {
+export const getGetRunUrl = (id: string,) => {
 
 
 

@@ -30,6 +30,13 @@ import {
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
+	cellOf,
+	findBoolEditor,
+	findCellOf,
+	queryBoolEditor,
+	queryCellOf,
+} from "@/test/grid-rows";
+import {
 	abortIndexedDbCommits,
 	deleteInIndexedDb,
 	failIndexedDbReads,
@@ -102,14 +109,14 @@ async function open(type = "buses", first = "Z1", search = "") {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/${type}${search}`,
 	});
-	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await findCellOf(first, "name");
 	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
 	await act(async () => queryObserversNotified());
 	return rendered;
 }
 
 function cell(row: string, column: string) {
-	return screen.getByTestId(gridTestId.cell(row, column));
+	return cellOf(row, column);
 }
 
 const marked = (row: string, column: string) =>
@@ -526,7 +533,7 @@ async function goTo(
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/${type}` }),
 	);
-	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await findCellOf(first, "name");
 }
 
 async function editIdx(row: string, to: string) {
@@ -1634,7 +1641,7 @@ test("an earlier version reads no referring type's description", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/buses`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1", "name"));
+	await findCellOf("Z1", "name");
 	await act(async () => draftsSettled());
 
 	// Assert
@@ -2072,7 +2079,7 @@ test("a rename that waits on a read still applies after a Revert empties the dra
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	await findCellOf("Z3", "name");
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
@@ -2081,7 +2088,7 @@ test("a rename that waits on a read still applies after a Revert empties the dra
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/shapes` }),
 	);
-	await screen.findByTestId(gridTestId.cell("S-bus", "idx"));
+	await findCellOf("S-bus", "idx");
 	await userEvent.click(
 		within(cell("S-bus", "idx")).getByRole("button", {
 			name: "Revert Idx of S-bus",
@@ -2224,7 +2231,7 @@ test("a rename that waits on a read still applies after Undo empties the draft",
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	await findCellOf("Z3", "name");
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
@@ -2290,7 +2297,7 @@ test("a rename that waits on a read still applies after Undo empties a draft who
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	await findCellOf("Z3", "name");
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
@@ -2361,7 +2368,7 @@ test.each([
 		await act(async () =>
 			router.navigate({ href: `${NETWORK}/components/buses` }),
 		);
-		await screen.findByTestId(gridTestId.cell("Z3", "name"));
+		await findCellOf("Z3", "name");
 		queryClient.removeQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7")
 				.queryKey,
@@ -2913,14 +2920,12 @@ test("a rename whose saved rows cannot be read is refused with its reason", asyn
 test("a renamed row stays shown under the saved name ?only= picked", async () => {
 	// Arrange
 	await open("buses", "Z3", "?only=Z3");
-	expect(screen.queryByTestId(gridTestId.cell("Z1", "name"))).toBeNull();
+	expect(queryCellOf("Z1", "name")).toBeNull();
 	await rename("Z3", "Z9");
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
 	await userEvent.type(filter, "Q");
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z3", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3", "name")).toBeNull());
 
 	// Act
 	await userEvent.clear(filter);
@@ -3254,4 +3259,182 @@ test("a range's Revert of the type lets go of an idx held at its saved text", as
 
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+const CREATED_Z4 = {
+	op: "create",
+	type: "buses",
+	name: "Z4",
+	id: "c4",
+	body: { v_nom: 1 },
+};
+
+// A row the draft adds, by its create's id.
+const created = (id: string, column: string) =>
+	screen.getByTestId(gridTestId.cell(`c:${id}`, column));
+
+async function renameTo(id: string, to: string) {
+	await userEvent.dblClick(created(id, "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, to);
+}
+
+test("Tab from a rename another tab's create took the name from edits the next cell of its own row", async () => {
+	// Arrange
+	storeEntries([CREATED_Z4]);
+	await open();
+	await renameTo("c4", "Z5");
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			CREATED_Z4,
+			{ op: "create", type: "buses", name: "Z5", id: "c5", body: {} },
+		],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await userEvent.keyboard("{Tab}9");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	await waitFor(() => expect(created("c5", "name")).toHaveTextContent("Z5"));
+	const next = screen.getByRole<HTMLInputElement>("textbox", {
+		name: "V nom of Z4",
+	});
+	expect(next).toHaveFocus();
+	expect(next.value).toMatch(/9$/);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() => expect(created("c4", "v_nom")).toHaveTextContent("9"));
+	expect(created("c4", "name")).toHaveTextContent("Z4");
+	expect(created("c5", "v_nom")).not.toHaveTextContent("9");
+});
+
+test("Tab from a rename whose saved rows cannot be read edits the next cell of its row", async () => {
+	// Arrange
+	storeEntries([CREATED_Z4, { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } }]);
+	server.use(
+		http.get(SHAPE_ROWS, () => HttpResponse.json({}, { status: 500 })),
+	);
+	await open();
+	await renameTo("c4", "Z5");
+
+	// Act
+	await userEvent.keyboard("{Tab}9{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	await waitFor(() => expect(created("c4", "v_nom")).toHaveTextContent("9"));
+	expect(created("c4", "name")).toHaveTextContent("Z4");
+});
+
+test("Tab from a rename of a created row with a column filter on edits its next cell under the new name", async () => {
+	// Arrange
+	storeEntries([CREATED_Z4]);
+	await open(
+		"buses",
+		"Z2",
+		`?filter=${encodeURIComponent(JSON.stringify({ name: { not: ["Z1"] } }))}`,
+	);
+	expect(queryCellOf("Z1", "name")).toBeNull();
+	await renameTo("c4", "Z5");
+
+	// Act
+	await userEvent.keyboard("{Tab}9{Enter}");
+
+	// Assert
+	await waitFor(() => expect(created("c4", "v_nom")).toHaveTextContent("9"));
+	expect(created("c4", "name")).toHaveTextContent("Z5");
+	await storedBecomes({
+		entries: [{ ...CREATED_Z4, name: "Z5", body: { v_nom: 9 } }],
+	});
+});
+
+test("a switch Tab opens before a rename lands writes each flip to the renamed row", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: [
+				field("active", { value_type: "bool", default: false, rank: 1 }),
+				field("v_nom", { unit: "kV", default: 1, rank: 2 }),
+			],
+			shapes: SHAPE_FIELDS,
+		},
+		rows: { buses: BUSES, shapes: SHAPES },
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	const naming = { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } };
+	storeEntries([CREATED_Z4, naming]);
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await renameTo("c4", "Z5");
+
+	// Act
+	await userEvent.keyboard("{Tab} ");
+
+	// Assert
+	const opened = await findBoolEditor("Active of Z4");
+	expect(opened).toHaveFocus();
+	expect(created("c4", "name")).toHaveTextContent("Z4");
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await waitFor(() => expect(created("c4", "name")).toHaveTextContent("Z5"));
+	await entriesBecome([
+		{ ...CREATED_Z4, name: "Z5", body: { v_nom: 1, active: true } },
+		{ ...naming, patch: { idx: "Z5" } },
+	]);
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await entriesBecome([
+		{ ...CREATED_Z4, name: "Z5", body: { v_nom: 1, active: false } },
+		{ ...naming, patch: { idx: "Z5" } },
+	]);
+	expect(queryBoolEditor("Active of Z5")).not.toBeChecked();
+});
+
+test("Tab from a rename of a create the old app wrote without an id edits the next cell of that row", async () => {
+	// Arrange
+	storeEntries([
+		{ op: "create", type: "buses", name: "Z4", body: { v_nom: 1 } },
+	]);
+	await open();
+	await userEvent.dblClick(cell("Z4", "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z5");
+
+	// Act
+	await userEvent.keyboard("{Tab}9{Enter}");
+
+	// Assert
+	await storedBecomes({
+		entries: [
+			{
+				op: "create",
+				type: "buses",
+				name: "Z5",
+				id: "component-create-0",
+				body: { v_nom: 9 },
+			},
+		],
+	});
+	expect(cell("Z5", "v_nom")).toHaveTextContent("9");
 });

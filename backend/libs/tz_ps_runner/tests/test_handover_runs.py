@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import duckdb
 import pytest
@@ -46,9 +46,14 @@ from tz_ps_models import (
     RunWarning,
     SeriesIdentity,
     SeriesSupport,
+    SolveOption,
+    SolveOptions,
+    SolveOptionType,
     StoredVersionInput,
+    ValueKind,
     ValueType,
     VersionId,
+    build_fix_applied_key,
 )
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.values import MetadataValue
@@ -833,3 +838,120 @@ class TestAFixFromAHandoverIntoAHandover:
             "not_run",
             {},
         )
+
+
+class _FixOnSolveFramework(_FauxFramework):
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        fixes = tuple(
+            SolveOption(
+                name=name,
+                value_type=SolveOptionType.BOOLEAN,
+                default=False,
+                description="Fixes once the solve succeeds.",
+                writes_inputs=True,
+            )
+            for name in ("fix_limits", "fix_profile", "fix_nothing")
+        )
+        return (
+            RunMethod(
+                name="optimize",
+                label="Optimize",
+                description="Solves it.",
+                options=SolveOptions(options=fixes),
+            ),
+        )
+
+
+class _FixOnSolveSolver(_DispatchingSolver):
+    """Writes its dispatch beside the inputs a ticked fix changes, and records each such fix:
+    ``fix_limits`` fixes ``p_max_pu`` to a constant, ``fix_profile`` replaces its series, and
+    ``fix_nothing`` changes nothing, so it records nothing."""
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        self.requests.append(request)
+        changed = Parameter(attribute="p_max_pu", values=(0.7,), value_kind=ValueKind.CONSTANT)
+        recorded: dict[str, MetadataValue] = {}
+        statics: list[dict[str, object]] = [
+            {
+                "component_type": "Generator",
+                "component_name": "gas",
+                **changed.model_dump(mode="json"),
+            }
+        ]
+        series = {_GAS_P: (30.0, 40.0)}
+        if request.params.get("fix_limits"):
+            recorded[build_fix_applied_key("fix_limits")] = "limits"
+        if request.params.get("fix_profile"):
+            recorded[build_fix_applied_key("fix_profile")] = "profiles"
+            statics = []
+            series[_GAS_P_MAX_PU] = (0.5, 0.6)
+        return write_solved_handover(
+            request.output_handover,
+            metadata={OBJECTIVE: 1500.0, **recorded},
+            timesteps=TIMESTEPS,
+            statics=statics,
+            series=series,
+        )
+
+
+@pytest.fixture
+def fixing_on_solve(
+    run_store: RunStore,
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    space: HandoverSpace,
+    input_handover: NetworkHandover,
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Solving:
+    framework = _FixOnSolveFramework()
+    monkeypatch.setitem(framework_registry._frameworks, framework.normalised_name, framework)
+    return _solving(run_store, networks, projects, space, _FixOnSolveSolver())
+
+
+class TestASolveThatFixesItsOptimaFromAHandoverIntoAHandover:
+    def test_the_target_holds_the_changed_input_beside_the_results(
+        self, fixing_on_solve: _Solving, space: HandoverSpace
+    ) -> None:
+        # Act
+        fixing_on_solve.runner.solve(
+            HANDOVER_REQUEST.model_copy(update={"solve_params": {"fix_limits": True}})
+        )
+
+        # Assert
+        target = space.build_handover_from_record(TARGET_KEYS)
+        topology = _read_topology(target)
+        components = cast("list[dict[str, object]]", topology["components"])
+        assert (components[0]["p_max_pu"], _read_rows(target), topology["status"]) == (
+            0.7,
+            {_GAS_P: [30.0, 40.0]},
+            "succeeded",
+        )
+
+    def test_the_target_holds_a_replaced_input_series_beside_the_results(
+        self, fixing_on_solve: _Solving, space: HandoverSpace
+    ) -> None:
+        # Act
+        fixing_on_solve.runner.solve(
+            HANDOVER_REQUEST.model_copy(update={"solve_params": {"fix_profile": True}})
+        )
+
+        # Assert
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert (_read_rows(target), _read_topology(target)["status"]) == (
+            {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.5, 0.6]},
+            "succeeded",
+        )
+
+    @pytest.mark.parametrize(
+        "params", [{}, {"fix_nothing": True}], ids=["unticked", "ticked-and-not-recorded"]
+    )
+    def test_without_the_solver_s_record_the_target_keeps_the_parent_s_input(
+        self, fixing_on_solve: _Solving, space: HandoverSpace, params: dict[str, object]
+    ) -> None:
+        # Act
+        fixing_on_solve.runner.solve(HANDOVER_REQUEST.model_copy(update={"solve_params": params}))
+
+        # Assert
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert _read_rows(target) == {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.1, 0.2]}

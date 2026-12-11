@@ -18,6 +18,7 @@ import { PopupContainer } from "@/components/popup-container";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import { SetCellsContext } from "@/features/components/use-range-writes";
 import {
+	choiceLabel,
 	keptAs,
 	referenceRowsQueryOptions,
 	referenceTargets,
@@ -120,16 +121,19 @@ export function ReferenceEditor({
 				.map((each) => each.body.name),
 		)
 		.sort((a, b) => a.localeCompare(b));
-	const names = [
-		...new Set([
-			...components,
-			...standard.flatMap((read) =>
-				(read.data?.items ?? []).map((each) => each.name),
-			),
-		]),
-	];
+	const allowed = field.allowed_values ?? undefined;
+	const listed: Choice[] =
+		allowed?.map((each) => ({ name: each.value, label: choiceLabel(each) })) ??
+		[
+			...new Set([
+				...components,
+				...standard.flatMap((read) =>
+					(read.data?.items ?? []).map((each) => each.name),
+				),
+			]),
+		].map((each) => ({ name: each, label: each }));
 	const choices: Choice[] = [
-		...names.map((each) => ({ name: each, label: each })),
+		...listed,
 		...(field.required === true
 			? []
 			: [{ name: null, label: resetLabel(i18n, field) }]),
@@ -137,6 +141,15 @@ export function ReferenceEditor({
 	const current = row.body[colId];
 	const picked =
 		choices.find((each) => each.name !== null && each.name === current) ?? null;
+	// A stored value the list does not hold shows as the search's placeholder, so the
+	// search still lists every choice, and stays unless a choice is picked.
+	const unlisted =
+		allowed !== undefined &&
+		picked === null &&
+		typeof current === "string" &&
+		current !== ""
+			? current
+			: undefined;
 
 	const label = field.display_name;
 	const component = row.key;
@@ -173,9 +186,11 @@ export function ReferenceEditor({
 						navigated.current !== undefined
 							? navigated.current.name
 							: query === undefined
-								? typeof own === "string"
-									? own
-									: null
+								? unlisted !== undefined
+									? undefined
+									: typeof own === "string"
+										? own
+										: null
 								: query.trim() === ""
 									? null
 									: first?.name;
@@ -269,7 +284,10 @@ export function ReferenceEditor({
 					ref={input}
 					autoFocus
 					aria-label={t`${label} of ${component}`}
-					placeholder={t`Find a name…`}
+					placeholder={
+						unlisted ??
+						(allowed === undefined ? t`Find a name…` : t`Find a value…`)
+					}
 					className="h-8 w-full"
 				/>
 				<ComboboxContent
@@ -288,7 +306,11 @@ export function ReferenceEditor({
 						/>
 					)}
 					{!pending && failed.length === 0 && (
-						<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
+						<ComboboxEmpty>
+							{allowed === undefined
+								? t`No name matches.`
+								: t`No value matches.`}
+						</ComboboxEmpty>
 					)}
 					<ComboboxList>
 						{(each: Choice) => (

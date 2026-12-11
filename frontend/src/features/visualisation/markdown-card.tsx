@@ -143,7 +143,7 @@ export function MarkdownCard({
 	return (
 		<section
 			aria-label={name}
-			className="relative size-full min-w-0 rounded-lg border bg-card"
+			className="relative size-full min-w-0 rounded-xl border bg-card"
 		>
 			<ScrollArea className="size-full" viewportClassName="px-5 py-4">
 				<EditorContent editor={editor} className={PROSE} />
@@ -185,7 +185,7 @@ export function MarkdownCardEditor({
 		<div className="flex flex-col gap-2">
 			<section
 				aria-label={name}
-				className="w-full min-w-0 rounded-lg border bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+				className="w-full min-w-0 rounded-xl border bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
 			>
 				<MarkdownCardToolbar editor={editor} />
 				<EditorContent

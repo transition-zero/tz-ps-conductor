@@ -86,9 +86,12 @@ function inDesktopApp(
 			progress = listener;
 			return () => {};
 		},
-		set: vi.fn(async ({ aiClients }) => {
+		set: vi.fn(async ({ aiClients, usageData }) => {
 			if (aiClients !== undefined) {
 				change({ aiClients }, `AI agents: ${aiClients ? "on" : "off"}`);
+			}
+			if (usageData !== undefined) {
+				view = { ...view, usageData };
 			}
 		}),
 		apply: vi.fn(() => Promise.resolve(apply)),
@@ -222,6 +225,32 @@ test("Skip setup closes the desktop dialog and marks it seen in the app", async 
 	expect(welcome.apply).not.toHaveBeenCalled();
 });
 
+test("stages usage data, on until turned off, and its summary row goes back to the Data step", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp({ usageData: true });
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	const usage = screen.getByRole("switch", {
+		name: "Share usage data with TransitionZero and our analytics provider",
+	});
+	expect(usage).toBeChecked();
+	expect(screen.getByText("Settings › Storage and Diagnostics")).toBeVisible();
+
+	// Act
+	await user.click(usage);
+	await goToStep("You're set up", user);
+	const row = screen.getByRole("row", { name: "Usage data" });
+	const value = row.textContent;
+	await user.click(within(row).getByRole("button", { name: "Change" }));
+
+	// Assert
+	expect(welcome.set).toHaveBeenCalledWith({ usageData: false });
+	expect(value).toBe("Usage dataOffChange");
+	await screen.findByRole("heading", {
+		name: "Where Conductor keeps your work",
+	});
+});
+
 test("once closed, remembers it was shown, so a remounted shell does not open it again", async () => {
 	// Arrange
 	inDesktopApp();
@@ -257,7 +286,7 @@ test("stages choices while the computer is offline", async () => {
 	expect(screen.getByText("Address")).toBeVisible();
 });
 
-test("walks the five steps, back and forward, and with nothing changed Go to Home closes without a restart", async () => {
+test("walks the five steps, back and forward, and with nothing to restart for Go to Home applies and closes", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
 	await openWelcome();
@@ -271,8 +300,8 @@ test("walks the five steps, back and forward, and with nothing changed Go to Hom
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(welcome.dismiss).toHaveBeenCalled();
-	expect(welcome.apply).not.toHaveBeenCalled();
+	expect(welcome.apply).toHaveBeenCalled();
+	expect(welcome.dismiss).not.toHaveBeenCalled();
 });
 
 test("the summary shows each choice, and Change goes back to its step", async () => {

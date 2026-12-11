@@ -75,6 +75,12 @@ Feature: Reading and building networks through the MCP server
     And an MCP client solves network "grid" of "aus" and waits for the run
     Then the MCP run has succeeded and wrote a version of network "grid" of "aus" that holds results
 
+  Scenario: An AI client starts a solve and reads its state without waiting for its end
+    Given each solve of the MCP server runs until its process ends
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client solves network "grid" of "aus" and reads the run one time
+    Then the MCP run has not ended, and its read waited for nothing
+
   Scenario: An AI client reads a solve's results as a summary and in pages
     When an MCP client builds the three-node network "grid" in project "aus"
     And an MCP client solves network "grid" of "aus" and waits for the run

@@ -35,7 +35,7 @@ test("a network's tabs move between placeholders, and versions keep them", async
 	await page.goto(`${base}/map`);
 
 	// Assert
-	await expect(page.getByText("This network has no buses")).toBeVisible();
+	await expect(page.getByRole("button", { name: "Close table" })).toBeVisible();
 	await expect(tabs(page).getByRole("link", { name: "Map" })).toHaveAttribute(
 		"aria-current",
 		"page",
@@ -46,7 +46,7 @@ test("a network's tabs move between placeholders, and versions keep them", async
 	await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
 
 	await page.goto(`${base}/versions/${first}/map`);
-	await expect(page.getByText("This network has no buses")).toBeVisible();
+	await expect(page.getByRole("button", { name: "Close table" })).toBeVisible();
 	await tabs(page).getByRole("link", { name: "Components" }).click();
 	// A prefix, because Components redirects to the network's first type, so an exact URL
 	// passes only while it catches the address before the redirect replaces it.

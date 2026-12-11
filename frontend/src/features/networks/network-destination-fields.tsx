@@ -1,11 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useId } from "react";
+import {
+	FLOATING_SELECT,
+	NO_PLACEHOLDER,
+	RESTING_INPUT,
+} from "@/features/forms/constants";
+import { FloatingField } from "@/features/forms/floating-field";
 import { NEW_PROJECT } from "@/features/networks/constants";
 import type { NetworkDestination } from "@/features/networks/use-network-destination";
 import { FieldError } from "@/ui/field";
 import { PlusIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 import {
 	Select,
 	SelectContent,
@@ -39,8 +44,11 @@ export function NetworkDestinationFields({
 			{framework && frameworkNames.length > 1 && (
 				<form.Field name="framework">
 					{(field) => (
-						<div className="grid gap-1.5">
-							<Label htmlFor={`${id}-framework`}>{t`Framework`}</Label>
+						<FloatingField
+							htmlFor={`${id}-framework`}
+							label={t`Framework`}
+							invalid={false}
+						>
 							<Select
 								value={field.state.value}
 								disabled={disabled || frameworksPending}
@@ -50,7 +58,10 @@ export function NetworkDestinationFields({
 								}))}
 								onValueChange={(value) => value && field.handleChange(value)}
 							>
-								<SelectTrigger id={`${id}-framework`}>
+								<SelectTrigger
+									id={`${id}-framework`}
+									className={FLOATING_SELECT}
+								>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -61,15 +72,18 @@ export function NetworkDestinationFields({
 									))}
 								</SelectContent>
 							</Select>
-						</div>
+						</FloatingField>
 					)}
 				</form.Field>
 			)}
-			<div className="grid grid-cols-2 gap-4">
+			<div className="grid gap-4">
 				<form.Field name="project">
 					{(field) => (
-						<div className="grid gap-1.5">
-							<Label htmlFor={`${id}-project`}>{t`Project`}</Label>
+						<FloatingField
+							htmlFor={`${id}-project`}
+							label={t`Project`}
+							invalid={false}
+						>
 							<Select
 								value={field.state.value}
 								disabled={disabled || projectsPending}
@@ -79,7 +93,7 @@ export function NetworkDestinationFields({
 								]}
 								onValueChange={(value) => value && field.handleChange(value)}
 							>
-								<SelectTrigger id={`${id}-project`} className="w-full">
+								<SelectTrigger id={`${id}-project`} className={FLOATING_SELECT}>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -94,19 +108,35 @@ export function NetworkDestinationFields({
 									</SelectItem>
 								</SelectContent>
 							</Select>
-						</div>
+						</FloatingField>
 					)}
 				</form.Field>
 				{isNewProject && (
 					<form.Field name="projectName">
 						{(field) => (
-							<div className="grid gap-1.5">
-								<Label htmlFor={`${id}-project-name`}>{t`Project name`}</Label>
+							<FloatingField
+								rests
+								htmlFor={`${id}-project-name`}
+								label={t`Project name`}
+								invalid={projectNameError !== undefined}
+								below={
+									projectNameError !== undefined && (
+										<FieldError
+											id={`${id}-project-name-error`}
+											className="text-xs"
+										>
+											{projectNameError}
+										</FieldError>
+									)
+								}
+							>
 								<Input
 									id={`${id}-project-name`}
+									className={RESTING_INPUT}
 									required
 									disabled={disabled}
 									value={field.state.value}
+									placeholder={NO_PLACEHOLDER}
 									aria-invalid={projectNameError !== undefined}
 									aria-describedby={
 										projectNameError ? `${id}-project-name-error` : undefined
@@ -115,15 +145,7 @@ export function NetworkDestinationFields({
 									onBlur={field.handleBlur}
 									onChange={(event) => field.handleChange(event.target.value)}
 								/>
-								{projectNameError !== undefined && (
-									<FieldError
-										id={`${id}-project-name-error`}
-										className="text-xs"
-									>
-										{projectNameError}
-									</FieldError>
-								)}
-							</div>
+							</FloatingField>
 						)}
 					</form.Field>
 				)}

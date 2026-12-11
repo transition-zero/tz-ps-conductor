@@ -1,18 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { ValueChecklist } from "@/components/value-checklist";
 import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { PlusIcon, SearchIcon, XIcon } from "@/ui/icons";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
-import { Label } from "@/ui/label";
+import { PlusIcon, XIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
-import { ScrollArea } from "@/ui/scroll-area";
 
 export interface FilterBarChipControls {
 	open: boolean;
@@ -217,9 +214,7 @@ export function FilterBarValues({
 	onChange: (values: string[]) => void;
 }) {
 	const { t } = useLingui();
-	const [search, setSearch] = useState("");
 	const shownValues = values.map(valueLabel).join(", ");
-	const needle = search.trim().toLocaleLowerCase();
 	// While open, the list only grows: a value no row holds, or one the URL brought
 	// back, keeps its checkbox once unticked.
 	const [offered, setOffered] = useState<string[]>();
@@ -231,11 +226,6 @@ export function FilterBarValues({
 	if (open && arrived.length > 0) setOffered([...(offered ?? []), ...arrived]);
 	if (!open && offered !== undefined) setOffered(undefined);
 	const offer = offered === undefined ? options : [...offered, ...arrived];
-	const matches = needle
-		? offer.filter((option) =>
-				valueLabel(option).toLocaleLowerCase().includes(needle),
-			)
-		: offer;
 	const chosen = new Set(values);
 	return (
 		<FilterBarChip
@@ -244,56 +234,22 @@ export function FilterBarValues({
 			open={open}
 			goes={values.length === 0}
 			away={away}
-			onOpenChange={(next) => {
-				onOpenChange(next);
-				if (!next) setSearch("");
-			}}
+			onOpenChange={onOpenChange}
 			onRemove={onRemove}
 		>
-			<div className="p-2">
-				<InputGroup>
-					<InputGroupAddon>
-						<SearchIcon />
-					</InputGroupAddon>
-					<InputGroupInput
-						type="search"
-						aria-label={t`Search ${field} values`}
-						placeholder={t`Search values`}
-						value={search}
-						onChange={(event) => setSearch(event.target.value)}
-					/>
-				</InputGroup>
-			</div>
-			<ScrollArea className="flex max-h-80 min-h-0 flex-col border-t">
-				<div className="flex flex-col py-1">
-					{matches.map((option) => (
-						<Label
-							key={option}
-							className="cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent"
-						>
-							<Checkbox
-								checked={chosen.has(option)}
-								onCheckedChange={(on) =>
-									onChange(
-										on
-											? offer.filter(
-													(each) => each === option || chosen.has(each),
-												)
-											: values.filter((each) => each !== option),
-									)
-								}
-							/>
-							{valueLabel(option)}
-						</Label>
-					))}
-					{note ??
-						(matches.length === 0 && (
-							<p className="px-3 py-1.5 text-muted-foreground">
-								{t`No value matches.`}
-							</p>
-						))}
-				</div>
-			</ScrollArea>
+			<ValueChecklist
+				field={field}
+				options={offer.map((value) => ({ value, label: valueLabel(value) }))}
+				ticked={(value) => chosen.has(value)}
+				onTick={([option], on) =>
+					onChange(
+						on
+							? offer.filter((each) => each === option || chosen.has(each))
+							: values.filter((each) => each !== option),
+					)
+				}
+				note={note}
+			/>
 		</FilterBarChip>
 	);
 }

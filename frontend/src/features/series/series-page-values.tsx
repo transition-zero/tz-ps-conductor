@@ -291,6 +291,7 @@ export interface SeriesPageValuesProps {
 	pastes?: { current: ((text: string) => boolean) | undefined };
 	// Takes a table with a time column pasted on a grid cell.
 	onTimedPaste?: (text: string) => void;
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -313,6 +314,7 @@ export function SeriesPageValues({
 	names,
 	pastes,
 	onTimedPaste,
+	onCellRangeChange,
 	ref,
 }: SeriesPageValuesProps) {
 	const { t, i18n } = useLingui();
@@ -1009,6 +1011,7 @@ export function SeriesPageValues({
 						focusCell={goTo}
 						onFocusCellUsed={() => setGoTo(undefined)}
 						cellRange
+						onCellRangeChange={onCellRangeChange}
 						{...(editing && {
 							...(onTimedPaste && {
 								takePaste: (text: string) => {

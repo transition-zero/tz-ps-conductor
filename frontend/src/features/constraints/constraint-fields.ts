@@ -1,21 +1,75 @@
+import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import type {
 	ComponentTypeDescription,
 	FieldDescription,
 	TypeGlyph,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { FilterColumn } from "@/features/components/column-filters";
 import {
 	CUSTOM_CONSTRAINTS,
 	EXPRESSION_FIELDS,
 	MULTILINE_FIELDS,
 } from "@/features/constraints/constants";
 import type { Figures } from "@/features/constraints/constraint-results";
+import type { DraftRow } from "@/features/drafts/draft";
 
 export const resultFigureHints = (): Record<keyof Figures, string> => ({
 	value: t`Value`,
 	slack: t`Slack`,
 	dual: t`Dual`,
 	binding: t`Binding`,
+});
+
+/** The number filter over a results column; "cells" is neither a number nor Empty. */
+export const figureFilter = (
+	label: string,
+	figureOf: (row: DraftRow) => number | boolean | "cells" | null,
+	unread: boolean,
+): FilterColumn => ({
+	label,
+	unread,
+	numbers: { unit: null, kinds: false },
+	cell: (row) => {
+		const figure = figureOf(row);
+		if (figure === null) return { kind: "empty" };
+		return {
+			kind: "set",
+			...(typeof figure === "number" && { number: figure }),
+		};
+	},
+	valueLabel: (value) => value,
+});
+
+/** The checklist over `binding`: whether a row binds, or how many of its cells do. */
+export const bindingFilter = (
+	bindingOf: (
+		row: DraftRow,
+	) => boolean | readonly [binds: number, of: number] | null,
+	unread: boolean,
+): FilterColumn => ({
+	label: "binding",
+	unread,
+	cell: (row) => {
+		const binding = bindingOf(row);
+		return binding === null
+			? { kind: "empty" }
+			: {
+					kind: "value",
+					value:
+						typeof binding === "boolean" ? String(binding) : binding.join("/"),
+				};
+	},
+	valueLabel: (value) => {
+		if (value === "true") return t`Yes`;
+		if (value === "false") return t`No`;
+		const [binds, of] = value
+			.split("/")
+			.map((each) => i18n.number(Number(each)));
+		return binds === undefined || of === undefined
+			? value
+			: t`${binds} of ${of}`;
+	},
 });
 
 /** Whether a type's field holds an expression, which the SDK's `ValueType` cannot say. */
@@ -69,6 +123,7 @@ const text = (
 	default_rank: rank,
 	group: "constraint",
 	paired_input: null,
+	allowed_values: null,
 });
 
 /**

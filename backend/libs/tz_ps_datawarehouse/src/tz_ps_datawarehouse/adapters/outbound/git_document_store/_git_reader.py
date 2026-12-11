@@ -12,6 +12,9 @@ from pathlib import Path
 from typing import IO, NamedTuple
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._process_starter import (
+    run_on_the_starter_thread,
+)
 from tz_ps_datawarehouse.errors import GitCommandError
 
 logger = logging.getLogger(__name__)
@@ -46,6 +49,9 @@ def read_file_stamp(path: Path) -> FileStamp | None:
 class GitObject(NamedTuple):
     kind: str
     content: bytes
+    size: int
+    """The object's size in bytes, which git reports for a read of its name alone, so a
+    caller that needs the size only takes no content and starts no process."""
 
 
 class GitReader:
@@ -82,6 +88,12 @@ class GitReader:
         """The object ``revision`` names, or None where it names none."""
         found = self._run_request("contents", revision)
         return None if found is None else found[1]
+
+    def find_object_size(self, revision: str) -> int | None:
+        """The size in bytes of the object ``revision`` names, or None where it names none.
+        It reads no content, so the size of a large object costs what a small one costs."""
+        found = self._run_request("info", revision)
+        return None if found is None else found[1].size
 
     def stop(self) -> None:
         with self._lock:
@@ -127,13 +139,15 @@ class GitReader:
         logger.debug("starting git cat-file --batch-command (GIT_DIR=%s)", self._git_dir)
         # A working directory outside the repository, because Windows cannot remove a
         # directory that is a process's working directory.
-        process = subprocess.Popen(
-            self._build_command(_COMMAND),
-            cwd=tempfile.gettempdir(),
-            env=environment,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+        process = run_on_the_starter_thread(
+            lambda: subprocess.Popen(
+                self._build_command(_COMMAND),
+                cwd=tempfile.gettempdir(),
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
         )
         self._process = process
         self._finalizer = weakref.finalize(self, _stop_git_process, process)
@@ -168,11 +182,11 @@ def _read_reply(
         raise ValueError(f"git cat-file answered {header!r}")
     name, kind, size = parts
     if not wants_content:
-        return name, GitObject(kind, b"")
+        return name, GitObject(kind, b"", int(size))
     content = _read_exactly(process.stdout, int(size))
     if process.stdout.read(1) != b"\n":
         raise BrokenPipeError("git cat-file's reply did not end with a line break")
-    return name, GitObject(kind, content)
+    return name, GitObject(kind, content, int(size))
 
 
 def _read_exactly(stream: IO[bytes], size: int) -> bytes:

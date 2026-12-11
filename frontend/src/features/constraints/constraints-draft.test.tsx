@@ -155,7 +155,7 @@ function typeListCount() {
 }
 
 function panel() {
-	return screen.getByRole("form", { name: /^(Add|Edit|Duplicate) / });
+	return screen.getByRole("form");
 }
 
 async function addInPanel() {
@@ -547,7 +547,7 @@ test("a reader offers no Add, no Add a row, no Edit… and no cell edits", async
 		screen.queryByRole("button", { name: "Add custom constraint" }),
 	).not.toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: "Add a row" }),
+		screen.queryByRole("button", { name: /^Add an? / }),
 	).not.toBeInTheDocument();
 	await userEvent.pointer({
 		keys: "[MouseRight]",
@@ -620,7 +620,7 @@ test("an edit panel open when another tab takes the network over stays a view on
 	);
 
 	// Assert
-	expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull();
+	expect(screen.queryByRole("form", { name: "gas_cap" })).toBeNull();
 	expect(screen.getByRole("region", { name: /^gas_cap/ })).toBeVisible();
 });
 
@@ -687,7 +687,7 @@ function storeDraft(
 async function openPanelOn(row: string, key = row) {
 	await userEvent.pointer({ keys: "[MouseRight]", target: cell(key, "name") });
 	await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
-	return screen.findByRole("form", { name: `Edit ${row}` });
+	return screen.findByRole("form", { name: row });
 }
 
 test("an earlier version has no Add a row", async () => {
@@ -696,7 +696,7 @@ test("an earlier version has no Add a row", async () => {
 
 	// Assert
 	expect(
-		screen.queryByRole("button", { name: "Add a row" }),
+		screen.queryByRole("button", { name: /^Add an? / }),
 	).not.toBeInTheDocument();
 });
 
@@ -903,10 +903,10 @@ test("Undo brings back a draft emptied by deleting the one constraint it added",
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await screen.findByTestId(gridTestId.cell("c:c1", "name"));
 	await userEvent.pointer({
 		keys: "[MouseRight]",
-		target: cell("c1", "name"),
+		target: cell("c:c1", "name"),
 	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", {
@@ -928,12 +928,12 @@ test("a draft-only constraint deleted while its form is open keeps the form and 
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "expression"));
-	const form = await openPanelOn("coal_out", "c1");
+	await screen.findByTestId(gridTestId.cell("c:c1", "expression"));
+	const form = await openPanelOn("coal_out", "c:c1");
 	await userEvent.type(within(form).getByLabelText("description"), "No coal");
 	await userEvent.pointer({
 		keys: "[MouseRight]",
-		target: cell("c1", "name"),
+		target: cell("c:c1", "name"),
 	});
 
 	// Act
@@ -945,7 +945,7 @@ test("a draft-only constraint deleted while its form is open keeps the form and 
 
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
-	expect(screen.getByRole("form", { name: "Edit coal_out" })).toBe(form);
+	expect(screen.getByRole("form", { name: "coal_out" })).toBe(form);
 	expect(within(form).getByLabelText("description")).toHaveValue("No coal");
 	const apply = within(form).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
@@ -963,24 +963,24 @@ test("a tick on an added row follows it through a rename", async () => {
 	const user = userEvent.setup();
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await screen.findByTestId(gridTestId.cell("c:c1", "name"));
 	await user.click(
-		screen.getByTestId(gridTestId.selectionColumnCheckbox("c1")),
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("c:c1")),
 	);
 
 	// Act
-	await user.dblClick(cell("c1", "name"));
+	await user.dblClick(cell("c:c1", "name"));
 	const name = await screen.findByRole("textbox", { name: "Name" });
 	await user.clear(name);
 	await user.type(name, "coal_zero{Enter}");
 
 	// Assert
 	await waitFor(() =>
-		expect(cell("c1", "name")).toHaveTextContent("coal_zero"),
+		expect(cell("c:c1", "name")).toHaveTextContent("coal_zero"),
 	);
 	await waitFor(() =>
 		expect(
-			screen.getByTestId(gridTestId.selectionColumnCheckbox("c1")),
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("c:c1")),
 		).toBeChecked(),
 	);
 	expect(
@@ -1167,7 +1167,7 @@ test("Enter on an expression over several lines opens the editable form with the
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	const opened = await screen.findByRole("form", { name: "Edit gas_cap" });
+	const opened = await screen.findByRole("form", { name: "gas_cap" });
 	await waitFor(() =>
 		expect(
 			within(opened).getByRole("textbox", { name: "expression" }),
@@ -1176,7 +1176,7 @@ test("Enter on an expression over several lines opens the editable form with the
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("form", { name: "Edit gas_cap" }),
+			screen.queryByRole("form", { name: "gas_cap" }),
 		).not.toBeInTheDocument(),
 	);
 	await waitFor(() =>
@@ -1324,7 +1324,7 @@ test("an Apply this browser would not store is refused with a later write over a
 	onTestFinished(allow);
 	await user.click(apply);
 	await waitFor(() =>
-		expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull(),
+		expect(screen.queryByRole("form", { name: "gas_cap" })).toBeNull(),
 	);
 	await act(async () => draftsSettled().catch(() => {}));
 	allow();
@@ -1479,7 +1479,7 @@ test("a stale draft's add whose name the current version now holds is its own ro
 	await typeExpression("sum(Generator.p) >= 1");
 
 	// Assert
-	expect(cell("c9", "name")).toHaveTextContent("gas_cap");
+	expect(cell("c:c9", "name")).toHaveTextContent("gas_cap");
 	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
 	const sent = await waitFor(() => {
 		const found = checks.find((each) =>
@@ -1724,7 +1724,7 @@ test("a paste on an added row another tab renamed, before this tab hears of it, 
 	storeDraft([], [COAL]);
 	await open();
 	await user.click(
-		await screen.findByTestId(gridTestId.cell("c1", "description")),
+		await screen.findByTestId(gridTestId.cell("c:c1", "description")),
 	);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -1754,7 +1754,7 @@ test("a paste on an added row that another tab replaced with an add of its name 
 	storeDraft([], [COAL]);
 	await open();
 	await user.click(
-		await screen.findByTestId(gridTestId.cell("c1", "description")),
+		await screen.findByTestId(gridTestId.cell("c:c1", "description")),
 	);
 	const theirs = {
 		...COAL,
@@ -1808,10 +1808,10 @@ test("Cancel on a Duplicate of an added row puts focus back in the grid", async 
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await screen.findByTestId(gridTestId.cell("c:c1", "name"));
 	await userEvent.pointer({
 		keys: "[MouseRight]",
-		target: cell("c1", "name"),
+		target: cell("c:c1", "name"),
 	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Duplicate…" }),
@@ -1844,7 +1844,7 @@ test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses 
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	const opened = await screen.findByRole("form", { name: "Edit gas_cap" });
+	const opened = await screen.findByRole("form", { name: "gas_cap" });
 	await waitFor(() =>
 		expect(
 			within(opened).getByRole("textbox", { name: "expression" }),
@@ -2003,7 +2003,7 @@ test("Add a row under the grid numbers each new constraint past the names in use
 	await open();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 	// Assert
 	expect(await findAdded("New custom constraint 2")).toBeVisible();
@@ -2041,9 +2041,7 @@ test("Edit and Duplicate in the selection bar open the constraint panel on the o
 	await userEvent.click(bar().getByRole("button", { name: "Edit" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("form", { name: "Edit gas_cap" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "gas_cap" })).toBeVisible();
 	await userEvent.click(bar().getByRole("button", { name: "Duplicate" }));
 	expect(within(panel()).getByLabelText("Name")).toHaveValue("gas_cap 2");
 });
@@ -2115,7 +2113,7 @@ test("a name typed into its cell keeps a leading U+FEFF, which the API keeps", a
 test("a row added with no expression is left out of the check, so another constraint's Apply goes through", async () => {
 	// Arrange
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 	await findAdded("New custom constraint 1");
 	await openPanelOn("gas_cap");
 

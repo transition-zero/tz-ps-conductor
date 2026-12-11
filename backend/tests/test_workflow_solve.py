@@ -32,7 +32,7 @@ from tz_ps_ports import (
 from tz_ps_runner import SolverRegistry
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
-from tz_ps_testing.workflow_steps import append_solve_result
+from tz_ps_testing.workflow_steps import append_component_values, append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, SolveResult, load, solve
@@ -536,3 +536,104 @@ def test_a_run_refuses_two_solve_params_keys_that_name_one_framework(tmp_path: P
 
     # Assert
     assert [failure.param for failure in refused.value.failures] == ["pypsa"]
+
+
+def _save_one_bus_building_gas() -> None:
+    """The gas generator is extendable, so the solve builds the 100 MW peak."""
+    Project.create("Demo")
+    network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = "Demo"
+    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
+    network.add_component("Bus", "bus")
+    load_mw = [60.0 + 40.0 * (hour == 18) for hour in range(_HOURS)]
+    network.add_component("Load", "demand", bus="bus", p_set=load_mw)
+    network.add_component(
+        "Generator",
+        "gas",
+        bus="bus",
+        p_nom_extendable=True,
+        capital_cost=1.0,
+        marginal_cost=50.0,
+    )
+    network.save(title="v1")
+
+
+def test_a_solve_step_that_ticks_a_fix_writes_the_fixed_inputs_into_its_target(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus_building_gas()
+    kept = tmp_path / "kept.jsonl"
+    workflow = (
+        Workflow("one-fixed-solve")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("kept", str)
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve, params={"fix_optimal_capacities": True})
+        .add_step(
+            "keep",
+            append_component_values,
+            path=Var("kept"),
+            component_type="Generator",
+            name="gas",
+            attributes=["p_nom", "p_nom_opt", "p_nom_extendable"],
+        )
+    )
+
+    # Act
+    run = _run(workflow, kept)
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    held = _read_kept(kept)
+    assert held["p_nom_opt"] == [pytest.approx(100.0)]
+    assert held["p_nom"] == held["p_nom_opt"]
+    assert held["p_nom_extendable"] == [0.0]
+
+
+def test_a_run_refuses_a_fix_in_its_solve_params_before_it_starts(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            project=RUN_PROJECT,
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"fix_optimal_dispatch": True}},
+        )
+
+    # Assert
+    assert [failure.param for failure in refused.value.failures] == [
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.fix_optimal_dispatch"
+    ]
+    assert _list_keys_under("workflow-run") == []
+
+
+def test_a_run_refuses_a_fix_in_its_solve_params_once_beside_its_other_refusals(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            project=RUN_PROJECT,
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={
+                tz_ps_pypsa.FRAMEWORK_NAME: {"fix_optimal_dispatch": "yes", "threads": 0}
+            },
+        )
+
+    # Assert
+    failures = refused.value.failures
+    assert [failure.param for failure in failures] == [
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.fix_optimal_dispatch",
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.threads",
+    ]
+    assert "a run's may not" in failures[0].message

@@ -1,9 +1,13 @@
 import type {
+	StartingView,
 	View,
 	ViewPreset,
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkViewPresetsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getListFrameworkStartingViewsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCreateNetworkViewMockHandler,
 	getDeleteNetworkViewMockHandler,
@@ -23,7 +27,8 @@ import type {
 	Formula,
 	MetricCard,
 } from "@/features/visualisation/model";
-import { readView, writeView } from "@/features/visualisation/views";
+import { writeView } from "@/features/visualisation/saved-views";
+import { readView } from "@/features/visualisation/views";
 
 const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
@@ -100,12 +105,22 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		{ colour: "carrier" },
 	),
 	preset(
+		"storage-dispatch",
+		"Storage dispatch over time by carrier",
+		"StorageUnit",
+		plain("StorageUnit.p"),
+		"time",
+		"stacked-area",
+		true,
+		{ colour: "carrier" },
+	),
+	preset(
 		"generation-share",
 		"Generation share by carrier",
 		"Generator",
 		measure("supply"),
 		"carrier",
-		"pie",
+		"treemap",
 		true,
 	),
 	preset(
@@ -208,7 +223,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"Load",
 		plain("Load.p_set"),
 		"time",
-		"line",
+		"area",
 		false,
 	),
 	preset(
@@ -219,7 +234,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"time",
 		"line",
 		false,
-		{ colour: "carrier", aggregate: "mean", resolution: "daily" },
+		{ colour: "carrier", aggregate: "mean" },
 	),
 	preset(
 		"line-capacity",
@@ -229,6 +244,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"component",
 		"bar",
 		false,
+		{ colour: "type" },
 	),
 	preset(
 		"link-capacity",
@@ -283,6 +299,20 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		{ aggregate: "mean" },
 	),
 	preset(
+		"input-investment-cost",
+		"Planned investment cost by carrier",
+		"Generator",
+		{
+			id: "calculated:input-investment-cost",
+			name: "Planned investment cost",
+			expression: "Generator.capital_cost * Generator.p_nom",
+			unit: "currency",
+		},
+		"carrier",
+		"column",
+		false,
+	),
+	preset(
 		"generation-by-bus",
 		"Generation by bus and carrier",
 		"Generator",
@@ -328,9 +358,9 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 			unit: "MW",
 		},
 		"bus",
-		"stacked-column",
+		"column",
 		true,
-		{ colour: "carrier" },
+		{ facet: "carrier" },
 	),
 	...(["line", "link"] as const).map((type) => {
 		const name = type === "line" ? "Line" : "Link";
@@ -406,6 +436,14 @@ export const METRIC_PRESETS: readonly {
 		"Generator",
 		"sum(Generator.p_nom)",
 		"calculated:total-capacity",
+		"MW",
+	],
+	[
+		"total-optimal-capacity",
+		"Optimal capacity",
+		"Generator",
+		"sum(Generator.p_nom_opt)",
+		"calculated:total-optimal-capacity",
 		"MW",
 	],
 	[
@@ -624,9 +662,6 @@ function placed(id: string, drawn: Partial<Card>): Card {
 	return { ...found.card, ...drawn, id } as Card;
 }
 
-const BY_SECOND_COLUMN = { column: 1, descending: true };
-const BY_THIRD_COLUMN = { column: 2, descending: true };
-
 /** The presets that read the network's inputs. */
 export const INPUT_CARDS = DEFAULT_CARDS.filter(
 	(card) => card.kind === "chart" && !card.result,
@@ -639,49 +674,60 @@ export const RESULT_CARDS = DEFAULT_CARDS.filter(
 
 /** The cards a PyPSA network's Overview starts with. */
 export const OVERVIEW_CARDS: Card[] = [
-	placed("total-capacity", { cols: 3, rows: 2 }),
-	placed("total-storage-energy", { cols: 3, rows: 2 }),
-	placed("total-line-capacity", { cols: 3, rows: 2 }),
-	placed("peak-demand", { cols: 3, rows: 2 }),
-	placed("installed-capacity", { cols: 4, rows: 8 }),
-	placed("capacity-by-bus", { cols: 8, rows: 8 }),
-	placed("demand-by-bus", { cols: 12, rows: 8 }),
-	placed("availability", { cols: 12, rows: 8 }),
-	placed("generator-assumptions", { cols: 6, rows: 6 }),
-	placed("storage-by-carrier", {
-		cols: 6,
-		rows: 6,
-		sort: BY_SECOND_COLUMN,
-		total: true,
-	}),
-	placed("line-capacity", { cols: 6, rows: 8 }),
-	placed("link-capacity", { cols: 6, rows: 8 }),
+	placed("total-capacity", { label: "Total system capacity", cols: 6 }),
+	placed("peak-demand", { label: "Peak load", cols: 6 }),
+	placed("demand", {}),
+	placed("installed-capacity", {}),
+	placed("capacity-by-bus", {}),
+	placed("input-investment-cost", { cols: 6, rows: 8 }),
+	placed("marginal-cost", { cols: 6, rows: 8 }),
+	placed("line-capacity", {}),
+	placed("link-capacity", {}),
+	placed("availability", { resolution: "as-modelled" }),
 ];
 
 /** The cards a PyPSA network's Results starts with. */
 export const RESULTS_CARDS: Card[] = [
-	{ ...OBJECTIVE_CARD, cols: 3, rows: 3 },
-	placed("co2", { cols: 3, rows: 3, trend: true }),
-	placed("total-curtailment", { cols: 3, rows: 3, trend: true }),
-	placed("peak-line-loading", { cols: 3, rows: 3 }),
-	placed("generation-by-bus", { cols: 12, rows: 14 }),
-	placed("demand-by-bus", { cols: 6, rows: 9 }),
-	placed("nodal-prices", { cols: 6, rows: 9 }),
-	placed("installed-capacity", { cols: 6, rows: 7 }),
-	placed("investment-cost", { cols: 6, rows: 7 }),
-	placed("capture-price", { cols: 8, rows: 8 }),
-	placed("curtailment-by-bus", { cols: 4, rows: 8 }),
-	placed("line-energy-flow", { cols: 6, rows: 9 }),
-	placed("link-energy-flow", { cols: 6, rows: 9 }),
-	placed("line-flows", { cols: 12, rows: 9 }),
-	placed("price-spread-by-bus", { cols: 8, rows: 8 }),
-	placed("generation-share", { cols: 4, rows: 8 }),
-	placed("generation-by-carrier", {
-		cols: 12,
-		rows: 7,
-		sort: BY_THIRD_COLUMN,
-		total: true,
-	}),
+	placed("total-optimal-capacity", { label: "Total system capacity", cols: 4 }),
+	placed("peak-demand", { label: "Peak load", cols: 4 }),
+	{ ...OBJECTIVE_CARD, cols: 4 },
+	placed("nodal-prices", {}),
+	placed("demand", {}),
+	placed("dispatch", {}),
+	placed("storage-dispatch", {}),
+	placed("generation-share", {}),
+	placed("installed-capacity", {}),
+	placed("capacity-by-bus", {}),
+	placed("input-investment-cost", { cols: 6, rows: 8 }),
+	placed("curtailment", { cols: 6, rows: 8 }),
+	placed("curtailment-by-bus", {}),
+	placed("availability", { resolution: "as-modelled" }),
+	placed("line-energy-flow", { cols: 6, rows: 8 }),
+	placed("line-loading", { cols: 6, rows: 8 }),
+	placed("line-flows", {}),
+	placed("link-energy-flow", {}),
+];
+
+/** The starting views the API answers for a PyPSA network. */
+export const STARTING_VIEWS: StartingView[] = [
+	writeView(
+		{
+			name: "Overview",
+			needs_results: false,
+			layout: "default",
+			cards: OVERVIEW_CARDS,
+		},
+		[],
+	),
+	writeView(
+		{
+			name: "Results",
+			needs_results: true,
+			layout: "results",
+			cards: RESULTS_CARDS,
+		},
+		[],
+	),
 ];
 
 /** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
@@ -727,7 +773,7 @@ type Stored = Pick<Dashboard, "id" | "name" | "cards"> &
 const viewOf = (dashboard: Dashboard): View => ({
 	id: dashboard.id,
 	revision: dashboard.revision,
-	...writeView(dashboard),
+	...writeView(dashboard, []),
 });
 
 /** What a view body asks for, as the tests compare it: its layout only where it has one. */
@@ -839,6 +885,12 @@ export function dashboardsServer(
 		getListFrameworkViewPresetsMockHandler(({ params }) => ({
 			items:
 				String(params.framework).toLowerCase() === "pypsa" ? [...PRESETS] : [],
+		})),
+		getListFrameworkStartingViewsMockHandler(({ params }) => ({
+			items:
+				String(params.framework).toLowerCase() === "pypsa"
+					? [...STARTING_VIEWS]
+					: [],
 		})),
 		getListNetworkViewsMockHandler(() => ({
 			items: state.dashboards.map(viewOf),

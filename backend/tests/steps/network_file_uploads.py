@@ -29,6 +29,7 @@ from tests.steps.api_client import (
     networks_url,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.support.job_submitters import RecordingJobSubmitter
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor import Network, NetworkImports, Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
@@ -519,6 +520,7 @@ def _(held_imports: HeldImports) -> None:
         store=get_import_store(),
         staging=get_import_staging_space(),
         executor=held_imports,
+        jobs=RecordingJobSubmitter(),
     )
     assert imports.read_staged_file(import_id) is None
     imports.save_read_network(import_id)

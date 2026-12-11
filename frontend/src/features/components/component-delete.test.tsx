@@ -13,7 +13,6 @@ import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/gen
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import { componentTypeQueryOptions } from "@/features/components/utils";
 import {
 	type DraftEntry,
@@ -31,6 +30,7 @@ import {
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { overviewReads } from "@/test/overview-reads";
 import {
@@ -162,6 +162,7 @@ const STORE_FIELDS: FieldDescription[] = [
 ];
 
 function setUp({
+	generators = GENERATORS,
 	lines = LINES,
 	shapes = [] as ComponentBody[],
 	shapesNameGenerators = false,
@@ -192,7 +193,7 @@ function setUp({
 				],
 			}),
 		},
-		rows: { buses: BUSES, generators: GENERATORS, lines, shapes },
+		rows: { buses: BUSES, generators, lines, shapes },
 	});
 }
 
@@ -208,15 +209,13 @@ async function open() {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/buses`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1_1", "name"));
+	await findCellOf("Z1_1", "name");
 	return rendered;
 }
 
-const cell = (row: string, column: string) =>
-	screen.getByTestId(gridTestId.cell(row, column));
+const cell = (row: string, column: string) => cellOf(row, column);
 
-const tick = async (row: string) =>
-	userEvent.click(screen.getByTestId(gridTestId.selectionColumnCheckbox(row)));
+const tick = async (row: string) => userEvent.click(checkboxOf(row));
 
 const bar = () => within(screen.getByRole("toolbar", { name: "Selected" }));
 
@@ -529,16 +528,14 @@ test("a row the draft adds leaves the draft at once, asking nothing and reading 
 		series: {},
 	});
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 
 	// Act
 	await tick("Z9");
 	await userEvent.click(bar().getByRole("button", { name: "Delete" }));
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z9", "name")).toBeNull());
 	expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
 	expect(asked).toEqual([]);
 	expect(await stored()).toBeUndefined();
@@ -561,18 +558,16 @@ test("deleting the draft's only create keeps Undo, which brings it back with its
 	};
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, RECORD);
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 	await deleteTicked("Z9");
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z9", "name")).toBeNull());
 	expect(await stored()).toBeUndefined();
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 
 	// Assert
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 	expect(await stored()).toMatchObject(RECORD);
 });
 
@@ -600,7 +595,7 @@ test("a create that requires a deleted create goes with it, and one that only na
 		series: {},
 	});
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 
 	// Act
 	await deleteTicked("Z9");
@@ -885,6 +880,45 @@ test("a saved row the draft points at the bus is deleted with it, and its edit s
 	});
 });
 
+test("a cascade that strikes a create and the saved row whose name it holds shows only the create", async () => {
+	// Arrange
+	setUp({ generators: [...GENERATORS, generator("G9", "Z1_1")] });
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "Z1_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G9" }],
+		},
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await findCellOf("G9", "name");
+
+	// Assert
+	await waitFor(() => expect(isDeleted("G9")).toBe(true));
+	const names = screen
+		.getAllByRole("gridcell")
+		.filter(
+			(each) =>
+				each.getAttribute("col-id") === "name" &&
+				each.textContent?.includes("G9"),
+		);
+	expect(names).toHaveLength(1);
+	expect(names[0]?.closest("[row-id]")?.getAttribute("row-id")).toBe("c:g9");
+});
+
 test("a create that requires the bus is struck with it, and Restore brings it back", async () => {
 	// Arrange
 	storeDraft([
@@ -927,7 +961,7 @@ test("a create that requires the bus is struck with it, and Restore brings it ba
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
-	await screen.findByTestId(gridTestId.cell("G9", "name"));
+	await findCellOf("G9", "name");
 
 	// Assert
 	await waitFor(() => expect(isDeleted("G9")).toBe(true));
@@ -936,7 +970,7 @@ test("a create that requires the bus is struck with it, and Restore brings it ba
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/buses` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z1_1", "name"));
+	await findCellOf("Z1_1", "name");
 	await userEvent.click(
 		(await rowMenu("Z1_1")).getByRole("menuitem", { name: "Restore row" }),
 	);
@@ -1007,7 +1041,7 @@ test("Restore of a line two deletes take brings back both buses", async () => {
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/lines` }),
 	);
-	await screen.findByTestId(gridTestId.cell("Z1_1-Z1_3", "name"));
+	await findCellOf("Z1_1-Z1_3", "name");
 
 	// Act
 	await userEvent.click(
@@ -1127,7 +1161,7 @@ test("a create Undo takes away while the referrers are read is left out of the d
 	);
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add bus" }));
-	await screen.findByTestId(gridTestId.cell("New bus 1", "name"));
+	await findCellOf("New bus 1", "name");
 	await tick("New bus 1");
 	await tick("Z1_1");
 	await userEvent.click(bar().getByRole("button", { name: "Delete" }));
@@ -1137,11 +1171,7 @@ test("a create Undo takes away while the referrers are read is left out of the d
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("New bus 1", "name")),
-		).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("New bus 1", "name")).toBeNull());
 	release();
 
 	// Assert
@@ -1236,11 +1266,7 @@ test("a delete clears the ticks, and a ticked deleted row is neither counted nor
 	await confirm();
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1_1")),
-		).not.toBeChecked(),
-	);
+	await waitFor(() => expect(checkboxOf("Z1_1")).not.toBeChecked());
 	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
 		/[^0-9]2$/,
 	);
@@ -1282,7 +1308,7 @@ test("deleting a create a struck line points at puts the line's end back, and de
 	setUp({ lines: [LINE_ACROSS] });
 	storeDraft([...RE_POINTED, TAKEN_LINE]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("B9");
@@ -1298,7 +1324,7 @@ test("deleting a bus and a create a line between them points at leaves the line 
 	setUp({ lines: [LINE_ACROSS] });
 	storeDraft(RE_POINTED);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("Z1_1", "B9");
@@ -1421,7 +1447,7 @@ test("a renamed referrer the cascade takes is struck under its draft name, where
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	await findCellOf("G1", "name");
 
 	// Act
 	await userEvent.type(
@@ -1430,9 +1456,7 @@ test("a renamed referrer the cascade takes is struck under its draft name, where
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("G1", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("G1", "name")).toBeNull());
 	expect(within(cell("Z1_3 CCGT", "name")).getByText("CCGT 2")).toHaveClass(
 		"line-through",
 	);
@@ -1510,7 +1534,7 @@ test("a live row that points at a deleted component is marked, and Save waits fo
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	await findCellOf("G1", "name");
 
 	// Assert
 	expect(
@@ -1722,7 +1746,7 @@ test("a line whose end goes back to a deleted bus joins that bus's delete, so Re
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("Z1_3", "B9");
@@ -1810,7 +1834,7 @@ test("a port of a live link that points at a deleted bus is marked, and Save wai
 		},
 	]);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(gridTestId.cell("K1", "name"));
+	await findCellOf("K1", "name");
 
 	// Assert
 	expect(
@@ -1857,7 +1881,7 @@ test("a Revert that points a live row back at a deleted bus is marked on its cel
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	await findCellOf("G1", "name");
 
 	// Act
 	await userEvent.click(
@@ -2081,7 +2105,7 @@ test("deleting the only row hands focus to Add", async () => {
 	});
 	storeDraft([{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} }]);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 
 	// Act
 	await deleteTicked("Z9");
@@ -2108,9 +2132,7 @@ test("a deleted row the filter then hides hands focus to Add", async () => {
 		screen.getByRole("searchbox", { name: "Filter rows" }),
 		"Z7",
 	);
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z1_3", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z1_3", "name")).toBeNull());
 
 	// Act
 	await deleteTicked("Z1_1");
@@ -2142,7 +2164,7 @@ test("the dialog closes once a draft change takes away every row it would delete
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 	await deleteTicked("Z9");
 	await screen.findByRole("dialog", { name: "Delete bus Z9?" });
 
@@ -2244,7 +2266,7 @@ test("deleting the create a line moved to folds the line into the delete its sav
 	setUp({ lines: [LINE_OFF] });
 	storeDraft(MOVED_OFF);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("B9");
@@ -2261,7 +2283,7 @@ test("deleting a moved line folds it into the delete its saved end has", async (
 	setUp({ lines: [LINE_OFF] });
 	storeDraft(MOVED_OFF);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
-	await screen.findByTestId(gridTestId.cell("L", "name"));
+	await findCellOf("L", "name");
 
 	// Act
 	await deleteTicked("L");
@@ -2409,7 +2431,7 @@ test("a chosen line a held delete already takes joins that delete, so the batch 
 	setUp({ lines: [LINE_OFF] });
 	storeDraft([HELD_Z1_3]);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
-	await screen.findByTestId(gridTestId.cell("L", "name"));
+	await findCellOf("L", "name");
 
 	// Act
 	await deleteTicked("L");
@@ -2439,7 +2461,7 @@ test("a chosen generator a held delete already takes joins that delete", async (
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	await findCellOf("G1", "name");
 
 	// Act
 	await deleteTicked("G1");
@@ -2464,7 +2486,7 @@ test("a folded row keeps focus on its name after a keyboard delete from the bar"
 	setUp({ lines: [line("A0", "Z2_1", "Z2_1"), LINE_OFF] });
 	storeDraft([HELD_Z1_3]);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
-	await screen.findByTestId(gridTestId.cell("L", "name"));
+	await findCellOf("L", "name");
 	await tick("L");
 	await userEvent.click(cell("A0", "name"));
 	bar().getByRole("button", { name: "Delete" }).focus();
@@ -2492,7 +2514,7 @@ test("deleting a create removes the creates that require it without asking", asy
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 
 	// Act
 	await deleteTicked("Z9");
@@ -2561,7 +2583,7 @@ test("a folded tech that the draft renamed takes the tech nodes that name it by 
 		{ op: "delete", type: "nodes", name: "N", cascade: false, referrers: [] },
 	]);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/techs` });
-	await screen.findByTestId(gridTestId.cell("T", "name"));
+	await findCellOf("T", "name");
 
 	// Act
 	await deleteTicked("T");
@@ -2851,7 +2873,7 @@ test("deleting only creates reads no saved rows and says nothing of reading", as
 		}),
 	);
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 	read.length = 0;
 
 	// Act
@@ -2969,7 +2991,7 @@ test("folding into a delete that took nothing lists every row its cascade will n
 		},
 	]);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
-	await screen.findByTestId(gridTestId.cell("L1", "name"));
+	await findCellOf("L1", "name");
 
 	// Act
 	await deleteTicked("L1");
@@ -3021,7 +3043,7 @@ test("deleting a create a saved Shape's idx alone points at warns that the Shape
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("B9");
@@ -3039,7 +3061,7 @@ test("a delete of creates that turns out to need saved rows says it is reading",
 	setUp({ lines: [LINE_OFF] });
 	storeDraft(MOVED_OFF);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -3080,7 +3102,7 @@ test("a line moved to a create, deleted with its saved bus, is sent back on that
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("Z1_1", "B9");
@@ -3120,7 +3142,7 @@ test("an unrelated delete leaves a held delete that takes nothing as it is", asy
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("G2", "name"));
+	await findCellOf("G2", "name");
 
 	// Act
 	await deleteTicked("G2");
@@ -3166,15 +3188,13 @@ test("a delete of creates beside a held delete that takes nothing asks nothing",
 		{ op: "create", type: "buses", name: "B9", id: "b9", body: {} },
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 
 	// Act
 	await deleteTicked("B9");
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("B9", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("B9", "name")).toBeNull());
 	expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
 });
 
@@ -3232,7 +3252,7 @@ const techNode = (name: string, of: string, at: string) =>
 
 async function openType(type: string, row: string) {
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/${type}` });
-	await screen.findByTestId(gridTestId.cell(row, "name"));
+	await findCellOf(row, "name");
 }
 
 test("a saved row a cascade reaches only through a create it strikes is deleted on its own, so Save names no create it leaves out", async () => {
@@ -3446,7 +3466,7 @@ test("a saved row a chosen root reaches only through a deleted create is deleted
 		},
 	]);
 	await openType("nodes", "R");
-	await screen.findByTestId(gridTestId.cell("X", "name"));
+	await findCellOf("X", "name");
 
 	// Act
 	await deleteTicked("X", "R");
@@ -3558,7 +3578,7 @@ test("Restore of a row an earlier delete also takes brings back that delete too"
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/lines` }),
 	);
-	await screen.findByTestId(gridTestId.cell("L", "name"));
+	await findCellOf("L", "name");
 
 	// Act
 	await userEvent.click(
@@ -3635,7 +3655,7 @@ test("Restore of a row the dialog lists takes back every held delete that would 
 	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/links` }),
 	);
-	await screen.findByTestId(gridTestId.cell("K", "name"));
+	await findCellOf("K", "name");
 
 	// Act
 	await userEvent.click(
@@ -3920,20 +3940,16 @@ test("a delete an Undo leaves with nothing to remove while it is read adds no Un
 	const undo = () =>
 		userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 	await userEvent.click(screen.getByRole("button", { name: "Add bus" }));
-	await screen.findByTestId(gridTestId.cell("New bus 1", "name"));
+	await findCellOf("New bus 1", "name");
 	await userEvent.click(screen.getByRole("button", { name: "Add bus" }));
-	await screen.findByTestId(gridTestId.cell("New bus 2", "name"));
+	await findCellOf("New bus 2", "name");
 	const release = holdDescription("lines");
 	queryClient.removeQueries({
 		queryKey: componentTypeQueryOptions("pypsa", "lines").queryKey,
 	});
 	await deleteTicked("New bus 2");
 	await undo();
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("New bus 2", "name")),
-		).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("New bus 2", "name")).toBeNull());
 	release();
 	await waitFor(() =>
 		expect(
@@ -3948,11 +3964,7 @@ test("a delete an Undo leaves with nothing to remove while it is read adds no Un
 	await undo();
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("New bus 1", "name")),
-		).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("New bus 1", "name")).toBeNull());
 });
 
 test("a delete of creates whose page is left during its first read opens no reading toast", async () => {
@@ -3969,7 +3981,7 @@ test("a delete of creates whose page is left during its first read opens no read
 		},
 	]);
 	const { router, queryClient } = await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 	const release = holdDescription("stores");
 	let releaseLines = () => {};
 	const linesHeld = new Promise<void>((resolve) => {
@@ -4114,7 +4126,7 @@ test("a saved row's typed reference another tab points at the create while the d
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 	await deleteTicked("B9");
 	await screen.findByRole("dialog", { name: "Delete bus B9?" });
 	act(() => {
@@ -4158,7 +4170,7 @@ test("a delete of creates whose draft moved to another version while it was read
 		},
 	]);
 	await open();
-	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await findCellOf("B9", "name");
 	const release = holdDescription("stores");
 	onTestFinished(release);
 	await deleteTicked("B9");
@@ -4256,7 +4268,7 @@ test("a struck referrer shows the name a rename in the draft gives what it point
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
-	await screen.findByTestId(gridTestId.cell("L", "name"));
+	await findCellOf("L", "name");
 
 	// Assert
 	await waitFor(() => expect(cell("L", "bus1")).toHaveTextContent("Z8"));
@@ -4286,7 +4298,7 @@ test("a create a cascade strikes is still marked as added in the draft", async (
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("G9", "name"));
+	await findCellOf("G9", "name");
 
 	// Assert
 	expect(isDeleted("G9")).toBe(true);
@@ -4439,7 +4451,7 @@ test("a slow quiet delete leaves focus on the filter the user moved to while it 
 	]);
 	const release = holdDescription("generators");
 	await open();
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 	await deleteTicked("Z9");
 	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
 	await userEvent.click(filter);
@@ -4448,9 +4460,7 @@ test("a slow quiet delete leaves focus on the filter the user moved to while it 
 	release();
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z9", "name")).toBeNull());
 	await act(async () => draftsSettled());
 	expect(filter).toHaveFocus();
 });
@@ -4464,7 +4474,7 @@ test("a slow quiet delete in Full view leaves focus on the filter the user moved
 	const release = holdDescription("generators");
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
-	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await findCellOf("Z9", "name");
 	await deleteTicked("Z9");
 	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
 	await userEvent.click(filter);
@@ -4473,9 +4483,7 @@ test("a slow quiet delete in Full view leaves focus on the filter the user moved
 	release();
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z9", "name")).toBeNull());
 	await act(async () => draftsSettled());
 	expect(filter).toHaveFocus();
 });

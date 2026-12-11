@@ -1689,6 +1689,24 @@ class NetworkRecord(BaseModel):
     keys can name one declared type."""
 
 
+def build_version_revision(record: NetworkRecord) -> str:
+    """What every conditional read, and every stored answer, of one version digests about
+    that version.
+
+    The version id alone is not enough. A network deleted and created again under a name it
+    held before starts its versions from 1, so a digest of the network before it would still
+    match; ``created_at`` never moves and tells the two apart. The status moves without the
+    version id on a backend that keeps no history, and what a version answers moves with the
+    status.
+    """
+    parts = [
+        str(record.version.version_id),
+        record.created_at.isoformat(),
+        record.version.status.value,
+    ]
+    return "sha256:" + hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
 class NetworkOrder(StrEnum):
     NAME = "name"
     NAME_DESCENDING = "-name"

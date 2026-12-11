@@ -114,7 +114,6 @@ export function WelcomeDialog() {
 						welcome={bridge}
 						view={view}
 						onSkip={close}
-						onHome={goHome}
 						onApplied={() => {
 							hide();
 							void navigate({ to: "/" });
@@ -130,13 +129,11 @@ function DesktopSteps({
 	welcome,
 	view,
 	onSkip,
-	onHome,
 	onApplied,
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeChoices;
 	onSkip: () => void;
-	onHome: () => void;
 	onApplied: () => void;
 }) {
 	const { t } = useLingui();
@@ -212,7 +209,9 @@ function DesktopSteps({
 					[
 						"",
 						t`Settings › Solving`,
-						t`Settings › Storage`,
+						view.usageData === undefined
+							? t`Settings › Storage`
+							: t`Settings › Storage and Diagnostics`,
 						t`Settings › AI Agents`,
 						t`Change any of these later in Settings.`,
 					][step]
@@ -230,13 +229,11 @@ function DesktopSteps({
 					<Button size="lg" disabled={busy} onClick={() => setStep(step + 1)}>
 						{t`Continue`}
 					</Button>
-				) : view.changes.length === 0 ? (
-					<Button size="lg" disabled={busy} onClick={onHome}>
-						{t`Go to Home`}
-					</Button>
 				) : (
 					<Button size="lg" disabled={busy} onClick={() => apply.mutate()}>
-						{t`Restart and go to Home`}
+						{view.changes.length === 0
+							? t`Go to Home`
+							: t`Restart and go to Home`}
 					</Button>
 				)}
 			</StepFooter>
@@ -272,7 +269,7 @@ function Steps({ step }: { step: number }) {
 					>
 						<span
 							className={cn(
-								"grid size-5 place-items-center rounded-full border text-xs",
+								"grid size-5 place-items-center rounded-full border text-2xs",
 								index === step &&
 									"border-primary bg-primary text-primary-foreground",
 								index < step && "border-info/50 text-info",
@@ -649,6 +646,31 @@ function DataStep({
 					{t`Git is not installed, so Conductor can't keep version history.`}
 				</p>
 			)}
+			{view.usageData !== undefined && (
+				<div className="flex gap-4">
+					<Switch
+						id="welcome-usage-data"
+						aria-describedby="welcome-usage-data-hint"
+						checked={view.usageData}
+						disabled={busy}
+						onCheckedChange={(on) =>
+							onChange(() => welcome.set({ usageData: on }))
+						}
+						className="mt-1"
+					/>
+					<div className="flex flex-col gap-0.5">
+						<label
+							htmlFor="welcome-usage-data"
+							className="font-medium text-pretty"
+						>
+							{t`Share usage data with TransitionZero and our analytics provider`}
+						</label>
+						<p id="welcome-usage-data-hint" className="text-muted-foreground">
+							{t`Help us improve Conductor, and see the occasional tip or survey.`}
+						</p>
+					</div>
+				</div>
+			)}
 		</>
 	);
 }
@@ -728,7 +750,7 @@ function McpConnect({ url }: { url: string }) {
 			<div className="flex flex-col gap-2">
 				<p className="text-sm text-muted-foreground">{t`Prompt your agent:`}</p>
 				<div className="relative rounded-lg border bg-muted/50 p-4 pe-12">
-					<pre className="font-mono text-sm break-all whitespace-pre-wrap">
+					<pre className="font-mono text-sm wrap-anywhere whitespace-pre-wrap">
 						{prompt}
 					</pre>
 					<Button
@@ -771,6 +793,15 @@ function StartStep({
 			value: view.aiClients ? t`On` : t`Off`,
 			step: AI_CLIENTS,
 		},
+		...(view.usageData === undefined
+			? []
+			: [
+					{
+						name: t`Usage data`,
+						value: view.usageData ? t`On` : t`Off`,
+						step: DATA,
+					},
+				]),
 	];
 	return (
 		<>
