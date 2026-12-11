@@ -691,7 +691,7 @@ def _build_form_with_stop_condition(condition: Any) -> dict[str, Any]:
 
 
 def _build_nested_negation(depth: int) -> dict[str, Any]:
-    condition: dict[str, Any] = {"$var": "base"}
+    condition: dict[str, Any] = {"$output": "solve", "attributes": ["is_feasible"]}
     for _ in range(depth):
         condition = {"$not": condition}
     return condition
@@ -700,12 +700,20 @@ def _build_nested_negation(depth: int) -> dict[str, Any]:
 def test_a_check_of_a_nested_expression_the_body_takes_answers_a_refusal(
     client: TestClient,
 ) -> None:
-    form = _build_form_with_stop_condition(_build_nested_negation(200))
+    # Arrange
+    # Deeper than the builder's stack holds, and within the depth pydantic validates.
+    form = _build_form_with_stop_condition(_build_nested_negation(250))
 
+    # Act
     answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
 
+    # Assert
     assert answered.status_code == 200, answered.text
-    assert answered.json()["refusal"]["step_id"] == "raise-loop"
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["message"]) == (
+        "raise-loop",
+        "this document is nested too deeply",
+    )
 
 
 def test_a_check_of_an_expression_nested_beyond_the_body_limit_answers_422(
@@ -843,6 +851,56 @@ def test_check_places_a_bad_keyword_inside_a_loop_on_the_inner_step(
 
     refusal = answered.json()["refusal"]
     assert (refusal["step_id"], refusal["parameter"]) == ("solve", "colour")
+
+
+def test_a_refusal_in_a_dotted_keyword_names_that_keyword_and_not_its_prefix(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    change = {
+        "kind": "step",
+        "id": "raise",
+        "step": "workflow.change",
+        "keywords": {
+            "net": {"$output": "load"},
+            "net.typo": {"$nothing": 1},
+            "component_type": "Generator",
+            "name": "gas",
+        },
+    }
+    form = {**_FORM, "steps": [_FORM["steps"][0], change, _FORM["steps"][1]]}
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW, json={"title": "Typo", "workflow": form}, headers={"If-Match": f'"{first}"'}
+    )
+
+    # Assert
+    refusal = checked.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "net.typo")
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+def test_a_reference_refused_as_the_loop_joins_is_placed_on_the_inner_step_at_the_loop(
+    client: TestClient,
+) -> None:
+    # Arrange
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 3
+    raise_step = next(node for node in loop["body"] if node.get("id") == "raise")
+    raise_step["keywords"]["component_type"] = {"$var": "step_mw"}
+
+    # Act
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    # Assert
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "component_type")
+    assert refusal["location"] == "body.workflow.steps.2"
 
 
 def test_check_places_a_refusal_in_a_stop_condition_on_its_loop(client: TestClient) -> None:

@@ -337,8 +337,9 @@ def _run_and_locate_name_refusals[T](write: Callable[[], T], location: str) -> T
 
 
 def _run_and_locate_document_refusals[T](work: Callable[[], T]) -> T:
-    """Every write of a document generates its module and has Python read it first, so a
-    module nested deeper than Python reads is refused at the steps before it is stored."""
+    """A check, a create and a save each generate the module and have Python read it, so a
+    module nested deeper than Python reads is refused at the steps before anything is
+    stored."""
     try:
         return _run_and_locate_name_refusals(work, "name")
     except RecursionError as refusal:

@@ -245,12 +245,6 @@ def _find_parameter(node: WorkflowNode, path: str, catalog: _StepCatalog) -> str
     if field == "input":
         function = catalog.functions.get(node.step)
         return None if function is None else find_input_name(function)
-    if field == "keywords" and node.keywords is not MISSING:
-        rest = path.removeprefix("keywords.")
-        return next(
-            (name for name in node.keywords if rest == name or rest.startswith(f"{name}.")),
-            None,
-        )
     return None
 
 
@@ -269,7 +263,9 @@ def _replay_step(
         )
     given_keywords = {} if node.keywords is MISSING else node.keywords
     keywords = {
-        name: _build_keyword(given, annotations, name, f"{place}.keywords.{name}", catalog)
+        name: _build_named_keyword(
+            node.id, given, annotations, name, f"{place}.keywords.{name}", catalog
+        )
         for name, given in given_keywords.items()
     }
     arguments += _build_the_unnamed_input(block, node, annotations, keywords, place)
@@ -307,6 +303,22 @@ def _build_the_unnamed_input(
             "this is the first step of its block",
         )
     return [previous]
+
+
+def _build_named_keyword(
+    step_id: str,
+    given: JsonValue,
+    annotations: _AnnotatedParameters,
+    name: str,
+    place: str,
+    catalog: _StepCatalog,
+) -> Any:
+    """A keyword may hold a dot, so its place in the form does not say where it ends."""
+    try:
+        return _build_keyword(given, annotations, name, place, catalog)
+    except InvalidWorkflowError as refusal:
+        refusal.step_id, refusal.parameter = step_id, name
+        raise
 
 
 def _build_keyword(
