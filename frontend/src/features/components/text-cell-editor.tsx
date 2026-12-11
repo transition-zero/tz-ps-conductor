@@ -28,7 +28,7 @@ export interface TextCellEditorProps<T> {
 	typed?: string;
 	placeholder?: string;
 	numeric?: boolean;
-	cell: { width: number; height: number };
+	cell: { width: number; height: number; fontSize: string };
 	check: (text: string) => { value: T } | { error: string };
 	// Why a paste of `text` is refused, which the input would otherwise take with its
 	// line breaks removed.
@@ -137,7 +137,7 @@ export function TextCellEditor<T>({
 				placeholder={placeholder}
 				aria-label={label}
 				aria-invalid={error !== undefined}
-				style={{ height: Math.max(cell.height, 32) }}
+				style={{ height: Math.max(cell.height, 32), fontSize: cell.fontSize }}
 				className={cn(
 					"rounded-none bg-background shadow-none dark:bg-background",
 					numeric && "text-end tabular-nums",

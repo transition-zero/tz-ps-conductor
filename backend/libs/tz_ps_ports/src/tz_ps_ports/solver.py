@@ -270,6 +270,9 @@ class Solver(Protocol):
 
         Raise ``TransientSolveError(detail)`` when the failure is environmental and a
         retry may succeed. Anything else is treated as permanent.
+
+        A solver that runs the solve elsewhere raises ``SolveStoppedError`` when the stop
+        of this process ends it. A caller must let it pass, and record no outcome for it.
         """
         ...
 

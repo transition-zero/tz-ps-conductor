@@ -340,8 +340,10 @@ export function ChartPanel({
 			ref={panelRef}
 			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
-			// Hidden, a thinned label is left out of find in page.
-			className="relative text-muted-foreground text-xs [&_text[opacity='0']]:invisible"
+			// Hidden, a thinned label is left out of find in page. The library measures labels
+			// on a canvas, which ignores the body's tabular-nums: tabular figures would paint
+			// wider than measured, and neighbours overlap.
+			className="relative text-muted-foreground text-xs [&_text]:normal-nums [&_text[opacity='0']]:invisible"
 			style={{ width }}
 			onKeyDownCapture={() => {
 				keyed.current = true;

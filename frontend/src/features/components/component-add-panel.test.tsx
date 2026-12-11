@@ -1541,7 +1541,7 @@ test("an empty type's foot Add a row leaves the main click opening the panel", a
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Add a row" }),
+		await screen.findByRole("button", { name: /^Add an? / }),
 	);
 	await findCellOf("New store 1", "name");
 
@@ -1557,7 +1557,7 @@ test("the foot's Add a row leaves the remembered way alone", async () => {
 	// Arrange
 	act(() => useAddWay.setState({ way: "panel" }));
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 	await findCellOf("New generator 1", "name");
 
 	// Act

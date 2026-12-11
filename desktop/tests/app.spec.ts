@@ -3297,7 +3297,7 @@ test("Share usage data is on until turned off, which saves at once and restarts 
 	const pids = backendPids();
 	const settings = await openSettings(app, "Diagnostics");
 	const tips = settings.getByRole("checkbox", {
-		name: "Share usage data with TransitionZero",
+		name: "Share usage data with TransitionZero and our analytics provider",
 	});
 	await expect(tips).toBeChecked();
 

@@ -231,7 +231,7 @@ test("stages usage data, on until turned off, and its summary row goes back to t
 	await openWelcome();
 	const user = await goToStep("Where Conductor keeps your work");
 	const usage = screen.getByRole("switch", {
-		name: "Share usage data with TransitionZero",
+		name: "Share usage data with TransitionZero and our analytics provider",
 	});
 	expect(usage).toBeChecked();
 	expect(screen.getByText("Settings › Storage and Diagnostics")).toBeVisible();

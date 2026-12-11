@@ -231,6 +231,26 @@ function offered() {
 		);
 }
 
+test("the help links to the expression language's page in a new tab", async () => {
+	// Arrange
+	renderEditor();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "About Expression" }),
+	);
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "The expression language (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
+});
+
 test.each([
 	["Ctrl+Space", "{Control>} {/Control}"],
 	["Alt+Space", "{Alt>} {/Alt}"],
