@@ -8,8 +8,8 @@ Feature: Reading and building networks through the MCP server
 
   Scenario: An AI client finds every tool, and the read tools change nothing
     When an MCP client lists the tools
-    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, remove_components, restore_version, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
-    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, show_chart, summarise_series" are read-only and publish their output shape
+    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, export_series, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, remove_components, restore_version, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, show_chart, summarise_series" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
     Given the MCP storage holds project "gb" with network "zonal"
@@ -56,6 +56,19 @@ Feature: Reading and building networks through the MCP server
     When an MCP client changes 3 components of network "zonal" of "gb" from the version it read
     Then the MCP call is refused naming the current version of network "zonal" of "gb"
     And network "zonal" of "gb" is at version 2
+
+  Scenario: An AI client changes one custom constraint and the others stay
+    Given the MCP storage holds project "gb" with network "zonal"
+    And network "zonal" of "gb" holds the custom constraints "wind_cap, bus_cap"
+    When an MCP client changes the custom constraint "wind_cap" of network "zonal" of "gb"
+    And an MCP client calls "list_constraints" for network "zonal" of "gb"
+    Then the MCP answer lists the custom constraints "wind_cap, bus_cap"
+    And the MCP answer holds the changed custom constraint "wind_cap"
+
+  Scenario: An AI client reads the timestep labels before it slices a network
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client keeps the first 2 timesteps it reads of network "grid" of "aus"
+    Then network "grid" of "aus" holds the first 2 of its timesteps
 
   Scenario: An AI client solves a network and follows the solve to its end
     When an MCP client builds the three-node network "grid" in project "aus"
