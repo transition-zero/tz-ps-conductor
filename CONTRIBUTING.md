@@ -353,6 +353,41 @@ tag, so a PyPSA version bump becomes a reviewable diff: bump the pin, run
 `make -C backend registry`, and commit the change. `make -C backend registry-check`
 regenerates it and fails on any difference, so drift is caught rather than trusted.
 
+### Adding a framework
+
+A framework, such as PyPSA or Calliope, is three packages under `backend/libs/`. No shared
+package imports them. Conductor finds each package by its entry points. `<name>` is the
+framework's short name, such as `calliope`.
+
+| Package | Holds | Entry point groups |
+| --- | --- | --- |
+| `tz_ps_<name>` | The `Framework` class and the component types. It must not import the framework's own library. | `tz_ps_conductor.frameworks` |
+| `tz_ps_files_<name>` | One class for each file format it reads or writes | `tz_ps_conductor.network_file_formats`, `tz_ps_conductor.library_loggers` |
+| `tz_ps_solver_<name>` | The `Solver` class and one solve | `tz_ps_runner.solvers`, `tz_ps_conductor.solve_runtimes`, `tz_ps_conductor.library_loggers` |
+
+Give the `tz_ps_runner.solvers` and `tz_ps_conductor.solve_runtimes` entry points the
+framework's name. A solve process loads only the entries with that name.
+
+[Propose the framework](#proposing-a-change) before you write it. Then add the packages one
+at a time: the description first, then files, then the solver. After each one:
+
+1. Run `make -C backend member-lists`. It writes every list in `backend/pyproject.toml` and
+   `backend/mutation.toml` that names the package, and the framework's extras.
+2. Run `uv lock` in `backend/`, then `make -C backend release-manifest`.
+
+Add these by hand:
+
+- an import-linter contract that keeps the framework's library out of `tz_ps_<name>`;
+- the framework's extra in `backend/libs/tz_ps_http/pyproject.toml`;
+- the `uv sync` line in `backend/scripts/serve.sh` that installs it;
+- its version pins in `backend/pyproject.toml`, and their rule in `.github/dependabot.yml`;
+- `released = false` in each package's `pyproject.toml`, to keep the framework out of the
+  wheel, and the matching entry in `backend/tests/test_release_manifest.py`;
+- a CI shard for its tests, if they need one.
+
+[Adding a framework](https://github.com/transition-zero/tz-ps-conductor/wiki/Adding-a-Framework)
+on the wiki has the whole procedure, with skeleton code and the contracts.
+
 ### Tests
 
 **Write the test before the code it covers, and show it fail for the reason its name
