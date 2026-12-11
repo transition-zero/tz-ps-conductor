@@ -308,3 +308,19 @@ test("deleting several projects drops the unsaved workflows of each that went", 
 		"gamma",
 	]);
 }, 15000);
+
+test("deleting a project whose unsaved workflows cannot be dropped still deletes it", async () => {
+	// Arrange
+	useWorkflowDrafts.setState({
+		dropProject: () => Promise.reject(new Error("The lock was lost.")),
+	});
+
+	// Act
+	const { track } = await deleteBoth([]);
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+}, 15000);

@@ -105,7 +105,11 @@ export function ProjectsTable({
 	const forget = (project: string) => {
 		removePath(queryClient, getGetProjectQueryKey(project)[0]);
 		void forgetProjectOnDelete(project);
-		void useWorkflowDrafts.getState().dropProject(project);
+		// The project is deleted either way; a failed lock only leaves its drafts behind.
+		useWorkflowDrafts
+			.getState()
+			.dropProject(project)
+			.catch(() => undefined);
 		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
 	};
 	const deleteProject = useDeleteProject({
