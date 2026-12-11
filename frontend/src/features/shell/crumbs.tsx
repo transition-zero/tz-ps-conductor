@@ -439,7 +439,14 @@ function WorkflowList({
 		})),
 	].filter((each) => matches(each.name, query));
 	if (listed.length === 0) {
-		return <NoMatch>{t`No workflows match “${query.trim()}”`}</NoMatch>;
+		if (query.trim() !== "") {
+			return <NoMatch>{t`No workflows match “${query.trim()}”`}</NoMatch>;
+		}
+		return (
+			<NoMatch>
+				{isError ? t`Could not load the workflows` : t`No workflows yet`}
+			</NoMatch>
+		);
 	}
 	return (
 		<>

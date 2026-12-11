@@ -3908,6 +3908,7 @@ msgstr "Could not load the networks. Try again."
 msgid "Could not load the workflow"
 msgstr "Could not load the workflow"
 
+#: src/features/shell/crumbs.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "Could not load the workflows"
@@ -7105,6 +7106,7 @@ msgstr "No workflows found. Try a different name."
 msgid "No workflows match “{0}”"
 msgstr "No workflows match “{0}”"
 
+#: src/features/shell/crumbs.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "No workflows yet"
 msgstr "No workflows yet"

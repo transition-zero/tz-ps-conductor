@@ -415,7 +415,7 @@ test("keeps the dock width", async () => {
 			},
 		),
 	);
-	await waitFor(() => expect(useWorkflowDockWidth.getState().width).toBe(500));
+	await waitFor(() => expect(useWorkflowDockWidth.getState().width).toBe(400));
 });
 
 test("lists a stored workflow and an unsaved draft of its name as two entries in the crumb switcher", async () => {
@@ -479,6 +479,36 @@ test("lists the drafts in the crumb switcher when the workflows cannot be read",
 		await screen.findByRole("menuitem", { name: /^raise-gas\s*Unsaved$/ }),
 	).toBeVisible();
 });
+
+test.each([
+	["none", () => ({ items: [] }), "No workflows yet"],
+	[
+		"a failed read",
+		() => {
+			throw problem(500, "The store is down.");
+		},
+		"Could not load the workflows",
+	],
+])(
+	"says so in the crumb switcher with %s to list",
+	async (_, answer, message) => {
+		// Arrange
+		server.use(getListWorkflowsMockHandler(answer));
+		serveStored("raise-gas");
+		await open("raise-gas");
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", {
+				name: "Workflow raise-gas, switch workflow",
+			}),
+		);
+
+		// Assert
+		expect(await screen.findByText(message)).toBeVisible();
+		expect(screen.queryByText(/No workflows match/)).toBeNull();
+	},
+);
 
 test("offers no New workflow in the crumb switcher where workflows are unavailable", async () => {
 	// Arrange

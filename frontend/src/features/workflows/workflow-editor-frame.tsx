@@ -29,7 +29,6 @@ export function WorkflowEditorFrame() {
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const saved = useWorkflowDockWidth((state) => state.width);
-	const designer = useRef<PanelImperativeHandle | null>(null);
 	const dock = useRef<PanelImperativeHandle | null>(null);
 	const unavailable = capabilities.data?.workflow_runs;
 	if (unavailable?.is_available === false)
@@ -54,22 +53,14 @@ export function WorkflowEditorFrame() {
 			<ResizablePanelGroup
 				orientation="horizontal"
 				className="min-h-0 flex-1"
-				onLayoutChanged={(layout, meta) => {
-					const share = layout.dock;
-					const designerSize = designer.current?.getSize();
-					const dockSize = dock.current?.getSize();
-					if (!meta.isUserInteraction || share === undefined) return;
-					if (!designerSize || !dockSize) return;
-					useWorkflowDockWidth.setState({
-						width: Math.round(
-							(share / 100) * (designerSize.inPixels + dockSize.inPixels),
-						),
-					});
+				onLayoutChanged={(_, meta) => {
+					const size = dock.current?.getSize();
+					if (!meta.isUserInteraction || !size) return;
+					useWorkflowDockWidth.setState({ width: Math.round(size.inPixels) });
 				}}
 			>
 				<ResizablePanel
 					id="designer"
-					panelRef={designer}
 					minSize={DESIGNER_WIDTH_MIN}
 					className="min-w-0 bg-background"
 				/>
