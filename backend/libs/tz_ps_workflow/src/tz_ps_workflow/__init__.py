@@ -85,7 +85,6 @@ from tz_ps_workflow.errors import (
     VariableNotFoundError,
     VariableOrderError,
     WorkflowError,
-    set_refusal_place,
 )
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -193,7 +192,6 @@ __all__ = [
     "list_variable_types",
     "loop_until",
     "run_in_a_thread",
-    "set_refusal_place",
     "step",
     "validate_stored_workflow_name",
 ]

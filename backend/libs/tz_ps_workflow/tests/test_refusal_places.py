@@ -217,3 +217,45 @@ def test_a_for_each_over_items_that_are_no_tuple_names_its_items() -> None:
         )
 
     assert _find_place(refusal) == ("years", "items")
+
+
+def test_an_argument_given_twice_names_the_parameter_given_twice() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step("again", load, Var("base"), version=Var("base"), colour=1)
+
+    assert _find_place(refusal) == ("again", "version")
+
+
+def test_an_entry_of_a_keyword_parameter_names_its_own_key() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step(
+            "raise", update_component, component_type="Generator", name="gas", p_nom=1
+        )
+
+    assert _find_place(refusal) == ("raise", "p_nom")
+
+
+def test_a_reference_in_an_entry_of_a_keyword_parameter_names_its_own_key() -> None:
+    workflow = _build_loaded_workflow().add_variable("step_mw", float, default=20.0)
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step(
+            "raise", update_component, component_type="Generator", name="gas", p_nom=Var("step_mw")
+        )
+
+    assert _find_place(refusal) == ("raise", "p_nom")
+
+
+def test_a_keyword_that_is_not_a_python_name_names_itself() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step(
+            "raise", update_component, component_type="Generator", name="gas", **{"p nom": 1}
+        )
+
+    assert _find_place(refusal) == ("raise", "p nom")

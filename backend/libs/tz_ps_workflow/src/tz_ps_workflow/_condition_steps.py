@@ -9,7 +9,7 @@ from tz_ps_workflow._conditions import validate_condition
 from tz_ps_workflow._graph import ConditionStep, ForEachStep, LoopStep, Step, StepCall
 from tz_ps_workflow._names import validate_step_id
 from tz_ps_workflow._references import Output, Reference
-from tz_ps_workflow.errors import MissingArgumentError
+from tz_ps_workflow.errors import MissingArgumentError, locate_refusal
 
 # No step id is empty, so this names the input of a branch until its condition gives one.
 BRANCH_INPUT: Final = Output("")
@@ -29,15 +29,16 @@ def build_condition_step(
 ) -> ConditionStep:
     """``branch_input`` is what an empty branch gives, and what the first step of a branch
     reads when it names no input."""
-    validate_step_id(condition_id)
-    validate_condition(condition, f"the condition of {condition_id!r}")
-    return ConditionStep(
-        condition_id,
-        copy.deepcopy(condition),
-        branch_input,
-        _build_branch_steps(condition_id, branches.then, branch_input),
-        _build_branch_steps(condition_id, branches.otherwise, branch_input),
-    )
+    with locate_refusal(condition_id):
+        validate_step_id(condition_id)
+        validate_condition(condition, f"the condition of {condition_id!r}")
+        return ConditionStep(
+            condition_id,
+            copy.deepcopy(condition),
+            branch_input,
+            _build_branch_steps(condition_id, branches.then, branch_input),
+            _build_branch_steps(condition_id, branches.otherwise, branch_input),
+        )
 
 
 def _build_branch_steps(
@@ -63,12 +64,13 @@ def _build_step_with_input(condition_id: str, step: Step, branch_input: Referenc
         start = _build_value_with_input(condition_id, step.start, branch_input)
         return replace(step, start=start)
     nested_input = branch_input if _is_branch_input(step.branch_input) else step.branch_input
-    return replace(
-        step,
-        branch_input=nested_input,
-        then=_build_branch_steps(step.step_id, step.then, nested_input),
-        otherwise=_build_branch_steps(step.step_id, step.otherwise, nested_input),
-    )
+    with locate_refusal(step.step_id):
+        return replace(
+            step,
+            branch_input=nested_input,
+            then=_build_branch_steps(step.step_id, step.then, nested_input),
+            otherwise=_build_branch_steps(step.step_id, step.otherwise, nested_input),
+        )
 
 
 def _build_value_with_input[T](

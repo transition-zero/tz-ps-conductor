@@ -34,7 +34,7 @@ from tz_ps_workflow.errors import (
     FrameworkMismatchError,
     TypeMismatchError,
     UndeclaredFrameworkError,
-    set_refusal_place,
+    locate_refusal,
 )
 
 ReceivedFrameworks: TypeAlias = tuple[tuple[str, str], ...]
@@ -96,7 +96,7 @@ class _GraphCheck:
         return self._validate_condition_step(scope, step)
 
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
-        with set_refusal_place(call.step_id):
+        with locate_refusal(call.step_id):
             _validate_reference_arguments(scope, call)
             received = _list_received_frameworks(scope, call)
             validate_call_expressions(call, dict(received))
@@ -105,7 +105,7 @@ class _GraphCheck:
         return output
 
     def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> TypedValue:
-        with set_refusal_place(step.step_id):
+        with locate_refusal(step.step_id):
             return self._validate_condition_parts(scope, step)
 
     def _validate_condition_parts(self, scope: Scope, step: ConditionStep) -> TypedValue:
@@ -124,12 +124,12 @@ class _GraphCheck:
         return then
 
     def _validate_loop_step(self, scope: Scope, step: LoopStep) -> TypedValue:
-        with set_refusal_place(step.step_id):
+        with locate_refusal(step.step_id):
             return self._validate_loop_parts(scope, step)
 
     def _validate_loop_parts(self, scope: Scope, step: LoopStep) -> TypedValue:
         start = _validate_loop_start(scope, step)
-        with set_refusal_place(step.step_id, "max_passes"):
+        with locate_refusal(step.step_id, "max_passes"):
             _validate_max_passes(scope, step)
         self.loop_types[step.step_id] = start.value_type
         loop_check = _LoopCheck(step.step_id, start, _list_recorded_step_ids(step))
@@ -140,13 +140,13 @@ class _GraphCheck:
         return output
 
     def _validate_for_each_step(self, scope: Scope, step: ForEachStep) -> TypedValue:
-        with set_refusal_place(step.step_id):
+        with locate_refusal(step.step_id):
             return self._validate_for_each_parts(scope, step)
 
     def _validate_for_each_parts(self, scope: Scope, step: ForEachStep) -> TypedValue:
         """A pass gives the output of its last step, and the loop gives the last pass's."""
         start = _validate_loop_start(scope, step)
-        with set_refusal_place(step.step_id, "items"):
+        with locate_refusal(step.step_id, "items"):
             item = _get_item(scope, step)
         self.loop_types[step.step_id] = start.value_type
         self.loop_outputs[step.step_id] = start.value_type
@@ -232,7 +232,7 @@ def _build_loop_output(loop: LoopStep, start: TypedValue) -> TypedValue:
 
 def _validate_reference_arguments(scope: Scope, call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
-        with set_refusal_place(call.step_id, argument.name):
+        with locate_refusal(call.step_id, argument.key):
             place = call.build_argument_place(argument.name)
             if isinstance(argument.value, Reference):
                 source = scope.get_reference_type(argument.value, place)
