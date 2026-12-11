@@ -1,10 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	type Drafts,
 	useWorkflowDrafts,
 	type WorkflowDraft,
 } from "@/features/workflows/use-workflow-drafts";
-import { anotherTab, withoutWebLocks } from "@/test/web-locks";
+import { anotherTab, holdElsewhere, withoutWebLocks } from "@/test/web-locks";
 
 const form = (name: string) => ({ name, variables: [], steps: [] });
 
@@ -320,6 +320,69 @@ describe("useWorkflowDrafts", () => {
 		// Assert
 		expect(await created).toBe(true);
 		expect(Object.keys(storedDrafts().Demo)).toEqual(["sweep", "raise-gas"]);
+	});
+
+	test("writes nothing when the draft is no longer wanted once the lock is free", async () => {
+		// Arrange
+		const release = holdElsewhere(KEY);
+		await new Promise((resolve) => setTimeout(resolve));
+		let wanted = true;
+		const created = useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"), () => wanted);
+		wanted = false;
+
+		// Act
+		release();
+
+		// Assert
+		expect(await created).toBe(false);
+		expect(useWorkflowDrafts.getState().drafts).toEqual({});
+		expect(storedDrafts()).toEqual({});
+	});
+
+	test("refuses a create the browser cannot store, and keeps the drafts it had", async () => {
+		// Arrange
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
+		const before = useWorkflowDrafts.getState().drafts;
+		const full = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new DOMException("Full.", "QuotaExceededError");
+			});
+		onTestFinished(() => full.mockRestore());
+
+		// Act
+		const created = useWorkflowDrafts
+			.getState()
+			.create("Demo", "sweep", form("sweep"));
+
+		// Assert
+		await expect(created).rejects.toThrow("Full.");
+		full.mockRestore();
+		expect(useWorkflowDrafts.getState().drafts).toBe(before);
+		expect(Object.keys(storedDrafts().Demo)).toEqual(["raise-gas"]);
+	});
+
+	test("reads another tab's write only once no tab holds the lock", async () => {
+		// Arrange
+		const release = holdElsewhere(KEY);
+		writeFromOtherTab({ Demo: { sweep: draft("sweep") } });
+		window.dispatchEvent(
+			new StorageEvent("storage", { key: KEY, storageArea: localStorage }),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(useWorkflowDrafts.getState().drafts).toEqual({});
+
+		// Act
+		release();
+
+		// Assert
+		await expect
+			.poll(() => Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {}))
+			.toEqual(["sweep"]);
 	});
 
 	test("writes without the lock where the browser has none", async () => {

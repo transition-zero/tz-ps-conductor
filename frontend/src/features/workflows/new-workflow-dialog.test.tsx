@@ -11,7 +11,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	renderWithRouter,
@@ -21,6 +21,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const problem = (status: number, detail: string) =>
 	HttpResponse.json(
@@ -370,4 +371,94 @@ test("opens and creates while the capabilities cannot be read", async () => {
 	expect(Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {})).toEqual([
 		"new-workflow",
 	]);
+});
+
+test("creates nothing when cancelled while Create waits for another tab's lock", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).pending).toHaveLength(1),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(0),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("creates nothing and says so when the browser cannot keep the draft", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new DOMException("Full.", "QuotaExceededError");
+	});
+	onTestFinished(() => full.mockRestore());
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(() => expect(full).toHaveBeenCalled());
+	full.mockRestore();
+
+	// Assert
+	expect(
+		await dialog.findByText("Could not keep the workflow in this browser."),
+	).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("drops the gone project's alert once the name changes", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).toHaveValue("new-workflow"));
+	server.use(
+		getGetProjectMockHandler(() => {
+			throw problem(404, "No such project.");
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await dialog.findByText("Demo no longer exists.");
+
+	// Act
+	await userEvent.type(name, "s");
+
+	// Assert
+	expect(dialog.queryByText("Demo no longer exists.")).toBeNull();
+});
+
+test("shows the gone project as not found once the dialog closes", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	server.use(
+		getGetProjectMockHandler(() => {
+			throw problem(404, "No such project.");
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await dialog.findByText("Demo no longer exists.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeVisible();
 });

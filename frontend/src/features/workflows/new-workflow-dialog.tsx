@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { getProject } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	getGetProjectQueryKey,
+	getProject,
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NO_PLACEHOLDER, RESTING_INPUT } from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -34,16 +37,33 @@ import { Input } from "@/ui/input";
 export function NewWorkflowDialog() {
 	const project = useNewWorkflow((state) => state.project);
 	const close = useNewWorkflow((state) => state.close);
+	const queryClient = useQueryClient();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const available = workflowsAvailable(capabilities.data);
+	// Read again once the dialog closes, so the page behind says the project has gone.
+	const gone = useRef<string>(undefined);
+	const finish = () => {
+		if (gone.current !== undefined)
+			void queryClient.invalidateQueries({
+				queryKey: getGetProjectQueryKey(gone.current),
+			});
+		gone.current = undefined;
+		close();
+	};
 	return (
 		<Dialog
 			open={project !== undefined && available}
-			onOpenChange={(open) => !open && close()}
+			onOpenChange={(open) => !open && finish()}
 		>
 			<DialogContent className="sm:max-w-130">
 				{project !== undefined && (
-					<NewWorkflowForm project={project} onDone={close} />
+					<NewWorkflowForm
+						project={project}
+						onGone={() => {
+							gone.current = project;
+						}}
+						onDone={finish}
+					/>
 				)}
 			</DialogContent>
 		</Dialog>
@@ -52,14 +72,17 @@ export function NewWorkflowDialog() {
 
 function NewWorkflowForm({
 	project,
+	onGone,
 	onDone,
 }: {
 	project: string;
+	onGone: () => void;
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const [gone, setGone] = useState(false);
+	const [unkept, setUnkept] = useState(false);
 	const projectDrafts = useWorkflowDrafts((state) =>
 		projectDraftsOf(state.drafts, project),
 	);
@@ -77,25 +100,36 @@ function NewWorkflowForm({
 		defaultValues: { name: "" },
 		onSubmit: async ({ value }) => {
 			const { session } = useNewWorkflow.getState();
+			const wanted = () => useNewWorkflow.getState().session === session;
 			const name = value.name.trim();
+			setUnkept(false);
 			// Read outside the project's query: its 404 would swap the page, and with it
 			// this dialog, for the shell's not-found.
 			const found = await getProject(project).then(
 				() => true,
 				(error: unknown) => !isApiNotFound(error),
 			);
-			if (useNewWorkflow.getState().session !== session) return;
+			if (!wanted()) return;
 			setGone(!found);
-			if (!found) return;
+			if (!found) {
+				onGone();
+				return;
+			}
 			const result = await workflows.refetch();
-			if (useNewWorkflow.getState().session !== session) return;
+			if (!wanted()) return;
 			if (result.isError || result.data === undefined) return;
 			const stored = new Set(storedWorkflowNames(result.data.items));
 			if (workflowNameProblem(name, stored) !== undefined) return;
-			const created = await useWorkflowDrafts
-				.getState()
-				.create(project, name, { name, variables: [], steps: [] });
-			if (!created) return;
+			let created: boolean;
+			try {
+				created = await useWorkflowDrafts
+					.getState()
+					.create(project, name, { name, variables: [], steps: [] }, wanted);
+			} catch {
+				if (wanted()) setUnkept(true);
+				return;
+			}
+			if (!created || !wanted()) return;
 			onDone();
 			void navigate({
 				to: "/projects/$project/workflows/$workflow",
@@ -158,7 +192,10 @@ function NewWorkflowForm({
 									problem !== undefined ? "new-workflow-name-error" : undefined
 								}
 								onBlur={field.handleBlur}
-								onChange={(event) => field.handleChange(event.target.value)}
+								onChange={(event) => {
+									setGone(false);
+									field.handleChange(event.target.value);
+								}}
 							/>
 						</FloatingField>
 					);
@@ -167,6 +204,11 @@ function NewWorkflowForm({
 			{gone && (
 				<p role="alert" className="text-sm text-destructive">
 					{t`${project} no longer exists.`}
+				</p>
+			)}
+			{unkept && (
+				<p role="alert" className="text-sm text-destructive">
+					{t`Could not keep the workflow in this browser.`}
 				</p>
 			)}
 			{workflows.error && (

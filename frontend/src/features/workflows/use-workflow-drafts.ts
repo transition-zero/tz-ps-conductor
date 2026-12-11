@@ -14,11 +14,14 @@ export type Drafts = Record<string, ProjectDrafts>;
 
 interface WorkflowDrafts {
 	drafts: Drafts;
-	// False, and nothing written, when the project already has a draft of that name.
+	// False, and nothing written, when the project already has a draft of that name or
+	// `wanted`, asked once the lock is held, answers false. Rejects, changing nothing,
+	// when the browser cannot store the drafts.
 	create: (
 		project: string,
 		name: string,
 		form: WorkflowForm,
+		wanted?: () => boolean,
 	) => Promise<boolean>;
 	discard: (project: string, name: string) => Promise<void>;
 	moveProject: (from: string, to: string) => Promise<void>;
@@ -62,6 +65,15 @@ function latestDrafts(inMemory: Drafts): Drafts {
 	}
 }
 
+// Stored before the state changes, so a write the browser refuses changes nothing here.
+function stored(drafts: Drafts): Drafts {
+	localStorage.setItem(
+		DRAFTS_KEY,
+		JSON.stringify({ state: { drafts }, version: 0 }),
+	);
+	return drafts;
+}
+
 // Every tab reads, changes and writes the stored drafts under one lock, so no tab
 // writes over a draft another stored while it was changing them.
 function underLock<T>(write: () => T): Promise<T> {
@@ -73,21 +85,22 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
 		(set, get) => ({
 			drafts: {},
-			create: (project, name, form) =>
+			create: (project, name, form, wanted) =>
 				underLock(() => {
+					if (wanted !== undefined && !wanted()) return false;
 					const drafts = latestDrafts(get().drafts);
 					if (workflowDraftOf(drafts, project, name) !== undefined) {
 						set({ drafts });
 						return false;
 					}
 					set({
-						drafts: {
+						drafts: stored({
 							...drafts,
 							[project]: {
 								...projectDraftsOf(drafts, project),
 								[name]: { form, edits: 0 },
 							},
-						},
+						}),
 					});
 					return true;
 				}),
@@ -97,10 +110,11 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					const rest = without(projectDraftsOf(drafts, project), name);
 					const others = without(drafts, project);
 					set({
-						drafts:
+						drafts: stored(
 							Object.keys(rest).length === 0
 								? others
 								: { ...others, [project]: rest },
+						),
 					});
 				}),
 			// A draft the new name already holds stays, and the old name keeps the one it displaced.
@@ -119,16 +133,18 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						),
 					);
 					set({
-						drafts: {
+						drafts: stored({
 							...without(drafts, from),
 							[to]: { ...moving, ...target },
 							...(Object.keys(kept).length > 0 && { [from]: kept }),
-						},
+						}),
 					});
 				}),
 			dropProject: (project) =>
 				underLock(() => {
-					set({ drafts: without(latestDrafts(get().drafts), project) });
+					set({
+						drafts: stored(without(latestDrafts(get().drafts), project)),
+					});
 				}),
 		}),
 		{
@@ -146,5 +162,5 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 if (typeof window !== "undefined")
 	window.addEventListener("storage", (event) => {
 		if (event.key === DRAFTS_KEY || event.key === null)
-			void useWorkflowDrafts.persist.rehydrate();
+			void underLock(() => useWorkflowDrafts.persist.rehydrate());
 	});

@@ -3895,6 +3895,10 @@ msgstr "Could not import {name}"
 msgid "Could not import the series."
 msgstr "Could not import the series."
 
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "Could not keep the workflow in this browser."
+msgstr "Could not keep the workflow in this browser."
+
 #: src/features/projects/projects-page.tsx
 msgid "Could not load projects"
 msgstr "Could not load projects"
@@ -7105,10 +7109,9 @@ msgstr "No workflow named {workflow}"
 msgid "No workflows found. Try a different name."
 msgstr "No workflows found. Try a different name."
 
-#. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
-msgid "No workflows match “{0}”"
-msgstr "No workflows match “{0}”"
+msgid "No workflows match “{searched}”"
+msgstr "No workflows match “{searched}”"
 
 #: src/features/shell/crumbs.tsx
 #: src/features/workflows/workflows-section.tsx
