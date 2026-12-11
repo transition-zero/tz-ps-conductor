@@ -4025,6 +4025,7 @@ msgid "Could not refresh the solver's output."
 msgstr "Could not refresh the solver's output."
 
 #: src/features/projects/project-menu.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Could not remove this project's unsaved workflows in this browser."
 msgstr "Could not remove this project's unsaved workflows in this browser."
 

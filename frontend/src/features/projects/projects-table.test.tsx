@@ -322,5 +322,9 @@ test("deleting a project whose unsaved workflows cannot be dropped still deletes
 	await waitFor(() =>
 		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
 	);
-	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(
+		await screen.findAllByText(
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).not.toHaveLength(0);
 }, 15000);
