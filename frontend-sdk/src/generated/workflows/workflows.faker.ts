@@ -63,7 +63,6 @@ import type {
   PlacedError,
   StoredWorkflow,
   StoredWorkflowVersionPage,
-  WorkflowCheck,
   WorkflowConditionNode,
   WorkflowCopiedFrom,
   WorkflowFinishedWhenNode,
@@ -94,7 +93,7 @@ export const getCreateWorkflowResponseMock = (overrideResponse: Partial<Extract<
 
 export const getCheckWorkflowResponsePlacedErrorMock = (overrideResponse: Partial<PlacedError> = {}): PlacedError => ({...{location: faker.string.alpha({length: {min: 10, max: 20}}), message: faker.string.alpha({length: {min: 10, max: 20}}), step_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), parameter: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
 
-export const getCheckWorkflowResponseMock = (overrideResponse: Partial<Extract<WorkflowCheck, object>> = {}): WorkflowCheck => ({code: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), refusal: faker.helpers.arrayElement([{...getCheckWorkflowResponsePlacedErrorMock()},null,]), ...overrideResponse})
+export const getCheckWorkflowResponseMock = () => ({ code: '# example', refusal: null, })
 
 export const getGetWorkflowResponseWorkflowCopiedFromMock = (overrideResponse: Partial<WorkflowCopiedFrom> = {}): WorkflowCopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), workflow: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 
