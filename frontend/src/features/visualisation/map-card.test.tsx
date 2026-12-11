@@ -1351,3 +1351,31 @@ test("a click on the bus panel that reaches the map after the panel redraws leav
 		screen.getByRole("button", { name: "Show merit order" }),
 	).toBeInTheDocument();
 });
+
+test("a docked map drops its own Play row while timelines are linked, and gets it back when unlinked", async () => {
+	// Arrange
+	useLinkedMaps.setState({ timelines: {}, frames: {}, picks: {} });
+	renderWithQuery(
+		<PageFilterContext value={{ conditions: [], window: null }}>
+			<MapCard
+				network={network}
+				card={map({ branches: { view: "power-flow" } })}
+				catalogue={catalogue()}
+				docked
+			/>
+		</PageFilterContext>,
+	);
+	await screen.findByRole("button", { name: "Play" });
+
+	// Act
+	act(() => useLinkedMaps.getState().setTimeline("gb/zonal", { linked: true }));
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Play" }),
+	).not.toBeInTheDocument();
+	act(() =>
+		useLinkedMaps.getState().setTimeline("gb/zonal", { linked: false }),
+	);
+	expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+});

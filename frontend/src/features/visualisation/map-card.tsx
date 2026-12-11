@@ -169,6 +169,8 @@ export interface MapCardProps {
 	solve?: ReactNode;
 	/** Adds a bus to the merit order cards that follow this map. */
 	onShowMeritOrder?: (bus: string) => void;
+	/** Whether a dock beside the dashboard plays the timeline while it is linked. */
+	docked?: boolean;
 }
 
 export function MapCard({
@@ -180,6 +182,7 @@ export function MapCard({
 	onEdit,
 	solve,
 	onShowMeritOrder,
+	docked = false,
 }: MapCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -317,13 +320,14 @@ export function MapCard({
 		goTo,
 		speed,
 		setSpeed,
+		linked,
 	} = useMapPlayback({
 		steps: stepCount,
 		starts,
 		window: [pageKey, shownWindow],
 		frame: [pageKey, loaded.window],
 		seen,
-		link: { key: `${project}/${name}`, id: card.id },
+		link: { key: `${project}/${name}` },
 	});
 
 	const publish = useLinkedMaps((state) => state.publish);
@@ -846,7 +850,7 @@ export function MapCard({
 				</div>
 				{mapArea}
 				<div className="flex shrink-0 flex-col gap-2 px-4 pt-2.5 pb-3">
-					{playing && stepCount > 0 && (
+					{playing && stepCount > 0 && !(docked && linked) && (
 						<MapCardTimeline
 							compact={compact}
 							step={shownStep}
@@ -1116,7 +1120,7 @@ function MapCardLegend({
 	);
 }
 
-function MapCardTimeline({
+export function MapCardTimeline({
 	compact,
 	step,
 	steps,
@@ -1221,7 +1225,13 @@ function MapCardTimeline({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</div>
-			<div className="relative h-8 min-w-0 flex-1 rounded-md has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+			<div
+				className={cn(
+					"relative h-8 min-w-0 flex-1 rounded-md has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+					// With no outline to draw, the track still shows where it runs.
+					trace.length === 0 && "bg-muted",
+				)}
+			>
 				<svg
 					aria-hidden
 					viewBox={`0 0 ${Math.max(1, trace.length - 1)} 30`}

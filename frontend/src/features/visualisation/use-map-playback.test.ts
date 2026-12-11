@@ -4,12 +4,13 @@ import {
 	stepAt,
 	useMapPlayback,
 } from "@/features/visualisation/use-map-playback";
+import { useTimelineClock } from "@/features/visualisation/use-timeline-clock";
 import { act, renderHook } from "@/test/render";
 
 const STARTS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90];
 
 const playback = (
-	link: { key: string; id: string } | null = null,
+	link: { key: string } | null = null,
 	starts: readonly number[] = STARTS,
 ) =>
 	renderHook(() =>
@@ -25,7 +26,7 @@ const playback = (
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-	useLinkedMaps.setState({ timelines: {} });
+	useLinkedMaps.setState({ timelines: {}, frames: {} });
 });
 
 afterEach(() => {
@@ -61,21 +62,42 @@ test("at 0.5x the timeline moves half as many steps and stops at the last", () =
 	expect(result.current.running).toBe(false);
 });
 
-test("with linked timelines, Play on one map moves another to the step its time falls in", () => {
-	// Arrange: the other map plays daily steps of 20 snapshots
+test("with linked timelines, the dock's Play moves every map to the step its time falls in", () => {
+	// Arrange: one map plays hourly steps of 10 snapshots, the other daily steps of 20
 	const key = "gb/zonal";
 	useLinkedMaps.getState().setTimeline(key, { linked: true });
-	const leader = playback({ key, id: "hourly" });
-	const follower = playback({ key, id: "daily" }, [0, 20, 40, 60, 80]);
+	useLinkedMaps.getState().publish("hourly", { plays: true, starts: STARTS });
+	useLinkedMaps
+		.getState()
+		.publish("daily", { plays: true, starts: [0, 20, 40, 60, 80] });
+	const hourly = playback({ key });
+	const daily = playback({ key }, [0, 20, 40, 60, 80]);
+	const dock = renderHook(() => useTimelineClock(key));
 
 	// Act
-	act(() => leader.result.current.toggle());
+	act(() => dock.result.current.toggle());
 	act(() => vi.advanceTimersByTime(750));
 
 	// Assert
-	expect(leader.result.current.step).toBe(3);
-	expect(follower.result.current.step).toBe(1);
-	expect(follower.result.current.running).toBe(true);
+	expect(dock.result.current.step).toBe(3);
+	expect(hourly.result.current.step).toBe(3);
+	expect(daily.result.current.step).toBe(1);
+	expect(daily.result.current.running).toBe(true);
+});
+
+test("a linked map leaves the clock to the dock", () => {
+	// Arrange
+	const key = "gb/zonal";
+	useLinkedMaps.getState().setTimeline(key, { linked: true });
+	const map = playback({ key });
+
+	// Act
+	act(() => map.result.current.toggle());
+	act(() => vi.advanceTimersByTime(1000));
+
+	// Assert
+	expect(map.result.current.running).toBe(true);
+	expect(map.result.current.step).toBe(0);
 });
 
 test("a snapshot falls in the last step that starts at or before it", () => {

@@ -135,6 +135,7 @@ import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { TableCard } from "@/features/visualisation/table-card";
 import { TableSettings } from "@/features/visualisation/table-settings";
+import { TimelineDock } from "@/features/visualisation/timeline-dock";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
 import { useLinkedMaps } from "@/features/visualisation/use-linked-map";
 import { PageFilterContext } from "@/features/visualisation/use-page-filter";
@@ -802,6 +803,13 @@ function VisualisationTabCharts({
 			{children}
 			{notice}
 			{body}
+			{linkTimelines && firstMap !== null && (
+				<>
+					{/* Room for the dock, so it never covers the last card. */}
+					<div aria-hidden className="h-14" />
+					<TimelineDock network={network} />
+				</>
+			)}
 		</PageFilterContext>
 	);
 	if (cards.length === 0 && adding === undefined)
@@ -1625,6 +1633,7 @@ function VisualisationTabCharts({
 															menu={menu}
 															onEdit={(search) => edit(id, search)}
 															solve={solve}
+															docked
 															onShowMeritOrder={(bus) =>
 																onChange((held) =>
 																	held.map((each) =>

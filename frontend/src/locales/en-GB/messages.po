@@ -10978,6 +10978,10 @@ msgstr "Timed out"
 msgid "Timeline"
 msgstr "Timeline"
 
+#: src/features/visualisation/timeline-dock.tsx
+msgid "Timeline for every map"
+msgstr "Timeline for every map"
+
 #: src/features/series/fit.ts
 msgid "Times are converted from {zones}."
 msgstr "Times are converted from {zones}."
@@ -11595,6 +11599,10 @@ msgstr "Waiting for the chart's data"
 #: src/features/visualisation/merit-card.tsx
 msgid "Waiting for the map…"
 msgstr "Waiting for the map…"
+
+#: src/features/visualisation/timeline-dock.tsx
+msgid "Waiting for the maps to load their timelines…"
+msgstr "Waiting for the maps to load their timelines…"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."

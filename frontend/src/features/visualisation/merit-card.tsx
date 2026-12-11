@@ -10,9 +10,11 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { DAY, formatLabel, snapshotStep } from "@/components/chart/time";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { rowsFor } from "@/features/visualisation/grid";
+import { MapCardTimeline } from "@/features/visualisation/map-card";
 import { MeritFacet } from "@/features/visualisation/merit-facet";
 import {
 	type BusUnits,
@@ -29,7 +31,9 @@ import type { MeritCard as MeritCardModel } from "@/features/visualisation/model
 import {
 	type LinkedMapFrame,
 	useLinkedMap,
+	useSharedTimeline,
 } from "@/features/visualisation/use-linked-map";
+import { useMapPlayback } from "@/features/visualisation/use-map-playback";
 import { useMeritOrder } from "@/features/visualisation/use-merit-order";
 import { useDebounced } from "@/hooks/use-debounced";
 import { Button } from "@/ui/button";
@@ -52,6 +56,8 @@ export interface MeritCardProps {
 	/** Saves a change to the card; a card that cannot be changed has none. */
 	onChange?: (change: Partial<MeritCardModel>) => void;
 }
+
+const NO_TRACE: number[] = [];
 
 export function MeritCard({
 	network,
@@ -130,7 +136,7 @@ export function MeritCard({
 
 function MeritFacets({
 	network,
-	frame,
+	frame: mapFrame,
 	card,
 	onChange,
 }: {
@@ -139,8 +145,23 @@ function MeritFacets({
 	card: MeritCardModel;
 	onChange?: (change: Partial<MeritCardModel>) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name } = network;
+	// Linked, it shows its map's step, which the dock moves; unlinked, it plays the map's
+	// steps on a timeline of its own.
+	const { linked } = useSharedTimeline(`${project}/${name}`);
+	const period = network.timesteps ?? [];
+	const own = useMapPlayback({
+		steps: mapFrame.starts.length,
+		starts: mapFrame.starts,
+		window: mapFrame.window,
+		frame: [mapFrame.window, mapFrame.resolution],
+		seen: true,
+		link: null,
+	});
+	const frame =
+		linked || !mapFrame.plays ? mapFrame : { ...mapFrame, step: own.step };
+	const ownStamp = mapFrame.starts[own.step];
 	const map = useQuery(
 		networkMapQueryOptions(project, name, network.version_id ?? undefined),
 	);
@@ -368,6 +389,28 @@ function MeritFacets({
 				</div>
 			)}
 			{grid}
+			{!linked && mapFrame.plays && mapFrame.starts.length > 0 && (
+				<MapCardTimeline
+					compact={false}
+					step={own.step}
+					steps={mapFrame.starts.length}
+					running={own.running}
+					trace={NO_TRACE}
+					stamp={
+						ownStamp === undefined
+							? ""
+							: formatLabel(i18n, period[ownStamp] ?? "", {
+									hour:
+										mapFrame.resolution === "as-modelled" &&
+										(snapshotStep(period) ?? DAY) < DAY,
+								})
+					}
+					onRun={own.toggle}
+					onStep={own.goTo}
+					speed={own.speed}
+					onSpeed={own.setSpeed}
+				/>
+			)}
 			<div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
 				<span className="tabular-nums">{when}</span>
 				<span aria-hidden>·</span>

@@ -30,7 +30,7 @@ export interface MapPick {
 
 /**
  * One network's shared timeline, which every map card on a dashboard with linked
- * timelines plays: the time shown, as a snapshot index, and the map whose ticker moves it.
+ * timelines shows and the dashboard's dock moves on: the time shown, as a snapshot index.
  */
 export interface SharedTimeline {
 	linked: boolean;
@@ -38,7 +38,6 @@ export interface SharedTimeline {
 	running: boolean;
 	/** How many times as fast as 1x. */
 	speed: number;
-	leader: string | null;
 }
 
 export const NO_TIMELINE: SharedTimeline = {
@@ -46,7 +45,6 @@ export const NO_TIMELINE: SharedTimeline = {
 	snapshot: null,
 	running: false,
 	speed: 1,
-	leader: null,
 };
 
 interface LinkedMaps {
