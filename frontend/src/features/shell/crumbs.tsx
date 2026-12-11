@@ -428,7 +428,8 @@ function WorkflowList({
 	const { t } = useLingui();
 	const { data, isError } = useQuery(getListWorkflowsQueryOptions(project));
 	const drafts = useWorkflowDrafts((state) => state.drafts);
-	if (data === undefined && !isError) return null;
+	const failed = isError && data === undefined;
+	if (data === undefined && !failed) return null;
 	const listed = [
 		...unversionedDraftNames(drafts, project).map((each) => ({
 			name: each,
@@ -439,18 +440,15 @@ function WorkflowList({
 			draft: false,
 		})),
 	].filter((each) => matches(each.name, query));
-	if (listed.length === 0) {
-		if (query.trim() !== "") {
-			return <NoMatch>{t`No workflows match “${query.trim()}”`}</NoMatch>;
-		}
-		return (
-			<NoMatch>
-				{isError ? t`Could not load the workflows` : t`No workflows yet`}
-			</NoMatch>
-		);
-	}
+	const searched = query.trim();
 	return (
 		<>
+			{listed.length === 0 &&
+				(searched !== "" ? (
+					<NoMatch>{t`No workflows match “${searched}”`}</NoMatch>
+				) : (
+					!failed && <NoMatch>{t`No workflows yet`}</NoMatch>
+				))}
 			{listed.map((each) => (
 				<DropdownMenuItem
 					key={`${each.draft}/${each.name}`}
@@ -469,7 +467,7 @@ function WorkflowList({
 					{each.name === name && each.draft === opensDraft && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
-			{isError && <NoMatch>{t`Could not load the workflows`}</NoMatch>}
+			{failed && <NoMatch>{t`Could not load the workflows`}</NoMatch>}
 		</>
 	);
 }

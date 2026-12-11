@@ -183,7 +183,11 @@ export function readsAgain(showing: EditorShowing): boolean {
 	return editorKey(showing) !== shownEditor;
 }
 
-/** Records what the editor's route shows, once its read has succeeded. */
-export function markShown(showing: EditorShowing): void {
-	if (showing.cause !== "preload") shownEditor = editorKey(showing);
+/**
+ * Records what the editor's route shows once its read has succeeded, or forgets it
+ * once a read has failed, so only the last successful match is read from the cache.
+ */
+export function markShown(showing: EditorShowing, succeeded = true): void {
+	if (showing.cause === "preload") return;
+	shownEditor = succeeded ? editorKey(showing) : undefined;
 }

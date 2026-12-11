@@ -256,6 +256,69 @@ test("answers not found for a workflow deleted while another was open", async ()
 	expect(await screen.findByText("No workflow named raise-gas")).toBeVisible();
 });
 
+test("answers not found for a workflow deleted while another failed to read", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(({ params }) => {
+			if (params.name === "retire-coal")
+				throw problem(503, "The store is down.");
+			return storedWorkflow(String(params.name));
+		}),
+	);
+	const { router } = await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "retire-coal" },
+	});
+	await screen.findByText("Could not load the workflow");
+	server.use(
+		getGetWorkflowMockHandler(() => {
+			throw problem(404, "No such workflow.");
+		}),
+	);
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+	});
+
+	// Assert
+	expect(await screen.findByText("No workflow named raise-gas")).toBeVisible();
+});
+
+test("keeps the draft that opened for a deleted workflow while the dock tab changes", async () => {
+	// Arrange
+	serveStored("raise-gas");
+	const { router } = await open("raise-gas");
+	await screen.findByRole("tab", { name: "Output" });
+	await router.navigate({
+		to: "/projects/$project",
+		params: { project: "Demo" },
+	});
+	server.use(
+		getGetWorkflowMockHandler(() => {
+			throw problem(404, "No such workflow.");
+		}),
+	);
+	await draftWorkflow("Demo", "raise-gas");
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "raise-gas" },
+		search: { tab: "output" },
+	});
+	expect(await screen.findByText("Unsaved")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("tab", { name: "Step" }));
+
+	// Assert
+	expect(await screen.findByText("Select a step.")).toBeVisible();
+	expect(screen.getByText("Unsaved")).toBeVisible();
+	expect(router.state.location.search).toEqual({ draft: true, tab: "step" });
+});
+
 test("reads the stored workflow again when the URL leaves its draft", async () => {
 	// Arrange
 	serveStored("raise-gas");
@@ -554,6 +617,32 @@ test("lists the drafts in the crumb switcher when the workflows cannot be read",
 	expect(
 		await screen.findByRole("menuitem", { name: /^raise-gas\s*Unsaved$/ }),
 	).toBeVisible();
+	expect(screen.getByText("Could not load the workflows")).toBeVisible();
+});
+
+test("says the workflows could not be read beside a search no draft matches", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			throw problem(500, "The store is down.");
+		}),
+	);
+	await draftWorkflow("Demo", "raise-gas");
+	await open("raise-gas", "?draft=true");
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas, switch workflow",
+		}),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("searchbox", { name: "Search workflows" }),
+		"sweep",
+	);
+
+	// Assert
+	expect(await screen.findByText("No workflows match “sweep”")).toBeVisible();
 	expect(screen.getByText("Could not load the workflows")).toBeVisible();
 });
 

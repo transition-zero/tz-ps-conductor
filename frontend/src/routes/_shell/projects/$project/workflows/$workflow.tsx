@@ -1,4 +1,4 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
@@ -55,11 +55,16 @@ export const Route = createFileRoute(
 			markShown(showing);
 			return { opens: "stored" };
 		} catch (error) {
+			markShown(showing, false);
 			if (!isApiNotFound(error)) throw error;
-			if (unversioned) {
-				markShown(showing);
-				return { opens: "draft" };
-			}
+			// The draft's own URL, so no later match reads the stored workflow's cache.
+			if (unversioned)
+				throw redirect({
+					to: "/projects/$project/workflows/$workflow",
+					params,
+					search: { ...search, draft: true },
+					replace: true,
+				});
 			throw notFound();
 		}
 	},
