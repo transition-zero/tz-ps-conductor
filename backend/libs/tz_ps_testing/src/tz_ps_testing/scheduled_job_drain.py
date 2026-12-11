@@ -28,7 +28,7 @@ _DRAIN_SECONDS = 30.0
 _QUEUE_THREAD_PREFIX = "queue-worker-"
 
 
-def drain_scheduled_jobs_on_stop(patch: pytest.MonkeyPatch) -> None:
+def configure_the_stop_to_let_scheduled_jobs_end(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(dbos_internals, "ThreadPoolExecutor", _ScheduledJobTrackingExecutor)
     patch.setattr(DBOS, "destroy", classmethod(_build_draining_destroy(DBOS.destroy)))
 
@@ -65,20 +65,22 @@ def _build_draining_destroy(destroy: Callable[..., None]) -> Callable[..., None]
         dbos = dbos_internals._dbos_global_instance
         try:
             if dbos is not None:
-                _wait_for_the_scheduled_jobs(dbos)
+                _stop_the_queues_once_their_scheduled_jobs_end(dbos)
         finally:
             destroy(**kwargs)
 
     return _stop_after_the_scheduled_jobs
 
 
-def _wait_for_the_scheduled_jobs(dbos: DBOS) -> None:
+def _stop_the_queues_once_their_scheduled_jobs_end(dbos: DBOS) -> None:
     # The same stop the destroy begins with: the queues claim no further part.
     for event in dbos.background_thread_stop_events:
         event.set()
     deadline = time.monotonic() + _DRAIN_SECONDS
     for thread in threading.enumerate():
-        if thread.name.startswith(_QUEUE_THREAD_PREFIX):
+        # A queue's thread not yet begun cannot be joined, and finds the stop set before it
+        # claims anything.
+        if thread.name.startswith(_QUEUE_THREAD_PREFIX) and thread.is_alive():
             thread.join(max(0.0, deadline - time.monotonic()))
     executor = dbos._executor_field
     if executor is None:

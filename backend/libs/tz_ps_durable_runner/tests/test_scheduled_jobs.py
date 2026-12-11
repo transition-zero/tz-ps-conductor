@@ -684,3 +684,26 @@ def test_a_stop_in_the_test_process_waits_for_a_part_the_queue_is_handing_over(
         assert jobs.ended.is_set()
     finally:
         stop_durable_runtime()
+
+
+def test_a_stop_in_the_test_process_passes_over_a_queue_thread_not_yet_begun(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DBOS's queue manager can be starting a queue's thread as the drain looks for them,
+    and ``threading.enumerate`` lists a thread from its start, before it can be joined."""
+    # Arrange
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        starting = threading.Thread(target=lambda: None, name="queue-worker-starting")
+        enumerate_threads = threading.enumerate
+        monkeypatch.setattr(threading, "enumerate", lambda: [*enumerate_threads(), starting])
+
+        # Act
+        stop_durable_runtime()
+
+        # Assert
+        assert runtime._runtime is None
+    finally:
+        stop_durable_runtime()

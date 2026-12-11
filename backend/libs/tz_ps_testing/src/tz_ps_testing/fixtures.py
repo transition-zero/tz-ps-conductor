@@ -41,10 +41,10 @@ def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="session", autouse=True)
 def scheduled_jobs_drained_on_stop() -> Iterator[None]:
-    from tz_ps_testing.scheduled_job_drain import drain_scheduled_jobs_on_stop
+    from tz_ps_testing.scheduled_job_drain import configure_the_stop_to_let_scheduled_jobs_end
 
     with pytest.MonkeyPatch.context() as patch:
-        drain_scheduled_jobs_on_stop(patch)
+        configure_the_stop_to_let_scheduled_jobs_end(patch)
         yield
 
 
