@@ -345,8 +345,12 @@ test("deleting several projects whose unsaved workflows cannot be dropped says s
 
 test("deleting a project whose unsaved workflows cannot be dropped still deletes it", async () => {
 	// Arrange
+	const dropProject = useWorkflowDrafts.getState().dropProject;
 	useWorkflowDrafts.setState({
-		dropProject: () => Promise.reject(new Error("The lock was lost.")),
+		dropProject: (project) =>
+			project === "alpha"
+				? Promise.reject(new Error("The lock was lost."))
+				: dropProject(project),
 	});
 
 	// Act
@@ -358,7 +362,75 @@ test("deleting a project whose unsaved workflows cannot be dropped still deletes
 	);
 	expect(
 		await screen.findAllByText(
-			"Could not remove these projects' unsaved workflows in this browser.",
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toHaveLength(1);
+}, 15000);
+
+test("overlapping deletes each report the unsaved workflows they could not drop", async () => {
+	// Arrange
+	const listed = ["alpha", "beta", "gamma"].map((name) =>
+		getGetProjectResponseMock({ name, network_count: 0 }),
+	);
+	let answerGamma = () => {};
+	const gammaHeld = new Promise<void>((resolve) => {
+		answerGamma = resolve;
+	});
+	server.use(
+		getListRunsMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		getListProjectsMockHandler({
+			items: listed,
+			total: listed.length,
+			limit: listed.length,
+			offset: 0,
+		}),
+		getListAllNetworksMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		http.delete("*/projects/:project", async ({ params }) => {
+			if (params.project === "gamma") await gammaHeld;
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	const dropped: string[] = [];
+	useWorkflowDrafts.setState({
+		dropProject: async (project) => {
+			dropped.push(project);
+			if (project === "alpha") throw new Error("The lock was lost.");
+		},
+	});
+	const track = startUserpilot();
+	useProjectsView.setState({ view: "table" });
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const deleteTicked = async (names: string[], title: string) => {
+		for (const name of names)
+			await user.click(
+				await screen.findByTestId(gridTestId.selectionColumnCheckbox(name)),
+			);
+		await user.click(
+			within(screen.getByRole("toolbar")).getByRole("button", {
+				name: "Delete…",
+			}),
+		);
+		const dialog = within(await screen.findByRole("dialog", { name: title }));
+		await user.click(dialog.getByRole("button", { name: "Delete" }));
+	};
+	await deleteTicked(["alpha", "gamma"], "Delete 2 projects");
+	await waitFor(() => expect(dropped).toEqual(["alpha"]));
+
+	// Act
+	await deleteTicked(["beta"], "Delete 1 project");
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 1 }),
+	);
+	answerGamma();
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
+	);
+	expect(
+		screen.getAllByText(
+			"Could not remove this project's unsaved workflows in this browser.",
 		),
 	).toHaveLength(1);
 }, 15000);

@@ -270,6 +270,11 @@ msgstr "{0, plural, one {# warning} other {# warnings}}"
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 
+#. placeholder {0}: unkept.length
+#: src/features/projects/projects-table.tsx
+msgid "{0, plural, one {Could not remove this project's unsaved workflows in this browser.} other {Could not remove these projects' unsaved workflows in this browser.}}"
+msgstr "{0, plural, one {Could not remove this project's unsaved workflows in this browser.} other {Could not remove these projects' unsaved workflows in this browser.}}"
+
 #. placeholder {0}: files.length
 #: src/features/networks/utils.ts
 msgid "{0, plural, one {Couldn't import # file.} other {Couldn't import # files.}}"
@@ -4027,10 +4032,6 @@ msgstr "Could not read your draft."
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
 msgstr "Could not refresh the solver's output."
-
-#: src/features/projects/projects-table.tsx
-msgid "Could not remove these projects' unsaved workflows in this browser."
-msgstr "Could not remove these projects' unsaved workflows in this browser."
 
 #: src/features/projects/project-menu.tsx
 msgid "Could not remove this project's unsaved workflows in this browser."

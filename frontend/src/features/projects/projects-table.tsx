@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -10,7 +11,7 @@ import {
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type RefObject, useMemo, useRef, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -102,8 +103,7 @@ export function ProjectsTable({
 		projects: Project[];
 		deleted?: boolean;
 	}>({ open: false, projects: [] });
-	const unkept = useRef<string[]>([]);
-	const forget = async (project: string) => {
+	const forget = async (project: string, unkept: string[]) => {
 		removePath(queryClient, getGetProjectQueryKey(project)[0]);
 		void forgetProjectOnDelete(project);
 		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
@@ -111,14 +111,13 @@ export function ProjectsTable({
 			.getState()
 			.dropProject(project)
 			.catch(() => {
-				unkept.current.push(project);
+				unkept.push(project);
 			});
 	};
 	const deleteProject = useDeleteProject({
 		mutation: {
-			onSuccess: (_, { project }) => forget(project),
 			onError: (error, { project }) => {
-				if (isApiNotFound(error)) return forget(project);
+				if (isApiNotFound(error)) return;
 				const detail = problemOf(error)?.detail;
 				toast.add({
 					title: detail
@@ -134,7 +133,13 @@ export function ProjectsTable({
 	// project's lock as under way.
 	const deleteHeld = useMutation({
 		mutationKey: getDeleteProjectMutationKey(),
-		mutationFn: ({ name: project, network_count }: Project) =>
+		mutationFn: ({
+			project: { name: project, network_count },
+			unkept,
+		}: {
+			project: Project;
+			unkept: string[];
+		}) =>
 			holdProject(project, () =>
 				deleteProject
 					.mutateAsync({
@@ -142,9 +147,13 @@ export function ProjectsTable({
 						params: network_count > 0 ? { cascade: true } : undefined,
 					})
 					.then(
-						() => true,
-						(error: unknown) => {
+						async () => {
+							await forget(project, unkept);
+							return true;
+						},
+						async (error: unknown) => {
 							if (!isApiNotFound(error)) throw error;
+							await forget(project, unkept);
 							return false;
 						},
 					),
@@ -161,10 +170,13 @@ export function ProjectsTable({
 		removeListItems<Project>(queryClient, path, (item) =>
 			chosen.some((project) => project.name === item.name),
 		);
-		unkept.current = [];
+		const unkept: string[] = [];
 		const results = await Promise.allSettled(
 			chosen.map(async (chosenProject) => {
-				const held = await deleteHeld.mutateAsync(chosenProject);
+				const held = await deleteHeld.mutateAsync({
+					project: chosenProject,
+					unkept,
+				});
 				if (held.ran) return held.value;
 				const project = chosenProject.name;
 				const detail = held.why;
@@ -175,9 +187,13 @@ export function ProjectsTable({
 				return false;
 			}),
 		);
-		if (unkept.current.length > 0)
+		if (unkept.length > 0)
 			toast.add({
-				title: t`Could not remove these projects' unsaved workflows in this browser.`,
+				title: t`${plural(unkept.length, {
+					one: "Could not remove this project's unsaved workflows in this browser.",
+					other:
+						"Could not remove these projects' unsaved workflows in this browser.",
+				})}`,
 				type: "error",
 			});
 		const count = results.filter(
