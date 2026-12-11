@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +70,25 @@ from tz_ps_workflow import step
 
 @step(name="added.step", version=1)
 def added(value: float) -> float:
+    return value
+"""
+
+_ONCE_LABEL_STEP = """\
+from tz_ps_workflow import step
+
+
+class OnceLabel(str):
+    calls = 0
+
+    def encode(self, *arguments, **keywords):
+        OnceLabel.calls += 1
+        if OnceLabel.calls == 2:
+            raise RuntimeError("described twice")
+        return super().encode(*arguments, **keywords)
+
+
+@step(name="once.step", version=1, label=OnceLabel("Once"))
+def once(value: float) -> float:
     return value
 """
 
@@ -161,6 +182,23 @@ def test_a_default_that_cannot_be_read_leaves_the_catalog_answering(
 
 
 @pytest.mark.inspects_code
+def test_a_step_whose_types_hold_too_many_models_is_listed_small_and_unknown(
+    in_process_client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    _install_unreadable_steps(install_step_package)
+
+    # Act
+    response = in_process_client.get(_STEPS_URL)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    listed = _find_step(response.json(), "unreadable.wide_model")
+    assert len(json.dumps(listed)) < 50_000
+    assert listed["output"]["kind"] == "unknown"
+
+
+@pytest.mark.inspects_code
 def test_a_step_whose_label_group_and_description_do_not_encode_lists_them_as_null(
     in_process_client: TestClient, install_step_package: InstallStepPackage
 ) -> None:
@@ -186,7 +224,11 @@ def test_a_step_that_cannot_be_described_is_left_out_and_every_other_is_listed(
 ) -> None:
     # Arrange
     _install_unreadable_steps(install_step_package)
-    describable = (*unreadable_default_steps.UNREADABLE_STEPS, "surrogate_label", "readable")
+    listed_fixture_steps = (
+        *unreadable_default_steps.UNREADABLE_STEPS,
+        "surrogate_label",
+        "readable",
+    )
 
     # Act
     response = in_process_client.get(_STEPS_URL)
@@ -195,7 +237,7 @@ def test_a_step_that_cannot_be_described_is_left_out_and_every_other_is_listed(
     assert response.status_code == 200, response.text
     listed = {item["name"] for item in response.json()["items"]}
     assert {name for name in listed if name.startswith("unreadable.")} == {
-        f"unreadable.{name}" for name in describable
+        f"unreadable.{name}" for name in listed_fixture_steps
     }
     assert "workflow.load" in listed
 
@@ -210,15 +252,8 @@ def test_the_graph_of_a_run_that_calls_a_step_that_cannot_be_described_answers_4
 ) -> None:
     # Arrange
     _install_unreadable_steps(install_step_package)
-    function = getattr(importlib.import_module("unreadable_steps"), name)
-    workflow = Workflow("odd").add_variable("start", float).add_step("held", function, Var("start"))
-    path = tmp_path / "odd.py"
-    workflow.write(path)
-    code_hash = write_run_code(get_object_store(), path.read_text(encoding="utf-8"))
-    run_id = create_workflow_run(
-        WorkflowRunRequest(
-            project="Demo", workflow_name="odd", code_hash=code_hash, values={"start": 1.0}
-        )
+    run_id = _create_run_calling(
+        getattr(importlib.import_module("unreadable_steps"), name), tmp_path
     )
 
     # Act
@@ -227,6 +262,49 @@ def test_the_graph_of_a_run_that_calls_a_step_that_cannot_be_described_answers_4
     # Assert
     assert response.status_code == 409, response.text
     assert response.json()["type"].endswith("/workflow-run-unreadable")
+
+
+@pytest.mark.inspects_code
+def test_the_step_list_describes_each_step_once(
+    in_process_client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package("once-steps", {"once_steps": _ONCE_LABEL_STEP}, {"once": "once_steps"})
+
+    # Act
+    response = in_process_client.get(_STEPS_URL)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert _find_step(response.json(), "once.step")["label"] == "Once"
+
+
+@pytest.mark.inspects_code
+def test_the_graph_of_a_run_describes_each_step_once(
+    in_process_client: TestClient, install_step_package: InstallStepPackage, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package("once-steps", {"once_steps": _ONCE_LABEL_STEP}, {"once": "once_steps"})
+    run_id = _create_run_calling(importlib.import_module("once_steps").once, tmp_path)
+
+    # Act
+    response = in_process_client.get(f"/api/workflow-runs/{run_id}/graph")
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["step_descriptions"]["once.step"]["label"] == "Once"
+
+
+def _create_run_calling(function: Callable[..., object], tmp_path: Path) -> str:
+    workflow = Workflow("odd").add_variable("start", float).add_step("held", function, Var("start"))
+    path = tmp_path / "odd.py"
+    workflow.write(path)
+    code_hash = write_run_code(get_object_store(), path.read_text(encoding="utf-8"))
+    return create_workflow_run(
+        WorkflowRunRequest(
+            project="Demo", workflow_name="odd", code_hash=code_hash, values={"start": 1.0}
+        )
+    )
 
 
 @pytest.mark.inspects_code

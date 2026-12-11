@@ -127,7 +127,8 @@ export const getListWorkflowStepsUrl = () => {
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -182,7 +183,8 @@ export type ListWorkflowStepsQueryError = ErrorType<void>
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -203,7 +205,8 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -224,7 +227,8 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -239,7 +243,8 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -289,7 +294,8 @@ export type ListWorkflowStepsSuspenseQueryError = ErrorType<void>
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -304,7 +310,8 @@ export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof l
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -319,7 +326,8 @@ export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof l
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached
@@ -334,7 +342,8 @@ export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof l
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
  * The server discovers step packages once for each process, so a package installed
  * while the server runs appears after a restart. The browser revalidates the cached

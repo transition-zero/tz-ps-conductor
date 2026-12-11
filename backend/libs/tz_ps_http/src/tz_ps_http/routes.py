@@ -140,7 +140,6 @@ from tz_ps_workflow import (
     StoredModuleNotFoundError,
     WorkflowRunHandles,
     list_saved_versions_in,
-    list_steps,
     list_variable_types,
 )
 from tz_ps_workflow.graph import (
@@ -291,10 +290,9 @@ from tz_ps_http.segments import (
     parse_version_query,
 )
 from tz_ps_http.workflow_forms import (
-    build_step_description,
+    build_step_catalog,
     build_step_descriptions,
     build_workflow_form,
-    is_describable,
 )
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
@@ -4002,15 +4000,14 @@ def get_framework(
     description=(
         "Every step that a `tz_ps_workflow.steps` entry point of this server announces, by "
         "name, with the type of each parameter and of its output. A step name that two "
-        "packages announce is in no listing, because neither step can be used."
+        "packages announce is in no listing, because neither step can be used. A step that "
+        "the server cannot describe is in no listing either."
     ),
 )
 def list_workflow_steps(
     response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.WorkflowStepPage | Response:
-    body = schemas.WorkflowStepPage(
-        items=[build_step_description(step) for step in list_steps() if is_describable(step)]
-    )
+    body = schemas.WorkflowStepPage(items=build_step_catalog().list_descriptions())
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -5600,13 +5597,14 @@ def _validate_readable_run() -> Iterator[None]:
 def _build_workflow_run_graph(
     record: WorkflowRunRecord, graph: WorkflowGraph, code: str
 ) -> schemas.WorkflowRunGraph:
+    catalog = build_step_catalog()
     return schemas.WorkflowRunGraph(
         id=record.run_id,
         name=record.request.workflow_name,
         project=serialize_run_project(record),
         code=code,
-        workflow=build_workflow_form(graph),
-        step_descriptions=build_step_descriptions(graph),
+        workflow=build_workflow_form(graph, catalog),
+        step_descriptions=build_step_descriptions(graph, catalog),
         values=dict(record.request.values),
     )
 

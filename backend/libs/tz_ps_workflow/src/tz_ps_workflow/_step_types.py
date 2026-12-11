@@ -81,12 +81,24 @@ _MAX_SAFE_INTEGER: Final = 2**53 - 1
 # Margins well inside the depth that response serialisation accepts.
 _MAX_DEFAULT_DEPTH: Final = 64
 _MAX_TYPE_DEPTH: Final = 32
+# Models that each hold another twice describe in time and size exponential in their depth.
+_MAX_TYPE_NODES: Final = 2_000
 _UNKNOWN: Final = StepValueType(kind=StepValueKind.UNKNOWN)
 _UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=False)
 
 
-class _TypeTooDeepError(Exception):
+class _TypeTooLargeError(Exception):
     pass
+
+
+@dataclass
+class _TypeBudget:
+    remaining: int = _MAX_TYPE_NODES
+
+    def spend(self) -> None:
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise _TypeTooLargeError
 
 
 def build_step_signature(function: Callable[..., object]) -> StepSignature:
@@ -100,21 +112,26 @@ def build_step_signature(function: Callable[..., object]) -> StepSignature:
 
 def _build_signature(function: Callable[..., object]) -> StepSignature:
     annotations = get_annotations(function)
+    budget = _TypeBudget()
     parameters = tuple(
-        _build_parameter(parameter, annotations.get(parameter.name))
+        _build_parameter(parameter, annotations.get(parameter.name), budget)
         for parameter in inspect.signature(function).parameters.values()
     )
-    output = _build_guarded_type(annotations.get("return"))
+    output = _build_guarded_type(annotations.get("return"), budget)
     # The output needs no control, so a step whose output has none is still one the editor
     # builds: a modeller edits the parameters alone.
     editable = not any(_holds_unknown(parameter.type) for parameter in parameters)
     return StepSignature(parameters, output, editable)
 
 
-def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepParameter:
+def _build_parameter(
+    parameter: inspect.Parameter, annotation: object, budget: _TypeBudget
+) -> StepParameter:
     has_default = parameter.default is not inspect.Parameter.empty
     is_readable, default = _read_default(parameter.default) if has_default else (True, None)
-    value_type = _build_guarded_parameter_type(parameter, annotation) if is_readable else _UNKNOWN
+    value_type = (
+        _build_guarded_parameter_type(parameter, annotation, budget) if is_readable else _UNKNOWN
+    )
     keeps_default = has_default and is_readable and value_type.kind is not StepValueKind.UNKNOWN
     return StepParameter(
         name=parameter.name,
@@ -134,23 +151,25 @@ def _read_default(value: object) -> tuple[bool, object]:
         return False, None
 
 
-def _build_guarded_type(annotation: object) -> StepValueType:
+def _build_guarded_type(annotation: object, budget: _TypeBudget) -> StepValueType:
     try:
-        return _build_type(annotation, frozenset(), 0)
+        return _build_type(annotation, frozenset(), 0, budget)
     except Exception:
         return _UNKNOWN
 
 
 def _build_guarded_parameter_type(
-    parameter: inspect.Parameter, annotation: object
+    parameter: inspect.Parameter, annotation: object, budget: _TypeBudget
 ) -> StepValueType:
     try:
-        return _build_parameter_type(parameter, annotation)
+        return _build_parameter_type(parameter, annotation, budget)
     except Exception:
         return _UNKNOWN
 
 
-def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> StepValueType:
+def _build_parameter_type(
+    parameter: inspect.Parameter, annotation: object, budget: _TypeBudget
+) -> StepValueType:
     # Only a ``**`` parameter of attribute changes has a control; any other ``*`` or ``**``
     # parameter is a name the editor cannot ask for.
     if parameter.kind is inspect.Parameter.VAR_KEYWORD and _is_change(annotation):
@@ -158,18 +177,21 @@ def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> S
     if parameter.kind in _KEYWORDLESS_KINDS:
         return _UNKNOWN
     # A tuple literal is one the form replay refuses, so no control can write one.
-    value_type = _build_type(annotation, frozenset(), 0)
+    value_type = _build_type(annotation, frozenset(), 0, budget)
     return _UNKNOWN if _holds_tuple(value_type) or _holds_unknown(value_type) else value_type
 
 
-def _build_type(annotation: object, seen: frozenset[type], depth: int) -> StepValueType:
+def _build_type(
+    annotation: object, seen: frozenset[type], depth: int, budget: _TypeBudget
+) -> StepValueType:
+    budget.spend()
     if depth > _MAX_TYPE_DEPTH:
-        raise _TypeTooDeepError
+        raise _TypeTooLargeError
     if _is_expression(annotation):
         return StepValueType(kind=StepValueKind.EXPRESSION)
     plain, is_nullable = _build_without_none(_remove_annotation(annotation))
     core = _remove_annotation(plain)
-    built = _build_core(core, seen, depth)
+    built = _build_core(core, seen, depth, budget)
     if built is None:
         return StepValueType(kind=StepValueKind.UNKNOWN, is_nullable=is_nullable)
     return StepValueType(
@@ -181,15 +203,17 @@ def _build_type(annotation: object, seen: frozenset[type], depth: int) -> StepVa
     )
 
 
-def _build_core(annotation: object, seen: frozenset[type], depth: int) -> StepValueType | None:
+def _build_core(
+    annotation: object, seen: frozenset[type], depth: int, budget: _TypeBudget
+) -> StepValueType | None:
     scalar = _build_scalar(annotation)
     if scalar is not None:
         return scalar
-    collection = _build_collection(annotation, seen, depth)
+    collection = _build_collection(annotation, seen, depth, budget)
     if collection is not None:
         return collection
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return _build_model(annotation, seen, depth)
+        return _build_model(annotation, seen, depth, budget)
     return None
 
 
@@ -213,50 +237,54 @@ def _build_enum(annotation: type[Enum]) -> StepValueType | None:
 
 
 def _build_collection(
-    annotation: object, seen: frozenset[type], depth: int
+    annotation: object, seen: frozenset[type], depth: int, budget: _TypeBudget
 ) -> StepValueType | None:
     origin, arguments = get_origin(annotation), get_args(annotation)
     if origin is tuple:
         # A tuple of any length, tuple[float, ...], has no one control: its members are a list.
         if Ellipsis in arguments:
             return None
-        return _build_items(StepValueKind.TUPLE, arguments, seen, depth)
+        return _build_items(StepValueKind.TUPLE, arguments, seen, depth, budget)
     if origin is list:
-        return _build_items(StepValueKind.LIST, arguments, seen, depth)
+        return _build_items(StepValueKind.LIST, arguments, seen, depth, budget)
     if origin is dict and arguments[:1] == (str,):
-        return _build_mapping(arguments[1:], seen, depth)
+        return _build_mapping(arguments[1:], seen, depth, budget)
     return None
 
 
 def _build_mapping(
-    values: tuple[object, ...], seen: frozenset[type], depth: int
+    values: tuple[object, ...], seen: frozenset[type], depth: int, budget: _TypeBudget
 ) -> StepValueType | None:
     # A JSON control gives JSON, so a dict of anything else has no control.
     if values and values[0] is not JsonValue:
-        held = _build_type(values[0], seen, depth + 1)
+        held = _build_type(values[0], seen, depth + 1, budget)
         if _holds_unknown(held) or _holds_tuple(held):
             return None
     return StepValueType(kind=StepValueKind.MAPPING)
 
 
 def _build_items(
-    kind: StepValueKind, members: tuple[object, ...], seen: frozenset[type], depth: int
+    kind: StepValueKind,
+    members: tuple[object, ...],
+    seen: frozenset[type],
+    depth: int,
+    budget: _TypeBudget,
 ) -> StepValueType | None:
     if not members:
         return None
     return StepValueType(
-        kind=kind, items=tuple(_build_type(held, seen, depth + 1) for held in members)
+        kind=kind, items=tuple(_build_type(held, seen, depth + 1, budget) for held in members)
     )
 
 
 def _build_model(
-    annotation: type[BaseModel], seen: frozenset[type], depth: int
+    annotation: type[BaseModel], seen: frozenset[type], depth: int, budget: _TypeBudget
 ) -> StepValueType | None:
     if annotation in seen:
         return None
     deeper = seen | {annotation}
     fields = tuple(
-        StepField(name=name, type=_build_type(held.annotation, deeper, depth + 1))
+        StepField(name=name, type=_build_type(held.annotation, deeper, depth + 1, budget))
         for name, held in annotation.model_fields.items()
     )
     return StepValueType(kind=StepValueKind.MODEL, fields=fields)

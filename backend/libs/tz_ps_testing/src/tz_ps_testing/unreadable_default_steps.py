@@ -16,6 +16,13 @@ DEEP_MODEL = create_model("Level0", leaf=(float, 0.0))
 for _index in range(1, 128):
     DEEP_MODEL = create_model(f"Level{_index}", inner=(DEEP_MODEL, ...))
 
+FROZEN = ConfigDict(frozen=True)
+WIDE_MODEL = create_model("Wide0", __config__=FROZEN, leaf=(float, 0.0))
+for _index in range(1, 21):
+    WIDE_MODEL = create_model(
+        f"Wide{_index}", __config__=FROZEN, left=(WIDE_MODEL, ...), right=(WIDE_MODEL, ...)
+    )
+
 # Deferred, because building the validator refuses the name.
 SURROGATE_FIELD = create_model(
     "SurrogateField", __config__=ConfigDict(defer_build=True), **{"\ud800": (float, 0.0)}
@@ -116,6 +123,11 @@ def deep_model(value: float, held: DEEP_MODEL | None = None) -> float:
     return value
 
 
+@step(name="unreadable.wide_model", version=1)
+def wide_model(value: float, held: WIDE_MODEL | None = None) -> WIDE_MODEL:
+    return value
+
+
 @step(name="unreadable.surrogate_field", version=1)
 def surrogate_field(value: float, held: SURROGATE_FIELD | None = None) -> float:
     return value
@@ -123,6 +135,11 @@ def surrogate_field(value: float, held: SURROGATE_FIELD | None = None) -> float:
 
 @step(name="unreadable.number_label", version=1, label=17)
 def number_label(value: float) -> float:
+    return value
+
+
+@step(name=17, version=1)
+def number_name(value: float) -> float:
     return value
 
 
@@ -150,6 +167,13 @@ UNREADABLE_STEPS = (
     "tuple_value_default",
     "nested_unknown_default",
     "deep_model",
+    "wide_model",
 )
 
-UNDESCRIBABLE_STEPS = ("surrogate_name", "surrogate_field", "number_label", "text_version")
+UNDESCRIBABLE_STEPS = (
+    "surrogate_name",
+    "surrogate_field",
+    "number_label",
+    "number_name",
+    "text_version",
+)

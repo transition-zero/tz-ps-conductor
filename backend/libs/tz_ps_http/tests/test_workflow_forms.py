@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -704,6 +705,24 @@ def test_a_run_graph_that_calls_a_step_that_cannot_be_described_is_refused(
         build_workflow_form(graph)
     with pytest.raises(UnconvertibleGraphError, match="which no usable step of this server is"):
         build_step_descriptions(graph)
+
+
+@pytest.mark.inspects_code
+def test_a_step_that_cannot_be_described_is_logged_by_name_and_package(
+    install_step_package: InstallStepPackage, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    graph = _build_unreadable_graph(install_step_package, "number_label")
+
+    # Act
+    with (
+        caplog.at_level(logging.ERROR, logger="tz_ps_http"),
+        pytest.raises(UnconvertibleGraphError),
+    ):
+        build_step_descriptions(graph)
+
+    # Assert
+    assert "'unreadable.number_label' of 'unreadable-steps'" in caplog.text
 
 
 def _build_unreadable_graph(install_step_package: InstallStepPackage, name: str) -> WorkflowGraph:

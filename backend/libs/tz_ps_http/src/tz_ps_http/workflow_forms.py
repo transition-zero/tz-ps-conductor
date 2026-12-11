@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -50,6 +51,8 @@ from tz_ps_http.errors import UnconvertibleGraphError
 
 _CHANGE_KEYS: Final[Mapping[type, str]] = {Set: "$set", Add: "$add", Scale: "$scale"}
 _FINISH_CHECK_PLACE: Final = "a finished-when test"
+
+logger = logging.getLogger(__name__)
 
 
 class WorkflowVariable(BaseModel):
@@ -146,9 +149,9 @@ class WorkflowStepDescription(BaseModel):
     output: WorkflowStepValueType
 
 
-def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
+def build_workflow_form(graph: WorkflowGraph, catalog: StepCatalog | None = None) -> WorkflowForm:
     """Raises ``UnconvertibleGraphError`` for a part of the graph that the form cannot hold."""
-    node_builder = _NodeBuilder(_build_step_catalog())
+    node_builder = _NodeBuilder(catalog or build_step_catalog())
     return WorkflowForm(
         name=graph.name,
         variables=[_build_variable(variable) for variable in graph.variables],
@@ -156,20 +159,26 @@ def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
     )
 
 
-def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescription]:
+def build_step_descriptions(
+    graph: WorkflowGraph, catalog: StepCatalog | None = None
+) -> dict[str, WorkflowStepDescription]:
     """The description of each step that the graph calls, by step name, as this server
     installs it."""
-    catalog = _build_step_catalog()
-    steps = (catalog.get_step(call) for call in list_step_calls(graph))
-    return {step.name: build_step_description(step) for step in steps}
+    held = catalog or build_step_catalog()
+    steps = (held.get_step(call) for call in list_step_calls(graph))
+    return {step.name: step for step in steps}
 
 
 @dataclass(frozen=True)
-class _StepCatalog:
-    steps: Mapping[tuple[str, str], StepDescription]
+class StepCatalog:
+    """A step whose name two packages announce, or that cannot be described, is not here."""
 
-    def get_step(self, call: StepCall) -> StepDescription:
-        """A step whose name two packages announce, or that cannot be described, is not here."""
+    steps: Mapping[tuple[str, str], WorkflowStepDescription]
+
+    def list_descriptions(self) -> list[WorkflowStepDescription]:
+        return list(self.steps.values())
+
+    def get_step(self, call: StepCall) -> WorkflowStepDescription:
         function = call.function
         found = self.steps.get((function.__module__, function.__name__))
         if found is None:
@@ -180,15 +189,20 @@ class _StepCatalog:
         return found
 
 
-def _build_step_catalog() -> _StepCatalog:
-    return _StepCatalog(
-        {(step.module, step.function_name): step for step in list_steps() if is_describable(step)}
+def build_step_catalog() -> StepCatalog:
+    described = ((step, _describe(step)) for step in list_steps())
+    return StepCatalog(
+        {
+            (step.module, step.function_name): description
+            for step, description in described
+            if description is not None
+        }
     )
 
 
 @dataclass(frozen=True)
 class _NodeBuilder:
-    catalog: _StepCatalog
+    catalog: StepCatalog
 
     def build_block(
         self, block: Iterable[Step | FinishCheck], first_input: object
@@ -314,16 +328,20 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     )
 
 
-def is_describable(step: StepDescription) -> bool:
+def _describe(step: StepDescription) -> WorkflowStepDescription | None:
     # A step package can hold anything, and one step must not fail the catalog or a run graph.
     try:
-        build_step_description(step).model_dump_json()
+        description = _build_step_description(step)
+        description.model_dump_json()
     except Exception:
-        return False
-    return True
+        logger.exception(
+            "leaving out the step %r of %r, which cannot be described", step.name, step.package
+        )
+        return None
+    return description
 
 
-def build_step_description(step: StepDescription) -> WorkflowStepDescription:
+def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
         name=step.name,
         version=step.version,
