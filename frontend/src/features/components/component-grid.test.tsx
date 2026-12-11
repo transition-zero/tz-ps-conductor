@@ -1570,7 +1570,7 @@ test("an empty type on the latest version draws its columns and Add a row, with 
 	expect(
 		await screen.findByRole("columnheader", { name: "e_nom" }),
 	).toBeVisible();
-	expect(screen.getByRole("button", { name: /^Add an? / })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Add a store" })).toBeVisible();
 	expect(screen.queryByText("No stores in this network")).toBeNull();
 	expect(screen.queryByText("About Store.")).toBeNull();
 });

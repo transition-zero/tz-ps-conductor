@@ -1573,7 +1573,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
+test("an empty tab under the filter keeps its headers with Add a load under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1586,7 +1586,9 @@ test("an empty tab under the filter keeps its headers with Add a row under them"
 	expect(
 		await table.findByRole("columnheader", { name: /^name/ }),
 	).toBeVisible();
-	expect(await table.findByRole("button", { name: /^Add an? / })).toBeVisible();
+	expect(
+		await table.findByRole("button", { name: "Add a load" }),
+	).toBeVisible();
 	expect(table.queryByText(/^No /)).toBeNull();
 });
 
