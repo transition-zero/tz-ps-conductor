@@ -15,13 +15,13 @@ export type Drafts = Record<string, ProjectDrafts>;
 interface WorkflowDrafts {
 	drafts: Drafts;
 	// False, and nothing written, when the project already has a draft of that name or
-	// `wanted`, asked once the lock is held, answers false. Rejects, changing nothing,
+	// `wanted`, asked once the lock is held, resolves false. Rejects, changing nothing,
 	// when the browser cannot store the drafts.
 	create: (
 		project: string,
 		name: string,
 		form: WorkflowForm,
-		wanted?: () => boolean,
+		wanted?: () => boolean | Promise<boolean>,
 	) => Promise<boolean>;
 	discard: (project: string, name: string) => Promise<void>;
 	moveProject: (from: string, to: string) => Promise<void>;
@@ -76,8 +76,8 @@ function stored(drafts: Drafts): Drafts {
 
 // Every tab reads, changes and writes the stored drafts under one lock, so no tab
 // writes over a draft another stored while it was changing them.
-function underLock<T>(write: () => T): Promise<T> {
-	if (!("locks" in navigator)) return Promise.resolve(write());
+async function underLock<T>(write: () => T | Promise<T>): Promise<T> {
+	if (!("locks" in navigator)) return write();
 	return navigator.locks.request(DRAFTS_KEY, async () => write());
 }
 
@@ -86,8 +86,8 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 		(set, get) => ({
 			drafts: {},
 			create: (project, name, form, wanted) =>
-				underLock(() => {
-					if (wanted !== undefined && !wanted()) return false;
+				underLock(async () => {
+					if (wanted !== undefined && !(await wanted())) return false;
 					const drafts = latestDrafts(get().drafts);
 					if (workflowDraftOf(drafts, project, name) !== undefined) {
 						set({ drafts });

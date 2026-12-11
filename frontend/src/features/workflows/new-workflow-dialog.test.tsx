@@ -11,7 +11,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
@@ -301,7 +301,7 @@ test("creates nothing and offers Try again when the workflows cannot be read on 
 
 test("creates nothing when cancelled while Create reads the workflows", async () => {
 	// Arrange
-	const { dialog, router } = await openDialog();
+	const { dialog, router, queryClient } = await openDialog();
 	await waitFor(() =>
 		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
 	);
@@ -328,7 +328,7 @@ test("creates nothing when cancelled while Create reads the workflows", async ()
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull(),
 	);
-	await new Promise((resolve) => setTimeout(resolve, 50));
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
@@ -347,6 +347,32 @@ test("creates nothing and says so when the project has gone", async () => {
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Assert
+	expect(await dialog.findByText("Demo no longer exists.")).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("creates nothing and says so when the project goes while Create waits for another tab's lock", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).pending).toHaveLength(1),
+	);
+	server.use(
+		getGetProjectMockHandler(() => {
+			throw problem(404, "No such project.");
+		}),
+	);
+
+	// Act
+	release();
 
 	// Assert
 	expect(await dialog.findByText("Demo no longer exists.")).toBeVisible();
@@ -396,10 +422,10 @@ test("creates nothing when cancelled while Create waits for another tab's lock",
 	release();
 
 	// Assert
-	await waitFor(async () =>
-		expect((await navigator.locks.query()).held).toHaveLength(0),
-	);
-	await new Promise((resolve) => setTimeout(resolve, 50));
+	await waitFor(async () => {
+		const { held, pending } = await navigator.locks.query();
+		expect([held, pending]).toEqual([[], []]);
+	});
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
@@ -410,15 +436,10 @@ test("creates nothing and says so when the browser cannot keep the draft", async
 	await waitFor(() =>
 		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
 	);
-	const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-		throw new DOMException("Full.", "QuotaExceededError");
-	});
-	onTestFinished(() => full.mockRestore());
+	refuseLocalStorageWrites("conductor:workflow-drafts");
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
-	await waitFor(() => expect(full).toHaveBeenCalled());
-	full.mockRestore();
 
 	// Assert
 	expect(

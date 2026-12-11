@@ -100,36 +100,50 @@ function NewWorkflowForm({
 		defaultValues: { name: "" },
 		onSubmit: async ({ value }) => {
 			const { session } = useNewWorkflow.getState();
-			const wanted = () => useNewWorkflow.getState().session === session;
+			const current = () => useNewWorkflow.getState().session === session;
 			const name = value.name.trim();
 			setUnkept(false);
 			// Read outside the project's query: its 404 would swap the page, and with it
 			// this dialog, for the shell's not-found.
-			const found = await getProject(project).then(
-				() => true,
-				(error: unknown) => !isApiNotFound(error),
-			);
-			if (!wanted()) return;
+			const exists = () =>
+				getProject(project).then(
+					() => true,
+					(error: unknown) => !isApiNotFound(error),
+				);
+			const found = await exists();
+			if (!current()) return;
 			setGone(!found);
 			if (!found) {
 				onGone();
 				return;
 			}
 			const result = await workflows.refetch();
-			if (!wanted()) return;
+			if (!current()) return;
 			if (result.isError || result.data === undefined) return;
 			const stored = new Set(storedWorkflowNames(result.data.items));
 			if (workflowNameProblem(name, stored) !== undefined) return;
+			let vanished = false;
+			const wanted = async () => {
+				if (!current()) return false;
+				vanished = !(await exists());
+				return !vanished && current();
+			};
 			let created: boolean;
 			try {
 				created = await useWorkflowDrafts
 					.getState()
 					.create(project, name, { name, variables: [], steps: [] }, wanted);
 			} catch {
-				if (wanted()) setUnkept(true);
+				if (current()) setUnkept(true);
 				return;
 			}
-			if (!created || !wanted()) return;
+			if (!current()) return;
+			if (vanished) {
+				setGone(true);
+				onGone();
+				return;
+			}
+			if (!created) return;
 			onDone();
 			void navigate({
 				to: "/projects/$project/workflows/$workflow",

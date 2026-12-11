@@ -4,6 +4,7 @@ import {
 	useWorkflowDrafts,
 	type WorkflowDraft,
 } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import { anotherTab, holdElsewhere, withoutWebLocks } from "@/test/web-locks";
 
 const form = (name: string) => ({ name, variables: [], steps: [] });
@@ -348,12 +349,7 @@ describe("useWorkflowDrafts", () => {
 			.getState()
 			.create("Demo", "raise-gas", form("raise-gas"));
 		const before = useWorkflowDrafts.getState().drafts;
-		const full = vi
-			.spyOn(Storage.prototype, "setItem")
-			.mockImplementation(() => {
-				throw new DOMException("Full.", "QuotaExceededError");
-			});
-		onTestFinished(() => full.mockRestore());
+		refuseLocalStorageWrites(KEY);
 
 		// Act
 		const created = useWorkflowDrafts
@@ -362,7 +358,6 @@ describe("useWorkflowDrafts", () => {
 
 		// Assert
 		await expect(created).rejects.toThrow("Full.");
-		full.mockRestore();
 		expect(useWorkflowDrafts.getState().drafts).toBe(before);
 		expect(Object.keys(storedDrafts().Demo)).toEqual(["raise-gas"]);
 	});
