@@ -124,6 +124,8 @@ class SeriesChangeTable:
     key: NetworkKey
     connection: DuckDBPyConnection
     scratch: Path
+    limits: DuckdbLimits
+    """The budget ``connection`` was opened within, which a source sizes its batches from."""
 
     def write_rows(self, query: str) -> None:
         """A row for each series the SQL ``query`` answers. ``query`` answers
@@ -273,7 +275,7 @@ def build_series_change(
     ):
         _create_type_lookup_table(connection, staging.spellings)
         connection.execute(_CREATE_CHANGE_SERIES)
-        table = SeriesChangeTable(key, connection, Path(scratch))
+        table = SeriesChangeTable(key, connection, Path(scratch), staging.limits)
         for source in sources:
             source.write_into(table)
         _validate_the_change(key, connection, item is not None)
