@@ -99,6 +99,7 @@ export function MapPage({
 		source !== undefined &&
 		drawn !== null &&
 		(drawn.bounds !== null ||
+			(drawsBuses === true && source.buses.name.length === 0) ||
 			(last?.view === view &&
 				(drafted !== undefined || last.version === source.version_id)));
 	const drawable =
@@ -163,6 +164,7 @@ export function MapPage({
 				selected={selected}
 				onSelect={onSelect}
 				onRefreshRetry={refreshRetry}
+				empty={shown.network.bounds === null}
 			/>
 		);
 	if (network.data === undefined) {
@@ -194,8 +196,6 @@ export function MapPage({
 	if (draft.status === "failed")
 		return <MapPageFailed error={draft.error} onRetry={draft.retry} />;
 	if (source === undefined || drawn === null) return null;
-	if (source.buses.name.length === 0)
-		return <MapPageEmpty title={t`This network has no buses`} />;
 	if (hasCoordinates(source))
 		return (
 			<MapPageEmpty

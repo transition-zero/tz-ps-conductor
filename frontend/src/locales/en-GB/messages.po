@@ -2443,6 +2443,11 @@ msgstr "Add {other}"
 msgid "add {parts}"
 msgstr "add {parts}"
 
+#. placeholder {0}: noun.one
+#: src/features/components/add-row.tsx
+msgid "Add a {0}"
+msgstr "Add a {0}"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Add a card"
 msgstr "Add a card"
@@ -2472,9 +2477,13 @@ msgid "Add a filter"
 msgstr "Add a filter"
 
 #: src/features/components/add-menu.tsx
-#: src/features/components/add-row.tsx
 msgid "Add a row"
 msgstr "Add a row"
+
+#. placeholder {0}: noun.one
+#: src/features/components/add-row.tsx
+msgid "Add an {0}"
+msgstr "Add an {0}"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Add an MCP server named `conductor` that uses the Streamable HTTP transport at {url}, then list my Conductor projects."
@@ -3072,13 +3081,13 @@ msgid "Can't check on this import. Trying again."
 msgstr "Can't check on this import. Trying again."
 
 #: src/components/confirm-delete-dialog.tsx
-#: src/components/rename-dialog.tsx
 #: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/form-panel.tsx
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/save-view-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
+#: src/features/forms/rename-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/delete-networks-dialog.tsx
@@ -6518,13 +6527,13 @@ msgstr "MW installed"
 msgid "name"
 msgstr "name"
 
-#: src/components/rename-dialog.tsx
 #: src/features/component-panel/form-panel.tsx
 #: src/features/component-panel/names-field.tsx
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
 #: src/features/components/save-view-dialog.tsx
+#: src/features/forms/rename-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -7907,9 +7916,9 @@ msgstr "Removed {title}"
 msgid "Removed in your draft, drawn where it was saved"
 msgstr "Removed in your draft, drawn where it was saved"
 
-#: src/components/rename-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/save-view-dialog.tsx
+#: src/features/forms/rename-dialog.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Rename"
 msgstr "Rename"
@@ -7918,11 +7927,11 @@ msgstr "Rename"
 msgid "Rename {viewName}"
 msgstr "Rename {viewName}"
 
-#: src/components/rename-dialog.tsx
+#: src/features/forms/rename-dialog.tsx
 msgid "Rename network"
 msgstr "Rename network"
 
-#: src/components/rename-dialog.tsx
+#: src/features/forms/rename-dialog.tsx
 msgid "Rename project"
 msgstr "Rename project"
 
@@ -10101,10 +10110,6 @@ msgstr "This formula could not be worked out"
 msgid "This gives one number, not one per {one}, so there is nothing to split into rows. Write the value for each {one}; the table adds each column up."
 msgstr "This gives one number, not one per {one}, so there is nothing to split into rows. Write the value for each {one}; the table adds each column up."
 
-#: src/features/map/map-page.tsx
-msgid "This network has no buses"
-msgstr "This network has no buses"
-
 #: src/features/visualisation/chart-card.tsx
 msgid "This network has no snapshots."
 msgstr "This network has no snapshots."
@@ -10829,8 +10834,8 @@ msgid "View log"
 msgstr "View log"
 
 #: src/features/solve/run-card.tsx
-msgid "View results"
-msgstr "View results"
+msgid "View visualisations"
+msgstr "View visualisations"
 
 #: src/features/components/view-picker.tsx
 msgid "View: {name}"

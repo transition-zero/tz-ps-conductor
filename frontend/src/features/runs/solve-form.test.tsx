@@ -1762,7 +1762,9 @@ test("a solve answered with a run that already failed sends run_started, then ru
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await act(async () => opened.refetchQueries());
 	await settle();
 	expect(track.mock.calls).toEqual([

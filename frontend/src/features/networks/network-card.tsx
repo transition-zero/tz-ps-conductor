@@ -8,6 +8,7 @@ import type { MapRef } from "@vis.gl/react-maplibre";
 import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { draftKey } from "@/features/drafts/store";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import {
 	type SaveSettled,
 	useSaveVersion,
@@ -50,6 +51,7 @@ export function NetworkCard({
 	version?: string;
 }) {
 	const { t } = useLingui();
+	const writes = useDraftAccess() === "writer";
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -177,7 +179,7 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
-				{version === undefined && (
+				{writes && (
 					<Link
 						{...componentTypeLink(network.project, network.name, null, "buses")}
 						search={{ add: true }}
