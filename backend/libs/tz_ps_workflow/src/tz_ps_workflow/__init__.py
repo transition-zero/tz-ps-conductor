@@ -21,6 +21,7 @@ from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_saves import SAVE_TITLE
 from tz_ps_workflow._step_types import StepField, StepParameter, StepValueKind, StepValueType
+from tz_ps_workflow._types import VariableTypeDescription, list_variable_types
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
@@ -175,6 +176,7 @@ __all__ = [
     "UnsupportedValueError",
     "UnsupportedVariableTypeError",
     "Var",
+    "VariableTypeDescription",
     "VariableNotFoundError",
     "VariableOrderError",
     "Workflow",
@@ -186,6 +188,7 @@ __all__ = [
     "list_saved_versions",
     "list_saved_versions_in",
     "list_steps",
+    "list_variable_types",
     "loop_until",
     "run_in_a_thread",
     "step",

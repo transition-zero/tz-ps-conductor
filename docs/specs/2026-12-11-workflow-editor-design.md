@@ -329,6 +329,7 @@ here, in the same pull request.
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the run sheet | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
+| 16 | `GET /workflow-variable-types` names the network type `NetworkRef`, as the POC does, but a stored form writes a network variable as `Annotated[NetworkRef, OfFramework("<framework>")]` and the parser refuses a bare `NetworkRef`; the editor must build the framework form for it | Covered by the catalog; the editor maps it | — | 5 |
 
 ## Rungs
 
