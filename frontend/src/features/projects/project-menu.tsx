@@ -133,6 +133,7 @@ export function ProjectMenuDialogs() {
 		if (held.value !== undefined) return held.value;
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
+		useWorkflowDrafts.getState().dropProject(name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		await onDeleted?.();
 		removePath(queryClient, getGetProjectQueryKey(name)[0]);
@@ -140,7 +141,6 @@ export function ProjectMenuDialogs() {
 			queryKey: getListRunsQueryKey({ project: name }),
 		});
 		void forgetProjectOnDelete(name);
-		useWorkflowDrafts.getState().dropProject(name);
 		void refresh();
 	};
 
