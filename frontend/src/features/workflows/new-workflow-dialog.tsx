@@ -3,8 +3,9 @@ import { useForm } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import { getProject } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NO_PLACEHOLDER, RESTING_INPUT } from "@/features/forms/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -18,6 +19,7 @@ import {
 	suggestWorkflowName,
 	workflowNameProblem,
 } from "@/features/workflows/utils";
+import { isApiNotFound } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -56,6 +58,7 @@ function NewWorkflowForm({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
+	const [gone, setGone] = useState(false);
 	const projectDrafts = useWorkflowDrafts((state) =>
 		projectDraftsOf(state.drafts, project),
 	);
@@ -74,6 +77,15 @@ function NewWorkflowForm({
 		onSubmit: async ({ value }) => {
 			const { session } = useNewWorkflow.getState();
 			const name = value.name.trim();
+			// Read outside the project's query: its 404 would swap the page, and with it
+			// this dialog, for the shell's not-found.
+			const found = await getProject(project).then(
+				() => true,
+				(error: unknown) => !isApiNotFound(error),
+			);
+			if (useNewWorkflow.getState().session !== session) return;
+			setGone(!found);
+			if (!found) return;
 			const result = await workflows.refetch();
 			if (useNewWorkflow.getState().session !== session) return;
 			if (result.isError || result.data === undefined) return;
@@ -151,6 +163,11 @@ function NewWorkflowForm({
 					);
 				}}
 			</form.Field>
+			{gone && (
+				<p role="alert" className="text-sm text-destructive">
+					{t`${project} no longer exists.`}
+				</p>
+			)}
 			{workflows.error && (
 				<ReadFailed
 					title={t`Could not load the workflows`}

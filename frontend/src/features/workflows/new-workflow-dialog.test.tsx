@@ -324,3 +324,24 @@ test("creates nothing when cancelled while Create reads the workflows", async ()
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
+
+test("creates nothing and says so when the project has gone", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	server.use(
+		getGetProjectMockHandler(() => {
+			throw problem(404, "No such project.");
+		}),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Assert
+	expect(await dialog.findByText("Demo no longer exists.")).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
