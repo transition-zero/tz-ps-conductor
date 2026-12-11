@@ -52,6 +52,17 @@ export function DeleteCustomStatisticDialog() {
 	const goneRef = useRef({ session: 0, gone: false });
 	const reloadRef = useRef<Promise<void>>(undefined);
 	const cancel = useRef<HTMLButtonElement>(null);
+	// Heard first from Reload, then from the boundary, or from it alone on the next page
+	// when the page's own Not found dropped this confirm; only the first says it.
+	const sayGone = () => {
+		const now = useDeleteCustomStatistic.getState();
+		if (now.session !== session || now.target === null) return;
+		toast.add({
+			title: t`${now.target.name} no longer exists.`,
+			type: "error",
+		});
+		close(session);
+	};
 	return (
 		<Dialog
 			open={target !== null && !left}
@@ -87,13 +98,7 @@ export function DeleteCustomStatisticDialog() {
 				{shown !== null && (
 					<CustomStatisticPanelGone
 						key={`${session}/${shown.project}/${shown.name}/${shown.statistic}`}
-						onGone={() => {
-							toast.add({
-								title: t`${shown.name} no longer exists.`,
-								type: "error",
-							});
-							close(session);
-						}}
+						onGone={sayGone}
 					>
 						<DeleteLoader
 							project={shown.project}
@@ -103,6 +108,7 @@ export function DeleteCustomStatisticDialog() {
 							session={session}
 							goneRef={goneRef}
 							reloadRef={reloadRef}
+							onGone={sayGone}
 							onSubmittingChange={(next) =>
 								setSubmittingIn((current) =>
 									next ? session : current === session ? null : current,
@@ -129,6 +135,7 @@ interface DeleteProps {
 	session: number;
 	goneRef: { current: { session: number; gone: boolean } };
 	reloadRef: { current: Promise<void> | undefined };
+	onGone: () => void;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: (deleted: boolean) => void;
 }
@@ -161,12 +168,13 @@ function DeleteForm({
 	session,
 	goneRef,
 	reloadRef,
+	onGone,
 	onSubmittingChange,
 	onDone,
 }: DeleteProps & { network: Network }) {
 	const { t } = useLingui();
 	const { base, refusal, reloading, reloadBase, save } =
-		useSaveCustomStatistics(network);
+		useSaveCustomStatistics(network, onGone);
 	const [submitting, setSubmitting] = useState(false);
 	const [opened] = useState(() =>
 		base.derived.find((each) => each.name === statistic),

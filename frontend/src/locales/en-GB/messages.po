@@ -506,6 +506,7 @@ msgstr "{0} MWh"
 msgid "{0} new"
 msgstr "{0} new"
 
+#. placeholder {0}: now.target.name
 #. placeholder {0}: shown.name
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/delete-custom-statistic-dialog.tsx
