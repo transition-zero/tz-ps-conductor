@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -322,3 +323,17 @@ def test_a_csv_named_relative_to_the_import_folder_is_read_from_it(tmp_path: Pat
 
     # Assert
     assert labels == ["2030-01-01 00:00"]
+
+
+def test_a_long_cell_that_is_no_number_is_read_at_once(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "axis.csv"
+    file.write_text(f"hour;solar\n1;0,5\n{'1' * 20_000}x;1\n", encoding="utf-8")
+    started = time.monotonic()
+
+    # Act
+    labels = read_csv_labels(file, 1)
+
+    # Assert
+    assert len(labels) == 3
+    assert time.monotonic() - started < 1.0

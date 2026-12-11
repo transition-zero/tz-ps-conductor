@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,8 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
+from tz_ps_http.mcp.errors import SeriesCsvError
+from tz_ps_http.mcp.series_files import read_series_csv
 from tz_ps_models import NetworkKey, ObjectKey
 
 from tz_ps_conductor import Network, Project
@@ -426,4 +429,118 @@ def test_write_series_keeps_a_bracket_in_a_component_name_that_is_not_the_unit(
     assert _read_values(call_tool, ["solar", roof]) == {
         "solar": [0.1, 0.2, 0.3],
         roof: [0.9, 0.9, 0.9],
+    }
+
+
+def test_read_series_csv_refuses_a_long_cell_that_is_no_number_at_once(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "p_set.csv"
+    file.write_text(f"timestep,solar\nt1,1\nt2,{'1' * 20_000}x\n", encoding="utf-8")
+    started = time.monotonic()
+
+    # Act
+    with pytest.raises(SeriesCsvError, match="Row 3 holds no number"):
+        read_series_csv(file, ["t1", "t2"], None, "MW", list_held_names=lambda names: ())
+
+    # Assert
+    assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.parametrize("header", ["solar [MW]", "solar [MW] [MW]"], ids=["bare", "with-its-unit"])
+def test_read_series_csv_reads_a_component_whose_name_ends_in_the_unit(
+    tmp_path: Path, header: str
+) -> None:
+    # Arrange
+    file = tmp_path / "p_set.csv"
+    file.write_text(f"timestep,{header}\nt1,1\nt2,2\n", encoding="utf-8")
+
+    # Act
+    series = read_series_csv(
+        file, ["t1", "t2"], ["solar [MW]"], "MW", list_held_names=lambda names: ()
+    )
+
+    # Assert
+    assert series == {"solar [MW]": [1.0, 2.0]}
+
+
+def test_read_series_csv_keeps_a_newline_in_a_component_name(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text('timestep,"solar\nwest [MW]"\nt1,1\n', encoding="utf-8")
+
+    # Act
+    series = read_series_csv(file, ["t1"], None, "MW", list_held_names=lambda names: ())
+
+    # Assert
+    assert series == {"solar\nwest": [1.0]}
+
+
+def test_read_series_csv_keeps_names_that_share_a_prefix(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text("timestep,tar [MW],targets [MW]\nt1,1,2\n", encoding="utf-8")
+    held = {"tar", "targets"}
+
+    # Act
+    series = read_series_csv(file, ["t1"], None, "MW", list_held_names=held.intersection)
+
+    # Assert
+    assert series == {"tar": [1.0], "targets": [2.0]}
+
+
+def test_write_series_refuses_a_bare_header_that_two_held_components_can_own(
+    call_tool: CallTool, held_network: Project, import_folder: Path
+) -> None:
+    # Arrange
+    edited = held_network.get_network_without_series_values("zonal")
+    edited.add_component("Generator", "solar [per unit]", bus="madrid")
+    edited.save(title="add a component")
+
+    names = ["solar", "solar [per unit]"]
+    before = _read_values(call_tool, names)
+
+    # Act
+    refused = _write_csv(
+        call_tool, import_folder, "timestep,solar [per unit]\nt1,0.9\nt2,0.9\nt3,0.9\n"
+    )
+
+    # Assert
+    assert refused.is_error
+    assert "'solar [per unit]' or 'solar'" in _text(refused)
+    assert _read_values(call_tool, names) == before
+
+
+@pytest.mark.parametrize(
+    "component_names", [None, ["solar [per unit]"]], ids=["every-column", "named"]
+)
+def test_write_series_reads_the_export_of_a_component_whose_name_ends_in_the_unit(
+    call_tool: CallTool,
+    held_network: Project,
+    import_folder: Path,
+    component_names: list[str] | None,
+) -> None:
+    # Arrange
+    edited = held_network.get_network_without_series_values("zonal")
+    edited.add_component("Generator", "solar [per unit]", bus="madrid")
+    edited.save(title="add a component")
+    (import_folder / "p_max_pu.csv").write_text(
+        "timestep,solar [per unit],solar [per unit] [per unit]\n"
+        "t1,0.4,0.9\nt2,0.4,0.9\nt3,0.4,0.9\n",
+        encoding="utf-8",
+    )
+    csv = {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}
+
+    # Act
+    _content(
+        _edit(
+            call_tool,
+            "write_series",
+            {**_NETWORK, "csv": {**csv, "component_names": component_names}},
+        )
+    )
+
+    # Assert
+    assert _read_values(call_tool, ["solar", "solar [per unit]"]) == {
+        "solar": [0.4, 0.4, 0.4] if component_names is None else [0.1, 0.2, 0.3],
+        "solar [per unit]": [0.9, 0.9, 0.9],
     }

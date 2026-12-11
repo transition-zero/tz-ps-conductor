@@ -3,9 +3,10 @@ process that holds the storage root."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, TypedDict, TypeVar, cast
 
@@ -15,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
+    ComponentKey,
     ComponentSelection,
     ExtendedFloat,
     Framework,
@@ -630,7 +632,13 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 network,
                 _build_series_patch(spellings, series)
                 if series is not None
-                else _read_csv_patch(spellings, csv, record.timesteps, settings.import_folder),
+                else _read_csv_patch(
+                    spellings,
+                    csv,
+                    record.timesteps,
+                    settings.import_folder,
+                    partial(_list_held_names, owner, network, before),
+                ),
                 title=title or "write series",
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
@@ -937,6 +945,7 @@ def _read_csv_patch(
     csv: SeriesCsv | None,
     labels: Sequence[str],
     import_folder: Path,
+    list_held_names: Callable[[str, list[str]], Collection[str]],
 ) -> dict[str, dict[str, dict[str, list[ExtendedFloat]]]]:
     assert csv is not None
     declared = get_declared_type(spellings, csv.type)
@@ -944,8 +953,22 @@ def _read_csv_patch(
     if parameter is None:
         raise UnknownAttributeError(f"{declared.name} declares no attribute {csv.attribute!r}")
     file = validate_path_in_folder(csv.path, import_folder)
-    read = read_series_csv(file, labels, csv.component_names, parameter.unit)
+    read = read_series_csv(
+        file,
+        labels,
+        csv.component_names,
+        parameter.unit,
+        list_held_names=partial(list_held_names, declared.name),
+    )
     return {declared.url_token: {csv.attribute: read}}
+
+
+def _list_held_names(
+    owner: Project, network: str, version_id: VersionId, component_type: str, names: list[str]
+) -> set[str]:
+    keys = [ComponentKey(name=name, component_type=component_type) for name in names]
+    held = owner.list_held_component_keys(network, keys, version_id=version_id)
+    return {key.name for key in held}
 
 
 def _build_network_imports() -> NetworkImports:
