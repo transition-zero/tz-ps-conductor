@@ -19,7 +19,6 @@ from tz_ps_workflow._expressions import OneNumberOver
 from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow._types import get_annotations
 from tz_ps_workflow._values import build_written_fields
-from tz_ps_workflow.errors import WorkflowError
 
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 _KEYWORDLESS_KINDS: Final = frozenset(
@@ -54,7 +53,7 @@ class StepField:
 @dataclass(frozen=True)
 class StepValueType:
     kind: StepValueKind
-    is_optional: bool = False
+    is_nullable: bool = False
     allowed_values: tuple[str, ...] | None = None
     items: tuple[StepValueType, ...] | None = None
     fields: tuple[StepField, ...] | None = None
@@ -77,6 +76,8 @@ class StepSignature:
     is_editable: bool
 
 
+# The largest integer that JSON.parse reads exactly.
+_MAX_SAFE_INTEGER: Final = 2**53 - 1
 _UNKNOWN: Final = StepValueType(kind=StepValueKind.UNKNOWN)
 _UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=False)
 
@@ -84,9 +85,9 @@ _UNREADABLE: Final = StepSignature(parameters=(), output=_UNKNOWN, is_editable=F
 def build_step_signature(function: Callable[..., object]) -> StepSignature:
     try:
         return _build_signature(function)
-    # RecursionError: a default that holds itself. The registry is built while a step's
-    # module is imported, so an escape here would lose every step of that package.
-    except (WorkflowError, RecursionError):
+    # One step must not fail the catalog or the run-graph read, and an annotation or default
+    # from a step package can raise anything.
+    except Exception:
         return _UNREADABLE
 
 
@@ -96,7 +97,7 @@ def _build_signature(function: Callable[..., object]) -> StepSignature:
         _build_parameter(parameter, annotations.get(parameter.name))
         for parameter in inspect.signature(function).parameters.values()
     )
-    output = _build_type(annotations.get("return"), frozenset())
+    output = _build_guarded_type(annotations.get("return"))
     # The output needs no control, so a step whose output has none is still one the editor
     # builds: a modeller edits the parameters alone.
     editable = not any(_holds_unknown(parameter.type) for parameter in parameters)
@@ -106,22 +107,40 @@ def _build_signature(function: Callable[..., object]) -> StepSignature:
 def _build_parameter(parameter: inspect.Parameter, annotation: object) -> StepParameter:
     has_default = parameter.default is not inspect.Parameter.empty
     is_readable, default = _read_default(parameter.default) if has_default else (True, None)
+    value_type = _build_guarded_parameter_type(parameter, annotation) if is_readable else _UNKNOWN
+    keeps_default = has_default and is_readable and value_type.kind is not StepValueKind.UNKNOWN
     return StepParameter(
         name=parameter.name,
-        type=_build_parameter_type(parameter, annotation) if is_readable else _UNKNOWN,
+        type=value_type,
         is_required=not has_default and parameter.kind not in _KEYWORDLESS_KINDS,
         is_keyword_only=parameter.kind in {inspect.Parameter.KEYWORD_ONLY}
         or parameter.kind is inspect.Parameter.VAR_KEYWORD,
-        has_default=has_default,
-        default=default,
+        has_default=keeps_default,
+        default=default if keeps_default else None,
     )
 
 
 def _read_default(value: object) -> tuple[bool, object]:
     try:
         return _build_default(value)
-    except RecursionError:
+    except Exception:
         return False, None
+
+
+def _build_guarded_type(annotation: object) -> StepValueType:
+    try:
+        return _build_type(annotation, frozenset())
+    except Exception:
+        return _UNKNOWN
+
+
+def _build_guarded_parameter_type(
+    parameter: inspect.Parameter, annotation: object
+) -> StepValueType:
+    try:
+        return _build_parameter_type(parameter, annotation)
+    except Exception:
+        return _UNKNOWN
 
 
 def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> StepValueType:
@@ -131,20 +150,22 @@ def _build_parameter_type(parameter: inspect.Parameter, annotation: object) -> S
         return StepValueType(kind=StepValueKind.ATTRIBUTE_CHANGES)
     if parameter.kind in _KEYWORDLESS_KINDS:
         return _UNKNOWN
-    return _build_type(annotation, frozenset())
+    # A tuple literal is one the form replay refuses, so no control can write one.
+    value_type = _build_type(annotation, frozenset())
+    return _UNKNOWN if _holds_tuple(value_type) else value_type
 
 
 def _build_type(annotation: object, seen: frozenset[type]) -> StepValueType:
     if _is_expression(annotation):
         return StepValueType(kind=StepValueKind.EXPRESSION)
-    plain, is_optional = _build_without_none(_remove_annotation(annotation))
+    plain, is_nullable = _build_without_none(_remove_annotation(annotation))
     core = _remove_annotation(plain)
     built = _build_core(core, seen)
     if built is None:
-        return StepValueType(kind=StepValueKind.UNKNOWN, is_optional=is_optional)
+        return StepValueType(kind=StepValueKind.UNKNOWN, is_nullable=is_nullable)
     return StepValueType(
         kind=built.kind,
-        is_optional=is_optional,
+        is_nullable=is_nullable,
         allowed_values=built.allowed_values,
         items=built.items,
         fields=built.fields,
@@ -243,14 +264,20 @@ def _build_without_none(annotation: object) -> tuple[object, bool]:
     if get_origin(annotation) not in _UNION_ORIGINS:
         return annotation, False
     members = [held for held in get_args(annotation) if held is not type(None)]
-    is_optional = len(members) < len(get_args(annotation))
-    return functools.reduce(operator.or_, members), is_optional
+    is_nullable = len(members) < len(get_args(annotation))
+    return functools.reduce(operator.or_, members), is_nullable
 
 
 def _holds_unknown(value_type: StepValueType) -> bool:
     if value_type.kind is StepValueKind.UNKNOWN:
         return True
     return any(map(_holds_unknown, _iterate_held(value_type)))
+
+
+def _holds_tuple(value_type: StepValueType) -> bool:
+    if value_type.kind is StepValueKind.TUPLE:
+        return True
+    return any(map(_holds_tuple, _iterate_held(value_type)))
 
 
 def _iterate_held(value_type: StepValueType) -> Iterator[StepValueType]:
@@ -263,9 +290,12 @@ def _build_default(value: object) -> tuple[bool, object]:
         # Before str and int, which a StrEnum or an IntEnum member also is.
         case Enum():
             return _build_default(value.value)
-        case None | bool() | int() | str():
-            # An int of any size is finite, and math.isfinite raises OverflowError on a big one.
+        case None | bool():
             return True, value
+        case int():
+            return (True, value) if abs(value) <= _MAX_SAFE_INTEGER else (False, None)
+        case str():
+            return (True, value) if _is_utf8(value) else (False, None)
         case float():
             return (True, value) if math.isfinite(value) else (False, None)
         case BaseModel():
@@ -278,6 +308,14 @@ def _build_default(value: object) -> tuple[bool, object]:
             return False, None
 
 
+def _is_utf8(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _build_default_members(values: list[object] | tuple[object, ...]) -> tuple[bool, object]:
     built = [_build_default(member) for member in values]
     if not all(is_readable for is_readable, _ in built):
@@ -286,8 +324,8 @@ def _build_default_members(values: list[object] | tuple[object, ...]) -> tuple[b
 
 
 def _build_default_entries(entries: Mapping[Any, object]) -> tuple[bool, object]:
-    # A key that is not a str would write as one, so such a dict is not readable.
-    if not all(type(key) is str for key in entries):
+    # A key that is not a str would write as one, and WorkflowValue reserves a leading ``$``.
+    if not all(type(key) is str and not key.startswith("$") for key in entries):
         return False, None
     built = {key: _build_default(entry) for key, entry in entries.items()}
     if not all(is_readable for is_readable, _ in built.values()):

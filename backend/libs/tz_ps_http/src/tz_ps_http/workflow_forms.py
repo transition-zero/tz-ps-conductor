@@ -114,7 +114,7 @@ class WorkflowForm(BaseModel):
 
 class WorkflowStepValueType(BaseModel):
     kind: StepValueKind
-    is_optional: bool
+    is_nullable: bool
     allowed_values: list[str] | MISSING = MISSING
     items: list[WorkflowStepValueType] | MISSING = MISSING
     fields: list[WorkflowStepField] | MISSING = MISSING
@@ -338,7 +338,7 @@ def _build_step_parameter(parameter: StepParameter) -> WorkflowStepParameter:
 def _build_step_value_type(value_type: StepValueType) -> WorkflowStepValueType:
     return WorkflowStepValueType(
         kind=value_type.kind,
-        is_optional=value_type.is_optional,
+        is_nullable=value_type.is_nullable,
         allowed_values=_build_or_missing(value_type.allowed_values, list),
         items=_build_or_missing(value_type.items, _build_step_value_types),
         fields=_build_or_missing(value_type.fields, _build_step_fields),
