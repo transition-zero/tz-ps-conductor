@@ -72,10 +72,12 @@ function NewWorkflowForm({
 	const form = useForm({
 		defaultValues: { name: "" },
 		onSubmit: async ({ value }) => {
+			const { session } = useNewWorkflow.getState();
 			const name = value.name.trim();
-			const { data } = await workflows.refetch();
-			if (data === undefined) return;
-			const stored = new Set(storedWorkflowNames(data.items));
+			const result = await workflows.refetch();
+			if (useNewWorkflow.getState().session !== session) return;
+			if (result.isError || result.data === undefined) return;
+			const stored = new Set(storedWorkflowNames(result.data.items));
 			if (workflowNameProblem(name, stored) !== undefined) return;
 			const created = useWorkflowDrafts
 				.getState()
@@ -149,7 +151,7 @@ function NewWorkflowForm({
 					);
 				}}
 			</form.Field>
-			{workflows.error && !workflows.data && (
+			{workflows.error && (
 				<ReadFailed
 					title={t`Could not load the workflows`}
 					error={workflows.error}

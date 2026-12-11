@@ -239,3 +239,88 @@ test("creates a draft and opens the editor", async () => {
 		},
 	);
 });
+
+test("creates a draft named constructor beside the project's other drafts", async () => {
+	// Arrange
+	useWorkflowDrafts.getState().create("Demo", "sweep", {
+		name: "sweep",
+		variables: [],
+		steps: [],
+	});
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).toHaveValue("new-workflow"));
+	await userEvent.clear(name);
+	await userEvent.type(name, "constructor");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/constructor",
+		),
+	);
+	expect(Object.keys(useWorkflowDrafts.getState().drafts.Demo ?? {})).toEqual([
+		"sweep",
+		"constructor",
+	]);
+});
+
+test("creates nothing and offers Try again when the workflows cannot be read on Create", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).toHaveValue("new-workflow"));
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			throw problem(500, "The store is down.");
+		}),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+	// Assert
+	expect(
+		await dialog.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+	expect(dialog.getByText("Could not load the workflows")).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("creates nothing when cancelled while Create reads the workflows", async () => {
+	// Arrange
+	const { dialog, router } = await openDialog();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("new-workflow"),
+	);
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListWorkflowsMockHandler(async () => {
+			asked = true;
+			await held;
+			return { items: [] };
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+	await waitFor(() => expect(asked).toBe(true));
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull(),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
