@@ -81,15 +81,23 @@ lacks. It keeps every feature of the prototype.
 1. **Where workflows live (owner):** a second section, **Workflows**, on the project
    page, under the networks grid. It has a **New workflow** button. There is no new tab
    row and no workspace tab.
-2. **Editor frame (owner):** the network frame.
-   - **Top bar.** Crumbs read `Demo ▾ / raise-gas ▾`.
-   - **Tab row.** The tabs are **Steps · Code · Runs · History**. Details, draft
-     controls (`Unsaved · N changes`, Undo last edit, Discard), **Save version** and
-     **Run ▾** sit on the tab row's right side, as they do on a network.
-   - **Step panel.** Clicking a step opens a floating right-hand panel, the component
-     inspector's Drawer with a `PanelHeader`.
-   - **Run sheet.** A run's output slides up from the bottom in the solver log's sheet.
-   - **Canvas.** The canvas takes the full width when nothing is open.
+2. **Editor frame and designer (owner, revised 2026-12-11).** The designer is the
+   prototype's, put in `main`'s frame. The first mockups drew it as boxes with a form in a
+   floating panel; the owner found that a long way from the prototype and chose to keep
+   the prototype's designer and its dock.
+   - **Top bar.** Crumbs read `Demo ▾ / raise-gas ▾ v7 ▾`. The version badge opens the
+     history, as a network's does.
+   - **Bar.** Under the top bar, in the slot a network's tab row takes: the draft
+     controls (`Unsaved · N changes`, Undo, Redo, Discard) on the left; Collapse all, the
+     problems pill (`✓ No problems` or `! N problems`), **Save version**, **Run ▾** and ⋯
+     on the right.
+   - **Designer.** The prototype's canvas: steps on a rail, each a sentence whose values
+     are edited in place; loops, for-each and conditions as frames with their condition in
+     the header and pass circles; a step's output under it; Inputs and Functions strips
+     at the top.
+   - **Dock.** A resizable panel on the right with **Output · Step · Code · Runs**, as in
+     the prototype, built on `ui/resizable` and `ui/tabs`.
+   - **Code.** The Code tab highlights Python (owner).
 3. **Scope (owner):** everything the prototype does, listed in Goals.
 4. **API (owner):** build the four missing API pieces in this epic, and keep a log of
    what the UI needs. The log is the API needs section below.
@@ -118,109 +126,113 @@ lacks. It keeps every feature of the prototype.
   be reopened or discarded.
 - **New workflow.** The dialog asks for a name, creates the draft in the browser and
   opens the editor, as the prototype does. Nothing is stored until **Save version**,
-  which creates it (`POST …/workflows`). Before that, the Runs and History tabs show
-  their empty states, and Run saves first as it always does.
-- **Routes.** `/projects/$project/workflows/$workflow` (Steps),
-  `…/$workflow/code`, `…/$workflow/runs` and `…/$workflow/history`: one URL segment per
-  tab. A search param names a run or an old version being viewed, so a read-only view
-  has a URL.
+  which creates it (`POST …/workflows`). Before that, the Runs tab and the version list
+  show their empty states, and Run saves first as it always does.
+- **Routes.** One route, `/projects/$project/workflows/$workflow`. Search params name the
+  dock tab, the selected step, and a run or an old version being viewed, so each view has
+  a URL.
 - **Unavailable.** When `workflow_runs` is unavailable, the Workflows section and the
-  editor routes show `EmptyState` with the capability's `detail`, and offer no New
+  editor route show `EmptyState` with the capability's `detail`, and offer no New
   workflow or Run.
-- **Adding a step.** A **(+)** between two steps, or at the end of a frame, opens a
-  `ui/command` list of the steps the catalog offers, grouped and searchable. A step the
-  editor cannot add appears folded away, with its reason given once. That rule comes
-  from the prototype.
-- **Step actions.** Each node's ⋯ menu uses `ui/dropdown-menu`, modelled on
-  `NetworkMenu`. The actions are move up, move down, duplicate, delete, "Run up to
-  here" and "Run from here". Keyboard shortcuts are listed in the existing `HelpMenu`.
-  There is no separate shortcuts popover.
-- **Inputs.** Inputs are a block at the top of the canvas. Selecting it opens the same
-  panel to add, rename, type and give a default to each input. The types come from
-  `GET /workflow-variable-types`.
-- **Functions.** A function is drawn as a frame below the main flow, its steps inside it.
-  A call node shows the function's name and arguments, and its panel edits them.
-- **Values in the panel.** Every field is built from `ui/` controls and `features/forms`:
-  - `FloatingField` for text and numbers
+- **Step look.** A step is a pill on the rail: a round icon in its kind's colour, the
+  step's name in bold, its sentence of values, its id in monospace and its status dot.
+  The kind colours are `main`'s component-type tokens (`--type-store` for load,
+  `--type-link` for solve, `--brand` for change, `--type-storage-unit` for save,
+  `--type-node` for flow, `--type-generator` for calculate, `--info` for a function).
+  The canvas background, the dots and the rail use existing tokens. **No new tokens.**
+  If a flow colour turns out to be needed, it comes back to the owner first.
+- **Values in place.** Each value in a step's sentence is a chip that edits in place:
+  - a popover with `ui/input` for text and numbers
   - `ui/combobox` and `ui/select` for choices
-  - `ui/toggle-group` for booleans and small enums
-  - main's `features/expressions` editor for expressions
-  - `condition-editor` rebuilt on these same parts
+  - main's `features/expressions` editor for expressions and conditions
+  - the prototype's reference menu (pick an input or an earlier step's output, filtered
+    by type), on `ui/command`
 
+  A reference reads in brand blue and a condition in success green, as in the prototype.
   The prototype's `value-control` rules decide which control a parameter type gets.
-  They are reused as a pure function. Its markup is not reused. The prototype's
-  reference menu (pick an input or an earlier step's output, filtered by type) and its
-  mapping rows come across on the same parts.
+  They are reused as a pure function. Its markup is not reused.
+- **Dock: Step.** The selected step's name, id, package step and description, then every
+  parameter as a field (`features/forms`, `ui/` controls), including the ones the
+  sentence leaves out, and **Delete step**. For a function: its name, parameters, return,
+  the call steps that use it, and **Delete function**, refused while a call uses it.
+- **Adding a step.** A **(+)** on the rail, between two steps or at the end of a frame,
+  opens the prototype's two-pane step picker on `ui/command` in a popover: a searchable
+  list grouped as the catalog groups it, each with its icon, and on the right the
+  highlighted step's description, package and version, what it takes and what it gives.
+  A step the editor cannot add appears folded away, with its reason given once.
+- **Step actions.** Hovering or selecting a step shows its toolbar: **Run to here**,
+  **Run from here**, **Output**, and ⋯ (`ui/dropdown-menu`) with move up, move down,
+  duplicate and delete. Keyboard shortcuts are listed in the existing `HelpMenu`; there is
+  no separate shortcuts popover.
+- **Inputs and Functions.** Inputs are a strip at the top of the canvas: each input's
+  name, its value or default, and **+ Add input**; the types come from
+  `GET /workflow-variable-types`. Functions are a second strip: each function with its
+  number of uses, and **+ New function**. A call step folds open to show the function's
+  steps, as in the prototype.
 - **Check as you type.** A debounced `POST …/workflows:check` returns either the
   generated code or one refusal, never both. A refusal with a `step_id` is drawn on that
-  step, and shown in the panel against its `parameter` when it has one. A refusal with
-  only a `location` inside a function is drawn on that function's frame. Any other
-  refusal is shown beside the Save button. Save stays enabled. A save the server refuses
-  shows the server's `detail` in the same places.
+  step, and on the chip of its `parameter` when it has one. A refusal with only a
+  `location` inside a function is drawn on that function's frame. Any other refusal is
+  listed under the problems pill. Save stays enabled. A save the server refuses shows the
+  server's `detail` in the same places.
 - **Run ▾.** The button is split, like Save and solve. Running saves the draft first,
-  as the prototype's "Save and run" does. The menu holds:
-  - "Run to the selected step"
-  - "Run from the selected step", which reuses the run shown on the canvas for the
-    steps above it, as the prototype does. There is no separate picker of earlier
-    runs: to start from an older run, open it from the Runs tab first.
+  as the prototype's "Save and run" does. The menu, and the top of the dock's Runs tab,
+  hold:
+  - "Save and run"
+  - "Run to <selected step>"
+  - "Run from <selected step>", which reuses the run shown on the canvas for the steps
+    above it, as the prototype does. To start from an older run, open it from the Runs
+    tab first.
   - "Run with other inputs…"
 
-  When the workflow has inputs with no value, a TanStack Form dialog asks for them. The
-  node menu's "Run up to here" and "Run from here" go to the same paths. A refused start
-  shows the server's `detail`. The prototype's rules decide which steps, passes and
-  loops are targets.
-- **One live run.** While a run of the workflow is live, Run gives way to **Cancel
-  run**, as `RunControls` does for a solve. A refused start is told apart by its
-  problem `type`, not its status: a 409 can mean another live run, a source run that
-  has not ended, or a reused idempotency key. Another live run shows a toast, "A run of
-  this workflow is in progress"; every other refusal shows the server's `detail`.
+  When the workflow has inputs with no value, a TanStack Form dialog asks for them. A
+  refused start shows the server's `detail`. The prototype's rules decide which steps,
+  passes and loops are targets.
+- **One live run.** While a run of the workflow is live, Save and Run give way to the
+  run's status and **Cancel run**, as `RunControls` does for a solve. A refused start is
+  told apart by its problem `type`, not its status: a 409 can mean another live run, a
+  source run that has not ended, or a reused idempotency key. Another live run shows a
+  toast, "A run of this workflow is in progress"; every other refusal shows the server's
+  `detail`.
 - **Live follow.** While a run is live the canvas follows the running step, as the
   prototype does, until the user selects another.
 - **Someone saved a newer version.** A 412 on save or run shows a warning banner under
-  the tab row: "This workflow changed since you opened it." It offers **Reload**, which
-  drops the draft for the newer version, and **Keep my changes**, which rebases the
-  draft onto it, as the prototype does. The banner follows `ReaderBanner`'s look.
-- **Run sheet.** The sheet is `logs-sheet`'s resizable bottom sheet, and reuses
-  `features/solve`'s run card and `use-shown-run` where they fit. It shows the selected
-  step's output: its preview (`GET /workflow-runs/{id}/preview`), with the pass scrubber
-  for a step inside a loop. There is no Log tab: workflow runs have no log endpoint, and
-  the prototype has none (API needs row 13). The preview's 409, 410 and 422 answers each
-  show the server's `detail` in the output area.
+  the bar: "This workflow changed since you opened it." It offers **Reload**, which drops
+  the draft for the newer version, and **Keep my changes**, which rebases the draft onto
+  it, as the prototype does. The banner follows `ReaderBanner`'s look.
+- **Outputs.** A step's output shows under it on the canvas as a small card (its pass
+  path, key values, and a Tables menu), and in full in the dock's **Output** tab, both
+  from `GET /workflow-runs/{id}/preview`. A loop's header carries its pass circles; the
+  Output tab has its own to show another pass. There is no Log tab: workflow runs have no
+  log endpoint, and the prototype has none (API needs row 13). The preview's 409, 410 and
+  422 answers each show the server's `detail` in the Output tab.
 - **Node statuses.** Main's `run-status-dot` and `use-run-status-labels` are extended
   with the workflow-only states: infeasible, not converged, stopped, reused and skipped.
   The words are capitalised, as main's are.
-- **Runs tab.** A `DataGrid` of this workflow's runs:
-  - status
-  - started
-  - duration (`Elapsed`)
-  - the version it ran
-
-  `WorkflowRun` does not name a run it started from, so there is no "from run" column
-  (API needs row 14).
-- **Viewing a run.** Opening a run shows its graph on the Steps tab, read-only, with its
-  run sheet open and a banner: "Viewing run · started … · version …", with **Back to
-  editing**. Run from a step there starts against the current saved version, reusing
-  the viewed run. When the graph answers 409, the steps are listed from
-  `GET /workflow-runs/{id}/steps` instead, with the server's `detail`. Viewing an old
-  version (History) uses the same read-only view and banner.
-- **Code tab.** The generated code, read-only, with main's syntax tokens. Python
-  highlighting maps onto `--syntax-function/keyword/string/number`; no new syntax tokens.
-  While the draft is refused, the tab shows the last code check returned, marked out of
-  date, with the refusal above it. While a check is pending it keeps the last code; if
-  check fails, it shows the error with a retry.
-- **History tab.** It follows the network History tab and the `VersionBadge` pattern.
-  Opening an old version shows it read-only, with **Restore this version**
-  (`RestoreVersion`'s pattern).
-- **Menu.** The ⋯ on the tab row and on each grid row offers:
+- **Dock: Runs.** The run actions above, then **Earlier runs**: each with its status
+  dot, id, version, status words with `Elapsed`, and when it started. `WorkflowRun` does
+  not name a run it started from, so the list does not say (API needs row 14).
+- **Viewing a run.** Picking an earlier run shows its statuses and outputs on the
+  canvas, read-only, with a banner: "Viewing run … · started … · version …", and **Back to
+  editing**. Run from a step there starts against the current saved version, reusing the
+  viewed run. When the graph answers 409, the dock lists the steps from
+  `GET /workflow-runs/{id}/steps` instead, with the server's `detail`.
+- **Dock: Code.** The generated code, read-only, with Python highlighting mapped onto
+  `main`'s `--syntax-function/keyword/string/number` (comments in the faint foreground);
+  no new syntax tokens. The selected step's line is marked. While the draft is refused,
+  the tab shows the last code check returned, marked out of date, with the refusal above
+  it. While a check is pending it keeps the last code; if check fails, it shows the error
+  with a retry.
+- **History.** The version badge opens a `Switcher` of the workflow's versions (number,
+  when, who; a restored one names its source). Opening an old version shows it on the
+  canvas read-only, with the same banner as a run, **Back to editing** and **Restore
+  this version** (`RestoreVersion`'s pattern).
+- **Menu.** The ⋯ on the bar and on each grid row offers:
   - **Rename**, which is `features/forms/rename-dialog` with a new `kind`, and saves
     under the new name.
   - **Make a copy**, which sends `If-Match`.
 
   Both dialogs are mounted once in `_shell.tsx` through stores, as network copy is.
-- **Canvas look.** Nodes are `bg-card` with `border` and `rounded-xl`, and the
-  selected node uses `ring` in `brand`. The background dots use `border-strong`.
-  Edges are `border-strong` lines. **No new tokens.** If a flow colour turns out to be
-  needed, it comes back to the owner first.
 - **Layout.** The canvas is laid out top to bottom by the prototype's layout logic,
   reused (`layout.ts`, `place.ts`). Pan and zoom are kept as they are in the prototype.
 - **Draft.** The prototype's draft store, its edit and undo model, and its staleness
@@ -228,9 +240,9 @@ lacks. It keeps every feature of the prototype.
   badge reads **Unsaved · N changes**, not "Draft", so it is not read as a network's
   shared draft. It keeps the look of `draft-header-controls`. Leaving with unsaved
   changes asks first.
-- **Prototype interactions kept.** Drag to reorder steps; fold and unfold a frame;
-  function signature and result editing, and a guard on deleting a function a call
-  still uses. Each is an acceptance item of the rung that owns it.
+- **Prototype interactions kept.** Drag to reorder steps; fold and unfold a frame and
+  Collapse all; function signature and result editing, and a guard on deleting a
+  function a call still uses. Each is an acceptance item of the rung that owns it.
 
 ## States to draw
 
@@ -239,15 +251,16 @@ The mockups draw each of these, in light and dark:
 - Project page: Workflows section loading, failed, empty, with an Unsaved row, and
   unavailable.
 - Editor: loading, failed to load, not found, unavailable.
-- Steps: empty new workflow; a step selected; a refusal on a step, on a function and
-  unplaced; check pending; the add-step list, including folded-away steps.
+- Designer: empty new workflow; a step selected; a refusal on a step, on a function and
+  unplaced; check pending; the step picker, including folded-away steps.
 - Save: saving, refused, and the newer-version banner.
 - Run: the values dialog; starting; live with follow; cancel requested; each finished
   status; a refused start.
-- Run sheet: preview loading, each preview refusal, the pass scrubber.
+- Output: loading, each preview refusal, the pass circles.
 - Viewing a run, and an old version: the read-only banner, and the graph-unreadable
   fallback.
-- Runs, History and Code tabs: empty, loading, failed, and Code out of date.
+- The dock's Runs and Code tabs and the version list: empty, loading, failed, and Code
+  out of date.
 - Rename and Make a copy: pending and refused.
 
 ## Mockups
@@ -265,19 +278,19 @@ names, values, code and server sentences are placeholders.
 
 ![The New workflow dialog, and a new workflow before its first save](2026-12-11-workflow-editor-mockups/03-new-workflow.png)
 
-### Steps
+### The designer
 
-![A step selected, with its panel and the reference list](2026-12-11-workflow-editor-mockups/04-steps-step-selected.png)
+![The designer: a step selected, its hover toolbar, and the dock's Step tab](2026-12-11-workflow-editor-mockups/04-steps-step-selected.png)
 
 ![The same, dark](2026-12-11-workflow-editor-mockups/05-steps-step-selected-dark.png)
 
-![The step list from (+), a step's menu, dragging and a folded frame](2026-12-11-workflow-editor-mockups/06-adding-a-step.png)
+![The step picker from (+), a step's ⋯ menu, dragging and a folded frame](2026-12-11-workflow-editor-mockups/06-adding-a-step.png)
 
-![Refusals on a step, a function and with no place; check pending and failed](2026-12-11-workflow-editor-mockups/07-refusals-and-check.png)
+![Refusals on a step's value, on a function and under the problems pill; check pending and failed](2026-12-11-workflow-editor-mockups/07-refusals-and-check.png)
 
 ### Code, save and editor states
 
-![The Code tab, out of date, loading and failed](2026-12-11-workflow-editor-mockups/08-code-tab.png)
+![The dock's Code tab with Python highlighting; out of date, loading and failed](2026-12-11-workflow-editor-mockups/08-code-tab.png)
 
 ![The newer-version banner; saving, saved, refused and leaving](2026-12-11-workflow-editor-mockups/09-save-and-newer-version.png)
 
@@ -285,25 +298,25 @@ names, values, code and server sentences are placeholders.
 
 ### Running
 
-![Run ▾ with a step selected, and the inputs dialog](2026-12-11-workflow-editor-mockups/11-run-menu-and-inputs.png)
+![Run ▾ with Solve selected, and the inputs dialog](2026-12-11-workflow-editor-mockups/11-run-menu-and-inputs.png)
 
-![A live run: statuses, a loop on its third pass, the run sheet](2026-12-11-workflow-editor-mockups/12-live-run.png)
+![A live run: statuses, a loop on its third pass, an output under its step, the dock's Output tab](2026-12-11-workflow-editor-mockups/12-live-run.png)
 
 ![The same, dark](2026-12-11-workflow-editor-mockups/13-live-run-dark.png)
 
-![Every step status, cancel requested, refused starts, preview states](2026-12-11-workflow-editor-mockups/14-run-and-preview-states.png)
+![Every step status, cancel requested, refused starts, a graph not ready yet, output states](2026-12-11-workflow-editor-mockups/14-run-and-preview-states.png)
 
 ### Runs, viewing a run, History
 
-![The Runs tab and its states](2026-12-11-workflow-editor-mockups/15-runs-tab.png)
+![The dock's Runs tab and its states](2026-12-11-workflow-editor-mockups/15-runs-tab.png)
 
-![Viewing a run read-only, and the graph-unreadable fallback](2026-12-11-workflow-editor-mockups/16-viewing-a-run.png)
+![Viewing a run read-only](2026-12-11-workflow-editor-mockups/16-viewing-a-run.png)
 
-![The History tab, an old version and restore](2026-12-11-workflow-editor-mockups/17-history.png)
+![The version badge's history, an old version and restore](2026-12-11-workflow-editor-mockups/17-history.png)
 
 ### Functions and the menu
 
-![A function frame, a call node and the function panel with its delete guard](2026-12-11-workflow-editor-mockups/18-functions.png)
+![The Functions strip, a call step folded open, and the function in the dock with its delete guard](2026-12-11-workflow-editor-mockups/18-functions.png)
 
 ![The workflow menu, Rename and Make a copy](2026-12-11-workflow-editor-mockups/19-rename-and-copy.png)
 
@@ -326,7 +339,7 @@ here, in the same pull request.
 | 10 | Delete a workflow run | Missing | Draft PRs #2016, #2011 | later |
 | 11 | Save a step's network output | Covered (`:save-step-output`, `saved-versions`) | — | later |
 | 12 | A rename moves the version history; whether the workflow's runs follow it is not stated. The menu rung checks, and if they stay under the old name, adds the fix here | Unknown | — | 10 |
-| 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the run sheet | Missing; only solves have `GET /runs/{id}/log` | None | later |
+| 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
 
@@ -349,46 +362,47 @@ built on an open API rung below it.
 2. **Check, and placed refusals (backend).** Add `POST /projects/{p}/workflows:check`.
    Give the refusal from both check and save a `step_id` and a `parameter`.
 3. **Workflows on the project page.** The Workflows section with its Unsaved rows, the
-   New workflow dialog, `WorkflowCrumb`, routes, the unavailable state, and the
-   editor's empty frame with its tab row.
-4. **Steps, read and edit.**
-   - the canvas, nodes and layout
-   - the inputs block
-   - the step panel, its value controls, the reference menu and mapping rows
-   - the draft with undo and discard
+   New workflow dialog, `WorkflowCrumb`, the route, the unavailable state, and the
+   editor's empty frame: the bar and the dock.
+4. **The designer, read and edit.**
+   - the rail, step pills with their icons, and layout
+   - the Inputs strip
+   - values edited in place, the reference menu and mapping rows
+   - the dock with its Step tab
+   - the draft with undo, redo and discard
    - Save version, a refused save, and the newer-version banner
-   - check as you type, with placed refusals
-   - the Code tab
+   - check as you type, with placed refusals and the problems pill
+   - the dock's Code tab, with Python highlighting
 5. **Building a workflow.**
-   - (+) to add a step, with folded-away steps
-   - node actions, without the run actions
-   - drag to reorder, and folding frames
+   - (+) and the two-pane step picker, with folded-away steps
+   - the hover toolbar and ⋯ menu, without the run actions
+   - drag to reorder, folding frames, and Collapse all
    - loops, for-each and conditions as frames
-6. **Read-only views and History.** The read-only view and its banner, the History tab,
-   viewing an old version, and restore. The run views in rung 9 reuse this.
+6. **Read-only views and History.** The read-only view and its banner, the version
+   badge's history, viewing an old version, and restore. The run views in rung 9 reuse this.
 7. **Start and cancel a run.**
-   - Run ▾, the values dialog, and the node menu's run actions
+   - Run ▾, the values dialog, and the hover toolbar's run actions
    - Cancel run, and refused starts told apart by problem `type`
    - node statuses and live follow
-8. **The run sheet.** Step previews, the pass scrubber, and the preview's refusals.
-9. **Runs.** The Runs tab, viewing a run with the graph-unreadable fallback, and running
+8. **Outputs.** Outputs under their steps, the dock's Output tab, the pass circles, and
+   the preview's refusals.
+9. **Runs.** The dock's Runs tab, viewing a run with the graph-unreadable fallback, and running
    from a step of a viewed run.
-10. **The menu.** Rename and Make a copy, from the tab row and the grid rows. Checks API
+10. **The menu.** Rename and Make a copy, from the bar and the grid rows. Checks API
     needs row 12.
 11. **Functions and call nodes (backend).** Port the functions work from
     `poc/workflow-editor-functions` onto main's workflow library and contract: the form,
     fluent API, generator, parser and engine. Only what main lacks; its workflow store
     and migrations are already on main.
-12. **Functions in the editor.** Function frames, call nodes and their panels, signature
-    and result editing, and the delete guard.
+12. **Functions in the editor.** The Functions strip, call steps that fold open, the
+    function in the dock's Step tab, signature and result editing, and the delete guard.
 
 The end-to-end journeys (create, edit, save, run, history) are added in the rung that
 completes each journey: Playwright on a real backend, as the other journeys are.
 
 ## Left to the builder
 
-- How the canvas's pan and zoom and the floating panel share the space when the panel
-  covers a selected node.
+- The dock's default and minimum widths, and whether it remembers its width.
 - The debounce interval for check as you type.
 - Component and file names, within `frontend/CLAUDE.md`.
 - Which of the prototype's tests, rewritten at the component boundary, are worth keeping.
