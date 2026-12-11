@@ -64,6 +64,7 @@ export function MapView({
 	selected,
 	onSelect,
 	onRefreshRetry,
+	empty = false,
 }: {
 	network: Network;
 	keys: MapKeys;
@@ -77,6 +78,8 @@ export function MapView({
 	onSelect: (selected: string | undefined) => void;
 	// Set while a failed read of a newer map leaves this one drawn.
 	onRefreshRetry?: () => void;
+	// A network with no buses opens with its table, where they are added.
+	empty?: boolean;
 }) {
 	const { t } = useLingui();
 	const [basemap, setBasemap] = useState({
@@ -112,6 +115,17 @@ export function MapView({
 		name: keys.keyOf(drawn.type, drawn.name),
 	});
 	const split = useMapLayout((state) => state.split);
+	// Only as the view opens, so Close still closes the table.
+	const opensSplit = useRef(empty);
+	useEffect(() => {
+		if (opensSplit.current) useMapLayout.setState({ split: true });
+	}, []);
+	// A refresh that leaves nothing on the map closes what was inspected on it, unless
+	// the inspector holds input, which waits to be discarded.
+	useEffect(() => {
+		const inspector = useInspector.getState();
+		if (empty && !inspector.unsaved) inspector.close();
+	}, [empty]);
 	const type = useMapTable((state) => state.type);
 	const { bus, counts, members, flies, filterFade, setFilter } = useBusFilter(
 		network,
@@ -160,7 +174,11 @@ export function MapView({
 		/>
 	);
 	const showType = (next: MapType) => {
-		useMapTable.setState({ type: next, reveal: null });
+		useMapTable.setState(({ type }) => ({
+			type: next,
+			reveal: null,
+			...(next !== type && { filters: null }),
+		}));
 		useMapLayout.setState({ split: true });
 	};
 	// A fly the prompt holds runs on the map drawn when it is confirmed.

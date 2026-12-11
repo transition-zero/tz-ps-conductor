@@ -1861,7 +1861,7 @@ describe("a reveal", () => {
 
 		// Act
 		await userEvent.click(
-			await screen.findByRole("button", { name: "Add a row" }),
+			await screen.findByRole("button", { name: /^Add an? / }),
 		);
 
 		// Assert
@@ -1879,7 +1879,7 @@ describe("a reveal", () => {
 
 		// Act
 		await userEvent.click(
-			await screen.findByRole("button", { name: "Add a row" }),
+			await screen.findByRole("button", { name: /^Add an? / }),
 		);
 
 		// Assert
@@ -1917,7 +1917,7 @@ describe("a reveal", () => {
 
 		// Act
 		await userEvent.click(
-			await screen.findByRole("button", { name: "Add a row" }),
+			await screen.findByRole("button", { name: /^Add an? / }),
 		);
 
 		// Assert

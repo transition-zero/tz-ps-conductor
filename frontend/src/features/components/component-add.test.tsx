@@ -445,7 +445,7 @@ test("an earlier version offers no Add", async () => {
 	expect(
 		screen.queryByRole("button", { name: "More ways to add generators" }),
 	).toBeNull();
-	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 });
 
 test("N is one past the highest taken", async () => {
@@ -531,7 +531,7 @@ test("the new row takes focus at once, while its write is slow", async () => {
 test("Add a row at the foot of the grid appends a row and focuses its name", async () => {
 	// Arrange
 	await open();
-	const add = screen.getByRole("button", { name: "Add a row" });
+	const add = screen.getByRole("button", { name: /^Add an? / });
 
 	// Act
 	await userEvent.click(add);
@@ -549,7 +549,7 @@ test("Add a row at the foot of the grid appends a row and focuses its name", asy
 test("an empty type offers Add a row at the foot of its grid", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
-	const add = await screen.findByRole("button", { name: "Add a row" });
+	const add = await screen.findByRole("button", { name: /^Add an? / });
 
 	// Act
 	await userEvent.click(add);

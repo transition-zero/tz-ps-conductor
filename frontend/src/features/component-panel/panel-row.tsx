@@ -10,10 +10,12 @@ export function PanelRow({
 	id,
 	label,
 	attribute,
+	labelled = false,
 	description,
 	unit,
 	plain = false,
 	required = false,
+	disabled = false,
 	error,
 	warning,
 	hint,
@@ -25,11 +27,14 @@ export function PanelRow({
 	id: string;
 	label: string;
 	attribute?: string;
+	// Heads the box with the label; the attribute then shows only in the help.
+	labelled?: boolean;
 	description?: string;
 	unit?: string | null;
 	// A label cannot point at a control that is not a form control.
 	plain?: boolean;
 	required?: boolean;
+	disabled?: boolean;
 	error?: string;
 	warning?: string;
 	hint?: string;
@@ -41,7 +46,7 @@ export function PanelRow({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
-	const keyed = attribute !== undefined && attribute !== label;
+	const keyed = !labelled && attribute !== undefined && attribute !== label;
 	return (
 		<FloatingField
 			label={keyed ? attribute : label}
@@ -51,6 +56,7 @@ export function PanelRow({
 			plain={plain}
 			required={required}
 			invalid={error !== undefined}
+			disabled={disabled}
 			help={
 				hasFieldHelp({ description, unit }) ? (
 					<FieldHelp

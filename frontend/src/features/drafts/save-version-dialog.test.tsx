@@ -570,10 +570,10 @@ test("a solve option's ⓘ in Save and solve opens its help card on a click", as
 	await dialog.findByRole("combobox", { name: "Solver" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "About Method" }));
+	await userEvent.click(dialog.getByRole("button", { name: "About Optimize" }));
 
 	// Assert
-	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	const help = within(await screen.findByRole("dialog", { name: "Optimize" }));
 	expect(help.getByText("Optimize the network.")).toBeVisible();
 });
 

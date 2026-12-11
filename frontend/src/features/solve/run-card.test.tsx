@@ -227,9 +227,11 @@ test("a succeeded run's header names its status, its id, its method, its solver 
 	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
 	expect(card.getByText("4f2a9c1e")).toBeVisible();
 	expect(optionsLine(card)).toBe("Optimise·HiGHS·Solve options: Defaults");
-	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
+	expect(
+		card.getByRole("link", { name: "View visualisations" }),
+	).toHaveAttribute(
 		"href",
-		"/projects/gb/networks/zonal/versions/id5/components",
+		"/projects/gb/networks/zonal/versions/id5/visualisation",
 	);
 });
 
@@ -289,7 +291,7 @@ test("a Calliope run's header names the backend the server named", async () => {
 	expect(optionsLine(card)).toBe("Optimise·TZ-HiGHS·Solve options: Defaults");
 });
 
-test("a succeeded run that wrote no version offers no View results", async () => {
+test("a succeeded run that wrote no version offers no View visualisations", async () => {
 	// Arrange
 	listed = [run("succeeded", { output_version_id: null })];
 
@@ -298,7 +300,7 @@ test("a succeeded run that wrote no version offers no View results", async () =>
 
 	// Assert
 	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("a run's chosen options are chips, one per option, with the solver it chose named before them", async () => {
@@ -454,7 +456,7 @@ test("a queued run waits on the Queued step, with Cancel solve as its one action
 			?.getAttribute("aria-current"),
 	).toBe("step");
 	expect(card.getByRole("button", { name: "Cancel solve" })).toBeVisible();
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("a running run shows its elapsed time and runs on the Running step", async () => {
@@ -499,7 +501,7 @@ test("a cancelled run ends on Cancelled and offers no action", async () => {
 	expect(steps(card)[2]).toBe("15:20:03 · 2sCancelled");
 	expect(card.queryByRole("button", { name: "Cancel solve" })).toBeNull();
 	expect(card.queryByRole("button", { name: "View log" })).toBeNull();
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 	expect(
 		screen.queryByRole("region", { name: /failed|Infeasible/ }),
 	).toBeNull();
@@ -729,7 +731,7 @@ test("Cancel solve closes when its run settles, and the next live run does not o
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("on storage that keeps no history, results a later edit replaced offer no View results", async () => {
+test("on storage that keeps no history, results a later edit replaced offer no View visualisations", async () => {
 	// Arrange
 	keepsHistory = false;
 	currentVersion = "id6";
@@ -740,7 +742,7 @@ test("on storage that keeps no history, results a later edit replaced offer no V
 
 	// Assert
 	await card.findByText("A later edit replaced this version.");
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("a live run is shown over a newer one that has finished, with Cancel solve", async () => {
@@ -852,7 +854,9 @@ test("on storage that keeps no history, a run that lands while the page is open 
 	await act(async () => queryClient.refetchQueries());
 
 	// Assert
-	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
+	expect(
+		await card.findByRole("link", { name: "View visualisations" }),
+	).toBeVisible();
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
 });
 
@@ -883,7 +887,9 @@ test("on storage that keeps no history, a network read before the run settled is
 	await act(async () => queryClient.refetchQueries());
 
 	// Assert
-	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
+	expect(
+		await card.findByRole("link", { name: "View visualisations" }),
+	).toBeVisible();
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
 });
 
@@ -910,7 +916,7 @@ test("on storage that keeps no history, a network read after the run settled tha
 	expect(
 		await card.findByText("A later edit replaced this version."),
 	).toBeVisible();
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 });
 
 test("the Solver panel reads Solving… while the card shows a live run under a newer finished one", async () => {
@@ -1043,7 +1049,7 @@ test("a power flow that did not converge everywhere is partly converged, with a 
 	expect(
 		within(note).getByText("Largest error where converged: 0.004 MW"),
 	).toBeVisible();
-	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
+	expect(card.getByRole("link", { name: "View visualisations" })).toBeVisible();
 });
 
 test("a strip over more timesteps than it has cells marks a cell not converged when any timestep in it did not", async () => {
@@ -1113,7 +1119,7 @@ test("a method with no objective that gives a solve time shows it", async () => 
 	expect(outcome.getAllByText("None for this method")).toHaveLength(1);
 });
 
-test("a run whose method writes inputs offers Open vN to that version's Overview, and no View results", async () => {
+test("a run whose method writes inputs offers Open vN to that version's Overview, and no View visualisations", async () => {
 	// Arrange
 	currentVersion = "id6";
 	listed = [
@@ -1128,7 +1134,7 @@ test("a run whose method writes inputs offers Open vN to that version's Overview
 		"href",
 		"/projects/gb/networks/zonal/versions/id5",
 	);
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 	const outcome = within(card.getByRole("region", { name: "Outcome" }));
 	expect(outcome.getByText("Wrote inputs to")).toBeVisible();
 	expect(outcome.queryByText("Results in")).toBeNull();
@@ -1159,7 +1165,7 @@ test("Open vN on the version the network holds now opens that version, not whate
 	);
 });
 
-test("while the methods cannot be read, a finished run offers neither View results nor Open vN, and reads None for this method where it has no objective", async () => {
+test("while the methods cannot be read, a finished run offers neither View visualisations nor Open vN, and reads None for this method where it has no objective", async () => {
 	// Arrange
 	server.use(
 		getListFrameworkMethodsMockHandler(() => {
@@ -1179,7 +1185,7 @@ test("while the methods cannot be read, a finished run offers neither View resul
 	// Assert
 	const outcome = within(card.getByRole("region", { name: "Outcome" }));
 	expect(await outcome.findAllByText("None for this method")).toHaveLength(2);
-	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: "View visualisations" })).toBeNull();
 	expect(card.queryByRole("link", { name: /^Open/ })).toBeNull();
 });
 
@@ -1194,7 +1200,7 @@ test.each([
 			),
 	],
 ])(
-	"while the version a fix run wrote %s, the card offers to open it by name, and Solve is secondary",
+	"while the version a fix run wrote %s, the card offers to open it by name, and Solve stays primary",
 	async (_, answer) => {
 		// Arrange
 		server.use(
@@ -1216,29 +1222,28 @@ test.each([
 			outcome.getByRole("link", { name: "the version it wrote" }),
 		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
 		const panel = within(screen.getByRole("region", { name: "Solver" }));
-		await waitFor(() =>
-			expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-				"bg-primary",
-			),
+		expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+			"bg-primary",
 		);
 	},
 );
 
-test("the page's Solve is secondary while the card offers Open vN", async () => {
+test("the page's Solve stays primary while the card offers Open vN, which is not", async () => {
 	// Arrange
 	listed = [
 		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
 	];
 
 	// Act
-	await openCard();
+	const card = await openCard();
 
 	// Assert
+	expect(await card.findByRole("link", { name: /^Open v/ })).toHaveClass(
+		"border-border-strong",
+	);
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
-	await waitFor(() =>
-		expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
-			"bg-primary",
-		),
+	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+		"bg-primary",
 	);
 });
 
@@ -1307,13 +1312,13 @@ test("on storage that keeps no history, a network read sent before the run settl
 			offset: 0,
 		}),
 	);
-	await card.findByRole("link", { name: "View results" });
+	await card.findByRole("link", { name: "View visualisations" });
 	release();
 	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
-	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
+	expect(card.getByRole("link", { name: "View visualisations" })).toBeVisible();
 });
 
 test("a small number in the chips shows as entered, inside a mapping too", async () => {

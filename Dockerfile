@@ -14,6 +14,7 @@ COPY Makefile ./
 COPY contracts contracts
 COPY frontend-sdk frontend-sdk
 COPY frontend frontend
+COPY backend/ci_scripts/licence_texts backend/ci_scripts/licence_texts
 RUN make -C frontend install
 RUN make bundle
 
@@ -37,6 +38,9 @@ ARG VERSION=0.0.0+local
 RUN make -C backend release VERSION="$VERSION"
 
 FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+LABEL org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/transition-zero/tz-ps-conductor" \
+      org.opencontainers.image.vendor="TransitionZero"
 # The warehouse's database, and the only one the image installs: git (the default) or
 # postgresql. A postgresql image runs only with a config that names its
 # storage.warehouse_settings.url.
@@ -71,12 +75,14 @@ RUN extra=""; \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
 COPY LICENSE NOTICE /app/
-# Read from the environment just installed, so it lists what this DATABASE variant holds.
+# Read from the environment just installed, so it lists what this DATABASE variant holds,
+# and the Debian packages the base image installed.
 RUN --mount=type=bind,source=backend/ci_scripts,target=/tmp/ci_scripts \
     --mount=type=bind,from=frontend,source=/src/frontend/dist,target=/tmp/frontend \
     python -I /tmp/ci_scripts/write_third_party_notices.py \
         --output /app/THIRD_PARTY_NOTICES.txt \
-        --include /tmp/frontend/THIRD_PARTY_NOTICES.txt
+        --include /tmp/frontend/THIRD_PARTY_NOTICES.txt \
+        --debian-packages
 ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]

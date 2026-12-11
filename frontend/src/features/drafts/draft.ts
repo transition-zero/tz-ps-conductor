@@ -3,6 +3,7 @@ import type {
 	ComponentBody,
 	ComponentOperation,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { DraftRecord } from "@/features/drafts/record";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -1121,9 +1122,14 @@ export function withoutShadowed(rows: DraftRow[]): DraftRow[] {
 	return rows.some(shadowed) ? rows.filter((row) => !shadowed(row)) : rows;
 }
 
-export function typeCounts(draft: Draft | undefined): Map<string, number> {
+export function typeCounts(
+	record: DraftRecord | undefined,
+): Map<string, number> {
 	const counts = new Map<string, number>();
-	for (const entry of draft?.entries ?? []) {
+	for (const entry of [
+		...(record?.entries ?? []),
+		...(record?.constraints ?? []),
+	]) {
 		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
 	}
 	return counts;
