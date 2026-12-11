@@ -4,3 +4,5 @@ export const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 export const RESERVED_WORKFLOW_NAME = "new";
 
 export const SUGGESTED_WORKFLOW_NAME = "new-workflow";
+
+export const WORKFLOWS_SORTS = ["name", "-name", "updated", "-updated"];

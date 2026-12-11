@@ -35,6 +35,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 
@@ -171,6 +172,7 @@ export const server = setupServer(
 	getListNetworksMockHandler(empty),
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
+	getListWorkflowsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
 	getListFrameworkStartingViewsMockHandler({ items: [] }),
 	getListFrameworkViewPresetsMockHandler({ items: [] }),

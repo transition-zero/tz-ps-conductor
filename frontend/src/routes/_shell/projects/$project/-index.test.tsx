@@ -8,6 +8,8 @@ import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model"
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/workflowRunStatus";
 import {
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryOptions,
@@ -38,11 +40,21 @@ import {
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { buildDraftKey } from "@/features/workflows/utils";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { overviewReads } from "@/test/overview-reads";
@@ -56,7 +68,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const DAY = 86_400_000;
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
@@ -2398,4 +2410,261 @@ test("renaming a network from its row's ⋯ moves its draft to the new name", as
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A")),
 	).toBeUndefined();
+});
+
+const storedWorkflow = (
+	name: string,
+	created_at: string,
+	latest_run: Workflow["latest_run"] = null,
+): Workflow => ({
+	name,
+	version: {
+		version_id: `${name}-v1`,
+		version_number: 1,
+		title: "",
+		description: "",
+		author: null,
+		code_hash: "hash",
+		created_at,
+		parent_version_id: null,
+		restored_from: null,
+		copied_from: null,
+	},
+	latest_run,
+});
+
+const workflowRun = (
+	status: WorkflowRunStatus,
+	started_at: string | null = "2026-12-01T10:00:00Z",
+	finished_at: string | null = "2026-12-01T10:02:01Z",
+) => ({
+	id: `run-${status}`,
+	name: null,
+	project: "Aurelia",
+	workflow_version_id: null,
+	status,
+	note: null,
+	is_cancel_requested: false,
+	submitted_at: "2026-12-01T10:00:00Z",
+	started_at,
+	finished_at,
+});
+
+const serveWorkflows = (items: Workflow[]) =>
+	server.use(getListWorkflowsMockHandler({ items }));
+
+const draftWorkflow = (name: string) =>
+	useWorkflowDrafts
+		.getState()
+		.reset(buildDraftKey("Aurelia", name), { name, variables: [], steps: [] });
+
+const workflowsGrid = () =>
+	within(screen.getByRole("grid", { name: "Workflows" }));
+
+const workflowRowNames = () =>
+	workflowsGrid()
+		.getAllByRole("row")
+		.slice(1)
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-rowindex")) -
+				Number(b.getAttribute("aria-rowindex")),
+		)
+		.map((row) => within(row).getAllByRole("gridcell")[0]?.textContent);
+
+beforeEach(() => server.use(getGetCapabilitiesMockHandler(capabilities())));
+
+afterEach(() => localStorage.clear());
+
+test("lists stored workflows with their last run and update time", async () => {
+	// Arrange
+	serveWorkflows([
+		storedWorkflow(
+			"raise-gas",
+			"2026-12-01T10:00:00Z",
+			workflowRun("succeeded"),
+		),
+		storedWorkflow(
+			"retire-coal",
+			"2026-12-02T10:00:00Z",
+			workflowRun("failed"),
+		),
+		storedWorkflow("storage-sizing", "2026-12-03T10:00:00Z"),
+	]);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await screen.findByRole("grid", { name: "Workflows" });
+	const row = (name: string) =>
+		within(
+			workflowsGrid().getByText(name).closest("[role=row]") as HTMLElement,
+		);
+	expect(row("raise-gas").getByText(/Succeeded/)).toBeVisible();
+	expect(row("retire-coal").getByText(/Failed/)).toBeVisible();
+	expect(row("storage-sizing").getByText("Never run")).toBeVisible();
+});
+
+test("hides workflows only a run names", async () => {
+	// Arrange
+	serveWorkflows([
+		storedWorkflow("kept", "2026-12-01T10:00:00Z"),
+		{
+			name: "from-python",
+			version: null,
+			latest_run: workflowRun("succeeded"),
+		},
+	]);
+
+	// Act
+	await openPage();
+
+	// Assert
+	await screen.findByRole("grid", { name: "Workflows" });
+	expect(workflowRowNames()).toEqual(["kept"]);
+});
+
+test("lists an unsaved draft first, marked Unsaved", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	draftWorkflow("sweep-carbon-price");
+
+	// Act
+	await openPage();
+
+	// Assert
+	await screen.findByRole("grid", { name: "Workflows" });
+	expect(workflowRowNames()).toEqual([
+		"sweep-carbon-priceUnsaved",
+		"raise-gas",
+	]);
+	expect(workflowsGrid().getByText("Not saved yet")).toBeVisible();
+});
+
+test("lists an unsaved draft beside a stored workflow of the same name", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	draftWorkflow("raise-gas");
+
+	// Act
+	await openPage();
+
+	// Assert
+	await screen.findByRole("grid", { name: "Workflows" });
+	expect(workflowRowNames()).toEqual(["raise-gasUnsaved", "raise-gas"]);
+});
+
+test("sorts by name and keeps the sort in the URL", async () => {
+	// Arrange
+	serveWorkflows([
+		storedWorkflow("b-flow", "2026-12-03T10:00:00Z"),
+		storedWorkflow("a-flow", "2026-12-02T10:00:00Z"),
+		storedWorkflow("c-flow", "2026-12-01T10:00:00Z"),
+	]);
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	await waitFor(() =>
+		expect(workflowRowNames()).toEqual(["b-flow", "a-flow", "c-flow"]),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(
+			await workflowsGrid().findByRole("columnheader", { name: /^Name/ }),
+		).findByText("Name"),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(workflowRowNames()).toEqual(["a-flow", "b-flow", "c-flow"]),
+	);
+	expect(router.state.location.search).toEqual({ wsort: "name" });
+});
+
+test("filters by the search box", async () => {
+	// Arrange
+	serveWorkflows([
+		storedWorkflow("raise-gas", "2026-12-01T10:00:00Z"),
+		storedWorkflow("retire-coal", "2026-12-02T10:00:00Z"),
+	]);
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search workflows" }),
+		"COAL",
+	);
+
+	// Assert
+	await waitFor(() => expect(workflowRowNames()).toEqual(["retire-coal"]));
+	expect(router.state.location.search).toEqual({ wsearch: "COAL" });
+});
+
+test("shows No workflows yet with New workflow when there are none", async () => {
+	// Act
+	await openPage();
+
+	// Assert
+	expect(await screen.findByText("No workflows yet")).toBeVisible();
+	expect(screen.getByRole("button", { name: "New workflow" })).toBeVisible();
+});
+
+test("shows the failed read with Try again", async () => {
+	// Arrange
+	let attempts = 0;
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			attempts += 1;
+			if (attempts === 1) throw problem(500, "The store is down.");
+			return { items: [storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")] };
+		}),
+	);
+	await openPage();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("grid", { name: "Workflows" })).toBeVisible();
+});
+
+test("shows the unavailable state with the capability's detail", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			workflow_runs: {
+				is_available: false,
+				reason: "workflow-engine-not-installed",
+				detail: "Install the engine.",
+			},
+		}),
+	);
+
+	// Act
+	await openPage();
+
+	// Assert
+	expect(
+		await screen.findByText("Workflows are not available here"),
+	).toBeVisible();
+	expect(screen.getByText("Install the engine.")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "New workflow" })).toBeNull();
+});
+
+test("shows the section when the project has no networks", async () => {
+	// Arrange
+	networks = [];
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
+
+	// Assert
+	expect(await screen.findByRole("grid", { name: "Workflows" })).toBeVisible();
+	expect(screen.getByRole("heading", { name: "Workflows" })).toBeVisible();
 });
