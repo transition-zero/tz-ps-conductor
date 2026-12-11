@@ -139,13 +139,16 @@ def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Fi
     and a nested column is one field, as it is to DuckDB.
 
     The types are the columns of an empty read, not the rows of ``DESCRIBE``: a connection
-    that does not preserve insertion order returns those in any order. The schema is read
-    with it kept, because the file's order is that of the rows."""
+    that does not preserve insertion order returns those in any order."""
     with file.locate_unreadable():
         described = connection.execute(
             f"SELECT * FROM {_build_read_parquet(file.copy)} LIMIT 0"
         ).description
-        schema = _read_schema_in_file_order(connection, file)
+        schema = connection.execute(
+            "SELECT name, num_children, precision, scale FROM "
+            f"parquet_schema({encode_literal(file.copy.as_posix())}) "
+            "ORDER BY column_id OFFSET 1"
+        ).fetchall()
     if not described:
         raise UnreadableSeriesFileError(file.path, "it holds no columns")
     top_level = _list_top_level(schema)
@@ -155,23 +158,6 @@ def _read_fields(connection: DuckDBPyConnection, file: _ParquetFile) -> list[_Fi
         _Field(str(name), str(row[1]), _parse_optional_int(precision), _parse_optional_int(scale))
         for (name, _, precision, scale), row in zip(top_level, described, strict=True)
     ]
-
-
-def _read_schema_in_file_order(
-    connection: DuckDBPyConnection, file: _ParquetFile
-) -> list[tuple[Any, ...]]:
-    """The rows of ``parquet_schema`` less the root, which is the first, read with insertion
-    order kept and the connection's setting restored after."""
-    found = connection.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
-    was = bool(found[0]) if found else True
-    connection.execute("SET preserve_insertion_order = true")
-    try:
-        return connection.execute(
-            "SELECT name, num_children, precision, scale FROM "
-            f"parquet_schema({encode_literal(file.copy.as_posix())}) OFFSET 1"
-        ).fetchall()
-    finally:
-        connection.execute(f"SET preserve_insertion_order = {str(was).lower()}")
 
 
 def _list_top_level(schema: Sequence[tuple[Any, ...]]) -> list[tuple[Any, ...]]:

@@ -86,6 +86,8 @@ dev = [
     # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
     "jsonschema>=4.26",
     "pytest-bdd>=8",
+    # The steps and support code under tests/ import it directly.
+    "duckdb>=1.5,<2",
     "tz-ps-testing",
     # The acceptance scenarios drive the HTTP app, so the suite needs it. Dev-only: a
     # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
