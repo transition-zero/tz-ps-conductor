@@ -71,7 +71,6 @@ const isNetworkReference = (
 	typeof (value as { name?: unknown }).name === "string" &&
 	typeof (value as { project?: unknown }).project === "string";
 
-/** One value of a step's sentence, edited in place by the control its type calls for. */
 export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;

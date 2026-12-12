@@ -27,7 +27,6 @@ const entriesOf = (rows: readonly Row[]): Record<string, WorkflowValue> =>
 			.map((row) => [row.key.trim(), row.value]),
 	);
 
-/** A mapping of plain values as rows of a name and a value. */
 export function WorkflowMappingRows({
 	label,
 	entries,

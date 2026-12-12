@@ -13,7 +13,6 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
-/** An input's name, which opens a box to rename it and a button to remove it. */
 export function WorkflowInputName({
 	variable,
 	index,

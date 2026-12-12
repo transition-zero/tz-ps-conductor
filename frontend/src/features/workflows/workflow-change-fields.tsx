@@ -125,7 +125,6 @@ function WorkflowChangeFieldsAmount({
 	);
 }
 
-/** Each change a step makes, as How, Amount and Attribute fields, then Add a change. */
 export function WorkflowChangeFields({
 	node,
 	declared,

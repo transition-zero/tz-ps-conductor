@@ -67,7 +67,6 @@ function Field({
 
 const isCode = (value: unknown) => readReference(value) !== undefined;
 
-/** The selected node, read only: what it is, then every value it holds as a field. */
 export function WorkflowStepPane({
 	form,
 	selected,

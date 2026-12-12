@@ -10,7 +10,6 @@ import { ChevronDownIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-/** A network to read: one of the network inputs, or one of the project's networks. */
 export function WorkflowNetworkChoice({
 	label,
 	withInputs,

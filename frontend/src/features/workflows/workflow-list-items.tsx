@@ -24,7 +24,6 @@ function keyItems(items: readonly WorkflowValue[]) {
 	});
 }
 
-/** A list as one chip per item, and a box that adds one on Enter or a comma. */
 export function WorkflowListItems({
 	label,
 	items,

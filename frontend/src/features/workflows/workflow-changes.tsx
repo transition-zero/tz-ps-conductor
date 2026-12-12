@@ -26,7 +26,6 @@ function Glue({ children }: { children: ReactNode }) {
 	return <span className="text-xs text-foreground-faint">{children}</span>;
 }
 
-/** Each change a step makes to its component's attributes, edited in its sentence. */
 export function WorkflowChanges({
 	node,
 	declared,

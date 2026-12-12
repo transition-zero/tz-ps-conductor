@@ -14,7 +14,6 @@ import {
 	type WorkflowPickerItem,
 } from "@/features/workflows/workflow-picker";
 
-/** What a value may read where it sits: the inputs, the steps above it, and its loop. */
 export function WorkflowReferenceMenu({
 	scope,
 	wants,

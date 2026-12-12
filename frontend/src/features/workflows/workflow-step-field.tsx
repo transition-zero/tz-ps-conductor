@@ -368,7 +368,6 @@ function WorkflowStepFieldBox({
 	);
 }
 
-/** One parameter of the selected step, as a field of the dock that writes as it changes. */
 export function WorkflowStepField({
 	node,
 	parameter,

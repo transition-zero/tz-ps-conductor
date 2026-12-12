@@ -7,7 +7,6 @@ import { formatReference, type Reference } from "@/features/workflows/values";
 import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
 import { cn } from "@/lib/utils";
 
-/** A value that reads an input, an earlier step or its loop; it opens what else it may read. */
 export function WorkflowReferenceChip({
 	reference,
 	wants,

@@ -39,7 +39,6 @@ const findByKeywords = (_: string, search: string, keywords?: string[]) =>
 		? 1
 		: 0;
 
-/** A searchable list of choices in a popover, opened from a chip or a field. */
 export function WorkflowPicker({
 	label,
 	placeholder,

@@ -22,7 +22,6 @@ import { PlusIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-/** + Add input: a menu of the server's variable types, Network with the project's networks. */
 export function WorkflowAddInput() {
 	const { t } = useLingui();
 	const { edit } = useWorkflowEditing();
