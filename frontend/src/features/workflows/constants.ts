@@ -122,6 +122,16 @@ export const STEP_TONE_CLASSES: Record<StepTone, string> = {
 	faint: "bg-foreground-faint",
 };
 
+export const STEP_TONE_TEXT_CLASSES: Record<StepTone, string> = {
+	store: "text-type-store",
+	link: "text-type-link",
+	"storage-unit": "text-type-storage-unit",
+	generator: "text-type-generator",
+	brand: "text-brand",
+	node: "text-type-node",
+	faint: "text-foreground-faint",
+};
+
 // Parameters whose value says what it is, so the sentence leaves their name out.
 export const HIDDEN_LABELS: ReadonlySet<string> = new Set([
 	"component_type",

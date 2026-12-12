@@ -160,7 +160,11 @@ test("draws an empty workflow", async () => {
 	const empty = await screen.findByText("Add the first step.");
 	expect(empty).toBeVisible();
 	expect(empty.closest("[role=tree]")).toBeNull();
-	expect(screen.queryByRole("button", { name: /step/ })).toBeNull();
+	expect(
+		screen
+			.getAllByRole("button", { name: /step/ })
+			.map((button) => button.getAttribute("aria-label")),
+	).toEqual(["Add the first step"]);
 	expect(
 		within(screen.getByRole("group", { name: "Inputs" })).getByText("Inputs"),
 	).toBeVisible();

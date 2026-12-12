@@ -1,0 +1,178 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import { useState } from "react";
+import { STEP_ICONS } from "@/features/workflows/constants";
+import type { Place } from "@/features/workflows/form";
+import {
+	findStep,
+	insertStep,
+	listPickerSteps,
+	stepLabel,
+	stepListQueryOptions,
+} from "@/features/workflows/steps";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { stepTone } from "@/features/workflows/utils";
+import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
+import { WorkflowStepSummary } from "@/features/workflows/workflow-step-summary";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/collapsible";
+import {
+	Command,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from "@/ui/command";
+import { BoxIcon, ChevronRightIcon } from "@/ui/icons";
+import { Kbd } from "@/ui/kbd";
+
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+const GROUP_CLASS =
+	"mb-0 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:tracking-wider **:[[cmdk-group-heading]]:text-foreground-secondary **:[[cmdk-group-heading]]:uppercase";
+
+function WorkflowStepPickerRow({
+	step,
+	disabled = false,
+	onSelect,
+}: {
+	step: WorkflowStepDescription;
+	disabled?: boolean;
+	onSelect?: () => void;
+}) {
+	return (
+		<CommandItem
+			value={step.name}
+			disabled={disabled}
+			onSelect={onSelect}
+			className="h-8 gap-2 rounded-md px-2 text-sm [&>svg:last-child]:hidden"
+		>
+			<WorkflowStepIcon
+				tone={stepTone(step.name, step.group)}
+				icon={STEP_ICONS.get(step.name) ?? BoxIcon}
+				className="size-5"
+			/>
+			<span className="truncate">{stepLabel(step)}</span>
+		</CommandItem>
+	);
+}
+
+/** The catalog's steps to add at `place`: searched on the left, the highlighted one described on the right. */
+export function WorkflowStepPicker({
+	place,
+	onDone,
+}: {
+	place: Place;
+	onDone: (id: string) => void;
+}) {
+	const { t } = useLingui();
+	const { form, edit } = useWorkflowEditing();
+	const navigate = routeApi.useNavigate();
+	const steps = useQuery(stepListQueryOptions()).data?.items ?? [];
+	const [query, setQuery] = useState("");
+	const { groups, unaddable } = listPickerSteps(
+		steps,
+		query,
+		form?.steps.length === 0,
+	);
+	const first = groups[0]?.steps[0]?.name ?? "";
+	const [highlighted, setHighlighted] = useState(first);
+	const shown = findStep(steps, highlighted) ?? findStep(steps, first);
+	const add = (step: WorkflowStepDescription) => {
+		let id: string | undefined;
+		edit((current) => {
+			const inserted = insertStep(current, steps, place, step);
+			id = inserted.id;
+			return inserted.form;
+		});
+		if (id === undefined) return;
+		const added = id;
+		void navigate({
+			search: (prev) => ({ ...prev, step: added }),
+			replace: true,
+		});
+		onDone(added);
+	};
+	return (
+		<Command
+			shouldFilter={false}
+			value={highlighted}
+			onValueChange={setHighlighted}
+			className="grid grid-cols-5"
+		>
+			<div className="col-span-2 flex min-w-0 flex-col border-e">
+				<CommandInput
+					placeholder={t`Find a step`}
+					aria-label={t`Find a step`}
+					value={query}
+					onValueChange={(next) => {
+						setQuery(next);
+						setHighlighted(
+							listPickerSteps(steps, next, form?.steps.length === 0).groups[0]
+								?.steps[0]?.name ?? "",
+						);
+					}}
+					className="text-sm"
+				/>
+				<div className="flex h-80 min-h-0 flex-col">
+					<CommandList className="px-1.5 pb-1.5">
+						{groups.length === 0 && unaddable.length === 0 && (
+							<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
+						)}
+						{groups.map((group) => (
+							<CommandGroup
+								key={group.name ?? ""}
+								heading={group.name ?? t`Other`}
+								className={GROUP_CLASS}
+							>
+								{group.steps.map((step) => (
+									<WorkflowStepPickerRow
+										key={step.name}
+										step={step}
+										onSelect={() => add(step)}
+									/>
+								))}
+							</CommandGroup>
+						))}
+					</CommandList>
+				</div>
+				{unaddable.length > 0 && (
+					<Collapsible className="border-t px-2 py-1.5">
+						<CollapsibleTrigger className="group/more flex w-full cursor-pointer items-center gap-1 rounded-md px-1 py-1 text-start text-sm text-foreground-secondary hover:text-foreground">
+							<ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open/more:rotate-90" />
+							{plural(unaddable.length, {
+								one: "# more this editor cannot add",
+								other: "# more this editor cannot add",
+							})}
+						</CollapsibleTrigger>
+						<CollapsibleContent>
+							<p className="px-1 pt-1 pb-0.5 text-xs text-foreground-faint">
+								{t`This editor has no control for some of their values.`}
+							</p>
+							{unaddable.map((step) => (
+								<WorkflowStepPickerRow key={step.name} step={step} disabled />
+							))}
+						</CollapsibleContent>
+					</Collapsible>
+				)}
+			</div>
+			<div className="col-span-3 flex min-w-0 flex-col gap-3 p-4">
+				{shown !== undefined && <WorkflowStepSummary step={shown} />}
+				<div className="mt-auto flex flex-wrap items-center gap-1.5 text-sm text-foreground-secondary">
+					<Kbd>{t`↑↓`}</Kbd>
+					{t`move`}
+					<Kbd className="ms-2">{t`Enter`}</Kbd>
+					{t`add`}
+					<Kbd className="ms-2">{t`Esc`}</Kbd>
+					{t`close`}
+				</div>
+			</div>
+		</Command>
+	);
+}

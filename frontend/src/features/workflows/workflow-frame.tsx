@@ -60,13 +60,13 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 								<span className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
 									{block.ref.branch === "then" ? t`Then` : t`Otherwise`}
 								</span>
-								<WorkflowBlock items={block.items} />
+								<WorkflowBlock block={block} />
 							</div>
 						))}
 					</div>
 				) : (
 					item.blocks.map((block) => (
-						<WorkflowBlock key={block.ref.branch} items={block.items} />
+						<WorkflowBlock key={block.ref.branch} block={block} />
 					))
 				)}
 			</fieldset>
