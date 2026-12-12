@@ -75,3 +75,37 @@ test.each([
 		expect(shown).toBe(text);
 	},
 );
+
+test.each([
+	[{ $compare: { left: a, operator: { toString: null }, right: 1 } }],
+	[{ $compare: { left: a, operator: "contains", right: 1 } }],
+	[{ $compare: { left: a, operator: 3, right: 1 } }],
+])("shows the malformed comparison %j as a raw value", (value) => {
+	// Act
+	const shown = formatValue(value);
+
+	// Assert
+	expect(shown).toContain("$compare");
+});
+
+test("shows every field of an object that is more than a network reference", () => {
+	// Act
+	const shown = formatValue({ project: "Demo", name: "profile", region: "EU" });
+
+	// Assert
+	expect(shown).toBe("{project: Demo, name: profile, region: EU}");
+});
+
+test("tells a string in an expression from a reference", () => {
+	// Act
+	const literal = formatValue({
+		$compare: { left: a, operator: "==", right: "target" },
+	});
+	const reference = formatValue({
+		$compare: { left: a, operator: "==", right: { $var: "target" } },
+	});
+
+	// Assert
+	expect(literal).toBe('a == "target"');
+	expect(reference).toBe("a == target");
+});

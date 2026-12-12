@@ -17,6 +17,10 @@ const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
 	"$scale",
 ];
 
+const COMPARISON_OPERATORS = new Set(["<", "<=", ">", ">=", "==", "!="]);
+
+const NETWORK_REFERENCE_KEYS = new Set(["project", "name", "version_id"]);
+
 type ValueObject = { [key: string]: unknown };
 
 function isValueObject(value: unknown): value is ValueObject {
@@ -74,6 +78,7 @@ const atom = (text: string): Written => ({ text, rank: RANK.atom });
 
 // `above` is the least rank an operand may have and stay bare.
 const operand = (value: unknown, above: number) => {
+	if (typeof value === "string") return JSON.stringify(value);
 	const written = writeValue(value);
 	return written.rank >= above ? written.text : `(${written.text})`;
 };
@@ -116,10 +121,14 @@ function writeValue(value: unknown): Written {
 		return atom(
 			`${CHANGE_SIGNS[change.operation]} ${formatValue(change.operand)}`,
 		);
-	if (isValueObject(value.$compare)) {
+	if (
+		isValueObject(value.$compare) &&
+		typeof value.$compare.operator === "string" &&
+		COMPARISON_OPERATORS.has(value.$compare.operator)
+	) {
 		const { left, operator, right } = value.$compare;
 		return {
-			text: `${operand(left, RANK.compare + 1)} ${String(operator)} ${operand(right, RANK.compare + 1)}`,
+			text: `${operand(left, RANK.compare + 1)} ${operator} ${operand(right, RANK.compare + 1)}`,
 			rank: RANK.compare,
 		};
 	}
@@ -130,7 +139,10 @@ function writeValue(value: unknown): Written {
 			text: `${t`not`} ${operand(value.$not, RANK.not)}`,
 			rank: RANK.not,
 		};
-	if ("$abs" in value) return atom(`abs(${formatValue(value.$abs)})`);
+	if ("$abs" in value)
+		return atom(
+			`abs(${typeof value.$abs === "string" ? JSON.stringify(value.$abs) : formatValue(value.$abs)})`,
+		);
 	if ("$previous" in value)
 		return {
 			text: `${t`previous`} ${operand(value.$previous, RANK.prefix)}`,
@@ -138,7 +150,11 @@ function writeValue(value: unknown): Written {
 		};
 	if ("$subtract" in value) return pair(value.$subtract, "-", RANK.subtract);
 	if ("$divide" in value) return pair(value.$divide, "/", RANK.divide);
-	if (typeof value.project === "string" && typeof value.name === "string") {
+	if (
+		typeof value.project === "string" &&
+		typeof value.name === "string" &&
+		Object.keys(value).every((key) => NETWORK_REFERENCE_KEYS.has(key))
+	) {
 		const network = `${value.project} / ${value.name}`;
 		return atom(
 			typeof value.version_id === "string"
