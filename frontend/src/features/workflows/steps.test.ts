@@ -178,6 +178,59 @@ test("carries on past an infeasible pass in a Solve added to a loop", () => {
 	});
 });
 
+const IF_THEN_LOOP: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		conditionNode("check", { $var: "gas_price" }, []),
+		{
+			kind: "loop_until",
+			id: "loop",
+			max_passes: 3,
+			on_limit: "stop",
+			body: [{ kind: "step", id: "raise", step: "workflow.change" }],
+		},
+	],
+};
+
+test("refuses a step before an If that would change what the loop after the If starts from", () => {
+	// Act
+	const result = insertStep(
+		IF_THEN_LOOP,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.calculate"),
+	);
+
+	// Assert
+	expect(result).toMatchObject({ blockedBy: "loop" });
+});
+
+test("adds a step before an If when the loop after the If still starts from a network", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			IF_THEN_LOOP,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.change"),
+		),
+	);
+
+	// Assert
+	expect(form.steps.map((node) => "id" in node && node.id)).toEqual([
+		"load",
+		"change",
+		"check",
+		"loop",
+	]);
+});
+
 test("wires a step that takes a network to the network of a Solve above it", () => {
 	// Act
 	const { form, id } = inserted(

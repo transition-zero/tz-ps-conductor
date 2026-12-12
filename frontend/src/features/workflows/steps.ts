@@ -14,6 +14,7 @@ import {
 	type IdNode,
 	insertNode,
 	listIds,
+	listOwners,
 	listShown,
 	type Place,
 	SAVE_STEP,
@@ -361,13 +362,13 @@ function findBroken(
 	form: WorkflowForm,
 	next: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
-	frames: readonly IdNode[],
+	frames: readonly string[],
 	original: (id: string) => string = (id) => id,
 ): Blocked | undefined {
 	for (const frame of frames) {
-		const blockedBy = original(frame.id);
+		const blockedBy = original(frame);
 		if (findFrameBreak(form, steps, blockedBy) !== undefined) continue;
-		const reason = findFrameBreak(next, steps, frame.id);
+		const reason = findFrameBreak(next, steps, frame);
 		if (reason !== undefined) return { blockedBy, reason };
 	}
 	return undefined;
@@ -377,9 +378,11 @@ function findBroken(
  * Keeps the node at `place` in `form` reading what it read once a node giving `gives`
  * goes in above it in `next`. A step or a for each that reads by position a value it
  * does not take is pinned to what it read. A loop or an If cannot be pinned, so a change
- * that leaves its first step reading what it does not take, a loop's passes not giving
- * back what it starts from, or an If's branches giving different types, is blocked,
- * unless the server's check already refused that frame.
+ * that leaves a frame not around `place` with its first step reading what it does not
+ * take, a loop's passes not giving back what it starts from, or an If's branches giving
+ * different types, is blocked, unless the server's check already refused that frame.
+ * The frames around `place` are the ones being edited, so the check reports theirs.
+ * `original` is as `findBroken` takes it.
  */
 function keepLowerReading(
 	form: WorkflowForm,
@@ -387,13 +390,13 @@ function keepLowerReading(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	gives: WorkflowStepValueType | undefined,
+	original?: (id: string) => string,
 ): WorkflowForm | Blocked {
 	const lower = listShown(getBlock(form, place.block))[place.index];
-	if (lower === undefined) return next;
 	const { type } = findFlowingAt(form, steps, place);
 	const read = nameFlowing(form, place);
 	let kept = next;
-	switch (lower.kind) {
+	switch (lower?.kind) {
 		case "step": {
 			const wants = findInputParameter(findStep(steps, lower.step));
 			if (
@@ -412,7 +415,21 @@ function keepLowerReading(
 			kept = updateNode(next, lower.id, (node) => ({ ...node, start: read }));
 			break;
 	}
-	return findBroken(form, kept, steps, listReachedFrames(lower)) ?? kept;
+	const reached = listReachedFrames(lower).map((frame) => frame.id);
+	const around =
+		place.block.owner === null
+			? []
+			: [place.block.owner, ...listOwners(form, place.block.owner)];
+	const frames = [
+		...reached,
+		...listIds(kept).filter(
+			(id) =>
+				!reached.includes(id) &&
+				!around.includes(id) &&
+				findNode(kept, id)?.kind !== "step",
+		),
+	];
+	return findBroken(form, kept, steps, frames, original) ?? kept;
 }
 
 /**
@@ -522,7 +539,7 @@ export function insertCopy(
 		form,
 		pinned,
 		steps,
-		listReachedFrames(copy),
+		listReachedFrames(copy).map((frame) => frame.id),
 		(held) => originals.get(held) ?? held,
 	);
 	if (broken !== undefined) return broken;
@@ -532,6 +549,7 @@ export function insertCopy(
 		steps,
 		at,
 		findFlowingAt(pinned, steps, { ...place, index: place.index + 2 }).type,
+		(held) => originals.get(held) ?? held,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id: duplicated.id };
 }
