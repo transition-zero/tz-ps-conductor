@@ -1219,6 +1219,75 @@ describe("useWorkflowDrafts", () => {
 				);
 			});
 
+			const refuseTheSave = async () => {
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const allow = refuseLocalStorageWrites(KEY);
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				allow();
+			};
+
+			const theirs = { form: form("theirs"), baseVersionId: "v7", edits: 3 };
+
+			test("drops a refused save's cleanup at the next write once another window rewrote the slot", async () => {
+				// Arrange
+				await refuseTheSave();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = { Demo: { "raise-gas": { stored: theirs } } };
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("writes a refused save's cleanup at the next write while the slot is as the save found it", async () => {
+				// Arrange
+				await refuseTheSave();
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				expect(storedDrafts()).toEqual({});
+			});
+
+			test("a capture recovers a refused save's cleanup only while the slot is as the save found it", async () => {
+				// Arrange
+				await refuseTheSave();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({
+					Demo: { "raise-gas": { stored: theirs } },
+				});
+			});
+
+			test("a capture recovers a refused save's cleanup when nothing rewrote the slot", async () => {
+				// Arrange
+				await refuseTheSave();
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({});
+			});
+
 			test("rebases the stored slot onto a newer version", async () => {
 				// Arrange
 				fakeTimers();
