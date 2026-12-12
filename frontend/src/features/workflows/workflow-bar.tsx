@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
+import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import {
 	type DraftSlot,
 	historyKey,
@@ -15,6 +16,10 @@ import {
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
+import {
+	askingOf,
+	useWorkflowRunStarts,
+} from "@/features/workflows/use-workflow-run-starts";
 import {
 	savedOf,
 	useWorkflowSaved,
@@ -25,12 +30,15 @@ import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dia
 import { WorkflowLiveRunStatus } from "@/features/workflows/workflow-live-run-status";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
 import { WorkflowRunButton } from "@/features/workflows/workflow-run-button";
+import { WorkflowRunValuesDialog } from "@/features/workflows/workflow-run-values-dialog";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Redo2Icon, Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { toast } from "@/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+const NO_ERRORS: Record<string, string> = {};
 
 function WorkflowBarHistoryButton({
 	label,
@@ -102,6 +110,14 @@ export function WorkflowBar({
 	);
 	const { save, isSaving } = useSaveWorkflow();
 	const { live } = useWorkflowRunContext();
+	const { start, savesFirst } = useStartWorkflowRun();
+	const values = useWorkflowRunStarts((state) =>
+		askingOf(state.asking, project, workflow),
+	);
+	const closeAsking = useCallback(
+		() => useWorkflowRunStarts.getState().closeAsking(project, workflow),
+		[project, workflow],
+	);
 	useWorkflowHistoryShortcuts({
 		undo,
 		redo,
@@ -233,6 +249,19 @@ export function WorkflowBar({
 					!isReadOnly && <WorkflowRunButton />
 				)}
 			</div>
+			{!isReadOnly && form !== undefined && (
+				<WorkflowRunValuesDialog
+					request={values?.request}
+					form={form ?? { name: workflow, variables: [], steps: [] }}
+					errors={values?.errors ?? NO_ERRORS}
+					savesFirst={savesFirst}
+					onRun={(sent) => {
+						if (values !== undefined)
+							start({ ...values.request, askValues: false, values: sent });
+					}}
+					onClose={closeAsking}
+				/>
+			)}
 			<WorkflowDiscardDialog
 				open={asking && !isReadOnly}
 				onOpenChange={setAsking}

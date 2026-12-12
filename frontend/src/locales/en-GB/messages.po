@@ -3556,6 +3556,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/welcome/welcome-dialog.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -3776,6 +3777,10 @@ msgstr "Choose a file"
 #: src/features/workflows/workflow-step-field.tsx
 msgid "Choose a network"
 msgstr "Choose a network"
+
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "Choose a network."
+msgstr "Choose a network."
 
 #: src/features/workflows/workflow-condition-test.tsx
 msgid "choose a test"
@@ -5634,10 +5639,15 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 #: src/features/series/cell-edits.ts
 #: src/features/workflows/workflow-change-fields.tsx
 #: src/features/workflows/workflow-list-items.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a number."
 msgstr "Enter a number."
+
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "Enter a value."
+msgstr "Enter a value."
 
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a whole number of at least {least}."
@@ -5670,6 +5680,7 @@ msgstr "Enter a whole number of years of at least 1."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
@@ -9356,8 +9367,14 @@ msgstr "Rows to import"
 
 #: src/features/solve/run-card.tsx
 #: src/features/workflows/workflow-run-button.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 msgid "Run"
 msgstr "Run"
+
+#. placeholder {0}: workflow.name
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "Run {0}"
+msgstr "Run {0}"
 
 #. placeholder {0}: shortId(shownRepeat.id)
 #: src/features/runs/solve-form.tsx
@@ -9454,6 +9471,7 @@ msgid "Save a new version"
 msgstr "Save a new version"
 
 #: src/features/workflows/workflow-run-actions.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 msgid "Save and run"
 msgstr "Save and run"
 

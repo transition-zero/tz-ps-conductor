@@ -1,0 +1,293 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getCreateWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunStepsMockHandler,
+	getListWorkflowRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	DEMO_NETWORKS,
+	pressOpen,
+	RAISE_GAS,
+	RUN_ID,
+	runNodes,
+	runPage,
+	runSteps,
+	storedWorkflow,
+	typeIn,
+	workflowRun,
+} from "@/test/workflows";
+
+const ASKS: WorkflowForm = {
+	...RAISE_GAS,
+	variables: [
+		...RAISE_GAS.variables,
+		{ name: "carbon_price", type: "float" },
+		{ name: "years", type: "int", default: 2030 },
+		{ name: "strict", type: "bool", default: false },
+	],
+};
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const serve = (form: WorkflowForm) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form, 7)));
+
+function answerStarts(refuse?: () => Response | undefined) {
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push(await request.json());
+			const refused = refuse?.();
+			if (refused !== undefined) throw refused;
+			return workflowRun({
+				status: "queued",
+				started_at: null,
+				finished_at: null,
+			});
+		}),
+	);
+	return sent;
+}
+
+const dialog = () => screen.findByRole("dialog", { name: "Run raise-gas" });
+
+const field = async (name: string) =>
+	within(await dialog()).getByLabelText(name);
+
+const submit = async (name = "Run") =>
+	userEvent.click(within(await dialog()).getByRole("button", { name }));
+
+beforeEach(() => {
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+});
+
+test("asks for the inputs with no value before a run", async () => {
+	// Arrange
+	serve(ASKS);
+	const sent = answerStarts();
+	await open();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await field("base")).toHaveTextContent("Demo / short-of-supply");
+	expect(await field("gas_price")).toHaveValue("45");
+	expect(await field("carbon_price")).toHaveValue("");
+	expect(await field("years")).toHaveValue("2030");
+	expect(
+		within(await dialog()).getByRole("switch", { name: "strict" }),
+	).not.toBeChecked();
+	expect(sent).toEqual([]);
+});
+
+test("refuses an empty number, and runs once it is given", async () => {
+	// Arrange
+	serve(ASKS);
+	const sent = answerStarts();
+	await open();
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Act
+	await submit();
+	expect(
+		await within(await dialog()).findByText("Enter a number."),
+	).toBeVisible();
+	await typeIn(await field("carbon_price"), "30");
+	await submit();
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual([{ values: { carbon_price: 30 } }]));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("refuses a number that is not whole for an int", async () => {
+	// Arrange
+	serve(ASKS);
+	const sent = answerStarts();
+	await open();
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await typeIn(await field("carbon_price"), "30");
+	await userEvent.clear(await field("years"));
+	await typeIn(await field("years"), "2.5");
+
+	// Act
+	await submit();
+
+	// Assert
+	expect(
+		await within(await dialog()).findByText("Enter a whole number."),
+	).toBeVisible();
+	expect(sent).toEqual([]);
+});
+
+test("runs with other inputs, leaving the defaults as they were", async () => {
+	// Arrange
+	serve(RAISE_GAS);
+	const sent = answerStarts();
+	await open();
+	await pressOpen(
+		await screen.findByRole("button", { name: "More ways to run" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Run with other inputs…" }),
+	);
+	await userEvent.clear(await field("gas_price"));
+	await typeIn(await field("gas_price"), "50");
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual([{ values: { gas_price: 50 } }]));
+	expect(screen.getByRole("group", { name: "Inputs" })).toHaveTextContent("45");
+	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});
+
+test("runs to the step it was asked for", async () => {
+	// Arrange
+	serve(ASKS);
+	const sent = answerStarts();
+	await open("?step=solve");
+	await pressOpen(
+		await screen.findByRole("button", { name: "More ways to run" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", {
+			name: /Run to raise-loop\/1\/solve/,
+		}),
+	);
+	await typeIn(await field("carbon_price"), "30");
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ values: { carbon_price: 30 }, up_to: "raise-loop/1/solve" },
+		]),
+	);
+});
+
+test("puts the server's refusal on its field", async () => {
+	// Arrange
+	serve(ASKS);
+	answerStarts(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/invalid-workflow-values",
+				title: "Invalid workflow values",
+				status: 422,
+				detail: "the run values hold 1 problem",
+				errors: [
+					{ location: "body.values.gas_price", message: "Must be at most 40." },
+				],
+			},
+			{ status: 422 },
+		),
+	);
+	await open();
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await typeIn(await field("carbon_price"), "30");
+
+	// Act
+	await submit();
+
+	// Assert
+	expect(
+		await within(await dialog()).findByText("Must be at most 40."),
+	).toBeVisible();
+	expect(await field("gas_price")).toHaveAttribute("aria-invalid", "true");
+});
+
+test("names the button for a save first", async () => {
+	// Arrange
+	serve(ASKS);
+	await open();
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	expect(
+		within(await dialog()).getByRole("button", { name: "Run" }),
+	).toBeVisible();
+	await userEvent.click(
+		within(await dialog()).getByRole("button", { name: "Cancel" }),
+	);
+
+	// Act
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => ({
+				...form,
+				variables: form.variables.map((variable) =>
+					variable.name === "gas_price"
+						? { ...variable, default: 50 }
+						: variable,
+				),
+			}),
+			{ base: { form: ASKS, baseVersionId: "raise-gas-v7" } },
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(
+		within(await dialog()).getByRole("button", { name: "Save and run" }),
+	).toBeVisible();
+});
+
+test("never asks before a Run from", async () => {
+	// Arrange
+	serve(ASKS);
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "succeeded" },
+			]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const sent = answerStarts();
+	await open("?step=solve");
+	await screen.findByRole("treeitem", { name: /Solve step solve, Succeeded/ });
+	await pressOpen(
+		await screen.findByRole("button", { name: "More ways to run" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", {
+			name: /Run from raise-loop\/1\/solve/,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ from_run_id: RUN_ID, from_step_key: "raise-loop/1/solve" },
+		]),
+	);
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
