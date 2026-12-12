@@ -383,6 +383,10 @@ def _copy_under_a_named_destination(
         )
     except WorkflowError as unreadable:
         raise UnreadableWorkflowError(name, str(unreadable)) from unreadable
+    except SyntaxError as unreadable:
+        raise UnreadableWorkflowError(name, unreadable.msg) from unreadable
+    except RecursionError as unreadable:
+        raise UnreadableWorkflowError(name, NESTED_TOO_DEEP) from unreadable
 
 
 def _read_the_copy_precondition(

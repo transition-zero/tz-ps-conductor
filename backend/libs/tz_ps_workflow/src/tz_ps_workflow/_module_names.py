@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
-from typing import Final
+from collections.abc import Iterator
+from typing import Final, NamedTuple
 
 from tz_ps_workflow._comparisons import Absolute
 from tz_ps_workflow._condition_types import build_pass_read_text
@@ -37,45 +37,55 @@ _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
 }
 
 
-def validate_module_names(graph: WorkflowGraph) -> None:
-    """Every step reserves the name of its output, whether or not a later step reads it."""
-    owners: dict[str, tuple[str, str | None]] = {}
-    workflow_name = build_python_name(graph.name)
-    for step_id, module, name in iterate_imported_names_by_step(graph):
-        _add_names(owners, [(name, f"{name!r} imported from {module!r}")], workflow_name, step_id)
-    _add_names(owners, _iterate_workflow_names(graph), workflow_name)
-    for step in iterate_steps(graph.steps):
-        _add_names(owners, _iterate_step_names(step), workflow_name, step.step_id)
-    abs_step_id = _find_abs_step_id(graph)
-    if abs_step_id is not None:
-        _add_names(
-            owners,
-            [(ABS_NAME, "the built-in abs, which a condition calls")],
-            workflow_name,
-            abs_step_id,
-        )
+class _Claim(NamedTuple):
+    name: str
+    owner: str
+    step_id: str | None
+
+
+def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None = None) -> None:
+    """Every step reserves the name of its output, whether or not a later step reads it.
+
+    A refusal is placed on the claim that ``previous`` did not hold, so a node a builder
+    adds is the one a clash is placed on, whatever order the claims are visited in."""
+    held_before = set() if previous is None else set(_iterate_claims(previous))
+    owners: dict[str, _Claim] = {}
+    own_owner = f"the workflow {graph.name!r}"
+    for claim in _iterate_claims(graph):
+        held = owners.setdefault(claim.name, claim)
+        if held.owner != claim.owner:
+            raise _build_clash(held, claim, own_owner, held_before)
     for loop in iterate_loops(graph.steps):
         with locate_refusal(loop.step_id):
             _validate_loop_keywords(graph, loop)
 
 
-def _add_names(
-    owners: dict[str, tuple[str, str | None]],
-    names: Iterable[tuple[str, str]],
-    workflow_name: str,
-    step_id: str | None = None,
-) -> None:
-    for name, owner in names:
-        held, held_step_id = owners.setdefault(name, (owner, step_id))
-        if held != owner:
-            message = (
-                f"{owner} would take the name {name!r} in the generated module, which {held} holds"
-            )
-            if name == workflow_name:
-                raise WorkflowNameClashError(message)
-            refusal = ReservedNameError(message)
-            refusal.step_id = step_id or held_step_id
-            raise refusal
+def _build_clash(
+    held: _Claim, claim: _Claim, own_owner: str, held_before: set[_Claim]
+) -> ReservedNameError:
+    message = (
+        f"{claim.owner} would take the name {claim.name!r} in the generated module, "
+        f"which {held.owner} holds"
+    )
+    if own_owner in (held.owner, claim.owner):
+        return WorkflowNameClashError(message)
+    refusal = ReservedNameError(message)
+    introduced, other = (held, claim) if claim in held_before else (claim, held)
+    refusal.step_id = introduced.step_id or other.step_id
+    return refusal
+
+
+def _iterate_claims(graph: WorkflowGraph) -> Iterator[_Claim]:
+    for step_id, module, name in iterate_imported_names_by_step(graph):
+        yield _Claim(name, f"{name!r} imported from {module!r}", step_id)
+    for name, owner in _iterate_workflow_names(graph):
+        yield _Claim(name, owner, None)
+    for step in iterate_steps(graph.steps):
+        for name, owner in _iterate_step_names(step):
+            yield _Claim(name, owner, step.step_id)
+    abs_step_id = _find_abs_step_id(graph)
+    if abs_step_id is not None:
+        yield _Claim(ABS_NAME, "the built-in abs, which a condition calls", abs_step_id)
 
 
 def _find_abs_step_id(graph: WorkflowGraph) -> str | None:

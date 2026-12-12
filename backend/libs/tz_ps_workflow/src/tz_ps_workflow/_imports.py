@@ -121,7 +121,7 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
             yield function.__module__, function.__name__
 
 
-def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str | None, str, str]]:
+def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str, str]]:
     loop_types = build_loop_types(graph)
     for loop_id, annotation in (*loop_types.passed.items(), *loop_types.items.items()):
         for module, name in iterate_annotation_imports(annotation):

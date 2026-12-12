@@ -69,5 +69,5 @@ class WorkflowBuilder(StepBlock):
 
     def _set_graph(self, graph: WorkflowGraph) -> None:
         validate_graph(graph)
-        validate_module_names(graph)
+        validate_module_names(graph, self._graph)
         self._graph = graph
