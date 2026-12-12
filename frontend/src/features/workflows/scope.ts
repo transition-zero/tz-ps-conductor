@@ -302,8 +302,8 @@ export function findFinishedWhenScopes(
 	return found;
 }
 
-// What the server's strict check takes for a value written as it is: a whole number for
-// a number, but never a bool for either. A value of any other shape it is left to judge.
+// As the server's strict check takes a value written as it is: a whole number fills a
+// number, and a bool fills neither. A value of any other shape is left to the server.
 function isLiteralFitting(
 	value: unknown,
 	type: WorkflowStepValueType,
