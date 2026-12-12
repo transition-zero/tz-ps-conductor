@@ -2,6 +2,7 @@ import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/mo
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 
@@ -134,33 +135,56 @@ export function setArgument(
 	});
 }
 
-function withoutNode(
-	nodes: readonly WorkflowNode[],
-	id: string,
-): WorkflowNode[] {
-	return nodes.flatMap((node): WorkflowNode[] => {
-		if (hasId(node) && node.id === id && node.kind === "step") return [];
-		switch (node.kind) {
-			case "loop_until":
-			case "for_each":
-				return [{ ...node, body: withoutNode(node.body, id) }];
-			case "condition":
-				return [
-					{
-						...node,
-						[THEN]: withoutNode(node.then, id),
-						otherwise: withoutNode(node.otherwise, id),
-					},
-				];
-			default:
-				return [node];
-		}
-	});
-}
+export type StepRemoval = { form: WorkflowForm } | { blockedBy: string };
 
-/** The form without the step `id`; a loop's finished-when tests keep their places. */
-export function removeNode(form: WorkflowForm, id: string): WorkflowForm {
-	return { ...form, steps: withoutNode(form.steps, id) };
+/**
+ * The form without the step `id`. The node after it that read it by naming no input,
+ * a step for which `readsPrevious` holds or a for each with no start, now names it, so
+ * the read is shown as needing a source rather than moving to the node before. A loop or
+ * condition after it reads it with no value to name it in, so the step stays and
+ * `blockedBy` names that node.
+ */
+export function removeStep(
+	form: WorkflowForm,
+	id: string,
+	readsPrevious: (node: WorkflowStepNode) => boolean,
+): StepRemoval {
+	let blockedBy: string | undefined;
+	const named = { $output: id };
+	const without = (nodes: readonly WorkflowNode[]): WorkflowNode[] => {
+		const at = nodes.findIndex(
+			(node) => node.kind === "step" && node.id === id,
+		);
+		const inner = nodes.map((node): WorkflowNode => {
+			switch (node.kind) {
+				case "loop_until":
+				case "for_each":
+					return { ...node, body: without(node.body) };
+				case "condition":
+					return {
+						...node,
+						[THEN]: without(node.then),
+						otherwise: without(node.otherwise),
+					};
+				default:
+					return node;
+			}
+		});
+		if (at === -1) return inner;
+		const next = nodes.findIndex((node, index) => index > at && hasId(node));
+		const reader = inner[next];
+		if (reader !== undefined) {
+			if (reader.kind === "step" && reader.input === undefined) {
+				if (readsPrevious(reader)) inner[next] = { ...reader, input: named };
+			} else if (reader.kind === "for_each" && reader.start === undefined)
+				inner[next] = { ...reader, start: named };
+			else if (reader.kind === "loop_until" || reader.kind === "condition")
+				blockedBy = reader.id;
+		}
+		return inner.filter((_, index) => index !== at);
+	};
+	const steps = without(form.steps);
+	return blockedBy === undefined ? { form: { ...form, steps } } : { blockedBy };
 }
 
 export function setVariables(

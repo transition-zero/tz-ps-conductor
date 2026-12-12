@@ -1,7 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import { describe, expect, test } from "vitest";
-import { removeNode } from "@/features/workflows/form";
 import {
 	findScope,
 	isFitting,
@@ -338,7 +337,7 @@ describe("listReferenceOffers", () => {
 
 	test("cannot read a step that was deleted or an input that was removed", () => {
 		// Arrange
-		const form = removeNode(RAISE_GAS, "load");
+		const form = { ...RAISE_GAS, steps: RAISE_GAS.steps.slice(1) };
 		const scope = scopeAt(form, "save");
 
 		// Act

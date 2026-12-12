@@ -2,13 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { type ReactNode, useId } from "react";
 import {
 	findNode,
 	type IdNode,
 	listFinishedWhen,
-	removeNode,
+	removeStep,
 } from "@/features/workflows/form";
 import { findScope } from "@/features/workflows/scope";
 import {
@@ -25,6 +26,7 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
+import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
@@ -195,7 +197,24 @@ export function WorkflowStepPane({
 				variant="outline"
 				className="w-fit text-destructive"
 				onClick={() => {
-					edit((current) => removeNode(current, node.id));
+					const readsPrevious = (held: WorkflowStepNode) =>
+						findInputParameter(findStep(steps, held.step)) !== undefined;
+					const removal =
+						form === null
+							? undefined
+							: removeStep(form, node.id, readsPrevious);
+					if (removal !== undefined && "blockedBy" in removal) {
+						const { blockedBy } = removal;
+						toast.add({
+							title: t`${node.id} cannot be deleted: ${blockedBy} after it reads it.`,
+							type: "error",
+						});
+						return;
+					}
+					edit((current) => {
+						const removed = removeStep(current, node.id, readsPrevious);
+						return "form" in removed ? removed.form : current;
+					});
 					void navigate({
 						search: (prev) => ({ ...prev, step: undefined }),
 						replace: true,

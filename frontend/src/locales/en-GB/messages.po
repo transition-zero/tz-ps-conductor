@@ -415,6 +415,11 @@ msgstr "{0} added"
 msgid "{0} avg"
 msgstr "{0} avg"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "{0} cannot be deleted: {blockedBy} after it reads it."
+msgstr "{0} cannot be deleted: {blockedBy} after it reads it."
+
 #. placeholder {0}: i18n.number(n)
 #. placeholder {0}: i18n.number(rows.length)
 #: src/features/history/compare-table.tsx

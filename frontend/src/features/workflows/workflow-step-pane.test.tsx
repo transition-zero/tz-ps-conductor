@@ -841,7 +841,7 @@ test("marks the reads of a deleted step as needing a source", async () => {
 			storedWorkflow("raise-gas", {
 				...RAISE_GAS,
 				steps: [
-					...RAISE_GAS.steps.slice(0, 2),
+					...RAISE_GAS.steps.slice(0, 1),
 					{
 						kind: "step",
 						id: "save",
@@ -875,4 +875,62 @@ test("marks the reads of a deleted step as needing a source", async () => {
 	expect(
 		await within(save).findByRole("button", { name: "Net: load" }),
 	).toBeVisible();
+});
+
+const loadChangeSolve = (): WorkflowForm["steps"] => [
+	{ kind: "step", id: "load", step: "workflow.load", input: { $var: "base" } },
+	{
+		kind: "step",
+		id: "raise",
+		step: "workflow.change",
+		keywords: { component_type: "Generator", name: "gas" },
+	},
+	{ kind: "step", id: "solve", step: "workflow.solve" },
+];
+
+test("points the step after a deleted one at it, so it needs a source", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", { ...RAISE_GAS, steps: loadChangeSolve() }),
+		),
+	);
+	await open("raise");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(draftNode("solve")).toEqual({
+		kind: "step",
+		id: "solve",
+		step: "workflow.solve",
+		input: { $output: "raise" },
+	});
+	expect(
+		await within(await canvasPill("Solve step solve")).findByRole("button", {
+			name: "Net: needs a source; raise is gone",
+		}),
+	).toBeVisible();
+});
+
+test("refuses to delete a step a loop after it reads", async () => {
+	// Arrange
+	await open("load");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"load cannot be deleted: raise-loop after it reads it.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+	expect(await canvasPill("Load step load")).toBeVisible();
 });
